@@ -62,31 +62,26 @@ fun Entry.matches(query: String): Boolean = query.isBlank() || title.contains(qu
     else -> false
 }
 
-class ProjectItem(json: JSONObject) {
+class ProjectLink(json: JSONObject) {
     val id = json.getString("id")
-    val title = json.text("title") ?: json.getString("label")
-    val text = json.text("explanation") ?: json.text("detail")
-    val kind = json.text("kind")
-    val date = instant(json.text("recordedAt"))
-    val blocks = if (json.has("blocks")) json.items("blocks", ::MessageBlock) else emptyList()
+    val label = json.getString("label")
+    val detail = json.text("detail")
 }
 
 @Composable
-fun RecordRow(record: ProjectItem) {
-    var open by rememberSaveable(record.id) { mutableStateOf(false) }
-    ListItem(headlineContent = { Text(record.title) },
+fun LinkRow(link: ProjectLink) {
+    var open by rememberSaveable(link.id) { mutableStateOf(false) }
+    ListItem(headlineContent = { Text(link.label) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        leadingContent = { Icon(painterResource(if (record.kind == "result") R.drawable.mark_circle_check else if (record.kind == "decision") R.drawable.mark_pen_line else R.drawable.mark_file_text), record.kind, Modifier.size(20.dp), tint = sectionColor(if (record.kind == "result") "green" else null)) },
-        supportingContent = { record.date?.let { Text(it.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))) } },
-        trailingContent = if (record.text.isNullOrEmpty()) null else {
+        leadingContent = { Icon(painterResource(R.drawable.mark_file_text), null, Modifier.size(20.dp), tint = sectionColor(null)) },
+        trailingContent = if (link.detail.isNullOrEmpty()) null else {
             { Icon(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }
         },
-        modifier = if (record.text.isNullOrEmpty()) Modifier else Modifier.semantics {
+        modifier = if (link.detail.isNullOrEmpty()) Modifier else Modifier.semantics {
             stateDescription = if (open) "Expanded" else "Collapsed"
         }.clickable { open = !open })
     if (open) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (record.blocks.isNotEmpty()) record.blocks.forEach { RichBlock(it) }
-        else record.text?.let { Text(it) }
+        link.detail?.let { Text(it) }
     }
     HorizontalDivider(Modifier.padding(start = 16.dp))
 }

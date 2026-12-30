@@ -2,7 +2,7 @@
 
 Connect your coding agents to FleetFrog over MCP, and they can:
 
-- pick up a project with its decisions, results and known problems
+- pick up a project with its known problems
 - search and read your earlier sessions
 - save files to the Library and find them again
 - check your machines, usage and plan limits
@@ -60,7 +60,7 @@ To reconnect after access expires or you revoke it, use the server name you chos
 A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
 
 - **Allow reading sessions** lets it read your prompts, tool results and usage. With **All projects**, it can also read and refresh plan limits.
-- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files, archive Library items and move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. To grant this access later, sign in again from the client and select this option.
+- **Allow editing projects and saving to the Library** lets it create and change projects, report problems, save files, archive Library items and move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. To grant this access later, sign in again from the client and select this option.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). With **All projects**, an admin's client can also [start sending traces to the configured receiver](hosting.md#send-traces-to-an-opentelemetry-receiver) without further approval. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
@@ -84,7 +84,7 @@ Use `MeasureDiskUse` with `change: "Copies"` to measure only repo folders. Read 
 
 To clear build files and keep the code, measure the machine with `disk-use`. Call `actions-list` with area `clear-build-files` and the machine ID as `target`. Choose copies or worktrees from the list. Call `actions-run` with action `ClearRebuildable`, the returned revision and `machineId` and `paths` in `input`. Use the absolute paths of the copies, not the build folders. Give the person the [approval link](#approve-a-request) for the whole selection.
 
-Some changes need your [approval](#approve-a-request), even when a client has access. Project editors need your approval to confirm a result, mark a problem as not worth fixing, reopen a problem, delete a project group or move a session. Moving a session also requires access to sessions and moves its copies and subagents.
+Some changes need your [approval](#approve-a-request), even when a client has access. Project editors need your approval to mark a problem as not worth fixing, reopen a problem, delete a project group or move a session. Moving a session also requires access to sessions and moves its copies and subagents.
 
 In **Settings › Clients**, choose **Edit** to change what a client can do or **Revoke** to cut it off. Tokens you create there stay valid until you revoke them.
 
@@ -118,12 +118,10 @@ With **Allow changing settings**, a client can ask you to change your password, 
 
 Admins can also let a client with **All projects** and **Allow changing settings** ask to manage users and their Library allowances, configure sign-in, pair machines or start or stop session collection. The client can turn off Gravatar or choose a sign-in provider's icon without approval. Turning Gravatar back on needs approval. Enter passwords and client secrets on the approval page. For a new machine, the client must ask whether to send coding sessions to the hub and include your answer in the request. Check the choice before copying the pairing command. To enable OpenID Connect or change who can sign in, the admin signs in through the provider from the approval page. To grant admin access or change an admin's email, use **Settings** yourself.
 
-With **Allow editing projects and saving to the Library**, a client can ask you to confirm a result. Check the claim before you approve it.
+With **Allow editing projects and saving to the Library**, a client can ask you to delete your own data for good. These requests skip the Trash.
 
-A client with the same permission can also ask you to delete your own data for good. These requests skip the Trash.
-
-- Deleting a project removes its records, problems and links. Your files, Library items and sessions stay.
-- Deleting a problem removes all its reports and updates. Deleting the latest decision or result brings back the previous one, if any.
+- Deleting a project removes its problems and links. Your files, Library items and sessions stay.
+- Deleting a problem removes all its reports and updates.
 - Deleting a Library item erases all its versions. To keep the others, ask for just one version.
 - Deleting a session also needs **Allow reading sessions**. The hub deletes its copies, subagents and token counts. It stops collecting them even if work continues on your machines.
 
@@ -182,7 +180,6 @@ Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`)
 | `projects-link`, `projects-edit-link`, `projects-unlink`                         | Add, change and remove a project's repos                          |
 | `projects-order-services`                                                        | Put services first by link ID at the project revision             |
 | `projects-add-reference`, `projects-edit-reference`, `projects-remove-reference` | Add, change and remove a project's services and folders           |
-| `projects-record`                                                                | Saves a decision or result                                        |
 | `problems-update`, `problems-edit-update`, `problems-delete-update`              | Post, edit and delete your own updates                            |
 | `problems-report`, `problems-list`, `problems-fix`, `problems-merge`             | Report, list, fix and merge problems                              |
 | `sessions-list`, `sessions-search`                                               | Find sessions by text or edited file, and search in them          |
@@ -207,7 +204,7 @@ Use `sessions-outline` to find prompts, saved work, other copies and the session
 
 For a dashboard report, set `section` on `insights-show` to `overview`, `tools`, `turns` or `skills`. The first three compare the selected days with the same number of days immediately before them.
 
-Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
+Text in sessions and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
 With both **Allow reading sessions** and **Allow repo and machine actions**, pass a prompt's ordinal as `prompt` to `sessions-timeline` to see CPU, memory and GPU use across the machine while it ran. While a prompt is still running, the readings stop at its last recorded step. The answer omits `machineUsage` if there are none.
 

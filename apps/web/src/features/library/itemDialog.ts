@@ -1,11 +1,10 @@
 import { ArchiveItemDialog } from "./archive/ArchiveItemDialog.ts";
 import { MoveItemDialog, type ProjectChoices } from "./folders/MoveItemDialog.ts";
-import { trashResult, type ItemResult } from "./itemRequests.ts";
-import { ConfirmTrash } from "./trash/ConfirmTrash.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { ItemRequest } from "./itemMenu.ts";
+import type { ItemResult } from "./itemRequests.ts";
 
 export function itemDialog<M>(
   h: Html.H<M>,
@@ -18,7 +17,7 @@ export function itemDialog<M>(
   },
 ) {
   const { owner, request, projects, onClose, onFinish } = options;
-  const { item, title, project, folder, results } = request.item;
+  const { item, title, project, folder } = request.item;
 
   switch (request.action) {
     case "Move":
@@ -41,28 +40,11 @@ export function itemDialog<M>(
         },
       });
 
-    case "Trash":
-      return ConfirmTrash(h, {
-        key: "trash",
-        props: {
-          owner,
-          subject: title,
-          deletion: {
-            target: { item, version: null },
-            name: "item",
-            results: results.map((result) => result.title),
-          },
-        },
-        onEmit: {
-          Cancelled: () => onClose,
-          Finished: ({ outcome }) => onFinish(trashResult(title, outcome)),
-        },
-      });
-
     case "CopyLink":
     case "Pin":
     case "Unpin":
     case "Restore":
+    case "Trash":
       return null;
 
     default: {

@@ -88,30 +88,6 @@ const versionRows = <M>(h: Html.H<M>, { versions }: Findings<"DeleteLibraryItem"
     }),
   );
 
-function records<M>(
-  h: Html.H<M>,
-  { records: pointing }: Findings<"DeleteLibraryItem" | "DeleteLibraryVersion">,
-) {
-  if (pointing.length === 0) {
-    return null;
-  }
-
-  const count = (kind: (typeof pointing)[number]["kind"]) =>
-    pointing.filter((record) => record.kind === kind).length;
-
-  const kinds = [
-    count("result") > 0 && plural(count("result"), "result"),
-    count("decision") > 0 && plural(count("decision"), "decision"),
-  ].filter((text) => text !== false);
-
-  return h.div.children(
-    h.p.children(
-      `${kinds.join(" and ")} ${pointing.length === 1 ? "points" : "point"} to it and will lose the link:`,
-    ),
-    h.ul.class("mt-1 list-disc ps-5").children(pointing.map(({ title }) => h.li.children(title))),
-  );
-}
-
 const reviewLink =
   <M>(h: Html.H<M>, phase: Phase) =>
   (href: string, label: Child<M>) =>
@@ -172,7 +148,6 @@ function details<M>(
         items.map((name) => listRow(h, { name: h.bdi.children(name), note: kind }));
 
       const rows = [
-        ...names(findings.records, "Record"),
         ...names(findings.openProblems, "Open problem"),
         ...names(findings.links, "Repo"),
         ...names(findings.references, "Reference"),
@@ -204,11 +179,6 @@ function details<M>(
               ),
             ),
           ]),
-        findings.previous !== null &&
-          h.p.children(
-            h.bdi.children("“" + findings.previous + "”"),
-            " becomes the current record again.",
-          ),
         h.p.children("Your sessions and Library files stay."),
       ];
     case "DeleteSession":
@@ -229,7 +199,6 @@ function details<M>(
             ),
           ),
         ]),
-        records(h, findings),
         findings.remaining.length > 0 &&
           h.p.children(
             `The other versions stay. The item opens at version ${findings.remaining[0]}.`,
@@ -238,7 +207,6 @@ function details<M>(
     case "DeleteLibraryItem":
       return [
         scrollingList(h, "Versions to erase", revision, [h.ul.children(versionRows(h, findings))]),
-        records(h, findings),
       ];
     case "ClearRebuildable":
       return [
@@ -367,10 +335,7 @@ export function whereItIs<M>(
         link(
           AppRoute.Project.href({
             params: { projectId: findings.projectId },
-            search:
-              findings.kind === "problem"
-                ? { tab: "problems", problem: findings.recordId }
-                : { tab: "records", record: findings.recordId },
+            search: { tab: "problems", problem: findings.recordId },
           }),
           ProjectLabel(h, findings.projectId, {
             name: findings.project,

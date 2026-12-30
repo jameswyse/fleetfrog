@@ -56,6 +56,8 @@ The agent always reports which coding agents are installed, and their versions.
 
 ## Update
 
+If the first number of the new version is higher than yours, read its [release notes](https://github.com/jameswyse/fleetfrog/releases) for what changes. Then change the number at the end of the hub's `image` in `compose.yaml` to match, such as `ghcr.io/jameswyse/fleetfrog-hub:3` for version 3.0.0.
+
 In the folder with `compose.yaml`, run:
 
 ```sh

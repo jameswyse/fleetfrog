@@ -35,11 +35,11 @@ import {
   postProblemUpdate,
   closeProblem,
   countOpenProblems,
+  deleteProblemRecord,
   readRankedProblems,
   readProblems,
   reportProblem,
 } from "../projects/projectProblems.ts";
-import { addRecord, manageRecord, readRecords } from "../projects/projectRecords.ts";
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
@@ -179,10 +179,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
 
           return agentGuide(yield* preferences.get(owner), yield* transfers.folders);
         }).pipe(rpcStorage),
-      Record: (input) => addRecord(input),
-      ReadRecords: (input) => readRecords(input),
-      ConfirmRecord: (input) => manageRecord("confirm", input),
-      DeleteRecord: (input) => manageRecord("delete", input),
+      DeleteRecord: (input) => deleteProblemRecord(input),
       PostProblemUpdate: (input) => postProblemUpdate(input),
       EditProblemUpdate: (input) => changeProblemUpdate(input, input.text),
       DeleteProblemUpdate: (input) => changeProblemUpdate(input, null),

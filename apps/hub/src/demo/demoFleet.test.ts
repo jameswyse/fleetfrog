@@ -374,11 +374,7 @@ describe("DemoFleet", () => {
           assert.equal(laptop?.groupId, snapshot.groups[0]?.id);
           assert.greaterThan(snapshot.stats.cpuCores.total ?? 0, 0);
           assert.greaterThan(snapshot.alerts.length, 0);
-          assert.equal(snapshot.requests[0]?.action, "Confirm a project result");
-          assert.equal(
-            snapshot.requests[0]?.title,
-            "Failed deliveries can be resent from the dashboard",
-          );
+          assert.equal(snapshot.requests[0]?.action, "Mark a problem as not worth fixing");
 
           const read = async <A>(path: string, schema: Schema.Decoder<A>) => {
             assert.equal((await request(path)).status, 401);
@@ -429,12 +425,6 @@ describe("DemoFleet", () => {
           const details = await read("projects/" + project.id, MobileProblemsV1);
           assert.equal(details.problems.length, project.problems);
 
-          const result = details.records.find(
-            (record) => record.title === snapshot.requests[0]?.title,
-          );
-
-          assert.equal(result?.kind, "claimed");
-          assert(details.records.some((record) => record.kind === "result"));
           assert.equal((await request("projects/" + randomUUID(), { headers })).status, 404);
           const otherAccount = { headers: { authorization: "Bearer " + secret } };
           assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);

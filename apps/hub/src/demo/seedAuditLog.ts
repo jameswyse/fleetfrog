@@ -84,9 +84,9 @@ const entries: Arr.NonEmptyReadonlyArray<PastEntry> = [
   ...library,
   { hoursAgo: 5, event: { _tag: "PollingChanged", patch: { githubSeconds: 600 } }, detail: null },
   {
-    hoursAgo: 1.4,
+    hoursAgo: 1.8,
     event: { _tag: "ProjectChanged" },
-    detail: { name: "Lilypad", change: "RecordAdded", viaClient },
+    detail: { name: "Lilypad", change: "ProblemReported", viaClient },
   },
 ];
 

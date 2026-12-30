@@ -2,63 +2,10 @@ import { DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { demoClientId } from "./demoClient.ts";
-import { checkoutStepsPictured } from "./demoLibrary.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { uuidFrom } from "./demoWorld.ts";
 
 const projectId = uuidFrom("project", "Lilypad");
-
-interface EntryDetails {
-  readonly explanation?: string | null;
-  readonly about?: typeof checkoutStepsPictured | null;
-}
-
-function entry(
-  kind: "decision" | "result",
-  title: string,
-  hoursAgo: number,
-  { explanation = null, about = null }: EntryDetails = {},
-) {
-  const commandId = uuidFrom("command", title);
-  const recordId = uuidFrom("record", title);
-
-  return {
-    kind,
-    title,
-    recordId,
-    commandId,
-    hoursAgo,
-    explanation,
-    about,
-    step: {
-      command: `fleetfrog projects record ${projectId} "${title}" --kind ${kind}${explanation ? ` --explanation "${explanation}"` : ""}${about ? ` --library '${JSON.stringify(about)}'` : ""}`,
-      output: [
-        JSON.stringify({ projectId, commandId }),
-        JSON.stringify({ projectId, commandId, recordId, status: "Recorded" }, null, 2),
-      ].join("\n"),
-    },
-  };
-}
-
-const original = entry("decision", "Retry failed webhooks for three days", 96);
-
-export const checkout = entry(
-  "result",
-  "The order summary stays visible through every checkout step",
-  2.2,
-  { about: checkoutStepsPictured },
-);
-
-const deliveryFirst = entry("decision", "Ask for the delivery date before payment", 2.1, {
-  explanation: "People left when a late date appeared after they'd paid.",
-  about: checkoutStepsPictured,
-});
-
-export const retries = entry("decision", "Stop retrying webhooks after 24 hours", 1.7, {
-  explanation: "Let any request already in flight finish.",
-});
-
-export const resend = entry("result", "Failed deliveries can be resent from the dashboard", 1.4);
 
 interface ProblemDetails {
   readonly title: string;
@@ -137,6 +84,13 @@ export const seedProblem = {
   },
 };
 
+const outdatedAddress = {
+  title: "The API guide still names the old staging address",
+  workaround: "Use the address in config/staging.json.",
+};
+
+export const outdatedAddressId = uuidFrom("problem", outdatedAddress.title, "0");
+
 const problems = [
   problem({ ...staleSeed, hoursAgo: [190, 121, 73, 26, 1.8] }),
   problem({
@@ -155,11 +109,7 @@ const problems = [
     hoursAgo: [142, 50, 5],
     closing: { kind: "fixed", note: "The test now starts its own queue.", hoursAgo: 48 },
   }),
-  problem({
-    title: "The API guide still names the old staging address",
-    workaround: "Use the address in config/staging.json.",
-    hoursAgo: [30],
-  }),
+  problem({ ...outdatedAddress, hoursAgo: [30] }),
   problem({
     title: "The staging shop sometimes shows yesterday's stock until someone reloads it",
     hoursAgo: [44],
@@ -172,33 +122,10 @@ const problems = [
   }),
 ];
 
-export const seedRecords = Effect.gen(function* () {
+export const seedProblems = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
   const now = yield* DateTime.now;
-
-  for (const item of [original, checkout, deliveryFirst, retries, resend]) {
-    const at = DateTime.formatIso(
-      DateTime.subtract(now, { minutes: Math.round(item.hoursAgo * 60) }),
-    );
-
-    yield* sql`insert into project_records ${sql.insert({
-      owner,
-      project_id: projectId,
-      record_id: item.recordId,
-      command_id: item.commandId,
-      kind: item.kind,
-      title: item.title,
-      explanation: item.explanation,
-      library_item: item.about?.item ?? null,
-      library_version: item.about?.version ?? null,
-      recorded_at: at,
-      recorded_by: demoClientId,
-      confirmed_at: item === checkout ? at : null,
-      replaces: item === retries ? original.recordId : null,
-      series: item === retries ? original.recordId : item.recordId,
-    })}`;
-  }
 
   for (const { hoursAgo, ...row } of problems.flat()) {
     const at = DateTime.formatIso(DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) }));

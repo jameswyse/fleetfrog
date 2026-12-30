@@ -167,6 +167,7 @@ import { tracing } from "./0168_tracing.ts";
 import { connectedDevices } from "./0169_connectedDevices.ts";
 import { claudeResponses } from "./0170_claudeResponses.ts";
 import { messageEndings } from "./0171_messageEndings.ts";
+import { problemsOnly } from "./0172_problemsOnly.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -338,4 +339,5 @@ export const migrations = {
   "0169_connectedDevices": connectedDevices,
   "0170_claudeResponses": claudeResponses,
   "0171_messageEndings": messageEndings,
+  "0172_problemsOnly": problemsOnly,
 };

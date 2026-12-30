@@ -14,8 +14,8 @@ import {
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
-import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./recordFields.ts";
-import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
+import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./problemFields.ts";
+import { CountOpenProblems, ReadProblems, problemsOf } from "./problemQueries.ts";
 
 const Field = Schema.Literals(["title", "description", "workaround"]);
 
@@ -100,7 +100,7 @@ const workaroundField = Html.ref("Problem workaround", "textarea");
 export const ProblemForm = Html.component({
   name: "ProblemForm",
   props: Schema.Struct({
-    ...recordsOf,
+    ...problemsOf,
     editing: Schema.NullOr(ProjectProblem),
     latest: Schema.NullOr(ProjectProblem),
   }),

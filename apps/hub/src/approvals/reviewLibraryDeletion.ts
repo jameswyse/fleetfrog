@@ -7,14 +7,13 @@ import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { isArchived } from "../library/archivedItems.ts";
-import { recordsAbout } from "../projects/projectRecords.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const isItem = Schema.is(LibraryTarget.fields.item);
 
-const { versions, records } = ApprovalFindings.cases.DeleteLibraryItem.fields;
+const { versions } = ApprovalFindings.cases.DeleteLibraryItem.fields;
 
 const decodeItems = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -28,7 +27,6 @@ const decodeItems = Schema.decodeUnknownEffect(
           trashedAt: Schema.NullOr(Schema.String),
         }),
       ),
-      records,
     }),
   ),
 );
@@ -39,7 +37,6 @@ export const findLibraryItem = Effect.fnUntraced(function* (
   scope: "item" | "version" | { readonly trashedAt?: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const about = sql`s.item_id=i.id`;
 
   const [found] = yield* sql`select i.title,${isoTime(sql, sql`i.trashed_at`)} as "trashedAt",
       exists(select 1 from library_versions v where v.item_id=i.id and v.number is null
@@ -50,12 +47,7 @@ export const findLibraryItem = Effect.fnUntraced(function* (
         join library_files lead on lead.save_id=v.save_id and lead.position=v.lead
         cross join lateral (select count(*)::integer as files,sum(f.size)::float8 as size
           from library_files f where f.save_id=v.save_id) t
-        where v.item_id=i.id and v.number is not null) as versions,
-      (select coalesce(json_agg(json_build_object('kind',a.kind,'title',a.title) order by a.sequence desc),'[]')
-        from (select 'result' as kind,title,sequence from (${recordsAbout(sql, "result", "all", about, { earlier: true })}) results
-          union all
-          select 'decision',title,sequence from (${recordsAbout(sql, "decision", "all", about, { earlier: true })}) decisions
-        ) a) as records
+        where v.item_id=i.id and v.number is not null) as versions
     from library_items i
     where i.owner=${owner} and i.id=${item} and i.last_version>0
       ${scope === "version" ? sql`and i.trashed_at is null` : sql`and (i.trashed_at is not null or not ${isArchived(sql)})`}`.pipe(
@@ -84,7 +76,6 @@ export const findLibraryItem = Effect.fnUntraced(function* (
       trashed: found.trashedAt !== null || trashedAt !== null,
       isNew: !found.trashedAt && !trashedAt && !seen.has(String(version.version)),
     })),
-    records: found.records.map(({ kind, title }) => ({ kind, title: showUnseen(title) })),
   });
 
   return {
@@ -144,9 +135,6 @@ const decodeVersions = Schema.decodeUnknownEffect(
     Schema.Struct({
       title: Schema.String,
       files: versionFields.files,
-      records: Schema.Array(
-        Schema.Struct({ ...versionFields.records.value.fields, recordId: Schema.String }),
-      ),
       remaining: versionFields.remaining,
       save: Schema.String,
     }),
@@ -171,10 +159,7 @@ export const findLibraryVersion = Effect.fnUntraced(function* (
     (select json_agg(json_build_object('path',path,'size',size) order by position)
       from library_files where save_id=v.save_id) as files,
     array(select number from library_versions where item_id=i.id and number<>${version}
-      and trashed_at is null order by number desc) as remaining,
-    (select coalesce(json_agg(json_build_object('kind',kind,'title',title,'recordId',record_id) order by sequence desc),'[]')
-      from project_records where owner=${owner} and library_item=i.id and library_version=v.number
-        and title is not null) as records
+      and trashed_at is null order by number desc) as remaining
     from library_items i join library_versions v on v.item_id=i.id
     where i.owner=${owner} and i.id=${item} and v.number=${version}
       and ${isoTime(sql, sql`v.trashed_at`)} is not distinct from ${trashedAt ?? null}
@@ -198,7 +183,6 @@ export const findLibraryVersion = Effect.fnUntraced(function* (
             version,
             remaining: found.remaining,
             files: found.files.map(({ path, size }) => ({ path: showUnseen(path), size })),
-            records: found.records.map(({ kind, title }) => ({ kind, title: showUnseen(title) })),
           },
   };
 });

@@ -176,7 +176,6 @@ export const ApprovalFindings = Schema.TaggedUnion({
   },
   DeleteProject: {
     projectId: Id,
-    records: Schema.Array(Schema.String),
     openProblems: Schema.Array(Schema.String),
     closedProblems: Count,
     links: Schema.Array(Schema.String),
@@ -187,12 +186,9 @@ export const ApprovalFindings = Schema.TaggedUnion({
     projectId: Id,
     recordId: Id,
     project: Schema.String,
-    kind: Schema.Literals(["decision", "result", "problem"]),
-    confirmed: Schema.Boolean,
     reports: Count,
     updateTexts: Schema.optionalKey(Schema.Array(Schema.String)),
     mergedTitles: Schema.optionalKey(Schema.Array(Schema.String)),
-    previous: Schema.NullOr(Schema.String),
     recordedAt: Schema.String,
   },
   DeleteSession: {
@@ -208,9 +204,6 @@ export const ApprovalFindings = Schema.TaggedUnion({
     version: Count,
     files: Schema.Array(Schema.Struct({ path: Schema.String, size: Count })),
     remaining: Schema.Array(Count),
-    records: Schema.Array(
-      Schema.Struct({ kind: Schema.Literals(["decision", "result"]), title: Schema.String }),
-    ),
   },
   DeleteLibraryItem: {
     item: Id,
@@ -224,9 +217,6 @@ export const ApprovalFindings = Schema.TaggedUnion({
         trashed: Schema.Boolean,
         isNew: Schema.Boolean,
       }),
-    ),
-    records: Schema.Array(
-      Schema.Struct({ kind: Schema.Literals(["decision", "result"]), title: Schema.String }),
     ),
   },
 });

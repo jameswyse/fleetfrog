@@ -72,7 +72,7 @@ class Disk(json: JSONObject) {
 
 class Review(json: JSONObject) {
     val id = json.getString("id")
-    val title = json.text("title") ?: json.getString("name")
+    val name = json.getString("name")
     val detail = listOfNotNull(json.getString("action"), json.text("machine"), json.text("client")).joinToString(" · ")
 }
 

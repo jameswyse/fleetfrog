@@ -23,6 +23,7 @@ export {
   PostProblemUpdate,
   UpdateTarget,
   UpdateVersion,
+  longestStoredTitle,
   ProblemClosing,
   ProblemMerge,
   problemLimits,
@@ -35,12 +36,6 @@ export {
   ProblemUpdate,
   ProjectProblem,
   RankedProblems,
-} from "./projectProblem.ts";
-export {
-  ProjectRecord,
-  DashboardRecordInput,
-  RecordInput,
-  recordLimits,
   RecordReceipt,
   RecordTarget,
-} from "./projectRecord.ts";
+} from "./projectProblem.ts";

@@ -16,7 +16,7 @@ Choose what to allow in the browser. Use HTTPS. For an HTTP hub away from this m
 
 The CLI renews your access automatically. If you go 90 days without using it, run `fleetfrog logout` and sign in again. Update the CLI before starting a new sign-in.
 
-When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device. If the machine is paired, the CLI sends a one-use value the hub can match to its machine ID at sign-in and each time it renews access. When the hub first identifies the machine, it fills in missing machine names on that client's saves, archives and project records since sign-in. You can still find those saves after you rename the machine.
+When you sign in, the CLI sends this machine's hostname to the hub. The approval page and Settings > Clients show a name such as `FleetFrog CLI on mini`, even if you open the link on another device. If the machine is paired, the CLI sends a one-use value the hub can match to its machine ID at sign-in and each time it renews access. When the hub first identifies the machine, it fills in missing machine names on that client's saves, archives and problem reports since sign-in. You can still find those saves after you rename the machine.
 
 When Codex or Claude Code runs the CLI, the CLI can recognise the app from `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`. It sends the app name to the hub and keeps the ID local. If it can't tell which app ran the command, it reports FleetFrog CLI.
 
@@ -141,7 +141,6 @@ Use the ID returned by the previous command. Check **Left out** for excluded pat
 
 ```sh
 fleetfrog projects create Orchard
-fleetfrog projects record Orchard 'Use the shared calibration jig' --kind decision
 fleetfrog library save drawing.pdf --title 'Bed drawing' --project Orchard
 fleetfrog library download 'Bed drawing' ./drawings
 fleetfrog settings list scanning
@@ -164,11 +163,7 @@ With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog s
 
 Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. To pair a new machine, give both choices explicitly, such as `fleetfrog settings set pairing purpose=null 'features={"repositories":true,"sessions":false}'`. Use `machines` with the machine ID to reconnect it or change session collection.
 
-Use `fleetfrog projects show <project> --earlier` to include replaced decisions and results. To link a decision to a message, pass `--message '{"session":"<id>","ordinal":3,"numbering":0}'` to `fleetfrog projects record` with the values from `fleetfrog sessions show <session> --json`.
-
 Run `fleetfrog settings problem --target <problem-id>` to see how to edit a problem, separate a duplicate or request approval to dismiss or reopen it. Use `fleetfrog settings project-groups` for groups and icons, and `fleetfrog settings move-session --target <session-id>` to see how to request a move.
-
-A project editor can ask you to confirm a result with `fleetfrog settings set confirm-result --target <record-id>`.
 
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.
 
@@ -216,11 +211,11 @@ Run `fleetfrog actions list activity` for the audit log. For example, add `--kin
 
 `actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `clear-build-files`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
-With permission to edit projects, you can also request permanent deletion of your own data. Use the ID of the project, record, session or Library item. A session also needs permission to read sessions. Follow the link to review the request, even if you passed `--yes`.
+With permission to edit projects, you can also request permanent deletion of your own data. Use the ID of the project, problem, session or Library item. A session also needs permission to read sessions. Follow the link to review the request, even if you passed `--yes`.
 
 ```sh
 fleetfrog actions run delete-project --target "$project"
-fleetfrog actions run delete-record --target "$record"
+fleetfrog actions run delete-record --target "$problem"
 fleetfrog actions run delete-session --target "$session"
 fleetfrog actions run library-version --target "$item" version=2
 ```

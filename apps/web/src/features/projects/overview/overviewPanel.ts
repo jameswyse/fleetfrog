@@ -59,16 +59,17 @@ export function overviewPanel<M, R = never>(
     readonly id: string;
     readonly title: string;
     readonly href: string;
+    readonly className?: string;
     readonly action?: View.Content<M>;
     readonly body: View.Content<M, R>;
   },
 ) {
-  const { id, title, href, action, body } = options;
+  const { id, title, href, className = "", action, body } = options;
 
   return h.section
     .key(id)
     .attr("aria-labelledby", `overview-${id}`)
-    .class("flex min-w-0 flex-col")
+    .class("flex min-w-0 flex-col", className)
     .children(
       h.div.class(`${titleHeading} justify-between pe-1.5`).children(
         h.h3

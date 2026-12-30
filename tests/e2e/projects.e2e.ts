@@ -64,25 +64,25 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] opening the records tab directly keeps the loading layout stable",
+  "[deterministic] opening the problems tab directly keeps the loading layout stable",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
-    const records = new URL(await browser.url());
-    records.searchParams.set("tab", "records");
+    const problems = new URL(await browser.url());
+    problems.searchParams.set("tab", "problems");
 
     const session = Promise.withResolvers<void>();
-    const recordsResponse = Promise.withResolvers<void>();
-    let recordsHeld = false;
+    const problemsResponse = Promise.withResolvers<void>();
+    let problemsHeld = false;
 
     await browser.route(/\/auth\/session$/, async (route) => {
       await session.promise;
       await route.continue();
     });
     await browser.route(/\/client\/$/, async (route) => {
-      if (route.request.postData?.includes('"tag":"ReadRecords"')) {
-        recordsHeld = true;
-        await recordsResponse.promise;
+      if (route.request.postData?.includes('"tag":"ReadProblems"')) {
+        problemsHeld = true;
+        await problemsResponse.promise;
       }
 
       await route.continue();
@@ -101,18 +101,18 @@ testOwner(
     const loader = browser.locator(".page-loader > p:visible");
 
     try {
-      await browser.goto(records.href);
+      await browser.goto(problems.href);
       await expect(loader).toHaveCount(1);
       session.resolve();
-      await expect.poll(() => recordsHeld).toBe(true);
+      await expect.poll(() => problemsHeld).toBe(true);
       await expect(browser.locator('main [data-loading="pane"]')).toBeAttached();
       expect(await loader.count()).toBe(1);
     } finally {
       session.resolve();
-      recordsResponse.resolve();
+      problemsResponse.resolve();
     }
 
-    await expect(screen.getByText("No decisions or results yet.")).toBeVisible();
+    await expect(screen.getByText("No open problems.")).toBeVisible();
     await expect(loader).toHaveCount(0);
 
     const shift = await browser.evaluate<number>(`

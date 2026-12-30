@@ -21,16 +21,10 @@ import { foundTitle, matchId, matchNote } from "./foundText.ts";
 import { dragsAs } from "./libraryDrag.ts";
 import {
   archivedNote,
-  decisionMark,
-  decisionNote,
-  latestDecision,
-  latestResults,
   kindLabel,
   makerName,
   missingNote,
   pinnedMark,
-  resultMark,
-  resultNote,
   versionLabel,
 } from "./libraryLabels.ts";
 import { rowPicture } from "./libraryPicture.ts";
@@ -144,12 +138,6 @@ export function libraryRow<M>(
   }: ItemRowOptions<M>,
 ) {
   const { compact } = view;
-  const results = latestResults(item);
-
-  const result =
-    results.find(({ confirmed }) => confirmed || !compact) ?? (simple ? results[0] : undefined);
-
-  const decision = latestDecision(item);
   const saved = instant(item.savedAt);
   const maker = makerName(places, item);
 
@@ -164,12 +152,7 @@ export function libraryRow<M>(
   const cells = {
     project: () =>
       cell("project", "").children(ProjectLabel(h, item.item, projectOf(places, item.project))),
-    version: () =>
-      cell("version", "tabular-nums" + (compact ? " flex items-center gap-1.5" : "")).children(
-        versionLabel(item.version),
-        result && (compact ? resultMark : resultNote)(h, result),
-        decision && (compact ? decisionMark : decisionNote)(h, decision),
-      ),
+    version: () => cell("version", "tabular-nums").children(versionLabel(item.version)),
     machine: () =>
       cell("machine", "text-ink-muted").children(
         MachineLabel(h, {
@@ -204,8 +187,6 @@ export function libraryRow<M>(
             .class("flex flex-wrap items-center gap-x-1.5 tabular-nums")
             .children(
               h.span.children(kinds[item.kind].name, " · ", versionLabel(item.version)),
-              result && resultMark(h, result),
-              decision && decisionMark(h, decision),
               savedTime && h.span.class("ms-auto").children(savedTime),
             ),
           !view.hiddenColumns.includes("project") &&

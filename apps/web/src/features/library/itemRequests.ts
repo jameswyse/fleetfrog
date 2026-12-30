@@ -7,8 +7,7 @@ import { notice } from "#/ui/notice.ts";
 
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
 import { EditItem, EditOutcome } from "./folders/EditItem.ts";
-import { ChangeOutcome } from "./trash/ChangeItem.ts";
-import { moveToTrash } from "./trash/ConfirmTrash.ts";
+import { ChangeOutcome, moveToTrash } from "./trash/ChangeItem.ts";
 
 import type { LibraryEdit } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -41,15 +40,14 @@ const copyItemLink = Command.make(
   }),
 );
 
-export function trashResult(title: string, outcome: typeof ChangeOutcome.Type): ItemResult {
-  return {
-    done: `Moved ${title} to the trash`,
+const trashItem = (owner: string, item: string, done: string) =>
+  Command.map(moveToTrash(owner, { item, version: null }), (outcome): ItemResult => ({
+    done,
     problem: ChangeOutcome.match(outcome, {
       Changed: () => null,
       Refused: ({ message }) => message,
     }),
-  };
-}
+  }));
 
 export const editItem = (owner: string, edit: typeof LibraryEdit.Type, done: string) =>
   Command.map(EditItem.make({ owner, edit }), (outcome): ItemResult => ({
@@ -72,10 +70,7 @@ const restoreItem = (owner: string, item: string, done: string) =>
     }),
   );
 
-export function answerRequest(
-  owner: string,
-  { action, item: { item, title, results } }: ItemRequest,
-) {
+export function answerRequest(owner: string, { action, item: { item, title } }: ItemRequest) {
   switch (action) {
     case "CopyLink":
       return copyItemLink.make({ href: AppRoute.LibraryItem.href({ params: { item } }) });
@@ -90,11 +85,7 @@ export function answerRequest(
       return restoreItem(owner, item, `Restored ${title}`);
 
     case "Trash":
-      return results.length > 0
-        ? null
-        : Command.map(moveToTrash(owner, { item, version: null }), (outcome) =>
-            trashResult(title, outcome),
-          );
+      return trashItem(owner, item, `Moved ${title} to the trash`);
 
     case "Move":
     case "Archive":

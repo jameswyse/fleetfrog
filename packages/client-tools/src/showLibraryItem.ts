@@ -11,7 +11,7 @@ import {
 } from "@fleetfrog/protocol/library/shownItem";
 
 import { itemPageHtml } from "./itemPageHtml.ts";
-import { describeStanding, libraryLink } from "./libraryOperations.ts";
+import { describeArchived, libraryLink } from "./libraryOperations.ts";
 import { answeringOperation, requestResult, typedOperation } from "./operation.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -41,7 +41,7 @@ const openItem = Effect.fnUntraced(function* (
     visible: {
       item,
       title,
-      ...describeStanding(origin, found),
+      ...describeArchived(origin, found.archived),
       version,
       kind,
       link: libraryLink(origin, item, input.version),

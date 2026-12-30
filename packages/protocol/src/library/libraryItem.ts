@@ -42,7 +42,6 @@ export const LibraryFilter = Schema.Struct({
   machines: chosen(Schema.NullOr(MachineId), 256),
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
   folders: chosen(Folder, 200),
-  confirmed: Schema.optionalKey(Schema.Boolean),
   sha256: Schema.optionalKey(Checksum),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
@@ -94,17 +93,6 @@ export type LibraryRead = {
   [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];
 };
 
-const Result = Schema.Struct({ record: Id, title: Schema.String, confirmed: Schema.Boolean });
-
-export const LibraryDecision = Schema.Struct({
-  record: Id,
-  title: Schema.String,
-  version: Version,
-});
-
-const noneFromOlderHubs = <Item extends Schema.Top>(item: Item) =>
-  Schema.Array(item).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
-
 export const LibraryArchived = Schema.Struct({
   at: Schema.String,
   reason: Schema.NullOr(Schema.String),
@@ -148,10 +136,6 @@ export const LibraryListing = Schema.Struct({
   lead: LibraryFile,
   excerpt: Schema.NullOr(Schema.String),
   preview: Schema.Boolean,
-  results: Schema.Array(
-    Schema.Struct({ ...Result.fields, version: Version, filesMissing: Schema.Boolean }),
-  ),
-  decisions: noneFromOlderHubs(LibraryDecision),
   archived: Schema.optionalKey(LibraryArchived),
   match: Schema.optionalKey(LibraryMatch),
 });
@@ -174,10 +158,7 @@ export const LibraryCounts = Schema.Array(
   }),
 );
 
-const SavedVersion = Schema.Struct({
-  ...savedVersion,
-  results: Schema.Array(Result),
-});
+const SavedVersion = Schema.Struct(savedVersion);
 
 export const LibraryItem = Schema.Struct({
   pageStorage: Schema.optionalKey(PageEntries),
@@ -197,13 +178,6 @@ export const LibraryItem = Schema.Struct({
       by: Schema.NullOr(Schema.Struct({ label: Schema.NullOr(Schema.String) })),
       source: Schema.NullOr(SessionSource),
       reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
-    }),
-  ),
-  decisions: noneFromOlderHubs(
-    Schema.Struct({
-      ...LibraryDecision.fields,
-      project: Id,
-      explanation: Schema.NullOr(Schema.String),
     }),
   ),
   shown: Schema.Struct({

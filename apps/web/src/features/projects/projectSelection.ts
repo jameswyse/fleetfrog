@@ -39,9 +39,7 @@ export function sameTab(route: ProjectsRoute, previous: ProjectsRoute) {
 export function namesItem(route: ProjectsRoute) {
   return (
     route._tag === "Project" &&
-    (route.search.record !== undefined ||
-      route.search.problem !== undefined ||
-      route.search.repo !== undefined)
+    (route.search.problem !== undefined || route.search.repo !== undefined)
   );
 }
 

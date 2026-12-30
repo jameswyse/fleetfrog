@@ -120,8 +120,8 @@ export const forgetOldRequests = Effect.gen(function* () {
 
 const deletions: Partial<Record<ApprovalAction, string>> = {
   ClearRebuildable: "everything in the listed build folders",
-  DeleteProject: "the project, including its records, problems and links",
-  DeleteRecord: "the record, including all reports and updates if it is a problem",
+  DeleteProject: "the project, including its problems and links",
+  DeleteRecord: "the problem, including all its reports and updates",
   DeleteSession: "the session, its copies and their subagents from the hub",
   DeleteLibraryVersion: "the selected Library version and its files",
   DeleteLibraryItem: "the Library item and every version of it",
@@ -336,7 +336,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'EmptyTrashAutomatically' then g.settings_write
         when 'ChangeSettings' then case
           when r.input_json::json->'change'->>'_tag'='MoveSession' then g.access='edit' and g.history_read
-          when r.input_json::json->'change'->>'_tag' in ('ConfirmResult','DismissProblem','ReopenProblem','DeleteProjectGroup') then g.access='edit'
+          when r.input_json::json->'change'->>'_tag' in ('DismissProblem','ReopenProblem','DeleteProjectGroup') then g.access='edit'
           else g.settings_write end
         else g.fleet_actions end as permitted
     from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client

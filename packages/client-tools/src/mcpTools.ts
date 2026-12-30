@@ -1,4 +1,4 @@
-import { Effect, Layer, Predicate, Result } from "effect";
+import { Effect, Layer, Predicate, Result, Struct } from "effect";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { showFilesTool, shownFilesKey } from "@fleetfrog/protocol/library/shownItem";
@@ -69,6 +69,17 @@ const text = (value: unknown) => [
 const failed = (reason: unknown) =>
   new McpSchema.CallToolResult({ isError: true, content: text(reason) });
 
+const removedInputs = new Map([
+  ["library-search", "confirmed"],
+  ["projects-show", "earlier"],
+]);
+
+function withoutRemovedInput(name: string, args: unknown) {
+  const removed = removedInputs.get(name);
+
+  return removed !== undefined && Predicate.isObject(args) ? Struct.omit(args, [removed]) : args;
+}
+
 export function clientTools<E extends ClientFailure, R>(
   connection: Effect.Effect<Connection, E, R>,
 ) {
@@ -109,6 +120,13 @@ export function clientTools<E extends ClientFailure, R>(
       const operation = everyOperation.find((tool) => tool.name === name);
 
       if (!operation) {
+        if (name === "projects-record" || name === "record") {
+          return failed({
+            reason: "Invalid",
+            message: "Nothing was saved. FleetFrog doesn't keep decisions or results any more.",
+          });
+        }
+
         if (
           name === "repos" &&
           Predicate.isObject(args) &&
@@ -132,7 +150,18 @@ export function clientTools<E extends ClientFailure, R>(
         });
       }
 
-      return yield* operation.run(args, connection).pipe(
+      if (
+        name === "library-search" &&
+        Predicate.hasProperty(args, "confirmed") &&
+        args.confirmed === true
+      ) {
+        return failed({
+          reason: "Invalid",
+          message: "FleetFrog doesn't keep results any more. Search again without confirmed.",
+        });
+      }
+
+      return yield* operation.run(withoutRemovedInput(name, args), connection).pipe(
         Effect.match({
           onSuccess: ({ value, image, shownFiles }) =>
             new McpSchema.CallToolResult({

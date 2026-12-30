@@ -12,8 +12,6 @@ import type { SessionId, SessionSave } from "@fleetfrog/protocol/domain/history"
 
 const kindNames = {
   library: "Library",
-  decision: "Decision",
-  result: "Result",
   problem: "Problem",
   update: "Problem update",
   fixed: "Problem fixed",
@@ -29,19 +27,6 @@ function savedThing(save: SessionSave) {
           versionLabel(save.version),
           save.versions > 1 && `Saved ${save.versions} versions`,
           save.replaced && "A newer version exists",
-        ],
-      };
-    case "decision":
-    case "result":
-      return {
-        key: save.record,
-        href: AppRoute.Project.href({
-          params: { projectId: save.project },
-          search: { tab: "records", record: save.record },
-        }),
-        facts: [
-          save.kind === "result" && (save.confirmed ? "Confirmed by you" : "Claimed"),
-          save.replaced && "Replaced since",
         ],
       };
     case "update":

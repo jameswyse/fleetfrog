@@ -1,6 +1,4 @@
-import { orchard } from "../sessions/testSessions.ts";
-
-import type { ProjectProblem, ProjectRecord } from "@fleetfrog/protocol/projects";
+import type { ProjectProblem } from "@fleetfrog/protocol/projects";
 
 export const projectId = "f036d74d-b741-4c46-a7ea-cf941322049a";
 export const other = "f036d74d-9bad-4101-9980-137910dc4934";
@@ -17,21 +15,6 @@ export const snapshot = {
   machines: [],
   repositories: [],
 };
-
-export const testRecord = (title: string, changes: Partial<ProjectRecord> = {}): ProjectRecord => ({
-  projectId: orchard,
-  recordId: crypto.randomUUID(),
-  kind: "decision",
-  title,
-  explanation: null,
-  source: null,
-  recordedBy: null,
-  recordedAt: "2026-01-01T00:00:00Z",
-  confirmedAt: null,
-  replacedBy: null,
-  library: null,
-  ...changes,
-});
 
 export const testProblem = (
   title: string,

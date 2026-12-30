@@ -18,7 +18,7 @@ import type { Schema } from "effect";
 
 const program = (text: string) =>
   JSON.stringify({
-    code: `const saved = await tools.fleetfrog["projects-record"]({ kind: "result", title: ${JSON.stringify(text)} });\nreturn saved.status;`,
+    code: `const saved = await tools.fleetfrog["problems-report"]({ title: ${JSON.stringify(text)} });\nreturn saved.status;`,
   });
 
 const script = (fields: Schema.JsonObject) =>
@@ -29,7 +29,7 @@ const script = (fields: Schema.JsonObject) =>
 
 const shell = (text: string) =>
   JSON.stringify({
-    command: `executor call record '${JSON.stringify({ title: text }).replaceAll("'", `'\\''`)}' > saved.json`,
+    command: `executor call report-problem '${JSON.stringify({ title: text }).replaceAll("'", `'\\''`)}' > saved.json`,
   });
 
 test(
@@ -50,7 +50,7 @@ test(
       yield* sql`insert into projects(owner,project_id,saved) values (${owner},'project','{}')`;
       yield* sql`insert into project_records
         (owner,project_id,command_id,series,record_id,recorded_by,recorded_at,kind,title)
-        values (${owner},'project',gen_random_uuid(),${save},${save},gen_random_uuid(),${at},'result',${title})`;
+        values (${owner},'project',gen_random_uuid(),${save},${save},gen_random_uuid(),${at},'problem',${title})`;
       yield* sql`insert into history_sessions(owner,session,started_at,active_at,events) values
         (${owner},${first},${at},${at},2),
         (${owner},${second},${at},${at},1),
@@ -84,11 +84,11 @@ for (const [writer, body] of [
   ["a shell command", shell(title)],
 ] as const) {
   test(
-    `a record saved by ${writer} that hides the receipt links to its session`,
+    `a report from ${writer} that hides the receipt links to its session`,
     liveEffect(() =>
       Effect.gen(function* () {
-        const { start, called, upload, record, sources } = yield* recording;
-        yield* record();
+        const { start, called, upload, report, sources } = yield* recording;
+        yield* report();
         assert.deepEqual(yield* sources, [null]);
         const session = yield* upload([start, called(0, body)]);
         assert.deepEqual(yield* sources, [session]);
@@ -102,14 +102,14 @@ for (const [text, written] of [
   ["Builds need $HOME set", String.raw`Builds need \$HOME set`],
 ] as const) {
   test(
-    `a file holding ${written}, uploaded before the save, links once the record exists`,
+    `a file holding ${written}, uploaded before the save, links once the problem exists`,
     liveEffect(() =>
       Effect.gen(function* () {
-        const { start, called, upload, record, settle, sources } = yield* recording;
+        const { start, called, upload, report, settle, sources } = yield* recording;
         const file = JSON.stringify({ file_path: "/tmp/lid.sh", content: `title="${written}"` });
         const session = yield* upload([start, called(-8, file, "Write")]);
         yield* settle;
-        yield* record({ title: text });
+        yield* report({ title: text });
         assert.deepEqual(yield* sources, [session]);
       }),
     ),
@@ -120,8 +120,8 @@ test(
   "a link found from the text opens the last call that wrote it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, upload, record, settle, reader, project } = yield* recording;
-      yield* record();
+      const { start, called, upload, report, settle, reader, project } = yield* recording;
+      yield* report();
 
       const calls = [
         called(-8, script({ title }), "Write"),
@@ -130,7 +130,7 @@ test(
       ];
 
       const from = reader
-        .client("ReadRecords", { projectId: project })
+        .client("ReadProblems", { projectId: project })
         .pipe(Effect.map(([saved]) => [saved?.source?.from, saved?.source?.numbering]));
 
       const native = randomUUID();
@@ -149,8 +149,8 @@ test(
   "text that isn't a tool call from shortly before the save proves nothing",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { at, start, called, upload, record, sources, url, owner, project } = yield* recording;
-      yield* record();
+      const { at, start, called, upload, report, sources, url, owner, project } = yield* recording;
+      yield* report();
       yield* upload([start, called(-15, program(title)), called(5, program(title))]);
       yield* upload([
         start,
@@ -161,16 +161,15 @@ test(
       ]);
       assert.deepEqual(yield* sources, [null]);
 
-      yield* record({ title: "It fits" });
+      yield* report({ title: "It leaks" });
       const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
-      const own = "Print the lid with four walls";
-      yield* dashboard("Record", {
+      const own = "The lid cracks at the rim";
+      yield* dashboard("ReportProblem", {
         projectId: project,
         commandId: randomUUID(),
-        kind: "decision",
         title: own,
       });
-      yield* upload([start, called(0, program("It fits")), called(0, program(own))]);
+      yield* upload([start, called(0, program("It leaks")), called(0, program(own))]);
       assert.deepEqual(yield* sources, [null, null, null]);
     }),
   ),
@@ -180,8 +179,8 @@ test(
   "a second session that wrote the title removes the link, and a receipt settles it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, upload, record, sources } = yield* recording;
-      const receipt = yield* record();
+      const { start, called, upload, report, sources } = yield* recording;
+      const receipt = yield* report();
       const told = yield* upload([start, called(-2, program(title), "delegate_task")]);
       assert.deepEqual(yield* sources, [told]);
       const native = randomUUID();
@@ -199,13 +198,13 @@ test(
   "copies of a conversation count once and link the one that came first",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { at, start, called, upload, record, sources } = yield* recording;
+      const { at, start, called, upload, report, sources } = yield* recording;
       const native = randomUUID();
       const copy = randomUUID();
       const reply = line({ ...common, at: at(-50), kind: "assistant", body: "Hello" });
       const first = yield* upload([start, reply], { native });
       yield* upload([start, reply], { native: copy, forkedFrom: native });
-      yield* record();
+      yield* report();
       const saving = [start, reply, called(0, program(title))];
       yield* upload(saving, { native });
       yield* upload([...saving, line({ ...common, kind: "user", body: "Go on" })], {
@@ -220,11 +219,11 @@ test(
 );
 
 test(
-  "a receipt only a later fork holds leaves the record unlinked, whoever else wrote the title",
+  "a receipt only a later fork holds leaves the problem unlinked, whoever else wrote the title",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, upload, record, sources } = yield* recording;
-      const receipt = yield* record();
+      const { start, called, upload, report, sources } = yield* recording;
+      const receipt = yield* report();
       yield* upload([start, called(-2, program(title), "delegate_task")]);
       const shown = line({ ...common, kind: "result", call: "one", body: JSON.stringify(receipt) });
       yield* upload([start, called(0, program(title)), shown], { forkedFrom: randomUUID() });
@@ -237,15 +236,17 @@ test(
   "a link found from a title follows access, a new upload and a purge",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { start, called, upload, record, sources, editor, project, rpc, owner } =
+      const { start, called, upload, report, sources, editor, project, rpc, owner } =
         yield* recording;
 
-      yield* record();
+      yield* report();
       const native = randomUUID();
       const pieces = [start, called(0, program(title))];
       const session = yield* upload(pieces, { native });
       assert.deepEqual(yield* sources, [session]);
-      assert.match(yield* editor.client("ReadRecords", { projectId: project }), [{ source: null }]);
+      assert.match(yield* editor.client("ReadProblems", { projectId: project }), [
+        { source: null },
+      ]);
 
       yield* upload([...pieces, called(1, "ls")], { native });
       assert.deepEqual(yield* sources, [session]);
@@ -339,11 +340,11 @@ test(
 );
 
 test(
-  "the owner's open pages hear when the session that saved a record is found",
+  "the owner's open pages hear when the session that reported a problem is found",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { owner, openPage, sql, start, called, upload, record, settle } = yield* recording;
-      const receipt = yield* record();
+      const { owner, openPage, sql, start, called, upload, report, settle } = yield* recording;
+      const receipt = yield* report();
       yield* upload([start, called(-2, program(title))]);
       yield* settle;
       const page = yield* openPage(owner);

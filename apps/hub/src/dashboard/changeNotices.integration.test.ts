@@ -47,12 +47,11 @@ test(
 
       yield* ownersPage.hears(
         "saves",
-        editor.client("Record", {
+        editor.client("ReportProblem", {
           commandId: randomUUID(),
           projectId: project,
-          kind: "decision",
-          title: "Oak for the lids",
-          explanation: "Pine warped in the damp.",
+          title: "Pine lids warp",
+          description: "They bend in the damp.",
         }),
       );
       yield* ownersPage.hears("saves", save({ "lid.md": "# Lid\n" }));

@@ -411,7 +411,6 @@ test("deleting a Library item lists every version and says it can't be undone", 
         { ...version, version: 2 },
         { ...version, version: 1, trashed: true },
       ],
-      records: [{ kind: "result", title: "Pump controller installed" }],
     },
   } as const;
 
@@ -423,8 +422,6 @@ test("deleting a Library item lists every version and says it can't be undone", 
     "You can't undo this.",
     "Version 1, wiring.pdf",
     "1.2 MB, in the Trash",
-    "1 result points to it",
-    "Pump controller installed",
   ]) {
     assert(seen(scene, text), text);
   }
@@ -924,7 +921,6 @@ test("the four personal deletion requests distinguish what goes from what stays"
   const project = review("Orchard", {
     _tag: "DeleteProject",
     projectId: id,
-    records: ["Fit a valve"],
     openProblems: ["Pressure drops"],
     closedProblems: 2,
     links: ["example.test/pond"],
@@ -942,16 +938,13 @@ test("the four personal deletion requests distinguish what goes from what stays"
     projectId: id,
     recordId: id,
     project: "Orchard",
-    kind: "problem",
-    confirmed: false,
     reports: 3,
     mergedTitles: ["Low pressure", "Check the valves"],
     updateTexts: ["Read the pump manual"],
-    previous: null,
     recordedAt,
   });
 
-  assert(problem.query(dangerButton("Delete record")));
+  assert(problem.query(dangerButton("Delete problem")));
   assert(seen(problem, "1 update will be lost for good"));
   assert(seen(problem, "Read the pump manual"));
   assert(seen(problem, "Low pressure"));
@@ -982,12 +975,10 @@ test("the four personal deletion requests distinguish what goes from what stays"
     version: 2,
     files: [{ path: "valve.svg", size: 140 }],
     remaining: [1],
-    records: [{ title: "Pump tested", kind: "result" }],
   });
 
   assert(version.query(dangerButton("Delete version")));
 
-  assert(seen(version, "Pump tested"));
   assert(seen(version, "valve.svg"));
   assert(seen(version, "The other versions stay. The item opens at version 1."));
 });

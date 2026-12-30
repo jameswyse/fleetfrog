@@ -164,14 +164,7 @@ struct Projects: Decodable {
 struct Issues: Decodable {
     let problems: [Problem]
     let more: Int
-    let records: [Record]?
     let links: [Link]?
-    struct Record: Decodable, Identifiable {
-        let id, kind, title: String
-        let recordedAt: String?
-        let explanation: String?
-        let blocks: [Conversation.Block]?
-    }
     struct Link: Decodable, Identifiable {
         let id, label, detail: String
     }

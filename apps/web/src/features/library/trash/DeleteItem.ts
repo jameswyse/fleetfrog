@@ -7,12 +7,10 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
-import { ChangeItem, ChangeOutcome } from "./ChangeItem.ts";
-import { ConfirmTrash, Deletion, moveToTrash } from "./ConfirmTrash.ts";
+import { ChangeItem, ChangeOutcome, moveToTrash } from "./ChangeItem.ts";
 
 const Message = UiSchema.TaggedEnum({
-  Requested: { deletion: Deletion },
-  Cancelled: {},
+  Requested: { target: LibraryTarget },
   Finished: { outcome: ChangeOutcome },
 });
 
@@ -24,69 +22,49 @@ export const DeleteItem = Html.component({
     owner: Schema.String,
     item: LibraryTarget.fields.item,
     version: Schema.NullOr(Schema.Int),
-    versionResults: Schema.Array(Schema.String),
-    itemResults: Schema.Array(Schema.String),
   }),
-  model: Schema.Struct({
-    confirming: Schema.NullOr(Deletion),
-    problem: Schema.NullOr(Schema.String),
-  }),
+  model: Schema.Struct({ problem: Schema.NullOr(Schema.String) }),
   message: Message,
   events: Events,
 })
   .make({
-    init: () => ({ confirming: null, problem: null }),
+    init: () => ({ problem: null }),
     update: {
-      Requested: ($, { deletion }) =>
-        deletion.results.length > 0
-          ? $.evolve({ confirming: deletion, problem: null })
-          : $.evolve({ problem: null }).run(
-              Command.map(moveToTrash($.props.owner, deletion.target), (outcome) =>
-                Message.Finished({ outcome }),
-              ),
-            ),
-      Cancelled: ($) => $.evolve({ confirming: null }),
+      Requested: ($, { target }) =>
+        $.evolve({ problem: null }).run(
+          Command.map(moveToTrash($.props.owner, target), (outcome) =>
+            Message.Finished({ outcome }),
+          ),
+        ),
       Finished: ($, { outcome }) =>
         ChangeOutcome.match(outcome, {
-          Changed: ({ target }) => $.evolve({ confirming: null }).emit(Events.Deleted({ target })),
-          Refused: ({ message }) => $.evolve({ confirming: null, problem: message }),
+          Changed: ({ target }) => $.emit(Events.Deleted({ target })),
+          Refused: ({ message }) => $.evolve({ problem: message }),
         }),
     },
-    view: (h, { confirming, problem }) => {
-      const { item, version, versionResults, itemResults } = h.props;
+    view: (h, { problem }) => {
+      const { item, version } = h.props;
       const deleting = h.isRunning(ChangeItem);
 
-      const choice = (deletion: Deletion) =>
+      const choice = (name: string, target: LibraryTarget) =>
         Button(h, {
           tone: "quiet",
           disabled: deleting,
           focusableWhenDisabled: true,
-          onPress: Message.Requested({ deletion }),
-        }).children(Icon(h, Trash2), `Move ${deletion.name} to the trash`);
+          onPress: Message.Requested({ target }),
+        }).children(Icon(h, Trash2), `Move ${name} to the trash`);
 
       return h.div.children(
-        h.div.class("flex flex-wrap gap-1").children(
-          version !== null &&
-            choice({
-              target: { item, version },
-              name: `version ${version}`,
-              results: versionResults,
-            }),
-          choice({ target: { item, version: null }, name: "item", results: itemResults }),
-        ),
+        h.div
+          .class("flex flex-wrap gap-1")
+          .children(
+            version !== null && choice(`version ${version}`, { item, version }),
+            choice("item", { item, version: null }),
+          ),
         h.p
           .attr("role", "alert")
           .class("px-3 text-[0.8125rem] text-danger empty:hidden")
           .children(problem),
-        confirming !== null &&
-          ConfirmTrash(h, {
-            key: "confirm",
-            props: { owner: h.props.owner, deletion: confirming },
-            onEmit: {
-              Cancelled: () => Message.Cancelled(),
-              Finished: ({ outcome }) => Message.Finished({ outcome }),
-            },
-          }),
       );
     },
   })

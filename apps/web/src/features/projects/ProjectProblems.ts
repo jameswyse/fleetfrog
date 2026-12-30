@@ -44,14 +44,14 @@ import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
+import { editAndDelete } from "./editAndDelete.ts";
 import { ProblemDetails } from "./ProblemDetails.ts";
+import { describeLoadFailure } from "./problemFields.ts";
 import { ProblemForm } from "./ProblemForm.ts";
+import { reporterName, problemOrigin, type ReporterNames } from "./problemOrigin.ts";
+import { ReadProblems, problemsOf } from "./problemQueries.ts";
+import { problemStatusBar } from "./problemStatusBar.ts";
 import { ProblemUpdates } from "./ProblemUpdates.ts";
-import { recordActions } from "./recordActions.ts";
-import { recordChoices } from "./recordChoices.ts";
-import { describeLoadFailure } from "./recordFields.ts";
-import { recorderName, recordOrigin, type RecorderNames } from "./recordOrigin.ts";
-import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
@@ -116,7 +116,7 @@ const showList = (route: ProjectRoute, list: List) =>
     { history: "push" },
   ).pipe(Command.asNoop);
 
-interface RowState extends RecorderNames {
+interface RowState extends ReporterNames {
   readonly owner: string;
   readonly project: typeof ProjectId.Type;
   readonly saving: boolean;
@@ -196,7 +196,7 @@ export function closingLine<M>(
       ? "you"
       : source
         ? agentNames[source.tool]
-        : recorderName(closedBy, clients, reportedOrigin);
+        : reporterName(closedBy, clients, reportedOrigin);
 
   return line.children(
     `${closedAs[status]}, marked by ${author} `,
@@ -221,7 +221,7 @@ function manageProblem(
   canMerge: boolean,
   disabled: boolean,
 ): ReadonlyArray<MenuAction<Message>> {
-  const actions = recordActions(h, {
+  const actions = editAndDelete(h, {
     edit: Message.OpenedForm({ editing: problem }),
     remove: Message.RequestedDeletion({ problem }),
     disabled,
@@ -314,7 +314,7 @@ function problemRow(
                     )
                     .children(
                       `Includes ${plural(duplicate.reports, "report")}`,
-                      recordOrigin(h, {
+                      problemOrigin(h, {
                         key: duplicate.problemId,
                         icons: state.icons,
                         source: duplicate.source,
@@ -336,7 +336,7 @@ function problemRow(
                 "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[0.8125rem] text-ink-muted",
               )
               .children(
-                recordOrigin(h, {
+                problemOrigin(h, {
                   key: problemId,
                   icons: state.icons,
                   source: origin.source,
@@ -492,7 +492,7 @@ function mergeDialog(
 export const ProjectProblems = Html.component({
   name: "ProjectProblems",
   props: Schema.Struct({
-    ...recordsOf,
+    ...problemsOf,
     machines: ProjectSnapshot.fields.machines,
     route: AppRoute.subset(["Project"]),
   }),
@@ -720,7 +720,7 @@ export const ProjectProblems = Html.component({
 
       return h.section.class("@container space-y-2 text-sm").children(
         h.h3.ref(heading).attr("tabindex", "-1").class("sr-only scroll-mt-20").children("Problems"),
-        recordChoices(h, {
+        problemStatusBar(h, {
           label: "Show problems",
           choices: Struct.keys(lists).map((selection) => ({
             selection,

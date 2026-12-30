@@ -37,7 +37,7 @@ export function projectDeletion(
       : h.p
           .class("leading-relaxed")
           .children(
-            "This deletes the project, its records, problems and links. You can't undo it. Files, sessions and external services stay intact. Library items stay, but lose their project and folder.",
+            "This deletes the project, its problems and links. You can't undo it. Files, sessions and external services stay intact. Library items stay, but lose their project and folder.",
           ),
     h.div.class("flex flex-wrap items-center justify-end gap-3 pt-1").children(
       cancelButton(h, { blocked, cancelled: Message.Cancelled() }),

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Equal, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Conflict, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -16,6 +16,7 @@ import {
   type ProblemMerge,
   type ProblemReport,
   type ProblemQuery,
+  type RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
@@ -37,7 +38,7 @@ interface Scope {
   readonly projectId?: string | undefined;
 }
 
-export const isReport = (sql: SqlClient.SqlClient, row: string) =>
+const isReport = (sql: SqlClient.SqlClient, row: string) =>
   sql`(${sql(row)}.kind='problem' and not ${sql(row)}.problem_edit and (${sql(row)}.replaces is null or ${sql(row)}.recorded_by is not null))`;
 
 export const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sql`
@@ -479,4 +480,77 @@ export const changeProblemMerge = Effect.fn("Problems.changeMerge")(function* (
   }
 
   return { projectId, problem, into };
+}, write);
+
+const deletions = {
+  problem: "ProblemDeleted",
+  fixed: "ProblemReopened",
+  dismissed: "ProblemReopened",
+} as const;
+
+const decodeStates = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      kind: Schema.Literals(Struct.keys(deletions)),
+      merged: Schema.Array(Schema.String),
+      updates: Schema.Array(UpdateVersion),
+      duplicate: Schema.Boolean,
+      deleted: Schema.Boolean,
+    }),
+  ),
+);
+
+export const deleteProblemRecord = Effect.fn("Problems.deleteRecord")(function* (
+  target: typeof RecordTarget.Type & {
+    readonly merged?: ReadonlyArray<string>;
+    readonly updates?: ReadonlyArray<UpdateVersion>;
+  },
+) {
+  const caller = yield* requireOwner;
+  const { owner } = caller;
+  const { projectId, recordId } = target;
+  yield* projectAccess(projectId, "write");
+  const sql = yield* SqlClient.SqlClient;
+
+  const [before] = yield* sql`select kind,title is null as deleted,
+    merged_into is not null as duplicate,
+    array(select json_build_object('updateId',u.record_id,'version',u.update_version) from project_records u
+      where u.owner=r.owner and u.project_id=r.project_id and coalesce(u.merged_into,u.series)=r.series
+        and u.kind='update' and u.title is not null order by u.sequence) as updates,
+    array(select d.record_id from project_records d where d.owner=r.owner and d.project_id=r.project_id
+      and d.merged_into=r.series and d.replaces is null and d.title is not null order by d.record_id) as merged
+    from project_records r where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind<>'update'
+    for update`.pipe(Effect.flatMap(decodeStates));
+
+  if (
+    !before ||
+    (!before.deleted &&
+      (before.duplicate ||
+        (before.kind === "problem" &&
+          (!Equal.equals(before.merged, (target.merged ?? []).toSorted()) ||
+            !Equal.equals(before.updates, target.updates ?? [])))))
+  ) {
+    return yield* new Conflict();
+  }
+
+  const [updated] = yield* sql`update project_records r set
+    title=null,explanation=null,recorded_by=null,reported_origin=null,
+    description=null,workaround=null,cost=null
+    where owner=${owner} and project_id=${projectId}
+      and (record_id=${recordId} and (title is null or kind<>'fixed' or not exists (
+          select 1 from project_records newer where newer.owner=r.owner and newer.project_id=r.project_id
+            and newer.series=r.series and newer.sequence>r.sequence and ${isReport(sql, "newer")}))
+        or coalesce(merged_into,series)=(select series from project_records
+          where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind='problem'))
+    returning record_id`;
+
+  if (!updated) {
+    return yield* new Conflict();
+  }
+
+  if (!before.deleted) {
+    yield* recordChange(caller, projectId, deletions[before.kind]);
+  }
+
+  return { projectId, recordId };
 }, write);

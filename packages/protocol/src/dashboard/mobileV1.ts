@@ -61,7 +61,6 @@ export const MobileFleetV1 = Schema.Struct({
       id: Schema.String,
       action: Schema.String,
       name: Schema.String,
-      title: text,
       machine: text,
       reason: text,
       client: text,
@@ -177,16 +176,6 @@ export const MobileProjectsV1 = Schema.Struct({
 });
 
 export const MobileProblemsV1 = Schema.Struct({
-  records: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      kind: Schema.String,
-      title: Schema.String,
-      recordedAt: Schema.String,
-      explanation: text,
-      blocks: Schema.optionalKey(Schema.Array(MobileBlock)),
-    }),
-  ),
   links: Schema.Array(
     Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.String }),
   ),

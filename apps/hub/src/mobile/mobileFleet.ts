@@ -90,7 +90,7 @@ const actions = {
   Discard: "Discard changes",
   DeleteLibraryItem: "Delete Library item",
   DeleteProject: "Delete project",
-  DeleteRecord: "Delete record",
+  DeleteRecord: "Delete problem",
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete Library version",
   DeleteCopy: "Delete copy",
@@ -130,12 +130,10 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
 
   const active = yield* alerts.current({ role, signedIn: true });
 
-  const waiting = yield* sql`select r.id, r.action, r.name, p.title, r.reason, r.machine,
+  const waiting = yield* sql`select r.id, r.action, r.name, r.reason, r.machine,
       g.label as client, r.requested_at as "requestedAt"
     from approval_requests r
     join project_grants g on g.owner=r.owner and g.id=r.client
-    left join project_records p on p.owner=r.owner and 'ConfirmResult/' || p.record_id::text = r.target
-      and r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag'='ConfirmResult'
     where r.owner=${owner} and r.decision is null and r.expires_at>now()
     order by r.requested_at desc`.pipe(Effect.flatMap(decodeRequests));
 
@@ -210,7 +208,6 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         id: row.id,
         action: row.action === "ChangeSettings" ? showUnseen(row.name) : actions[row.action],
         name: showUnseen(row.name),
-        title: row.title && showUnseen(row.title),
         client: shownClient(row.client),
         machine: row.machine && showUnseen(row.machine),
         reason: row.reason && showUnseen(row.reason),

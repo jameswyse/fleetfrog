@@ -368,27 +368,6 @@ struct ProjectScreen: View {
                         if issues.more > 0 { Text("\(issues.more) more in the dashboard") }
                     }.listRowBackground(Color.card)
                 }
-                if let records = issues.records, !records.isEmpty {
-                    Section("Records") {
-                        ForEach(records) { record in
-                            DisclosureGroup {
-                                MarkdownDetail(text: record.explanation ?? record.kind.capitalized, blocks: record.blocks)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    ProjectGlyph(icon: record.kind == "result" ? "circle-check" : record.kind == "decision" ? "pen-line" : "file-text",
-                                                 color: record.kind == "result" ? .group("green") : .reeds)
-                                        .frame(width: 28)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(record.title).foregroundStyle(.primary).accessibilityLabel(record.kind.capitalized + ", " + record.title)
-                                        if let at = instant(record.recordedAt) {
-                                            Text(at.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }.disclosureGroupStyle(DetailDisclosure(indent: 0))
-                        }
-                    }.listRowBackground(Color.card)
-                }
                 if let links = issues.links, !links.isEmpty {
                     Section("Links") {
                         ForEach(links) { link in

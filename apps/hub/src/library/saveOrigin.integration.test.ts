@@ -31,17 +31,13 @@ test(
         items: [{ savedByLabel: null, reportedOrigin: origin }],
       });
 
-      for (const kind of ["decision", "result"] as const) {
-        yield* editor.client("Record", {
-          projectId: project,
-          commandId: randomUUID(),
-          kind,
-          title: "Keep the lid",
-        });
-      }
+      yield* editor.client("ReportProblem", {
+        projectId: project,
+        commandId: randomUUID(),
+        title: "The lid warps",
+      });
 
-      assert.match(yield* dashboard("ReadRecords", { projectId: project }), [
-        { reportedOrigin: origin },
+      assert.match(yield* dashboard("ReadProblems", { projectId: project }), [
         { reportedOrigin: origin },
       ]);
 

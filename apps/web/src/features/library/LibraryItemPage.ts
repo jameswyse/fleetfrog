@@ -35,7 +35,6 @@ import { archiveNotice } from "./archive/archiveNotice.ts";
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
 import { CopyLink } from "./CopyLink.ts";
 import { PlaceItem } from "./folders/PlaceItem.ts";
-import { itemDecisions } from "./itemDecisions.ts";
 import {
   comparedVersions,
   downloadAddress,
@@ -586,10 +585,7 @@ export const LibraryItemPage = Html.component({
           .key("body")
           .class(body)
           .children(
-            (unavailable !== null ||
-              trashed !== null ||
-              archived !== undefined ||
-              item.decisions.length > 0) &&
+            (unavailable !== null || trashed !== null || archived !== undefined) &&
               h.div
                 .key("notices")
                 .class("space-y-3 lg:col-span-2")
@@ -604,7 +600,6 @@ export const LibraryItemPage = Html.component({
                       problem,
                       onRestore: Message.RequestedUnarchive(),
                     }),
-                  item.decisions.length > 0 && itemDecisions(h, item),
                 ),
             editing !== null && editedPath !== null
               ? LazyTextEditor(h, {
@@ -749,10 +744,6 @@ export const LibraryItemPage = Html.component({
                             owner,
                             item: item.item,
                             version: item.versions.length > 1 ? shown.version : null,
-                            versionResults: shown.results.map(({ title }) => title),
-                            itemResults: item.versions.flatMap(({ results }) =>
-                              results.map(({ title }) => title),
-                            ),
                           },
                           onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
                         }),

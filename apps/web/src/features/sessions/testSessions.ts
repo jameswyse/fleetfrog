@@ -48,8 +48,6 @@ import type {
   ProblemReport,
   PostProblemUpdate,
   ProjectProblem,
-  ProjectRecord,
-  DashboardRecordInput,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
@@ -365,7 +363,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
   transfer?: (request: FileRequest) => FileResult,
 ) {
-  const records: ProjectRecord[] = [];
   const problems: ProjectProblem[] = [];
   const grants: ClientGrant[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
@@ -379,7 +376,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const added = yield* Ref.make(0);
   const moves = yield* Ref.make<EventMoves>([]);
   const addedBySubagent = yield* Ref.make(0);
-  const recordsFailure = yield* Ref.make(false);
+  const callFailed = yield* Ref.make(false);
   const helpers = yield* Ref.make(0);
   const lastDirectHelper = yield* Ref.make(999);
   const usage = yield* Ref.make(usageCosting({}));
@@ -491,48 +488,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Actions: () => Effect.fail(new Denied()),
       Act: () => Effect.fail(new Denied()),
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),
-      ReadRecords: () => Effect.succeed([...records]),
-      Record: answer(
-        "Record",
-        Effect.fnUntraced(function* (input: DashboardRecordInput) {
-          const { projectId, commandId, kind, title, explanation, replaces, message } = input;
-          const recordId = crypto.randomUUID();
-          const index = records.findIndex((record) => record.recordId === replaces);
-          const found = records[index];
-
-          if (replaces !== undefined && found?.replacedBy !== null) {
-            return yield* new Conflict();
-          }
-
-          if (found !== undefined) {
-            records[index] = { ...found, replacedBy: recordId };
-          }
-
-          records.unshift({
-            projectId,
-            recordId,
-            kind,
-            title,
-            explanation: explanation ?? null,
-            recordedAt: "2026-09-02T00:00:00.000Z",
-            recordedBy: null,
-            confirmedAt: kind === "result" ? "2026-09-02T00:00:00.000Z" : null,
-            replacedBy: null,
-            library: input.library ? { ...input.library, title: "Lid" } : null,
-            source: message
-              ? {
-                  session: message.session,
-                  from: message.ordinal,
-                  title: "Pump",
-                  tool: "claude-code",
-                  machine: studio,
-                }
-              : null,
-          });
-
-          return { projectId, commandId, recordId, status: "Recorded" as const };
-        }),
-      ),
       RankedProblems: () => Effect.succeed({ problems: [], more: 0 }),
       ReadProblems: () => Effect.succeed([...problems]),
       OpenProblems: () =>
@@ -623,7 +578,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { projectId, commandId, recordId, status: "Recorded" as const };
         }),
       ),
-      ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
       DeleteRecord: answer("DeleteRecord", (target: typeof RecordTarget.Type) =>
         Effect.sync(() => {
           const index = problems.findIndex(({ closing }) => closing?.recordId === target.recordId);
@@ -883,21 +837,21 @@ export const makeTestHub = Effect.fnUntraced(function* (
             cost: { known: 13.74, complete: false },
             counted: yield* Ref.get(counted),
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
-            activityVersion: (yield* Ref.get(recordsFailure)) ? "4 b" : "4 a",
+            activityVersion: (yield* Ref.get(callFailed)) ? "4 b" : "4 a",
           };
         }),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
         Effect.gen(function* () {
           yield* open(session);
-          const isRecorded = yield* Ref.get(recordsFailure);
+          const hasFailedCall = yield* Ref.get(callFailed);
 
           const later = Array.from({ length: yield* Ref.get(added) }, (_, index) =>
             said(600 + index, "assistant", `Later reply ${index + 1}.`),
           );
 
           const described = conversation.map((entry) =>
-            entry.kind === "call" && isRecorded
+            entry.kind === "call" && hasFailedCall
               ? {
                   ...entry,
                   failure: { outcome: "failed" as const, exitCode: 2, recorded: true as const },
@@ -1057,7 +1011,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
   return {
     requests,
-    records,
     problems,
     grants,
     request,
@@ -1100,7 +1053,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     addAgentMessages: (...ordinals: ReadonlyArray<number>) => Ref.set(agentMessages, ordinals),
     sendFrom: (session: typeof SessionId.Type) => Ref.set(sender, session),
     addEvent: Ref.update(added, (count) => count + 1),
-    recordFailure: Ref.set(recordsFailure, true),
+    failCall: Ref.set(callFailed, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     ownerLayer,

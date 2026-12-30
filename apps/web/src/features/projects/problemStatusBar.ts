@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html";
 
 import type { OverviewChoice } from "../overview/overviewSections.ts";
 
-export function recordChoices<M, Selection extends string>(
+export function problemStatusBar<M, Selection extends string>(
   h: Html.H<M>,
   options: {
     readonly label: string;

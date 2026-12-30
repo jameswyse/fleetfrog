@@ -23,7 +23,6 @@ fn about(area: &str) -> &'static str {
         "project-groups" => "Project groups, membership and icons",
         "problem" => "Edit, separate, dismiss or reopen a problem",
         "move-session" => "Ask to move a session to another project",
-        "confirm-result" => "Ask to confirm a project result",
         "scanning" => "How often machines and GitHub are checked",
         "prices" => "What models and GitHub Actions runners cost",
         "cleanup" => "Branches to leave out of the clean-up",
@@ -299,7 +298,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
         }
-        ("account" | "preferences" | "confirm-result", _) => {
+        ("account" | "preferences", _) => {
             values(page, current.as_object()?, &[]);
             page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
             match area {
@@ -308,13 +307,9 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     "Ask to change your password with",
                     "fleetfrog settings set account change=true",
                 ),
-                "preferences" => page.hint(
+                _ => page.hint(
                     "Change the theme with",
                     "fleetfrog settings set preferences color-scheme=dark",
-                ),
-                _ => page.hint(
-                    "Ask to confirm this result with",
-                    format!("fleetfrog settings set confirm-result --target {}", target?),
                 ),
             }
         }
@@ -907,12 +902,6 @@ pub fn review(
     }
     if area == "batch" {
         page.title("Stop what hasn't run yet?");
-        return page.finish();
-    }
-    if area == "confirm-result" {
-        page.title(one_line(typed(current, "project")));
-        page.prose(0, Tone::Plain, &one_line(typed(current, "title")), None);
-        page.title("Request confirmation? Nothing changes until you approve it.");
         return page.finish();
     }
     if input["action"] == "RevokeClient" {

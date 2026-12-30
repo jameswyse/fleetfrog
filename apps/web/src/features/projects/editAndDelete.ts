@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 
 import type { MenuAction } from "#/ui/ContextMenu.ts";
 
-export function recordActions<M>(
+export function editAndDelete<M>(
   h: Html.H<M>,
   {
     edit,

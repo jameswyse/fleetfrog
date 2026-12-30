@@ -9,7 +9,7 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { Project, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
+import { Project, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { phoneWidth } from "../../overview/phoneDetails.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
@@ -17,18 +17,14 @@ import { savedColumns } from "../../repositories/machineColumns.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { ReadRecentSessions } from "../../sessions/readRecentSessions.ts";
 import { failureOf } from "../../sessions/sessionFailure.ts";
-import { ChangeRecord, RecordOutcome } from "../changeRecord.ts";
-import { clientNames, ReadClients } from "../clientNames.ts";
 import { icon } from "../directoryIcons.ts";
 import { action, Page } from "../directoryModel.ts";
+import { describeLoadFailure } from "../problemFields.ts";
 import { ProblemForm } from "../ProblemForm.ts";
+import { ReadProblems, problemsOf } from "../problemQueries.ts";
 import { projectRepositories } from "../projectRepositories.ts";
-import { describeLoadFailure } from "../recordFields.ts";
-import { RecordForm } from "../RecordForm.ts";
-import { ReadProblems, ReadRecords, recordsOf } from "../recordQueries.ts";
 import { emptyRow, overviewPanel } from "./overviewPanel.ts";
 import { problemRows } from "./problemRows.ts";
-import { recordRows } from "./recordRows.ts";
 import { repositoryTable } from "./repositoryTable.ts";
 import { serviceTiles } from "./serviceTiles.ts";
 import { sessionRows } from "./sessionRows.ts";
@@ -41,32 +37,24 @@ import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 import type { ProjectTab } from "../projectTabs.ts";
 
-const { recordId } = RecordTarget.fields;
-
-const Adding = Schema.Literals(["Record", "Problem"]);
-
 const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
 
 const Message = UiSchema.TaggedEnum({
   Resized: { phone: Schema.Boolean },
   Opened: { page: Page },
-  OpenedForm: { adding: Adding },
+  OpenedForm: {},
   ClosedForm: {},
-  Added: { adding: Adding, announcement: Schema.String },
-  Confirmed: { recordId },
-  Finished: { recordId, outcome: RecordOutcome },
+  Added: { announcement: Schema.String },
   Retried: {},
 });
 
-const addButton = Html.ref("Add to overview", "button");
-const recordLink = Html.ref("Overview record", "a");
+const addButton = Html.ref("Add problem to overview", "button");
 
 const refreshOverview = Command.make(
   "ProjectOverview/refresh",
-  { args: recordsOf },
+  { args: problemsOf },
   ({ owner, projectId }) =>
     Effect.all([
-      ReadRecords.invalidate({ owner, projectId }),
       ReadProblems.invalidate({ owner, projectId }),
       ReadRecentSessions.invalidate({ owner, project: ProjectId.make(projectId) }),
     ]).pipe(Effect.as(Component.noop)),
@@ -88,24 +76,15 @@ export const ProjectOverview = Html.component({
   }),
   model: Schema.Struct({
     phone: Schema.Boolean,
-    adding: Schema.NullOr(Adding),
+    adding: Schema.Boolean,
     announcement: Schema.String,
-    error: Schema.NullOr(Schema.String),
   }),
   message: Message,
   events: Events,
   queries: {
-    records: {
-      query: ReadRecords,
-      args: ({ props: { owner, project } }) => ({ owner, projectId: project.projectId }),
-    },
     problems: {
       query: ReadProblems,
       args: ({ props: { owner, project } }) => ({ owner, projectId: project.projectId }),
-    },
-    clients: {
-      query: ReadClients,
-      args: ({ props: { owner }, model: { phone } }) => (phone ? undefined : { owner }),
     },
     sessions: {
       query: ReadRecentSessions,
@@ -128,36 +107,19 @@ export const ProjectOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ phone: false, adding: null, announcement: "", error: null }),
+    init: () => ({ phone: false, adding: false, announcement: "" }),
     subscriptions: () => [
       HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
     ],
     update: {
       Resized: ($, { phone }) => $.evolve({ phone }),
       Opened: ($, { page }) => $.emit(Events.Opened({ page })),
-      OpenedForm: ($, { adding }) => $.evolve({ adding, announcement: "", error: null }),
-      ClosedForm: ($) => $.evolve({ adding: null }),
-      Added: ($, { adding, announcement }) =>
-        $.evolve({ adding: null, announcement }).run(
-          HtmlCommand.focus(addButton.at(adding), () => Component.noop),
+      OpenedForm: ($) => $.evolve({ adding: true, announcement: "" }),
+      ClosedForm: ($) => $.evolve({ adding: false }),
+      Added: ($, { announcement }) =>
+        $.evolve({ adding: false, announcement }).run(
+          HtmlCommand.focus(addButton, () => Component.noop),
         ),
-      Confirmed: ($, { recordId: confirmed }) => {
-        const { owner, project } = $.props;
-
-        return $.evolve({ adding: null, announcement: "", error: null }).run(
-          Command.map(
-            ChangeRecord.make({
-              owner,
-              projectId: project.projectId,
-              recordId: confirmed,
-              operation: "ConfirmRecord",
-            }),
-            (outcome) => Message.Finished({ recordId: confirmed, outcome }),
-          ),
-        );
-      },
-      Finished: ($, { recordId: confirmed, outcome }) =>
-        $.evolve(outcome).run(HtmlCommand.focus(recordLink.at(confirmed), () => Component.noop)),
       Retried: ($) =>
         $.run(
           refreshOverview.make({
@@ -166,18 +128,14 @@ export const ProjectOverview = Html.component({
           }),
         ),
     },
-    view: (h, { phone, adding, announcement, error }) => {
+    view: (h, { phone, adding, announcement }) => {
       const { owner, project, blocked } = h.props;
       const { projectId, links, references } = project;
-      const { records, problems, clients, sessions, fleet } = h.queries;
+      const { problems, sessions, fleet } = h.queries;
 
       const waiting =
-        AsyncResult.isInitial(records) ||
         AsyncResult.isInitial(problems) ||
-        (!phone &&
-          (AsyncResult.isInitial(clients) ||
-            AsyncResult.isInitial(sessions) ||
-            isConnecting(fleet)));
+        (!phone && (AsyncResult.isInitial(sessions) || isConnecting(fleet)));
 
       const machines = new Map(
         phone ? [] : h.props.machines.map(({ machineId, label }) => [machineId, label]),
@@ -186,27 +144,15 @@ export const ProjectOverview = Html.component({
       const linked = links.length + references.length > 0;
       const live = currentFleet(fleet);
 
-      const names = phone
-        ? null
-        : { clients: clientNames(clients), machines, icons: live?.machines ?? [] };
-
       const showPanels =
         phone ||
         linked ||
-        [loadedValue(records), loadedValue(problems), loadedValue(sessions)].some(
+        [loadedValue(problems), loadedValue(sessions)].some(
           (items) => items === null || items.length > 0,
         );
 
       const tabHref = (tab: ProjectTab) =>
         AppRoute.Project.href({ params: { projectId }, search: { tab } });
-
-      const add = (what: typeof Adding.Type, label: string) =>
-        h.button
-          .ref(addButton.at(what))
-          .class(action)
-          .attrs({ type: "button", "aria-label": label })
-          .on("click", Message.OpenedForm({ adding: what }))
-          .children(icon(h, "plus"), "Add");
 
       const loaded = <A>(
         result: AsyncResult.AsyncResult<A, ClientError>,
@@ -227,26 +173,16 @@ export const ProjectOverview = Html.component({
           )
           .children(
             overviewPanel(h, {
-              id: "records",
-              title: "Records",
-              href: tabHref("records"),
-              action: add("Record", "Add record"),
-              body: loaded(records, "records", (value) =>
-                recordRows(h, {
-                  projectId,
-                  records: value,
-                  names,
-                  saving: h.isRunning(ChangeRecord),
-                  linkRef: (id) => recordLink.at(id),
-                  onConfirm: (id) => Message.Confirmed({ recordId: id }),
-                }),
-              ),
-            }),
-            overviewPanel(h, {
               id: "problems",
               title: "Problems",
               href: tabHref("problems"),
-              action: add("Problem", "Add problem"),
+              className: "col-span-full",
+              action: h.button
+                .ref(addButton)
+                .class(action)
+                .attrs({ type: "button", "aria-label": "Add problem" })
+                .on("click", Message.OpenedForm())
+                .children(icon(h, "plus"), "Add"),
               body: loaded(problems, "problems", (value) =>
                 problemRows(h, { projectId, problems: value }),
               ),
@@ -302,48 +238,23 @@ export const ProjectOverview = Html.component({
         linked
           ? serviceTiles(h, project)
           : startCard(h, { blocked, onOpen: (page) => Message.Opened({ page }) }),
-        h.p
-          .attr("role", "status")
-          .class(error === null ? "sr-only" : "text-danger")
-          .children(error ?? announcement),
+        h.p.attr("role", "status").class("sr-only").children(announcement),
         waiting ? paneLoadingMark(h, "Hub") : showPanels && panels(),
         RefreshNotice(h, {
           subject: "this project",
-          results: phone ? [records, problems] : [records, problems, sessions],
+          results: phone ? [problems] : [problems, sessions],
           onRetry: Message.Retried(),
         }),
-        adding === "Record" &&
-          RecordForm(h, {
-            key: "add-record",
-            props: { owner, projectId, editing: null, latest: null },
-            onEmit: {
-              Closed: () => Message.ClosedForm(),
-              Confirmed: ({ recordId: id }) => Message.Confirmed({ recordId: id }),
-              Saved: ({ announcement: said }) =>
-                Message.Added({ adding: "Record", announcement: said }),
-            },
-          }),
-        adding === "Problem" &&
+        adding &&
           ProblemForm(h, {
             key: "add-problem",
             props: { owner, projectId, editing: null, latest: null },
             onEmit: {
               Closed: () => Message.ClosedForm(),
-              Saved: ({ announcement: said }) =>
-                Message.Added({ adding: "Problem", announcement: said }),
+              Saved: ({ announcement: said }) => Message.Added({ announcement: said }),
             },
           }),
       );
     },
   })
-  .pipe(
-    Component.provide(
-      Layer.mergeAll(
-        ReadRecords.layer,
-        ReadProblems.layer,
-        ReadClients.layer,
-        ReadRecentSessions.layer,
-        ChangeRecord.layer,
-      ),
-    ),
-  );
+  .pipe(Component.provide(Layer.mergeAll(ReadProblems.layer, ReadRecentSessions.layer)));

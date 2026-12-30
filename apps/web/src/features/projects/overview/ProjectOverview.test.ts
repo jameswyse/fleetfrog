@@ -21,12 +21,12 @@ import {
   testSessionHub,
   valveSession,
 } from "../../sessions/testSessions.ts";
-import { testProblem, testRecord } from "../testProjects.ts";
+import { testProblem } from "../testProjects.ts";
 import { ProjectOverview } from "./ProjectOverview.ts";
 
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import type { Project, ProjectProblem, ProjectRecord } from "@fleetfrog/protocol/projects";
+import type { Project, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import type { ProjectTab } from "../projectTabs.ts";
 
@@ -54,14 +54,12 @@ const linkedTo = (names: ReadonlyArray<string>): Project => ({
 const open = Effect.fnUntraced(function* (
   options: {
     readonly project?: Project;
-    readonly records?: ReadonlyArray<ProjectRecord>;
     readonly problems?: ReadonlyArray<ProjectProblem>;
     readonly fleet?: Fleet;
   } = {},
 ) {
   const hub = yield* testSessionHub;
   const preferences = yield* testPreferences;
-  hub.records.push(...(options.records ?? []));
   hub.problems.push(...(options.problems ?? []));
 
   const watched = LiveFleet.toLayer(() =>
@@ -92,23 +90,17 @@ const tabAddress = (tab: ProjectTab, item = {}) =>
   AppRoute.Project.href({ params: { projectId: orchard }, search: { tab, ...item } });
 
 test(
-  "the overview shows what's in force, the open problems and the latest sessions, and reads nothing else",
+  "the overview shows the open problems and the latest sessions, and reads nothing else",
   testEffect(() =>
     Effect.gen(function* () {
-      const kept = testRecord("Print it in PETG");
-      const replaced = testRecord("Print it in PLA", { replacedBy: kept.recordId });
       const broken = testProblem("The seed script fails");
       const fixed = testProblem("The guide is out of date", { status: "fixed" });
 
-      const { hub, play } = yield* open({ records: [kept, replaced], problems: [broken, fixed] });
+      const { hub, play } = yield* open({ problems: [broken, fixed] });
 
       const addresses = (name: string) =>
         play.root.all(within(name, links)).map(({ attrs }) => attrs?.href);
 
-      assert.deepEqual(addresses("Records"), [
-        tabAddress("records"),
-        tabAddress("records", { record: kept.recordId }),
-      ]);
       assert.deepEqual(addresses("Problems"), [
         tabAddress("problems"),
         tabAddress("problems", { problem: broken.problemId }),
@@ -124,23 +116,22 @@ test(
           search: { project: ProjectId.make(orchard) },
         }),
       ]);
-      assert.deepEqual(hub.requests.map(({ tag }) => tag).toSorted(), [
-        "ListGrants",
-        "RecentSessions",
-      ]);
+      assert.deepEqual(
+        hub.requests.map(({ tag }) => tag),
+        ["RecentSessions"],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a phone keeps Sessions and both Add actions available before a project has any links",
+  "a phone keeps Sessions and Add problem available before a project has any links",
   testEffect(() =>
     Effect.gen(function* () {
       yield* TestMediaQueries.set(phoneWidth, true);
       const { hub, play } = yield* open({ project: empty });
 
       assert.equal(play.root.get(link("Sessions")).attrs?.href, tabAddress("sessions"));
-      yield* play.expect(button("Add record")).toExist();
       yield* play.expect(button("Add problem")).toExist();
       assert.deepEqual(hub.requests, []);
     }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
@@ -153,12 +144,8 @@ test(
     Effect.gen(function* () {
       yield* TestMediaQueries.set(phoneWidth, true);
 
-      const { hub, play } = yield* open({
-        records: [testRecord("Print it in PETG")],
-        problems: [testProblem("The seed script fails")],
-      });
+      const { hub, play } = yield* open({ problems: [testProblem("The seed script fails")] });
 
-      yield* play.expect(link("Print it in PETG")).toExist();
       yield* play.expect(link("The seed script fails")).toExist();
       assert.equal(play.root.get(link(/^Repos\s*1$/)).attrs?.href, tabAddress("repositories"));
       assert.equal(play.root.get(link("Sessions")).attrs?.href, tabAddress("sessions"));
@@ -167,46 +154,11 @@ test(
       yield* TestMediaQueries.set(phoneWidth, false);
       yield* TestHost.settle;
       yield* play.expect(panel("Recent sessions")).toExist();
-      assert.deepEqual(hub.requests.map(({ tag }) => tag).toSorted(), [
-        "ListGrants",
-        "RecentSessions",
-      ]);
-    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
-  ),
-);
-
-test(
-  "confirming a claimed result asks the hub once and returns focus to it, whether or not it worked",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const lid = testRecord("The lid fits", { kind: "result" });
-
-      const sealed = testRecord("The seal holds", {
-        kind: "result",
-        confirmedAt: "2026-09-01T00:00:00Z",
-      });
-
-      const { hub, play } = yield* open({ records: [lid, sealed, testRecord("Print it in PETG")] });
-
-      assert.equal(play.root.all(HtmlLocator.role("button", { name: /^Confirm/u })).length, 1);
-      yield* hub.interruptOnly("ConfirmRecord");
-      yield* play.click(button("Confirm The lid fits"));
-      yield* TestHost.settle;
-      yield* play.expect(link(/The lid fits/u)).toBeFocused();
-      assert(
-        play.root.query(
-          Locator.text("Could not save the change. Check your connection and try again."),
-        ),
-      );
-      yield* hub.recover;
-      yield* play.click(button("Confirm The lid fits"));
-      yield* TestHost.settle;
-      yield* play.expect(link(/The lid fits/u)).toBeFocused();
       assert.deepEqual(
-        hub.requests.filter(({ tag }) => tag === "ConfirmRecord").map(({ payload }) => payload),
-        Array.from({ length: 2 }, () => ({ projectId: orchard, recordId: lid.recordId })),
+        hub.requests.map(({ tag }) => tag),
+        ["RecentSessions"],
       );
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );
 
@@ -421,17 +373,17 @@ test(
 );
 
 test(
-  "a new project offers its first links, and shows the panels as soon as it has a record",
+  "a new project offers its first links, and shows the panels as soon as it has a problem",
   testEffect(() =>
     Effect.gen(function* () {
-      for (const records of [[], [testRecord("Print it in PETG")]]) {
-        const { hub, play } = yield* open({ project: { ...empty, projectId: orchard }, records });
+      for (const problems of [[], [testProblem("The seed script fails")]]) {
+        const { hub, play } = yield* open({ project: empty, problems });
         yield* hub.purge(pumpSession);
         yield* hub.purge(valveSession);
         yield* TestClock.adjust("5 minutes");
         yield* TestHost.settle;
         assert(play.root.query(button("Link repos")));
-        assert.equal(play.root.query(panel("Problems")) === undefined, records.length === 0);
+        assert.equal(play.root.query(panel("Problems")) === undefined, problems.length === 0);
       }
     }).pipe(Effect.provide(TestHost.layer())),
   ),

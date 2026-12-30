@@ -52,7 +52,7 @@ test(
 );
 
 test(
-  "deleting a project requires fresh approval for new records and leaves the saved files",
+  "deleting a project requires fresh approval for new problems and leaves the saved files",
   liveEffect(() =>
     Effect.gen(function* () {
       const {
@@ -85,18 +85,17 @@ test(
       const first = waiting(yield* page.show(requestId));
       assert.match(first.findings, {
         _tag: "DeleteProject",
-        records: [],
         openProblems: ["The valve leaks"],
         items: 1,
       });
-      yield* editor.client("Record", {
+      yield* editor.client("ReportProblem", {
         projectId,
         commandId: randomUUID(),
-        kind: "decision",
-        title: "Use copper",
+        title: "The pump hums",
       });
       const next = waiting(yield* page.approve(requestId, first.revision));
-      assert.match(next.findings, { records: ["Use copper"] });
+      assert(next.findings?._tag === "DeleteProject");
+      assert.deepEqual(next.findings.openProblems.toSorted(), ["The pump hums", "The valve leaks"]);
       assert.equal((yield* page.approve(requestId, next.revision))._tag, "Finished");
       assert.equal((yield* page.approve(requestId, next.revision))._tag, "Finished");
       assert.deepEqual(yield* sql`select 1 from projects where project_id=${projectId}`, []);
@@ -105,39 +104,6 @@ test(
         (yield* recordedEntries(sql)).filter((r) => r.event._tag === "ActionApproved").length,
         1,
       );
-    }),
-  ),
-);
-
-test(
-  "reviewing a result shows the earlier result that returns, and confirming it invalidates the review",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { socket, owner, editor, project: projectId, dashboard } = yield* librarySetup;
-      const page = approvalPage({ dashboard: socket }, owner);
-      const record = { projectId, kind: "result", title: "One valve" } as const;
-      const earlier = yield* editor.client("Record", { ...record, commandId: randomUUID() });
-
-      const { recordId } = yield* editor.client("Record", {
-        ...record,
-        title: "Two valves",
-        commandId: randomUUID(),
-        replaces: earlier.recordId,
-      });
-
-      const { requestId } = yield* ask(editor, "delete-record", recordId, "DeleteRecord", {
-        recordId,
-      });
-
-      const first = waiting(yield* page.show(requestId));
-      assert.match(first.findings, { previous: "One valve", confirmed: false });
-      yield* dashboard("ConfirmRecord", { projectId, recordId });
-      const next = waiting(yield* page.approve(requestId, first.revision));
-      assert.match(next.findings, { confirmed: true });
-      yield* page.approve(requestId, next.revision);
-      assert.match(yield* dashboard("ReadRecords", { projectId }), [
-        { recordId: earlier.recordId },
-      ]);
     }),
   ),
 );
@@ -166,7 +132,7 @@ test(
         problem: recordId,
       });
       const next = waiting(yield* page.approve(requestId, first.revision));
-      assert.match(next.findings, { kind: "problem", reports: 2 });
+      assert.match(next.findings, { reports: 2 });
 
       const duplicate = yield* editor.client("ReportProblem", {
         commandId: randomUUID(),
@@ -181,7 +147,6 @@ test(
       });
       const merged = waiting(yield* page.approve(requestId, next.revision));
       assert.match(merged.findings, {
-        kind: "problem",
         reports: 3,
         mergedTitles: ["Low\uFFFD pressure"],
       });
@@ -291,10 +256,10 @@ test(
 );
 
 test(
-  "a version skips the Trash and only the version reviewed is lost, after rechecking links",
+  "a version skips the Trash and only the version reviewed is lost",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { socket, owner, editor, project: projectId, dashboard, save } = yield* librarySetup;
+      const { socket, owner, editor, dashboard, save } = yield* librarySetup;
       const page = approvalPage({ dashboard: socket }, owner);
       const { item } = yield* save({ "one.md": "a", "two.md": "b" });
       const list = editor.client("Actions", { area: "library-version", target: item });
@@ -314,21 +279,9 @@ test(
         files: [{ path: "one.md" }, { path: "two.md" }],
         remaining: [2],
       });
-      yield* editor.client("Record", {
-        commandId: randomUUID(),
-        projectId,
-        title: "Tested",
-        kind: "result",
-        library: { item, version: 1 },
-      });
-      const next = waiting(yield* page.approve(requestId, first.revision));
-      assert.match(next.findings, { records: [{ title: "Tested" }] });
-      yield* page.approve(requestId, next.revision);
+      yield* page.approve(requestId, first.revision);
       assert.match(yield* dashboard("LibraryItem", { item }), { versions: [{ version: 2 }] });
       assert.deepEqual(yield* dashboard("LibraryTrash", {}), []);
-      assert.match(yield* dashboard("ReadRecords", { projectId }), [
-        { title: "Tested", library: null },
-      ]);
     }),
   ),
 );
@@ -457,11 +410,10 @@ test(
       const stranger = yield* grant(yield* signIn("visitor", "user"), "edit");
       const { item } = yield* save({ "valve.md": "drawing" });
 
-      const { recordId } = yield* editor.client("Record", {
+      const { recordId } = yield* editor.client("ReportProblem", {
         projectId,
         commandId: randomUUID(),
-        title: "Save a drawing",
-        kind: "decision",
+        title: "The valve leaks",
       });
 
       for (const [area, target] of [

@@ -17,7 +17,6 @@ import { hashPassword, checkPassword } from "../auth/passwords.ts";
 import { hashGrant } from "../client/clientGrants.ts";
 import { installation } from "../client/testInstallation.ts";
 import { testGithub } from "../github/testGithub.ts";
-import { librarySetup } from "../library/testLibrary.ts";
 import { clientHint } from "./personalSettings.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
@@ -381,55 +380,6 @@ test(
       );
       assert.match((yield* read("account")).current, { github: null });
       yield* hidden(current, replacement, token);
-    }),
-  ),
-);
-
-test(
-  "an editor can ask its owner to confirm only the current result",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { editor, socket, owner, project: projectId } = yield* librarySetup;
-      const page = approvalPage({ dashboard: socket }, owner);
-
-      const record = (title: string, replaces?: string) =>
-        editor.client("Record", {
-          commandId: randomUUID(),
-          projectId,
-          title,
-          kind: "result",
-          ...(replaces && { replaces }),
-        });
-
-      const request = Effect.fnUntraced(function* (recordId: string) {
-        const { revision } = yield* editor.client("Actions", {
-          area: "confirm-result",
-          target: recordId,
-        });
-
-        assert(revision);
-
-        const { requestId } = yield* editor
-          .client("Act", { revision, action: "ConfirmResult", input: { recordId } })
-          .pipe(Effect.flatMap(receiptOf));
-
-        const shown = waiting(yield* page.show(requestId));
-        assert.match(shown.findings, { result: { projectId } });
-
-        return { approve: page.approve(requestId, shown.revision) };
-      });
-
-      const first = yield* record("First");
-      const previous = yield* request(first.recordId);
-      const latest = yield* record("Second", first.recordId);
-      assert(waiting(yield* previous.approve).problem);
-      assert.equal((yield* (yield* request(latest.recordId)).approve)._tag, "Finished");
-      assert.equal(
-        (yield* Effect.flip(
-          editor.client("Actions", { area: "confirm-result", target: latest.recordId }),
-        ))._tag,
-        "InvalidAction",
-      );
     }),
   ),
 );

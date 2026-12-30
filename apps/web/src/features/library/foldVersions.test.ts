@@ -13,14 +13,6 @@ const [base] = savedItem(1, {
 
 type Version = typeof base;
 
-const decision: LibraryItem["decisions"][number] = {
-  record: "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22",
-  project: "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22",
-  title: "Use this one",
-  version: 4,
-  explanation: null,
-};
-
 const savedAt = (version: number, minute: number, changes: Partial<Version> = {}): Version => ({
   ...base,
   version,
@@ -28,8 +20,8 @@ const savedAt = (version: number, minute: number, changes: Partial<Version> = {}
   ...changes,
 });
 
-const folded = (versions: LibraryItem["versions"], decisions: LibraryItem["decisions"] = []) =>
-  foldVersions({ versions, decisions }).map((fold) => fold.map(({ version }) => version));
+const folded = (versions: LibraryItem["versions"]) =>
+  foldVersions(versions).map((fold) => fold.map(({ version }) => version));
 
 test("versions one client saved within ten minutes of each other share a line", () => {
   assert.deepEqual(
@@ -43,18 +35,4 @@ test("versions one client saved within ten minutes of each other share a line", 
     ]),
     [[6], [5], [4, 3, 2], [1]],
   );
-});
-
-test("a version with a result or a decision is never folded away", () => {
-  const result = { record: decision.record, title: "It fits", confirmed: true };
-
-  const versions = [
-    savedAt(1, 0),
-    savedAt(2, 1, { results: [result] }),
-    savedAt(3, 2),
-    savedAt(4, 3),
-    savedAt(5, 4),
-  ] as const;
-
-  assert.deepEqual(folded(versions, [decision]), [[5], [4, 3], [2, 1]]);
 });

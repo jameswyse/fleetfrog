@@ -5,7 +5,6 @@ A project groups everything about one thing you're working on. It can hold:
 - **Repos**, with every copy on your computers
 - **Sessions** from your coding agents
 - **Library** items, such as reports and drawings
-- **Records** of decisions and results
 - **Problems** that need fixing
 - **Services and folders**, such as a Jira board, a Sentry project or a folder on one computer
 - **Usage**, with what the work cost
@@ -38,19 +37,6 @@ In **Repos**, search by name or purpose. Choose **View options** to show, hide o
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
 
-## Records
-
-A record is something worth remembering, so the next person or agent doesn't have to work it out again.
-
-- A **decision** says what you chose and why, such as "Stop retrying webhooks after 24 hours".
-- A **result** says what happened, such as "Lid revision 7 fits the plug".
-
-Either can link to a version in the [Library](library.md), which shows it on that item.
-
-You can add records yourself, here or [from a message in a session](sessions.md#read-a-session), and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
-
-When something changes, a new record replaces the old one. The earlier versions stay available. On a phone, tap a record to see its source and earlier versions, confirm a result or edit the record.
-
 ## Problems
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
@@ -69,8 +55,8 @@ When two problems describe the same failure, merge the duplicate into the one wh
 
 ## How agents use projects
 
-Once you [connect an agent](mcp.md), it can look up the project it's working in and read its records, problems and links. If you allow it to edit, it can also create projects, add records and report problems.
+Once you [connect an agent](mcp.md), it can look up the project it's working in and read its problems and links. If you allow it to edit, it can also create projects and report problems.
 
 ## Delete a project
 
-Deleting a project removes its records, problems and links. Your files, sessions and Library items stay.
+Deleting a project removes its problems and links. Your files, sessions and Library items stay.

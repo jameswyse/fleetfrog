@@ -576,8 +576,7 @@ private fun AgentSessions(hub: Hub, agent: Agent, select: (Session) -> Unit) {
 
 @Composable
 private fun Problems(hub: Hub, project: Project) {
-    var records by remember { mutableStateOf(emptyList<ProjectItem>()) }
-    var links by remember { mutableStateOf(emptyList<ProjectItem>()) }
+    var links by remember { mutableStateOf(emptyList<ProjectLink>()) }
     var issues by remember { mutableStateOf<List<Problem>?>(null) }
     var more by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -587,8 +586,7 @@ private fun Problems(hub: Hub, project: Project) {
         try {
             val page = hub.request("/projects/" + project.id)
             issues = page.items("problems", ::Problem)
-            records = if (page.has("records")) page.items("records", ::ProjectItem) else emptyList()
-            links = if (page.has("links")) page.items("links", ::ProjectItem) else emptyList()
+            links = if (page.has("links")) page.items("links", ::ProjectLink) else emptyList()
             more = page.getInt("more")
         } catch (error: CancellationException) {
             throw error
@@ -632,14 +630,12 @@ private fun Problems(hub: Hub, project: Project) {
             }
         }
         if (more > 0) item { Note(more.toString() + " more in the dashboard") }
-        listOf("Records" to records, "Links" to links).forEach { (label, entries) ->
-            if (entries.isNotEmpty()) item { SectionTitle(label) }
-            itemsIndexed(entries) { index, entry ->
-                val top = if (index == 0) 18.dp else 0.dp
-                val bottom = if (index == entries.lastIndex) 18.dp else 0.dp
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
-                    Column { RecordRow(entry) }
-                }
+        if (links.isNotEmpty()) item { SectionTitle("Links") }
+        itemsIndexed(links) { index, link ->
+            val top = if (index == 0) 18.dp else 0.dp
+            val bottom = if (index == links.lastIndex) 18.dp else 0.dp
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
+                Column { LinkRow(link) }
             }
         }
     }

@@ -5,7 +5,7 @@ import { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval"
 
 import { reviewSettings } from "../approvals/reviewSettings.ts";
 import { demoClientId } from "./demoClient.ts";
-import { resend } from "./demoRecords.ts";
+import { outdatedAddressId } from "./demoProblems.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { uuidFrom } from "./demoWorld.ts";
 
@@ -13,8 +13,8 @@ export const seedApproval = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
 
-  const change = RequestedSetting.cases.ConfirmResult.make({
-    input: { recordId: resend.recordId },
+  const change = RequestedSetting.cases.DismissProblem.make({
+    input: { problem: outdatedAddressId, dismiss: true },
   });
 
   const { inspect } = yield* reviewSettings;

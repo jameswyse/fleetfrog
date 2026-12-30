@@ -9,33 +9,19 @@ import {
   ProjectProblem,
   ProblemQuery,
   RankedProblems,
-  ProjectRecord,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
-export const recordsOf = { owner: Schema.String, projectId: RecordTarget.fields.projectId };
+export const problemsOf = { owner: Schema.String, projectId: RecordTarget.fields.projectId };
 
 const options = {
-  args: recordsOf,
+  args: problemsOf,
   error: ClientError,
   ...pushed,
   refetchInterval: "30 seconds",
   idleTimeToLive: "30 seconds",
   reactivityKeys: () => ["saves"] as const,
 } as const;
-
-export class ReadRecords extends Query.Service<ReadRecords>()("Projects/records", {
-  ...options,
-  success: Schema.Array(ProjectRecord),
-}) {
-  static readonly layer = this.toLayer(
-    stayRefused(({ owner, projectId }) =>
-      OwnerClient.use((api) =>
-        api.request(owner, (client) => client("ReadRecords", { projectId, earlier: true })),
-      ),
-    ),
-  );
-}
 
 export class ReadProblems extends Query.Service<ReadProblems>()("Projects/problems", {
   ...options,

@@ -260,7 +260,6 @@ export function settingDetails(review: Review) {
     backups,
     mounted,
     encrypted,
-    result,
     problemReview: problem,
   } = review;
 
@@ -571,19 +570,6 @@ export function settingDetails(review: Review) {
             ]
           : [],
         "The projects stay in FleetFrog without a group.",
-      );
-    case "ConfirmResult":
-      return details(
-        result
-          ? [
-              ["Project", result.project],
-              ["Result", result.title],
-              ...(result.explanation ? [["Details", result.explanation] as const] : []),
-              ...(result.item
-                ? [["Library item", `${result.item} · version ${result.version}`] as const]
-                : []),
-            ]
-          : [],
       );
     case "ChangePassword":
       return details([], "This signs you out everywhere else.");

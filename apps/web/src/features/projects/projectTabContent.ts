@@ -1,7 +1,6 @@
 import { UsagePage } from "../usage/UsagePage.ts";
 import { ProjectOverview } from "./overview/ProjectOverview.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
-import { ProjectRecords } from "./ProjectRecords.ts";
 import { ProjectRepositories } from "./repositories/ProjectRepositories.ts";
 import { ProjectLibrary } from "./tabs/ProjectLibrary.ts";
 import { ProjectSessions } from "./tabs/ProjectSessions.ts";
@@ -37,8 +36,6 @@ export function projectTabContent(
         props: { owner, project, machines, blocked },
         onEmit: (event) => event,
       }),
-    records: () =>
-      ProjectRecords(h, { key: projectId, props: { owner, projectId, machines, route } }),
     problems: () =>
       ProjectProblems(h, { key: projectId, props: { owner, projectId, machines, route } }),
     repositories: () =>

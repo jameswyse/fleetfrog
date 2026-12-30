@@ -28,13 +28,11 @@ On a phone, open **Details** for the full title, timing, prompt count, sessions 
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. Replies can show [maths](library.md) in Markdown. Searching shows the source so you can find the original notation. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
-- **Saved** links to each Library item, decision, result or problem and the step that saved it. If the session saved several versions, it links to the last one it saved. It appears once the session has saved something.
+- **Saved** links to each Library item or problem and the step that saved it. If the session saved several versions, it links to the last one it saved. It appears once the session has saved something.
 
 Each group on the timeline has its own scale. Breaks in a line mark long waits. Tool times include waits for approval.
 
 The prompt timeline shows CPU, memory and GPU use across the machine that recorded the session, including other programs. The hub keeps readings for a week. A short prompt can fall between readings. For long prompts, the chart averages readings in up to 60 intervals. The peak comes from the individual readings.
-
-When a message settles something, choose **Record a decision** beside its **Copy** button. The [record](projects.md#records) links back to that message, and only people who can open the session can follow the link.
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 

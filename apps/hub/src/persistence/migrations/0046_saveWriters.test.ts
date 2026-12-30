@@ -33,8 +33,8 @@ const upgrade = upgradedTestDatabase(
     yield* sql`insert into projects(owner,project_id,saved) values(${owner},${projectId},'{}')`;
     yield* sql`insert into project_records
       (owner,project_id,command_id,series,recorded_by,kind,title,recorded_at)
-      values (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'result',${title},${savedAt}),
-        (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),null,'result',${title},${savedAt})`;
+      values (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'problem',${title},${savedAt}),
+        (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),null,'problem',${title},${savedAt})`;
     yield* sql`insert into library_items(id,owner,title,last_version) values (${item},${owner},${drawing},1)`;
     yield* sql`insert into library_versions
       (save_id,item_id,number,expected,request,kind,lead,saved_by,started_at,saved_at)

@@ -435,21 +435,6 @@ fn an_answer_a_view_does_not_know_is_still_shown() {
 }
 
 #[test]
-fn earlier_decisions_are_distinct_from_their_replacements() {
-    let answer = json!({
-        "name": "Orchard", "links": [],
-        "records": [
-            {"kind": "decision", "title": "Use brass"},
-            {"kind": "decision", "title": "Use copper", "replacedBy": "next"}
-        ]
-    });
-    let shown = at(80, "projects-show", &answer, json!({"earlier":true}));
-    assert!(shown.contains("Earlier: Use copper"), "{shown}");
-    assert!(shown.contains("Use brass"), "{shown}");
-    assert!(!shown.contains("Earlier: Use brass"), "{shown}");
-}
-
-#[test]
 fn projects_that_share_a_name_keep_their_own_problems() {
     let mut answer = problems();
     answer["problems"][1]["projectName"] = json!("Orchard");
@@ -1958,13 +1943,13 @@ fn a_narrow_terminal_without_colour_still_says_which_branches_are_only_here() {
 fn asking_to_delete_a_project_shows_what_it_holds_and_keeps_its_name_on_one_line() {
     let answer = json!({"current": {
         "projectId": "p-1", "name": "Orchard\nand greenhouse",
-        "records": 3, "openProblems": 1, "links": 2
+        "openProblems": 1, "links": 2
     }});
     let input = json!({"area": "delete-project", "target": "p-1"});
     let shown = at(80, "actions-list", &answer, input);
     for part in [
         "Orchard and greenhouse",
-        "3 records · 1 open problem · 2 links",
+        "1 open problem · 2 links",
         "Ask to delete it for good with fleetfrog actions run delete-project --target p-1",
         "Files, Library items and sessions stay.",
         "Nothing is deleted until you approve it.",
@@ -1981,23 +1966,23 @@ fn asking_to_delete_a_project_shows_what_it_holds_and_keeps_its_name_on_one_line
     );
     assert!(
         shown.ends_with(
-            "Ask to permanently delete the project Orchard and greenhouse? It has 3 records, 1 open problem and 2 links. Files, Library items and sessions stay. Nothing is deleted until you approve it.\n"
+            "Ask to permanently delete the project Orchard and greenhouse? It has 1 open problem and 2 links. Files, Library items and sessions stay. Nothing is deleted until you approve it.\n"
         ),
         "{shown}"
     );
 }
 
 #[test]
-fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
+fn asking_to_delete_a_problem_names_its_project_and_reports() {
     let answer = json!({"current": {
         "recordId": "r-1", "title": "The pear press needs a warm start",
-        "project": "Orchard", "kind": "problem", "reports": 3
+        "project": "Orchard", "reports": 3
     }});
     let input = json!({"area": "delete-record", "target": "r-1"});
     let shown = at(80, "actions-list", &answer, input);
     for part in [
         "The pear press needs a warm start",
-        "problem in Orchard · 3 reports",
+        "Problem in Orchard · 3 reports",
         "Ask to delete it for good with fleetfrog actions run delete-record --target r-1",
         "Deleting a problem deletes all its reports and updates.",
         "Nothing is deleted until you approve it.",
@@ -2013,7 +1998,7 @@ fn asking_to_delete_a_record_names_its_kind_project_and_reports() {
     );
     assert!(
         shown.ends_with(
-            "Ask to permanently delete the problem record The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes all its reports and updates. Nothing is deleted until you approve it.\n"
+            "Ask to permanently delete the problem The pear press needs a warm start from Orchard? It has 3 reports. Deleting a problem deletes all its reports and updates. Nothing is deleted until you approve it.\n"
         ),
         "{shown}"
     );
@@ -2132,7 +2117,7 @@ fn requests_distinguish_each_kind_of_deletion_and_keep_names_on_one_line() {
     let shown = at(300, "actions-list", &answer, json!({"area": "requests"}));
     for part in [
         "Permanently delete the project Orchard and more",
-        "Permanently delete the project record Fix pear press",
+        "Permanently delete the problem Fix pear press",
         "Permanently delete the session 8a72b4e2 · 2026-06-10T01:00:00Z",
         "Permanently delete Notes · version 2",
         "Clear build files on Studio",

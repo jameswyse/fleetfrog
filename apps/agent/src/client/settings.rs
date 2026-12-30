@@ -240,10 +240,7 @@ impl Account {
                 "delete-project" => {
                     return Err(invalid("Choose a project with --target <project-id>."));
                 }
-                "delete-record" | "confirm-result" => {
-                    return Err(invalid("Choose a record with --target <record-id>."));
-                }
-                "problem" => {
+                "delete-record" | "problem" => {
                     return Err(invalid("Choose a problem with --target <problem-id>."));
                 }
                 "delete-session" | "move-session" => {
@@ -437,7 +434,7 @@ impl Account {
                 given.insert(field.into(), chosen);
             }
         }
-        if !fleet && area != "confirm-result" && given.is_empty() {
+        if !fleet && given.is_empty() {
             return Err(invalid("Give at least one setting to change."));
         }
         if let Some(target) = query.get("target") {
@@ -455,7 +452,7 @@ impl Account {
                 Some("batch") => "batch-id",
                 Some("library-item" | "library-version") => "item",
                 Some("delete-project") => "project-id",
-                Some("delete-record" | "confirm-result") => "record-id",
+                Some("delete-record") => "record-id",
                 Some("delete-session" | "move-session") => "session",
                 Some("problem") => "problem",
                 Some("prices") => "model",

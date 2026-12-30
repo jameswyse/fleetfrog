@@ -23,9 +23,9 @@ import { instant, sessionTitle } from "../sessions/sessionsView.ts";
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { subtle } from "./directoryModel.ts";
-import { textField, refused } from "./recordFields.ts";
-import { recorderName } from "./recordOrigin.ts";
-import { ReadProblems, ReadRankedProblems, recordsOf } from "./recordQueries.ts";
+import { textField, refused } from "./problemFields.ts";
+import { reporterName } from "./problemOrigin.ts";
+import { ReadProblems, ReadRankedProblems, problemsOf } from "./problemQueries.ts";
 
 const Action = UiSchema.TaggedEnum({
   Post: { commandId: Schema.String },
@@ -54,7 +54,7 @@ const remove = Html.ref("Delete update", "button");
 
 class SaveUpdate extends Command.Service<SaveUpdate>()("Projects/saveUpdate", {
   args: {
-    ...recordsOf,
+    ...problemsOf,
     problem: ProjectProblem.fields.problemId,
     action: Action,
     text: Schema.String,
@@ -111,7 +111,7 @@ const saved = { Post: "Update posted.", Edit: "Update saved.", Delete: "Update d
 export const ProblemUpdates = Html.component({
   name: "ProblemUpdates",
   props: Schema.Struct({
-    ...recordsOf,
+    ...problemsOf,
     problem: ProjectProblem.fields.problemId,
     title: Schema.String,
     updates: Schema.Array(ProblemUpdate),
@@ -259,7 +259,7 @@ export const ProblemUpdates = Html.component({
                                       ? "You"
                                       : source
                                         ? agentNames[source.tool]
-                                        : recorderName(author, names, reportedOrigin),
+                                        : reporterName(author, names, reportedOrigin),
                                   ),
                                 at && RelativeTime(h, { key: updateId, props: { at } }),
                                 source &&

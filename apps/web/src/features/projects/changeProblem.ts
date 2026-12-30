@@ -10,8 +10,13 @@ import {
   UpdateVersion,
 } from "@fleetfrog/protocol/projects";
 
-import { refused } from "./recordFields.ts";
-import { CountOpenProblems, ReadProblems, ReadRankedProblems, recordsOf } from "./recordQueries.ts";
+import { refused } from "./problemFields.ts";
+import {
+  CountOpenProblems,
+  ReadProblems,
+  ReadRankedProblems,
+  problemsOf,
+} from "./problemQueries.ts";
 
 export const Change = UiSchema.TaggedEnum({
   Close: { as: ClosedAs },
@@ -50,7 +55,7 @@ const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
     : { ...problem, status: next._tag === "Close" ? next.as : "open", closing: null };
 
 export class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changeProblem", {
-  args: { ...recordsOf, ...problemEdit },
+  args: { ...problemsOf, ...problemEdit },
   success: Schema.Struct(problemOutcome),
   group: ["problemId"],
   invalidates: ({ owner, projectId }) => [

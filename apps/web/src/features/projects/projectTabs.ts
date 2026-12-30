@@ -1,7 +1,6 @@
 import { Schema, Struct } from "effect";
 
 export const projectTabNames = {
-  records: "Records",
   problems: "Problems",
   library: "Library",
   resources: "Resources",

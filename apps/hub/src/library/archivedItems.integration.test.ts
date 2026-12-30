@@ -347,64 +347,6 @@ test(
 );
 
 test(
-  "an item shows the current decisions about it, apart from results and the confirmed filter",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { editor, dashboard, grant, owner, create, project, save, saveAs } =
-        yield* archiveSetup;
-
-      const { client } = editor;
-      const item = yield* saveAs("Lid", project);
-      yield* save({ "notes.md": "2" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
-      const other = randomUUID();
-      yield* create(other, client, "remote:example.test/other");
-
-      const decide = (
-        title: string,
-        version: number,
-        { replaces, projectId = project }: { replaces?: string; projectId?: string } = {},
-      ) =>
-        client("Record", {
-          projectId,
-          commandId: randomUUID(),
-          kind: "decision",
-          title,
-          explanation: "Checked with the supplier.",
-          library: { item, version },
-          ...(replaces !== undefined && { replaces }),
-        });
-
-      const first = yield* decide("Use brass", 1);
-      yield* decide("Use steel", 1, { replaces: first.recordId });
-      yield* decide("Paint it green", 2);
-      yield* decide("Order ten", 2, { projectId: other });
-
-      const visible = [
-        { title: "Paint it green", version: 2 },
-        { title: "Use steel", version: 1 },
-      ];
-
-      const seen = yield* dashboard("LibraryItem", { item });
-      assert.match(seen.decisions, [
-        { title: "Order ten", version: 2, project: other },
-        ...visible.map((decision) => ({ ...decision, explanation: "Checked with the supplier." })),
-      ]);
-      assert.equal(seen.decisions.length, 3);
-      assert.match(seen.versions, [{ results: [] }, { results: [] }]);
-
-      const limited = yield* grant(owner, "read", [project]);
-      const listed = yield* limited.client("LibraryItems", { sort: newest });
-      assert.match(listed.items, [{ decisions: visible, results: [] }]);
-      assert.equal(listed.items[0]?.decisions.length, 2);
-      assert.deepEqual(
-        (yield* dashboard("LibraryItems", { sort: newest, confirmed: true })).items,
-        [],
-      );
-    }),
-  ),
-);
-
-test(
   "a client saving a new item hears about current items with a similar title in the same project",
   liveEffect(() =>
     Effect.gen(function* () {

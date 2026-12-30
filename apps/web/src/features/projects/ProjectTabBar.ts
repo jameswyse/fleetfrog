@@ -12,8 +12,8 @@ import { PageTabs } from "#/ui/PageTabs.ts";
 import { CountItems } from "../library/libraryQueries.ts";
 import { phoneWidth } from "../overview/phoneDetails.ts";
 import { noText } from "../sessions/sessionList.ts";
+import { ReadProblems, problemsOf } from "./problemQueries.ts";
 import { projectTabNames, ProjectTab } from "./projectTabs.ts";
-import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
 const Message = UiSchema.TaggedEnum({
   Resized: { phone: Schema.Boolean },
@@ -23,7 +23,7 @@ const Message = UiSchema.TaggedEnum({
 export const ProjectTabBar = Html.component({
   name: "ProjectTabBar",
   props: Schema.Struct({
-    ...recordsOf,
+    ...problemsOf,
     current: Schema.NullOr(ProjectTab),
     repositories: Schema.Int,
   }),

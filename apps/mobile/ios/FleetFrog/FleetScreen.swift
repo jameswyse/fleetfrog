@@ -168,7 +168,7 @@ struct FleetScreen<HubMenu: View>: View {
                 List(fleet.requests) { item in
                     Button { review(item) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.subject).foregroundStyle(.primary)
+                            Text(item.name).foregroundStyle(.primary)
                             Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }

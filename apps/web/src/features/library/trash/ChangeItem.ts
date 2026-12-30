@@ -71,3 +71,6 @@ export class ChangeItem extends Command.Service<ChangeItem>()("Library/change", 
     ),
   );
 }
+
+export const moveToTrash = (owner: string, target: LibraryTarget) =>
+  ChangeItem.make({ owner, change: "TrashFromLibrary", target });
