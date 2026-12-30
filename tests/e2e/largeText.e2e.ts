@@ -454,14 +454,17 @@ test("[deterministic] Actions results and one token link per owner on a phone", 
           super(url);
           this.addEventListener("message", (event) => {
             if (!event.isTrusted || !event.data.includes('"latestReadAt"')) return;
-            const data = JSON.stringify(JSON.parse(event.data, (_, row) => {
-              if (!row?.number || !row?.label || !("checks" in row)) return row;
-              if (row.label.startsWith("lilypad-hq/")) return { ...row, checks: null, actions: "needs-access" };
-              if (row.label === "effect-ts/effect") return { ...row, checks: null, actions: "passed" };
-              return row;
-            }));
             event.stopImmediatePropagation();
-            this.dispatchEvent(new MessageEvent("message", { data }));
+            globalThis.showActions = (actions) => {
+              const data = JSON.stringify(JSON.parse(event.data, (_, row) => {
+                if (!row?.number || !row?.label || !("checks" in row)) return row;
+                if (row.label.startsWith("lilypad-hq/")) return { ...row, checks: null, actions };
+                if (row.label === "effect-ts/effect") return { ...row, checks: null, actions: "passed" };
+                return row;
+              }));
+              this.dispatchEvent(new MessageEvent("message", { data }));
+            };
+            showActions("needs-access");
           });
         }
       };
@@ -483,6 +486,20 @@ test("[deterministic] Actions results and one token link per owner on a phone", 
     await expect(screen.getByRole("dialog", { name: "Actions passed" })).toContainText(
       "Open the pull request on GitHub for all checks.",
     );
+    await browser.reload();
+    await expect(passed).toBeVisible();
+    await expect(setup).toHaveCount(0);
+    await expect(token).toHaveCount(0);
+    await browser.evaluate('showActions("unavailable")');
+    await expect(screen.getByRole("button", { name: "Unavailable" })).toHaveCount(4);
+    await browser.evaluate('showActions("needs-access")');
+    await expect(screen.getByRole("button", { name: "Unavailable" })).toHaveCount(0);
+    await expect(setup).toHaveCount(0);
+    await browser.evaluate('showActions("none")');
+    await expect(screen.getByRole("button", { name: "No runs" })).toHaveCount(4);
+    await browser.evaluate('showActions("needs-access")');
+    await expect(setup).toHaveCount(4);
+    await expect(token).toHaveCount(1);
   } finally {
     await hub.close();
   }

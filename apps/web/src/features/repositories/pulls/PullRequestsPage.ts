@@ -33,10 +33,12 @@ import { DisplayOptions, menuRow, sortControl, toolClass } from "../../overview/
 import { overviewSearch } from "../../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
 import { editView, preview, viewDraft } from "../../overview/ViewDialog.ts";
+import { viewCopy } from "../../preferences/preferenceCopy.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
+import { actionsAccess } from "../../settings/github/actionsAccess.ts";
 import { CurrentLayout } from "../RepositoryLayoutService.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { checksOwner, columns, pullRequestRows, pullTitle } from "./pullRequestRows.ts";
@@ -73,6 +75,31 @@ export class LivePullRequests extends Query.StreamService<LivePullRequests>()(
   );
 }
 
+const DismissedOwners = Schema.Array(Schema.String);
+
+const dismissedOwners = (viewer: string | null) =>
+  viewCopy(`fleetfrog.dismissedActions.${viewer ?? "open"}`, DismissedOwners, []);
+
+const rememberDismissals = Command.make(
+  "PullRequests/rememberDismissals",
+  {
+    args: {
+      viewer: Schema.NullOr(Schema.String),
+      owners: DismissedOwners,
+      dismiss: Schema.Boolean,
+    },
+  },
+  ({ viewer, owners, dismiss }) =>
+    Effect.sync(() => {
+      const copy = dismissedOwners(viewer);
+      const others = copy.load().filter((owner) => !owners.includes(owner));
+
+      copy.save(dismiss ? [...others, ...owners] : others);
+
+      return Component.noop;
+    }),
+);
+
 const access = Html.ref("Actions access", "p");
 const queue = Html.ref("Pull request filter", "a");
 const searchRef = Html.ref("Pull request search", "input");
@@ -81,7 +108,7 @@ const Message = UiSchema.TaggedEnum({
   Setup: { owner: Schema.String },
   Dismissed: { owner: Schema.String, url: Schema.String },
   Linking: { pending: Schema.Boolean },
-  Identified: {},
+  Read: { identified: Schema.Boolean, restored: Schema.Array(Schema.String) },
   Searched: { query: Schema.String },
   Cleared: {},
   FocusedSearch: {},
@@ -104,7 +131,7 @@ export const PullRequestsPage = Html.component({
   model: Schema.Struct({
     ...PhoneView.fields,
     linking: Schema.Boolean,
-    dismissed: Schema.Array(Schema.String),
+    dismissed: DismissedOwners,
     viewing: viewDraft(PullRequestsView),
   }),
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -123,7 +150,26 @@ export const PullRequestsPage = Html.component({
       onChange: (result) => {
         const entry = AsyncResult.getOrElse(result, () => null);
 
-        return entry?._tag === "Ready" && entry.value.identified ? Message.Identified() : undefined;
+        if (entry?._tag !== "Ready") {
+          return undefined;
+        }
+
+        const { rows, identified } = entry.value;
+        const readable = new Set<string>();
+        const denied = new Set<string>();
+
+        for (const row of rows) {
+          if (row.actions === "needs-access") {
+            denied.add(checksOwner(row).toLowerCase());
+          } else if (row.actions && row.actions !== "unavailable") {
+            readable.add(checksOwner(row).toLowerCase());
+          }
+        }
+
+        return Message.Read({
+          identified,
+          restored: [...readable].filter((owner) => !denied.has(owner)),
+        });
       },
       args: ({ props, queries, model }) => {
         const { search } = props.route;
@@ -165,7 +211,13 @@ export const PullRequestsPage = Html.component({
   },
 })
   .make({
-    init: () => ({ phone: false, details: false, linking: false, viewing: null, dismissed: [] }),
+    init: ({ props }) => ({
+      phone: false,
+      details: false,
+      linking: false,
+      viewing: null,
+      dismissed: dismissedOwners(props.owner).load(),
+    }),
     subscriptions: ({ props, queries }) => [
       watchPhoneView("pullRequests", Message.Resized),
       (queries.work.waiting ||
@@ -175,10 +227,14 @@ export const PullRequestsPage = Html.component({
     ],
     update: {
       Setup: ($, { owner }) => $.run(HtmlCommand.focus(access.at(owner), () => Component.noop)),
-      Dismissed: ($, { owner, url }) =>
-        $.evolve({ dismissed: [...$.model.dismissed, owner] }).run(
+      Dismissed: ($, { owner, url }) => {
+        const key = owner.toLowerCase();
+
+        return $.evolve({ dismissed: [...$.model.dismissed, key] }).run(
+          rememberDismissals.make({ viewer: $.props.owner, owners: [key], dismiss: true }),
           HtmlCommand.focus(pullTitle.at(url), () => Component.noop),
-        ),
+        );
+      },
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       ChangedView: ($, { view }) => {
         const details = $.model.viewing?.details ?? $.model.details;
@@ -210,12 +266,25 @@ export const PullRequestsPage = Html.component({
       Saved: ($, { state }) => $.send(ToastProvider, viewSaveNotice("pull-requests", state)),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       Linking: ($, { pending }) => $.evolve({ linking: pending }),
-      Identified: ($) => {
-        if (!$.model.linking) {
-          return $;
+      Read: ($, { identified, restored }) => {
+        const dismissed = $.model.dismissed.filter((owner) => !restored.includes(owner));
+
+        const next =
+          dismissed.length === $.model.dismissed.length
+            ? $
+            : $.evolve({ dismissed }).run(
+                rememberDismissals.make({
+                  viewer: $.props.owner,
+                  owners: restored,
+                  dismiss: false,
+                }),
+              );
+
+        if (!identified || !$.model.linking) {
+          return next;
         }
 
-        return $.evolve({ linking: false }).run(
+        return next.evolve({ linking: false }).run(
           Router.patchSearch(AppRoute, $.props.route, { page: undefined, all: undefined }).pipe(
             Command.asNoop,
           ),
@@ -349,7 +418,7 @@ export const PullRequestsPage = Html.component({
 
           if (
             row.actions === "needs-access" &&
-            !dismissed.includes(owner) &&
+            !dismissed.includes(owner.toLowerCase()) &&
             !needsAccess.has(owner)
           ) {
             needsAccess.set(owner, row.url);
@@ -605,18 +674,7 @@ export const PullRequestsPage = Html.component({
               .class("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted")
               .children(
                 isAdmin(session)
-                  ? h.span.children(
-                      "To see GitHub Actions results, give the ",
-                      h.a
-                        .attrs({
-                          href: "https://github.com/settings/personal-access-tokens",
-                          target: "_blank",
-                          rel: "noreferrer",
-                        })
-                        .class("text-accent-text underline underline-offset-2")
-                        .children(owner + " token"),
-                      " read access to Actions.",
-                    )
+                  ? actionsAccess(h, owner)
                   : h.span.children(
                       `Ask an admin to give the ${owner} token read access to Actions.`,
                     ),

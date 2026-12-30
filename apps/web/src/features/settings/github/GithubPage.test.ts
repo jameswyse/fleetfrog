@@ -25,7 +25,12 @@ const status: GithubStatus = {
   owners: [
     {
       owner: GithubOwner.make("gardener"),
-      token: { login: "Gardener", rejected: false, expiresAt: DateTime.makeUnsafe("2027-01-15") },
+      token: {
+        login: "Gardener",
+        rejected: false,
+        needsActions: true,
+        expiresAt: DateTime.makeUnsafe("2027-01-15"),
+      },
       read: 3,
       unreadable: [],
     },
@@ -51,6 +56,9 @@ test(
 
       yield* play.expect(Locator.text("orchard/pump")).toExist();
       yield* play.expect(Locator.text("Token expires")).toExist();
+      const edit = play.root.get(HtmlLocator.role("link", { name: "gardener token" }));
+      assert.equal(edit.attrs?.href, "https://github.com/settings/personal-access-tokens");
+      yield* play.expect(Locator.text("read access to Actions")).toExist();
       yield* play.click(button("Connect for orchard"));
       yield* play.expect(HtmlLocator.role("dialog", { name: "Connect orchard" })).toExist();
 

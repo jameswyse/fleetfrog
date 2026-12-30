@@ -237,12 +237,14 @@ function checkResult<M>(
   phone: boolean,
   setup: (owner: string) => M | undefined,
 ) {
+  const empty = () => (phone ? null : h.span.class("text-ink-muted").children("–"));
+
   if (row.actions === "needs-access") {
     const owner = checksOwner(row);
     const message = setup(owner);
 
     if (!message) {
-      return null;
+      return empty();
     }
 
     return h.button
@@ -256,10 +258,7 @@ function checkResult<M>(
     return ActionResult(h, { key: row.url, props: { result: row.actions } });
   }
 
-  return (
-    badge(h, checks(row.checks, phone ? "phone" : "column")) ??
-    (phone ? null : h.span.class("text-ink-muted").children("–"))
-  );
+  return badge(h, checks(row.checks, phone ? "phone" : "column")) ?? empty();
 }
 
 function cell<M>(

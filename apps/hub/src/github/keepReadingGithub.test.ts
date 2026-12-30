@@ -2041,11 +2041,8 @@ test(
   "private pull requests use one conditional Actions reading only when GitHub withheld checks",
   testEffect(() =>
     Effect.gen(function* () {
-      const { open, settled, repositories, page, workflowRequests, workflows } = yield* setUp([
-        "orchard/tree",
-        "orchard/pond",
-        "orchard/public",
-      ]);
+      const { open, settled, repositories, page, workflowRequests, workflows, owners } =
+        yield* setUp(["orchard/tree", "orchard/pond", "orchard/public"]);
 
       const pull = { number: 1, branch: "new", sha: "first" };
       repositories.set("orchard/tree", {
@@ -2111,10 +2108,12 @@ test(
       yield* TestClock.adjust("2 minutes");
       yield* settled(4);
       assert.match(yield* tree, { actions: "needs-access" });
+      assert.equal((yield* owners)[0]?.token?.needsActions, true);
       workflows.push(new Response(null, { status: 404 }));
       yield* TestClock.adjust("2 minutes");
       yield* settled(5);
       assert.match(yield* tree, { actions: "unavailable" });
+      assert.equal((yield* owners)[0]?.token?.needsActions, undefined);
       repositories.set("orchard/tree", { id: "tree", open: [pull] });
       yield* TestClock.adjust("2 minutes");
       yield* settled(6);
