@@ -70,7 +70,7 @@ fn read_claude() -> io::Result<Vec<Value>> {
     let mut transcript = claude::Transcript::default();
     let mut events = Vec::new();
     for row in rows(CLAUDE).chain([reply, queued, summary]) {
-        transcript.visit(Some(&row), true, |event| {
+        transcript.visit(Some(&row), true, None, |event| {
             events.push(event);
             Ok(())
         })?;

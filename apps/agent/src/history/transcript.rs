@@ -186,7 +186,8 @@ impl Checkpoint {
 
     pub fn parser_version(&self) -> u32 {
         match self.transcript {
-            Transcript::Zcode(_) | Transcript::Antigravity(_) | Transcript::ClaudeCode(_) => 4,
+            Transcript::Zcode(_) | Transcript::Antigravity(_) => 4,
+            Transcript::ClaudeCode(_) => 5,
             _ => 3,
         }
     }
@@ -225,6 +226,7 @@ impl Checkpoint {
         }
 
         Ok(file.active
+            && !matches!(&self.transcript, Transcript::ClaudeCode(t) if t.ends_with_command)
             && file.grok().is_none()
             && self.matches_index(file)
             && !file.is_compressed()
@@ -427,6 +429,7 @@ pub fn read(
 ) -> io::Result<Checkpoint> {
     let mut rows = Rows::open(file, from, until)?;
     let mut last = None;
+    let mut following = None;
     let mut end = from.clone();
     let main = file.key.recording.subagent.is_none();
     let mut facts = Vec::new();
@@ -452,7 +455,11 @@ pub fn read(
             return Err(io::ErrorKind::Interrupted.into());
         }
 
-        let Some(Row { value, end: offset }) = rows.next()? else {
+        let next = match following.take() {
+            Some(row) => row,
+            None => rows.next()?,
+        };
+        let Some(Row { value, end: offset }) = next else {
             break;
         };
         let row = value.as_ref();
@@ -490,7 +497,27 @@ pub fn read(
                 transcript.visit(row, &mut conversation, file, &mut emit)?
             }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
-            Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
+            Transcript::ClaudeCode(transcript) => {
+                transcript.ends_with_command = false;
+                let request = if let Some(command) = row
+                    && let Some(name) = claude::command(command)
+                {
+                    let next = if until.is_none_or(|until| offset < until) {
+                        rows.next()?
+                    } else {
+                        None
+                    };
+                    transcript.ends_with_command = next.is_none();
+                    following
+                        .insert(next)
+                        .as_ref()
+                        .and_then(|next| next.value.as_ref())
+                        .and_then(|meta| claude::inline_request(command, name, meta))
+                } else {
+                    None
+                };
+                transcript.visit(row, main, request, &mut emit)?;
+            }
         }
 
         if let Some(row) = row

@@ -235,6 +235,8 @@ impl Requestless {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Transcript {
     started: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) ends_with_command: bool,
     #[serde(default)]
     latest: Option<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -251,11 +253,62 @@ fn message_sent_while_working(row: &Value) -> Option<&Value> {
     is_from_a_person.then_some(&attachment["prompt"])
 }
 
+pub(super) const SKILL_DIRECTORY: &str = "Base directory for this skill: ";
+
+pub(super) fn command(row: &Value) -> Option<&str> {
+    if row["type"] != "user" || row["isMeta"] == true || row["message"]["role"] != "user" {
+        return None;
+    }
+    let text = row["message"]["content"].as_str()?;
+    text.starts_with("<command-message>").then_some(())?;
+    identifier(&row["uuid"])?;
+    let (_, rest) = text.split_once("<command-name>")?;
+    let (name, _) = rest.split_once("</command-name>")?;
+    name.starts_with('/').then_some(name)
+}
+
+pub(super) fn inline_skill(meta: &Value) -> Option<(&str, &str)> {
+    if meta["type"] != "user"
+        || meta["isMeta"] != true
+        || meta["parentUuid"].is_null()
+        || !meta["sourceToolUseID"].is_null()
+        || meta["message"]["role"] != "user"
+    {
+        return None;
+    }
+    let [first, second] = meta["message"]["content"].as_array()?.as_slice() else {
+        return None;
+    };
+    if first["type"] != "text" || second["type"] != "text" {
+        return None;
+    }
+    let request = first["text"].as_str()?;
+    let skill = second["text"].as_str()?;
+    (!request.starts_with(SKILL_DIRECTORY) && skill.starts_with(SKILL_DIRECTORY))
+        .then_some((request, skill))
+}
+
+pub(super) fn inline_request<'a>(row: &Value, name: &str, meta: &'a Value) -> Option<&'a str> {
+    if meta["parentUuid"] != row["uuid"] {
+        return None;
+    }
+    let (request, _) = inline_skill(meta)?;
+    let text = row["message"]["content"].as_str()?;
+    let args = match text.split_once("<command-args>") {
+        Some((_, args)) => args.strip_suffix("</command-args>")?,
+        None => "",
+    };
+    let before = request.strip_suffix(args)?.trim_end();
+    let prefix = before.strip_suffix(name)?;
+    (!prefix.trim().is_empty()).then_some(request)
+}
+
 impl Transcript {
     pub(super) fn visit(
         &mut self,
         row: Option<&Value>,
         main: bool,
+        request: Option<&str>,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
         let Some(row) = row else {
@@ -345,7 +398,10 @@ impl Transcript {
         };
         if !usage_only {
             match &message["content"] {
-                Value::String(text) => send(json!({"kind":speaker,"body":clean(text)}), model)?,
+                Value::String(text) => send(
+                    json!({"kind":speaker,"body":clean(request.unwrap_or(text))}),
+                    model,
+                )?,
                 Value::Array(blocks) if !blocks.is_empty() => {
                     for block in blocks {
                         send(
@@ -399,7 +455,7 @@ mod tests {
 
         for row in rows {
             transcript
-                .visit(Some(&row), true, |event| {
+                .visit(Some(&row), true, None, |event| {
                     events.push(event);
                     Ok(())
                 })

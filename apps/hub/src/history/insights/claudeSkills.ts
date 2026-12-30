@@ -16,6 +16,7 @@ const measurements = Schema.decodeUnknownEffect(
       event: Schema.NullOr(Schema.Int),
       at: Schema.NullOr(Schema.String),
       command: Schema.NullOr(Schema.String),
+      prompt: Schema.NullOr(Schema.String),
       characters: Schema.Int,
       notice: Schema.Boolean,
       reattached: Schema.NullOr(Schema.String),
@@ -34,7 +35,8 @@ export const claudeSkills = Effect.fnUntraced(function* (
 
   const rows =
     yield* sql`select a.key,a.event,coalesce(${isoTime(sql, sql`a.at`)}, e.details::json->>'at') as at,
-      case when e.kind='user' then left(e.body,1024) end as command,
+      case when e.kind='user' then a.details->>'command' end as command,
+      case when e.kind='user' then left(e.body,1024) end as prompt,
       (a.details->>'characters')::int as characters, a.details ? 'notice' as notice,
       a.details->>'reattached' as reattached
     from history_activity a join history_sessions s using(owner,session)
@@ -48,7 +50,7 @@ export const claudeSkills = Effect.fnUntraced(function* (
   const additions = [];
   const seen = new Set<number>();
 
-  for (const { key, event, at, command, characters, notice, reattached } of rows) {
+  for (const { key, event, at, command, prompt, characters, notice, reattached } of rows) {
     if (event === null) {
       if (reattached === null) {
         calls.set(key, { characters, complete: !notice, excerpt: notice });
@@ -58,7 +60,7 @@ export const claudeSkills = Effect.fnUntraced(function* (
     }
 
     const time = readTime(at);
-    const skill = reattached ?? (command && slashCommand.exec(command)?.[1]);
+    const skill = reattached ?? command ?? (prompt && slashCommand.exec(prompt)?.[1]);
 
     if (!time || !skill || !validSkill.test(skill)) {
       continue;
