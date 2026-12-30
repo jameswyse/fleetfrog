@@ -50,12 +50,12 @@ const viewerName = "FLEETFROG_TRACE_VIEWER_URL";
 
 const readUrl = Effect.fnUntraced(function* (name: string) {
   const secret = yield* Config.Redacted(name).pipe(Config.withDefault(null));
+  const value = secret === null ? "" : Redacted.value(secret);
 
-  if (secret === null) {
+  if (value.trim() === "") {
     return null;
   }
 
-  const value = Redacted.value(secret);
   const url = URL.parse(value);
 
   if (

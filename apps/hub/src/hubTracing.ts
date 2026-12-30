@@ -322,11 +322,11 @@ export const HubTracing = Layer.unwrap(
     let selected: Tracer.Tracer | null = null;
     const active = () => selected !== null;
 
-    const observe = (status: number | null, rejected = false) =>
+    const observe = (status: number | null, confirmed = false) =>
       DateTime.now.pipe(
         Effect.flatMap((now) =>
           SubscriptionRef.update(state, (previous) =>
-            status !== null && status >= 200 && status < 300 && !rejected
+            status !== null && status >= 200 && status < 300 && confirmed
               ? { ...previous, failure: null, lastSent: now }
               : { ...previous, failure: { since: previous.failure?.since ?? now, status } },
           ),
@@ -347,7 +347,7 @@ export const HubTracing = Layer.unwrap(
                 Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(64)),
                 Effect.matchEffect({
                   onFailure: () => observe(response.status),
-                  onSuccess: (body) => observe(response.status, rejectedSpans(body)),
+                  onSuccess: (body) => observe(response.status, !rejectedSpans(body)),
                 }),
               ),
             ),

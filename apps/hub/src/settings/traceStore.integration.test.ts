@@ -1,4 +1,4 @@
-import { ConfigProvider, DateTime, Effect, Layer, Option, Stream } from "effect";
+import { ConfigProvider, DateTime, Effect, Layer, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -8,24 +8,38 @@ import { connect, reply } from "../client/testMcpClient.ts";
 import { HubTracing } from "../hubTracing.ts";
 import { readSpans, traceReceiver } from "../testTraceReceiver.ts";
 
+const viewer = "https://grafana.example.test/explore?left=private-filter&orgId=1";
+
+const tracingTo = (endpoint: string) =>
+  HubTracing.pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: endpoint,
+          FLEETFROG_TRACE_VIEWER_URL: viewer,
+        }),
+      ),
+    ),
+  );
+
+const allowSettings = (id: string) =>
+  ({
+    _tag: "Update",
+    id,
+    revision: 1,
+    label: "Workshop",
+    historyRead: false,
+    projects: "all",
+    settingsWrite: true,
+  }) as const;
+
 test(
   "only administrators can see the destination and switch tracing from the dashboard or an authorised client",
   liveEffect(() =>
     Effect.gen(function* () {
       const { bodies, port } = yield* traceReceiver;
       const destination = `http://127.0.0.1:${port}`;
-      const viewer = "https://grafana.example.test/explore?left=private-filter&orgId=1";
-
-      const tracing = HubTracing.pipe(
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: destination + "/private-path",
-              FLEETFROG_TRACE_VIEWER_URL: viewer,
-            }),
-          ),
-        ),
-      );
+      const tracing = tracingTo(destination + "/private-path");
 
       yield* Effect.gen(function* () {
         const hub = yield* installation;
@@ -61,36 +75,14 @@ test(
         );
 
         const memberGrant = yield* hub.grant(member, "read");
-        assert.equal(
-          (yield* hub.rpc(member, {
-            _tag: "Update",
-            id: memberGrant.id,
-            revision: 1,
-            label: "Workshop",
-            historyRead: false,
-            projects: "all",
-            settingsWrite: true,
-          })).outcome,
-          "Success",
-        );
+        assert.equal((yield* hub.rpc(member, allowSettings(memberGrant.id))).outcome, "Success");
         const { call: asMember } = yield* connect(memberGrant.env);
         assert.equal((yield* asMember("actions-list", { area: "tracing" })).isError, true);
 
         const grant = yield* hub.grant(cookie, "read");
         const { call: refused } = yield* connect(grant.env);
         assert.equal((yield* refused("actions-list", { area: "tracing" })).isError, true);
-        assert.equal(
-          (yield* hub.rpc(cookie, {
-            _tag: "Update",
-            id: grant.id,
-            revision: 1,
-            label: "Workshop",
-            historyRead: false,
-            projects: "all",
-            settingsWrite: true,
-          })).outcome,
-          "Success",
-        );
+        assert.equal((yield* hub.rpc(cookie, allowSettings(grant.id))).outcome, "Success");
 
         const { call } = yield* connect(grant.env);
         const page = reply(yield* call("actions-list", { area: "tracing" }));
@@ -130,6 +122,7 @@ test(
         assert.equal(off.viewer, viewer);
         assert(off.lastSent);
         const refreshed = reply(yield* call("actions-list", { area: "tracing" }));
+        assert.equal(refreshed.revision, page.revision);
         assert.match(refreshed.current, {
           enabled: false,
           lastSent: DateTime.formatIso(off.lastSent),
@@ -144,6 +137,46 @@ test(
           (span) => span.name.startsWith("SQL ") && span.attributes.length > 0,
         ),
       );
+    }),
+  ),
+);
+
+test(
+  "a client cannot enable a different receiver with an earlier tracing revision",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { port, bodies } = yield* traceReceiver;
+
+      const visit = (path: string, previous?: string) =>
+        Effect.gen(function* () {
+          const hub = yield* installation;
+          const cookie = yield* hub.signIn("owner");
+          const grant = yield* hub.grant(cookie, "read");
+          yield* hub.rpc(cookie, allowSettings(grant.id));
+          const { call } = yield* connect(grant.env);
+          const page = reply(yield* call("actions-list", { area: "tracing" }));
+          assert(Predicate.isString(page.revision));
+
+          if (previous) {
+            const stale = yield* call("actions-run", {
+              action: "SetTracing",
+              revision: previous,
+              input: { enabled: true },
+            });
+
+            assert.equal(stale.isError, true);
+            assert.match(reply(yield* call("actions-list", { area: "tracing" })).current, {
+              enabled: false,
+            });
+          }
+
+          return page.revision;
+        }).pipe(Effect.scoped, Effect.provide(tracingTo(`http://127.0.0.1:${port}/${path}`)));
+
+      const previous = yield* visit("first");
+      const current = yield* visit("second", previous);
+      assert(previous !== current);
+      assert.equal(bodies.length, 0);
     }),
   ),
 );

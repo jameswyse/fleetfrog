@@ -43,14 +43,15 @@ const Message = UiSchema.TaggedEnum({
 function lastExport({ destination, enabled, lastSent, failure }: TraceStatus) {
   if (enabled && failure) {
     const since = dateAndTime.format(DateTime.toEpochMillis(failure.since));
+    const summary = `Delivery problems since ${since}.`;
 
     if (failure.status !== null && failure.status >= 200 && failure.status < 300) {
-      return `${destination} hasn't accepted all traces since ${since}`;
+      return `${summary} The hub couldn't confirm delivery of all traces to ${destination}.`;
     }
 
     return failure.status === null
-      ? `Can't reach ${destination} since ${since}`
-      : `${destination} has refused traces since ${since} (HTTP ${failure.status})`;
+      ? `${summary} The hub didn't get a complete response from ${destination}.`
+      : `${summary} ${destination} refused the traces (HTTP ${failure.status}).`;
   }
 
   return lastSent

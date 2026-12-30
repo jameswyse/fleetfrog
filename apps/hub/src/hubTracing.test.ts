@@ -555,3 +555,49 @@ test(
     }),
   ),
 );
+
+for (const [name, status, body, accepted] of [
+  ["empty 200", 200, "", true],
+  ["empty 204", 204, "", true],
+  ["JSON acknowledgement", 200, "{}", true],
+  ["HTML sign-in page", 200, "<html>Sign in</html>", false],
+  [
+    "oversized rejection",
+    200,
+    JSON.stringify({ partialSuccess: { rejectedSpans: "1", errorMessage: "x".repeat(65536) } }),
+    false,
+  ],
+] as const) {
+  test(
+    `trace delivery with ${name} counts as ${accepted ? "sent" : "failed"}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const server = yield* NodeHttpServer.make(
+          () =>
+            createServer((request, response) => {
+              request.resume();
+              response.writeHead(status).end(body);
+            }),
+          { host: "127.0.0.1", port: 0 },
+        );
+
+        assert(server.address._tag !== "UnixPathAddress");
+
+        const tracing = tracingWith({
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `http://127.0.0.1:${server.address.port}/v1/traces`,
+        });
+
+        yield* Effect.gen(function* () {
+          const control = yield* TraceControl;
+          yield* control.set(true);
+          yield* Effect.void.pipe(Effect.withSpan("History.request", diagnostic("historyRequest")));
+          yield* control.set(false);
+
+          const result = yield* control.read;
+          assert.equal(result.lastSent !== null, accepted);
+          assert.equal(result.failure?.status, accepted ? undefined : status);
+        }).pipe(Effect.provide(tracing));
+      }),
+    ),
+  );
+}

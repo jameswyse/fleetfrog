@@ -18,6 +18,32 @@ const config = (url: string, extra: Record<string, string> = {}) =>
   );
 
 test(
+  "a blank receiver leaves tracing unconfigured",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      for (const blank of ["", "  "]) {
+        assert.equal((yield* config(blank)).url, null);
+      }
+    }),
+  ),
+);
+
+test(
+  "a blank viewer leaves the receiver available without a viewer link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const endpoint = "https://example.com/v1/traces";
+
+      for (const blank of ["", "  "]) {
+        const settings = yield* config(endpoint, { FLEETFROG_TRACE_VIEWER_URL: blank });
+        assert.equal(settings.url?.href, endpoint);
+        assert.equal(settings.viewer, null);
+      }
+    }),
+  ),
+);
+
+test(
   "only HTTPS can send traces to public addresses",
   liveEffect(() =>
     Effect.gen(function* () {

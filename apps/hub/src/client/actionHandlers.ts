@@ -214,6 +214,11 @@ export const ActionHandlers = ActionRpcs.toLayer(
     const automation = yield* AutomationStore;
     const installation = yield* readInstallation;
 
+    const traceRevisionFields = (enabled: boolean) => ({
+      enabled,
+      receiverHash: tracing.receiverHash,
+    });
+
     const availableOwners = Effect.fnUntraced(function* (saved: GithubSettings) {
       const { owners } = githubStatus(
         saved,
@@ -547,7 +552,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 status: failure.status,
               },
             },
-            revisionOf(area, { enabled }),
+            revisionOf(area, traceRevisionFields(enabled)),
           );
         }
 
@@ -760,7 +765,9 @@ export const ActionHandlers = ActionRpcs.toLayer(
             );
           }
 
-          return yield* update.SetTracing(action.input, check);
+          return yield* update.SetTracing(action.input, ({ enabled }) =>
+            check(traceRevisionFields(enabled)),
+          );
         }
 
         case "UpdateAutomation": {
