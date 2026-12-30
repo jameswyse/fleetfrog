@@ -31,6 +31,7 @@ import { githubStatus } from "../github/githubStatus.ts";
 import { GithubStore, saveIgnoredOwners, type GithubSettings } from "../github/githubStore.ts";
 import { collectionCounts } from "../history/manageHistory.ts";
 import { hubVersion } from "../hubBuild.ts";
+import { TraceControl } from "../hubTracing.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
@@ -209,6 +210,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
     const runnerPrices = yield* RunnerPriceStore;
     const modelPrices = yield* PriceStore;
+    const tracing = yield* TraceControl;
     const automation = yield* AutomationStore;
     const installation = yield* readInstallation;
 
@@ -528,6 +530,27 @@ export const ActionHandlers = ActionRpcs.toLayer(
         case "alerts":
           return settingsPage(area, alertSettings(yield* alerts.state(alertReader)));
 
+        case "tracing": {
+          const { enabled, destination, development, viewer, lastSent, failure } =
+            yield* tracing.read;
+
+          return settingsPage(
+            area,
+            {
+              enabled,
+              sendsTo: destination,
+              localOnly: development,
+              viewer,
+              lastSent: lastSent && DateTime.formatIso(lastSent),
+              failure: failure && {
+                since: DateTime.formatIso(failure.since),
+                status: failure.status,
+              },
+            },
+            revisionOf(area, { enabled }),
+          );
+        }
+
         case "scanning":
         case "cleanup":
         case "automation":
@@ -727,6 +750,18 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return yield* update.UpdatePolling(action.input, check);
         case "UpdateCleanup":
           return yield* update.UpdateCleanup(action.input, check);
+
+        case "SetTracing": {
+          const status = yield* tracing.read;
+
+          if (status.destination === null || status.development) {
+            return yield* invalid(
+              "To control tracing here, set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT instead of FLEETFROG_TRACE_PORT and restart the hub.",
+            );
+          }
+
+          return yield* update.SetTracing(action.input, check);
+        }
 
         case "UpdateAutomation": {
           const { reason: _, ...patch } = action.input;

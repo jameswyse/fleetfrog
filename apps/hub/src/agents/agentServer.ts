@@ -11,6 +11,7 @@ import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { bodyLimit } from "../http/bodyLimit.ts";
 import { nodeServer } from "../http/nodeServer.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { withConnectionTiming } from "../hubTracing.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentCertificate } from "../pairing/agentCertificate.ts";
 import { sentTokenHash } from "../pairing/agentTokens.ts";
@@ -76,7 +77,11 @@ export const AgentServer = Layer.unwrap(
         ? createHttpServer()
         : createHttpsServer({ cert: tls.certificatePem, key: tls.privateKeyPem });
 
-    return HttpRouter.serve(AgentRoutes, { disableLogger: true, disableListenLog: true }).pipe(
+    return HttpRouter.serve(AgentRoutes, {
+      disableLogger: true,
+      middleware: withConnectionTiming,
+      disableListenLog: true,
+    }).pipe(
       Layer.provide(
         nodeServer(server, {
           port: config.agentPort,

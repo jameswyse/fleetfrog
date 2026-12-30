@@ -425,3 +425,20 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] tracing without a receiver offers setup instructions instead of a switch",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/settings/tracing`);
+    await expect(screen.getByText("The hub sends no traces anywhere")).toBeVisible();
+    await expect(screen.getByText("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")).toBeVisible();
+    await expect(
+      screen.getByRole("link", { name: /Set up tracing with Docker Compose/ }),
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/jameswyse/fleetfrog/blob/HEAD/docs/hosting.md#send-traces-to-an-opentelemetry-receiver",
+    );
+    await expect(screen.getByRole("switch", { name: "Send traces" })).toHaveCount(0);
+    await expect(screen.getByRole("link", { name: /Open traces/ })).toHaveCount(0);
+  },
+);

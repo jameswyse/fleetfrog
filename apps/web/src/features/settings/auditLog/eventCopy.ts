@@ -319,6 +319,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
+    TracingChanged: ({ enabled }) => `Turned tracing ${enabled ? "on" : "off"}`,
     AutomationChanged: ({ patch: { updateAgents, emptyTrashDays } }) => {
       if (updateAgents !== undefined) {
         return `Turned ${updateAgents ? "on" : "off"} automatic agent updates`;

@@ -24,7 +24,7 @@ import { unavailable } from "../connections/connectionFailure.ts";
 import { retryDelay } from "../connections/followConnection.ts";
 import { demoActionsUsage } from "../demo/demoActionsUsage.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { diagnostic } from "../hubTracing.ts";
+import { traceJob } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { actionsReport, BilledRunner, type BillingDay } from "./actionsReport.ts";
@@ -136,7 +136,7 @@ const makeActionsUsage = Effect.gen(function* () {
 
       return purge.pipe(
         serial.withPermits(1),
-        Effect.withSpan("ActionsUsage.purge", diagnostic("job")),
+        traceJob("ActionsUsage.purge"),
         Effect.catch(logStorageFailure),
       );
     }),

@@ -61,6 +61,7 @@ import {
   TailscaleClientSecret,
   TailscaleStatus,
 } from "../domain/tailscale.ts";
+import { TraceSettings, TraceStatus } from "../domain/tracing.ts";
 import { InspectionResult } from "../domain/trash.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import {
@@ -331,6 +332,11 @@ export const Installation = Schema.Struct({
 });
 export type Installation = typeof Installation.Type;
 
+export class TraceReceiverMissing extends Schema.TaggedError<
+  TraceReceiverMissing,
+  { readonly brand: unique symbol }
+>()("TraceReceiverMissing", {}) {}
+
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchGridSessions", { success: Schema.Array(GridSession), stream: true }).annotate(
@@ -499,6 +505,14 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("UpdatePolling", { payload: { patch: PollingPatch } }),
   Rpc.make("UpdateCleanup", { payload: { change: CleanupChange } }),
+  Rpc.make("WatchTracing", { success: TraceStatus, stream: true }).annotate(
+    Access,
+    "signedInAdmin",
+  ),
+  Rpc.make("SetTracing", { payload: TraceSettings.fields, error: TraceReceiverMissing }).annotate(
+    Access,
+    "signedInAdmin",
+  ),
   Rpc.make("UpdateAutomation", { payload: { patch: AutomationPatch } }),
   Rpc.make("UpdatePrice", { payload: { change: PriceChange } }).annotate(Access, "signedInAdmin"),
   Rpc.make("SetArchiveFolder", {

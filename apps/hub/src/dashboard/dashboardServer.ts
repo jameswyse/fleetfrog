@@ -15,6 +15,7 @@ import { nodeServer } from "../http/nodeServer.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { withConnectionTiming } from "../hubTracing.ts";
 import { MachineImageRoute } from "../machines/machineImageRoute.ts";
 import { dashboardFiles } from "./dashboardFiles.ts";
 import { DashboardSocket } from "./dashboardSocket.ts";
@@ -51,7 +52,10 @@ export const DashboardServer = Layer.unwrap(
     const routes = webRoot === null ? api : Layer.merge(api, dashboardFiles(webRoot));
     const server = createServer({ requestTimeout: longestUpload, headersTimeout: 60_000 });
 
-    const dashboard = HttpRouter.serve(routes, { disableLogger: true }).pipe(
+    const dashboard = HttpRouter.serve(routes, {
+      disableLogger: true,
+      middleware: withConnectionTiming,
+    }).pipe(
       Layer.provide(
         nodeServer(server, {
           port: config.dashboardPort,

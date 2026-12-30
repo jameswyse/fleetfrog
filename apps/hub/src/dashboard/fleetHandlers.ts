@@ -8,6 +8,7 @@ import {
   SessionCollectionUnavailable,
   isSignedInAdmin,
   viewerRole,
+  TraceReceiverMissing,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { logProblem } from "@fleetfrog/protocol/domain/containerLogs";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
@@ -23,6 +24,7 @@ import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
+import { TraceControl } from "../hubTracing.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
@@ -82,6 +84,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const recordChange = (event: SharedEvent) =>
       dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by)));
 
+    const tracing = yield* TraceControl;
     const updatesToSettings = (yield* changeSettings)(recordChange);
     const machineSettings = (yield* changeMachineSettings)(recordChange);
     const setMenuBar = yield* changeMenuBar;
@@ -326,6 +329,17 @@ export const FleetHandlers = FleetRpcs.toLayer(
       CheckForUpdates: () => releases.checkNow,
       UpdatePolling: ({ patch }) => updatesToSettings.UpdatePolling(patch).pipe(rpcStorage),
       UpdateCleanup: ({ change }) => updatesToSettings.UpdateCleanup(change).pipe(rpcStorage),
+      WatchTracing: () => tracing.changes,
+      SetTracing: (next) =>
+        Effect.gen(function* () {
+          const status = yield* tracing.read;
+
+          if (status.destination === null || status.development) {
+            return yield* new TraceReceiverMissing();
+          }
+
+          return yield* updatesToSettings.SetTracing(next);
+        }).pipe(rpcStorage),
       UpdateAutomation: ({ patch }) => updatesToSettings.UpdateAutomation(patch).pipe(rpcStorage),
       UpdatePrice: ({ change }) => updatesToSettings.UpdatePrice(change).pipe(rpcStorage),
       SetArchiveFolder: (update) =>

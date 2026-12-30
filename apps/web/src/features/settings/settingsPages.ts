@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bell,
   BrushCleaning,
   CircleDollarSign,
@@ -302,6 +303,13 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
             route: AppRoute.Running(),
           },
         ],
+      },
+      {
+        route: AppRoute.TracingSettings(),
+        name: "Tracing",
+        icon: Activity,
+        synonyms: "opentelemetry otlp performance diagnostics",
+        settings: [{ name: "Send traces" }, { name: "Sends to" }, { name: "Last export" }],
       },
     ],
   },

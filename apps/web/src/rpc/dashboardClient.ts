@@ -22,6 +22,7 @@ export const storageUnavailable = "The hub couldn't access its data. Try again."
 
 const failureMessages = {
   StorageUnavailable: storageUnavailable,
+  TraceReceiverMissing: "Connect a trace receiver first.",
   RepositoryLayoutChanged: "Your layout changed in another tab or device. Try again.",
   SessionCollectionUnavailable:
     "This machine can't collect sessions right now. Check its connection and session settings.",
