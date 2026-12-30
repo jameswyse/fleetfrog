@@ -8,7 +8,8 @@ import { machineName, sessionTitle } from "../sessions/sessionsView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { ProjectId, ReportedOrigin, SessionSource } from "@fleetfrog/protocol/domain/history";
+import type { ProjectId, ReportedOrigin } from "@fleetfrog/protocol/domain/history";
+import type { ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import type { ClientNames } from "./clientNames.ts";
 
@@ -25,7 +26,7 @@ export interface RecorderNames {
 }
 
 interface Recorder {
-  readonly source: SessionSource | null;
+  readonly source: ProjectProblem["source"];
   readonly reportedOrigin?: ReportedOrigin | null | undefined;
   readonly client: string | null;
 }
@@ -40,7 +41,7 @@ export function describeRecorder<M>(
     return "You";
   }
 
-  return source === null
+  return source === null || source.earlierReport
     ? recorderName(client, names.clients, reportedOrigin)
     : [
         agentNames[source.tool],
@@ -65,28 +66,24 @@ export function recordOrigin<M>(
     ...names
   }: Recorder & RecorderNames & { readonly key: string; readonly project: typeof ProjectId.Type },
 ) {
-  return source
-    ? [
-        h.a
-          .attr(
-            "href",
-            AppRoute.Session.href({
-              params: { session: source.session },
-              search: { project, at: source.from, ...numbered(source.numbering) },
-            }),
-          )
-          .class(
-            "block max-w-full truncate leading-6 text-accent-text hover:underline sm:max-w-[32ch]",
-          )
-          .children(sessionTitle(source)),
-        h.span.children(describeRecorder(h, key, { source, client }, names)),
-      ]
-    : client === null
-      ? [h.span.children("You")]
-      : [
-          h.bdi
-            .class("wrap-anywhere")
-            .children(recorderName(client, names.clients, reportedOrigin)),
-          !reportedOrigin && "No session linked",
-        ];
+  const reporter = h.bdi
+    .class("wrap-anywhere")
+    .children(describeRecorder(h, key, { source, client, reportedOrigin }, names));
+
+  if (!source) {
+    return [reporter, client !== null && !reportedOrigin && "No session linked"];
+  }
+
+  const link = h.a
+    .attr(
+      "href",
+      AppRoute.Session.href({
+        params: { session: source.session },
+        search: { project, at: source.from, ...numbered(source.numbering) },
+      }),
+    )
+    .class("block max-w-full truncate leading-6 text-accent-text hover:underline sm:max-w-[32ch]")
+    .children(source.earlierReport ? "Earlier report: " : "", sessionTitle(source));
+
+  return source.earlierReport ? [reporter, link] : [link, reporter];
 }

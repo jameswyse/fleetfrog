@@ -280,7 +280,7 @@ test(
           pieces,
           target: pieces.length,
         });
-        assert.match(yield* read, [{ source: { session } }]);
+        assert.match(yield* read, [{ source: { session, earlierReport: true } }]);
       }
 
       const another = yield* grant(owner, "edit");
@@ -309,7 +309,7 @@ test(
       const expected = {
         reportedBy: another.id,
         source: { session },
-        kept: { reportedBy: editor.id, source: { session: originalSession } },
+        kept: { reportedBy: editor.id, source: { session: originalSession, earlierReport: true } },
         merged: [{ reportedBy: another.id, source: { session } }],
       };
 

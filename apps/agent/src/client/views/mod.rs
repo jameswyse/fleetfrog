@@ -42,6 +42,8 @@ struct Attribution {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Session {
+    #[serde(default)]
+    earlier_report: bool,
     title: Option<String>,
     #[serde(default)]
     tool: String,
@@ -58,13 +60,14 @@ struct ReportedOrigin {
 
 impl Attribution {
     fn label(&self) -> String {
-        let (app, machine) = if let Some(source) = &self.source {
-            (agent_name(&source.tool), &source.machine_name)
-        } else if let Some(origin) = &self.reported_origin {
-            (origin.app.as_str(), &origin.machine_name)
-        } else {
-            return String::new();
-        };
+        let (app, machine) =
+            if let Some(source) = self.source.as_ref().filter(|s| !s.earlier_report) {
+                (agent_name(&source.tool), &source.machine_name)
+            } else if let Some(origin) = &self.reported_origin {
+                (origin.app.as_str(), &origin.machine_name)
+            } else {
+                return String::new();
+            };
         match machine {
             Some(name) => format!("{app} on {name}"),
             None => app.to_owned(),
