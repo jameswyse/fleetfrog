@@ -2792,3 +2792,15 @@ fn a_closed_problem_shows_the_reporter_and_the_session_that_fixed_it() {
     assert!(shown.contains("Closed by Codex"), "{shown}");
     assert!(!shown.contains("Other"));
 }
+
+#[test]
+fn an_earlier_report_does_not_name_the_latest_reporter() {
+    let answer = json!({"problems":[{
+        "title":"No drawing","reports":2,"status":"open",
+        "reportedOrigin":{"app":"Executor","machineName":"Workshop"},
+        "source":{"tool":"codex","earlierReport":true}
+    }],"more":0});
+    let shown = at(120, "problems-list", &answer, json!({"project":"Drawings"}));
+    assert!(shown.contains("Executor on Workshop"), "{shown}");
+    assert!(!shown.contains("Codex"));
+}

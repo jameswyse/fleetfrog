@@ -55,7 +55,9 @@ export type ProblemMerge = typeof ProblemMerge.Type;
 const ProblemOrigin = Schema.Struct({
   reportedAt: Schema.String,
   reportedBy: Schema.NullOr(Id),
-  source: Schema.NullOr(SessionSource),
+  source: Schema.NullOr(
+    Schema.Struct({ ...SessionSource.fields, earlierReport: Schema.optionalKey(Schema.Boolean) }),
+  ),
   reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
 });
 

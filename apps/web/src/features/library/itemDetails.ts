@@ -73,7 +73,7 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search, icons }: Omit<ItemFact
     }
 
     const label = shown.reportedOrigin
-      ? reportedBy(shown.reportedOrigin)
+      ? reportedBy(shown.reportedOrigin, places?.machines)
       : (shown.savedByLabel ?? "An agent");
 
     return [h.bdi.class("wrap-anywhere").children(label)];
