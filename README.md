@@ -80,7 +80,7 @@ When a disk fills up, use **Clean up** to measure your repo folders, then remove
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.webp">
-  <img alt="The Repos page. Repositories run down the side and machines across the top, with each copy's branch and changes in the grid." src="docs/images/repos-light.webp">
+  <img alt="The Repos grid shows uncommitted changes and commits to push or pull for each repository on each machine." src="docs/images/repos-light.webp">
 </picture>
 
 ## Library
@@ -134,7 +134,7 @@ Connect your coding agents, add people and choose what FleetFrog collects.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp">
-  <img alt="The Sessions page in Settings, with a switch for each coding agent on each machine." src="docs/images/settings-light.webp">
+  <img alt="The Sessions page in Settings lists the coding agents on each machine, with controls to turn collection on or off for all of them." src="docs/images/settings-light.webp">
 </picture>
 
 Open the audit log to see who changed a setting, saved a file or ran a Git command. For a pull across several machines, you can see where it succeeded and which machines it skipped.
