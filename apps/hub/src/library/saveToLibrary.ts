@@ -25,6 +25,7 @@ import {
 import { AuditLog } from "../activity/auditLog.ts";
 import { hashGrant } from "../client/clientGrants.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
+import { reportedOrigin } from "../history/reportedOrigin.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -209,9 +210,9 @@ const insertSave = Effect.fnUntraced(function* (
   const version = to._tag === "Version" ? to : null;
 
   yield* sql`insert into library_versions
-      (save_id,item_id,expected,request,new_title,kind,saved_by,token_hash,expires_at)
+      (save_id,item_id,expected,request,new_title,kind,saved_by,reported_origin,token_hash,expires_at)
     values (${save},${item},${version?.expectedVersion ?? 0},${request},${to.title ?? null},
-      ${kind ?? null},${caller._tag === "Grant" ? caller.id : null},${hashGrant(token)},
+      ${kind ?? null},${caller._tag === "Grant" ? caller.id : null},${reportedOrigin(caller)},${hashGrant(token)},
       clock_timestamp()+${uploadsClose}::interval)`;
 
   yield* sql`insert into library_files(save_id,position,path,size,sha256)

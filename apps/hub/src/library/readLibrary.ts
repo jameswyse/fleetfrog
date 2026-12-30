@@ -74,7 +74,13 @@ const versionSource = Effect.fnUntraced(function* () {
   const caller = yield* CurrentCaller;
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* receiptSource(caller, versionReceipt(sql));
+  const { source, reported } = yield* receiptSource(caller, versionReceipt(sql));
+  const origin = reported("v");
+
+  return {
+    machine: sql`coalesce((${source})->>'machine',${reported("v", false)}->>'machine')`,
+    fields: sql`'source',${source},'reportedOrigin',${origin},'savedByLabel',${clientLabel(sql, caller, sql`v.saved_by`)}`,
+  };
 });
 
 const versionTotals = (sql: SqlClient.SqlClient) => sql`cross join lateral (
@@ -151,7 +157,7 @@ const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter
     ...(from ? [sql`v.saved_at>=${from}::timestamptz`] : []),
     ...(to ? [sql`v.saved_at<${to}::timestamptz`] : []),
     ...(kinds ? [sql`v.kind=any(${kinds}::text[])`] : []),
-    ...(machines ? [oneOf(sql, sql`(${yield* versionSource()})::json->>'machine'`, machines)] : []),
+    ...(machines ? [oneOf(sql, (yield* versionSource()).machine, machines)] : []),
     ...(sha256 ? [inSomeFile(sql, sql`f.sha256=${sha256}`)] : []),
   ]);
 
@@ -286,7 +292,7 @@ function matchedFile(
 
 function describeVersion(sql: SqlClient.SqlClient, source: Statement.Fragment) {
   return sql`'version',v.number,'kind',v.kind,'savedAt',${isoTime(sql, sql`v.saved_at`)},
-    'savedBy',v.saved_by,'source',${source},'size',t.size,'files',t.files,'filesMissing',t.missing`;
+    'savedBy',v.saved_by,${source},'size',t.size,'files',t.files,'filesMissing',t.missing`;
 }
 
 const search = <A>(
@@ -335,7 +341,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
       left(l.body,${excerptLength}) as excerpt,
       json_build_object('item',i.id,'title',i.title,'project',i.project_id,
         'folder',${folderOf(sql)},'pinned',i.pinned,
-        ${describeVersion(sql, yield* versionSource())},
+        ${describeVersion(sql, (yield* versionSource()).fields)},
         'results',(select coalesce(json_agg(json_build_object('record',r.record,'title',r.title,
             'confirmed',r.confirmed,'version',r.version,'filesMissing',exists (
               select 1 from library_files f where f.save_id=r.save_id and f.missing))
@@ -393,7 +399,7 @@ export const readCounts = Effect.fn("Library.counts")(function* (input: LibraryR
 
   return yield* sql`select kind,project,folder,machine,count(*)::integer as items,
       ${isoTime(sql, sql`max(saved)`)} as latest from (
-      select v.kind,v.saved_at as saved,i.project_id as project,${folderOf(sql)} as folder,(${yield* versionSource()})::json->>'machine' as machine
+      select v.kind,v.saved_at as saved,i.project_id as project,${folderOf(sql)} as folder,${(yield* versionSource()).machine} as machine
       ${source} and ${matches}
     ) found group by kind,project,folder,machine order by kind,project,folder,machine`.pipe(
     Effect.flatMap(decodeCounts),
@@ -493,8 +499,7 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
 
   const saved = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
       v.trashed_at is not null as trashed,
-      json_build_object(${describeVersion(sql, yield* versionSource())},
-        'savedByLabel',${clientLabel(sql, yield* CurrentCaller, sql`v.saved_by`)},
+      json_build_object(${describeVersion(sql, (yield* versionSource()).fields)},
         'results',(select coalesce(json_agg(r order by r.sequence desc),'[]')
           from (${recordsAbout(sql, "result", reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
     from library_versions v join library_items i on i.id=v.item_id ${versionTotals(sql)}

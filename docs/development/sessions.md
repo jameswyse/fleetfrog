@@ -112,7 +112,7 @@ A session can also prove its thread by sending a message. The hub compares the l
 
 [`history_thread_evidence`](../../apps/hub/src/history/threadEvidence.ts) holds the calls, thread names and message hashes. When a session arrives, changes or disappears, the hub checks the affected senders again. It gathers every copy of the messages those sessions sent, including copies outside the batch. A failure recorded on any copy rules out that call. The same checks determine the first successful send and which session started a thread.
 
-One match can identify the starter of other sessions that name the same thread. When a message is the only evidence, the view shows the T3 title and link only to readers with access to all projects. `historyReader` sets `fleetfrog.history_owner` for that transaction. Without it the view falls back to the session's own title. The hub links them only when all of these hold:
+One match can identify the starter of other sessions that name the same thread. The hub looks up the candidates once per thread in a batch, then checks each session's start time separately. When a message is the only evidence, the view shows the T3 title and link only to readers with access to all projects. `historyReader` sets `fleetfrog.history_owner` for that transaction. Without it the view falls back to the session's own title. The hub links them only when all of these hold:
 
 - Both sessions belong to the same owner.
 - The starter responded strictly earlier than the new session began, which rules out loops.
@@ -146,6 +146,8 @@ Stop T3's command with SIGTERM, then wait for it. It signs in for each read and 
 The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. `source.from` is the place of that result or call in the session, and `sessions-show` takes it as `from`. The view `client_saves` says what text to look for.
 
 The hub adds receipt keys directly to the `history_records` index. The hub looks up receipts for each save in a list. A pending list of recent keys would make every lookup scan that list.
+
+Keep `reportedOrigin` separate from `source`. When no session matches, readers with history access across all projects can see the app name from MCP `clientInfo` and the machine matched at CLI sign-in. The CLI sends a SHA-256 hash of its fresh sign-in challenge followed by the paired machine ID. This lets the hub match its own machines even when the agent and dashboard use different addresses, without disclosing the ID to another hub. The hub stores the app and machine with each save, archive or project record. Neither value identifies a session or grants access. The authenticated client ID still identifies who acted.
 
 A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 

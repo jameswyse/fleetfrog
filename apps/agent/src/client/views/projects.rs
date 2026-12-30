@@ -62,6 +62,8 @@ struct Reference {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
+    #[serde(flatten)]
+    attribution: super::Attribution,
     kind: String,
     title: String,
     recorded_at: Option<Utc>,
@@ -271,6 +273,7 @@ fn details(page: &mut Page, project: &Project) {
                     }),
                     cell(&record.kind).quiet(),
                     cell(when(page, record.recorded_at)).quiet(),
+                    cell(record.attribution.label()).quiet(),
                 ]
             })
             .collect();
@@ -278,6 +281,7 @@ fn details(page: &mut Page, project: &Project) {
             2,
             &[
                 column("").gives_way_to(30),
+                column("").optional(),
                 column("").optional(),
                 column("").optional(),
             ],

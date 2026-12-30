@@ -12,6 +12,7 @@ import {
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { receiptSource } from "../history/receiptSources.ts";
+import { reportedOrigin } from "../history/reportedOrigin.ts";
 import { writtenKey } from "../history/saveWriters.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
@@ -72,7 +73,7 @@ export const describeArchiver = Effect.fnUntraced(function* () {
   const caller = yield* CurrentCaller;
   const sql = yield* SqlClient.SqlClient;
 
-  const source = yield* receiptSource(caller, {
+  const { source, reported } = yield* receiptSource(caller, {
     owner: sql`i.owner`,
     key: sql`'archive:'||i.id||':'||a.id`,
     written: writtenKey(sql, sql`a.id`),
@@ -83,7 +84,7 @@ export const describeArchiver = Effect.fnUntraced(function* () {
 
   return sql`(select json_build_object(
       'by',case when a.archived_by is not null then json_build_object('label',${label}) end,
-      'source',${source})
+      'source',${source},'reportedOrigin',${reported("a")})
     from library_archives a where a.item_id=i.id)`;
 });
 
@@ -151,8 +152,9 @@ export const archiveItem = Effect.fn("Library.archive")(function* ({
     return yield* new LibraryReplacementRefused({ because: "Archived" });
   }
 
-  const [archived] = yield* sql`insert into library_archives(item_id,archived_by,reason,replaced_by)
-    values (${item},${grant},${reason},${replacement}) returning id as archive`;
+  const [archived] =
+    yield* sql`insert into library_archives(item_id,archived_by,reported_origin,reason,replaced_by)
+    values (${item},${grant},${reportedOrigin(caller)},${reason},${replacement}) returning id as archive`;
 
   yield* recordChange({ _tag: "LibraryArchived" }, found.title);
 

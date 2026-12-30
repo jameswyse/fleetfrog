@@ -178,6 +178,17 @@ fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
     }
 }
 
+fn calling_app(codex: Option<&str>, claude: Option<&str>) -> &'static str {
+    match (
+        codex.is_some_and(config::is_uuid),
+        claude.is_some_and(config::is_uuid),
+    ) {
+        (true, false) => "Codex",
+        (false, true) => "Claude Code",
+        _ => "FleetFrog CLI",
+    }
+}
+
 impl Account {
     async fn rpc(
         &self,
@@ -267,9 +278,14 @@ impl Account {
     }
 
     pub async fn call(&self, tool: &str, input: Value) -> Result<Value, String> {
+        let app = calling_app(
+            env::var("CODEX_THREAD_ID").ok().as_deref(),
+            env::var("CLAUDE_CODE_SESSION_ID").ok().as_deref(),
+        );
         let message = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
             "name":tool,"arguments":input,"_meta":{
                 "io.modelcontextprotocol/protocolVersion":VERSION,
+                "io.modelcontextprotocol/clientInfo":{"name":app,"version":crate::machine::AGENT_VERSION},
                 "io.modelcontextprotocol/clientCapabilities":{}
             }
         }});
@@ -389,4 +405,13 @@ fn initialize() -> Value {
 fn service_update_waits_longer_than_the_hub_for_cli_and_mcp() {
     let call = json!({"method":"tools/call","params":{"name":"containers-update","arguments":{"machine":"mac","container":"web"}}});
     assert_eq!(response_timeout(&call), Some(Duration::from_secs(13 * 60)));
+}
+
+#[test]
+fn names_only_an_unambiguous_calling_app() {
+    let id = Some("ba01c84c-7a49-4a3c-bc87-c77d4490a9e1");
+    assert_eq!(calling_app(id, None), "Codex");
+    assert_eq!(calling_app(None, id), "Claude Code");
+    assert_eq!(calling_app(id, id), "FleetFrog CLI");
+    assert_eq!(calling_app(Some("unknown"), None), "FleetFrog CLI");
 }

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
-import { SessionSource } from "../domain/history.ts";
+import { ReportedOrigin, SessionSource } from "../domain/history.ts";
 import { Id, Revision } from "./projectFields.ts";
 import { recordLimits, recordText } from "./projectRecord.ts";
 
@@ -56,6 +56,7 @@ const ProblemOrigin = Schema.Struct({
   reportedAt: Schema.String,
   reportedBy: Schema.NullOr(Id),
   source: Schema.NullOr(SessionSource),
+  reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
 });
 
 const ProblemDetails = Schema.Struct({
@@ -74,6 +75,8 @@ const ProblemDetails = Schema.Struct({
       note: Schema.NullOr(note),
       closedAt: Schema.String,
       closedBy: Schema.NullOr(Id),
+      source: Schema.optionalKey(Schema.NullOr(SessionSource)),
+      reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
     }),
   ),
 });
@@ -98,6 +101,7 @@ export const ProblemUpdate = Schema.Struct({
   author: Schema.NullOr(Id),
   createdAt: Schema.String,
   source: Schema.NullOr(SessionSource),
+  reportedOrigin: Schema.optionalKey(Schema.NullOr(ReportedOrigin)),
 });
 export type ProblemUpdate = typeof ProblemUpdate.Type;
 

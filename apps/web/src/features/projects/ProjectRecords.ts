@@ -223,7 +223,13 @@ export const ProjectRecords = Html.component({
             ),
       ];
 
-      const origin = ({ recordId, source, recordedBy, recordedAt }: ProjectRecord) => {
+      const origin = ({
+        recordId,
+        source,
+        reportedOrigin,
+        recordedBy,
+        recordedAt,
+      }: ProjectRecord) => {
         const at = instant(recordedAt);
 
         return [
@@ -231,6 +237,7 @@ export const ProjectRecords = Html.component({
             key: recordId,
             icons: loadedValue(h.queries.icons) ?? [],
             source,
+            reportedOrigin,
             client: recordedBy,
             clients,
             machines,

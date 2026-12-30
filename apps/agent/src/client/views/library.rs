@@ -1,7 +1,7 @@
 use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::{bytes, count, counted};
-use super::{agent_name, more, read, typed, when};
+use super::{more, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
 use serde_json::Value;
@@ -29,6 +29,8 @@ struct Item {
     pinned: bool,
     #[serde(rename = "match")]
     found: Option<Match>,
+    #[serde(flatten)]
+    attribution: super::Attribution,
 }
 
 #[derive(Deserialize)]
@@ -61,8 +63,9 @@ struct Details {
     address: Option<String>,
     expires_at: Option<Utc>,
     reason: Option<String>,
-    source: Option<Source>,
-    archived: Option<Value>,
+    #[serde(flatten)]
+    attribution: super::Attribution,
+    archived: Option<Archive>,
 }
 
 #[derive(Deserialize)]
@@ -78,9 +81,10 @@ struct Content {
 }
 
 #[derive(Deserialize)]
-struct Source {
-    title: Option<String>,
-    tool: String,
+struct Archive {
+    reason: Option<String>,
+    #[serde(flatten)]
+    attribution: super::Attribution,
 }
 
 fn place(project: &Option<String>, folder: &Option<String>) -> String {
@@ -132,6 +136,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     &place(&item.project_name, &item.folder),
                     &item.kind,
                     &bytes(item.size),
+                    &item.attribution.label(),
                 ],
                 None,
             );
@@ -147,6 +152,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                     cell(&item.kind).quiet(),
                     cell(bytes(item.size)),
                     cell(when(page, item.saved_at)).quiet(),
+                    cell(item.attribution.label()).quiet(),
                     cell(if item.pinned { "pinned" } else { "" }).tone(Tone::Accent),
                 ]
             })
@@ -159,6 +165,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 column("KIND").optional(),
                 column("SIZE").right().optional(),
                 column("SAVED"),
+                column("FROM").optional(),
                 column("").optional(),
             ],
             &rows,
@@ -224,11 +231,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             &version,
             &saved,
             &place(&item.project_name, &item.folder),
-            if item
-                .archived
-                .as_ref()
-                .is_some_and(|archived| !archived.is_null())
-            {
+            if item.archived.is_some() {
                 "archived"
             } else {
                 ""
@@ -236,23 +239,27 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         ],
         None,
     );
-    if let Some(reason) = item
-        .archived
-        .as_ref()
-        .and_then(|archived| archived["reason"].as_str())
-    {
-        page.prose(0, Tone::Plain, &format!("Archived: {reason}"), None);
+    if let Some(archive) = &item.archived {
+        if let Some(reason) = &archive.reason {
+            page.prose(0, Tone::Plain, &format!("Archived: {reason}"), None);
+        }
+        let label = archive.attribution.label();
+        if !label.is_empty() {
+            page.facts(0, &["Archived", &label], None);
+        }
     }
-    if let Some(source) = &item.source {
+    if let Some(source) = &item.attribution.source {
         page.facts(
             0,
             &[&format!(
                 "From the {} session “{}”",
-                agent_name(&source.tool),
+                item.attribution.label(),
                 source.title.as_deref().unwrap_or("Untitled session")
             )],
             None,
         );
+    } else if item.attribution.reported_origin.is_some() {
+        page.facts(0, &[&item.attribution.label()], None);
     }
     page.link(0, &item.link);
     if !item.page_storage.is_empty() {

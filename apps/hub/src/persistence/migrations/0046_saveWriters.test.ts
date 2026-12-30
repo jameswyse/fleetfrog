@@ -90,7 +90,8 @@ test(
         write: Effect.void,
       });
 
-      const records = yield* sql`select ${yield* recordSource(caller)}->>'session' as session
+      const records =
+        yield* sql`select ${(yield* recordSource(caller)).source}->>'session' as session
         from project_records r order by sequence`;
 
       assert.deepEqual(records, [{ session }, { session: null }]);

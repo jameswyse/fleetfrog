@@ -89,7 +89,12 @@ export function recordRows<M>(
                     ),
                 names &&
                   h.span.children(
-                    describeRecorder(h, recordId, { source, client: recordedBy }, names),
+                    describeRecorder(
+                      h,
+                      recordId,
+                      { source, reportedOrigin: record.reportedOrigin, client: recordedBy },
+                      names,
+                    ),
                   ),
               ],
             }),

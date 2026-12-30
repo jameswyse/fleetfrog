@@ -2,6 +2,8 @@ import { uuidFrom } from "./demoWorld.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
 
+import type { DemoMachineKey } from "./demoFleetData.ts";
+
 export interface DemoLibraryFile {
   readonly path: string;
   readonly source: string;
@@ -17,6 +19,7 @@ export interface DemoLibraryItem {
   readonly project: string | null;
   readonly folder?: string;
   readonly pinned?: boolean;
+  readonly savedOn?: DemoMachineKey;
   readonly trashedHoursAgo?: number;
   readonly archived?: {
     readonly hoursAgo: number;
@@ -69,6 +72,7 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
   nodeUpgrade,
   {
     title: "Checkout release",
+    savedOn: "workstation",
     project: "Lilypad",
     folder: "Plans",
     versions: [{ hoursAgo: 3, files: [file("checkout-release.md")] }],
@@ -102,6 +106,7 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
   },
   {
     title: "Pond sensor case",
+    savedOn: "studio",
     project: "Homelab",
     versions: [
       { hoursAgo: 9 * day, files: [file("lid.stl", "lid-1/lid.stl")] },
