@@ -1037,6 +1037,19 @@ const reviewSettings = (
 const retentionWarning =
   "Backups can count towards multiple limits. Older backups may be deleted now.";
 
+test("an agent exclusion shows every invisible character in the requested path", () => {
+  const review = reviewSettings({
+    _tag: "ChangeAgent",
+    input: {
+      machineId: MachineId.make("2b1b0f64-6c36-4f7c-8c39-6d9f3f1ad001"),
+      revision: "current",
+      operation: { _tag: "Exclude", path: " /My Work/\u200bnotes\t " },
+    },
+  });
+
+  assert(seen(review, "\\u{20}/My Work/\\u{200b}notes\\u{9}\\u{20}"));
+});
+
 test("deleting a user and revoking a grant have distinct red buttons", () => {
   const deletion = reviewSettings(
     Schema.decodeSync(RequestedSetting)({

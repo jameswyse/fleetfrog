@@ -645,7 +645,7 @@ test(
   "only a signed-in admin changes a supported online agent and clients need approval in both directions",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, owner, ask, approve, read } = yield* setup;
+      const { hub, owner, ask, run, approve, read } = yield* setup;
       const { machineId, agents, dashboard, agent, asMachine } = hub;
       const admin = { headers: { cookie: owner } };
       const user = { headers: { cookie: yield* hub.signIn("other", "user") } };
@@ -699,7 +699,7 @@ test(
             capabilities: {
               ...base,
               settings: { ...settings, revision },
-              allowedTiers: managed ? ["management"] : [],
+              allowedTiers: managed ? ["management", "git"] : [],
             },
           },
           asMachine,
@@ -707,7 +707,7 @@ test(
 
       yield* advertise(false);
       assert((yield* change).problem?.includes("management"));
-      const revoke = { ...input, operation: { ...operation, allow: false } };
+      const revoke = { ...input, operation: { ...operation, tier: "git", allow: false } } as const;
       assert((yield* dashboard.ManageAgent(revoke, admin)).problem?.includes("management"));
       assert.match((yield* read("machines")).current, {
         agent: { revision: null, optIn: "fleetfrog agent allow management" },
@@ -724,6 +724,18 @@ test(
       assert.equal((yield* change).problem, null);
       assert.equal(writes, 1);
 
+      for (const same of [
+        { ...input, operation: { ...operation, tier: "git" } },
+        { ...input, operation: { ...operation, allow: false } },
+      ] as const) {
+        assert.equal(
+          (yield* Effect.flip(run("machines", "ChangeAgent", same)))._tag,
+          "InvalidAction",
+        );
+        assert((yield* dashboard.ManageAgent(same, admin)).problem?.includes("already"));
+      }
+
+      assert.equal(writes, 1);
       const grant = yield* ask("machines", "ChangeAgent", input);
       const withdrawal = yield* ask("machines", "ChangeAgent", revoke);
       assert.notEqual(grant.id, withdrawal.id);

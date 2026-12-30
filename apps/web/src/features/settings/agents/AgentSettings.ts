@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronRight, LockKeyhole, Minus, SlidersHorizontal }
 
 import { AppRoute } from "#/app/routes.ts";
 import { AgentUpdate } from "#/features/fleet/AgentUpdate.ts";
+import { shownFolder } from "#/features/settings/agents/shownFolder.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
@@ -424,9 +425,9 @@ function confirmation(h: H, model: Model, machine: Machine) {
     .class("space-y-2 bg-surface-raised px-4 py-3 wrap-anywhere")
     .children(
       h.strong.children(title + " on " + machineLabel(machine) + "?"),
-      "path" in op && h.code.class("block").children(op.path),
+      "path" in op && h.code.class("block").children(shownFolder(op.path)),
       h.p.children(stale ? "Settings changed. Review this change again." : warning(op)),
-      roots?.map((path) => h.code.class("block").children(path)),
+      roots?.map((path) => h.code.class("block").children(shownFolder(path))),
       h.div.class("flex flex-wrap justify-end gap-2").children(
         Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
         Button(h, {
@@ -654,6 +655,7 @@ function command(h: H, text: string, key: string) {
 function folderEditor(h: H, model: Model, m: Machine) {
   const t = target(m);
   const folders = folderList(model, t);
+  const exclusion = model.path.trim();
 
   if (!folders) {
     return h.div
@@ -683,7 +685,7 @@ function folderEditor(h: H, model: Model, m: Machine) {
           ),
         folders[key].map((path) =>
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-            h.code.class("wrap-anywhere").children(path),
+            h.code.class("wrap-anywhere").children(shownFolder(path)),
             Button(h, {
               onPress: review(
                 key === "excluded"
@@ -705,8 +707,8 @@ function folderEditor(h: H, model: Model, m: Machine) {
                 .value(model.path)
                 .on("input", ({ value }) => Message.TypedPath({ path: value })),
               Button(h, {
-                disabled: !model.path.startsWith("/"),
-                onPress: review({ _tag: "Exclude", path: model.path }),
+                disabled: !exclusion.startsWith("/"),
+                onPress: review({ _tag: "Exclude", path: exclusion }),
               }).children("Exclude folder"),
             )
           : h.div
@@ -907,7 +909,9 @@ function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: Agen
                 .on("change", Message.Selected({ selected: next })),
               h.span.class("min-w-0 font-medium").children(
                 MachineLabel(h, { key: t.machineId, machine }),
-                roots?.map((path) => h.code.class("block text-xs wrap-anywhere").children(path)),
+                roots?.map((path) =>
+                  h.code.class("block text-xs wrap-anywhere").children(shownFolder(path)),
+                ),
               ),
             ),
         ];
@@ -971,7 +975,18 @@ export const AgentSettings = Html.component({
           }),
         );
       },
-      Selected: ($, { selected }) => $.evolve({ selected }),
+      Selected: ($, { selected }) => {
+        const next = $.evolve({ selected });
+        const { bulk, allow } = $.model;
+
+        if (!bulk || !allow || !transfer(bulk)) {
+          return next;
+        }
+
+        const targets = selected.filter((t) => !folderList($.model, t));
+
+        return targets.length ? next.run(ReadFolders.make({ targets })) : next;
+      },
       Reviewed: ($, { targets, operation }) => {
         const next = $.evolve({ review: { targets, operation }, problem: "", notice: "" });
 
@@ -995,7 +1010,11 @@ export const AgentSettings = Html.component({
         $.evolve({ showFolders: true, folders: [], review: null, problem: "" }).run(
           ReadFolders.make({ targets: [t] }),
         ),
-      ReceivedFolders: ($, { folders, problem }) => $.evolve({ folders, problem }),
+      ReceivedFolders: ($, { folders, problem }) =>
+        $.evolve({
+          folders: [...folders, ...$.model.folders.filter((f) => !folders.some((t) => same(t, f)))],
+          problem,
+        }),
       TypedPath: ($, { path }) => $.evolve({ path }),
     },
     view: (h, model) => {

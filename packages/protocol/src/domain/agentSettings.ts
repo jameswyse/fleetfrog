@@ -97,6 +97,11 @@ export function settingProblem(
   }
 
   const { tier, allow } = op;
+
+  if (caps.allowedTiers.includes(tier) === allow) {
+    return allow ? "This permission is already on." : "This permission is already off.";
+  }
+
   const transfer = tier === "send" || tier === "receive";
 
   if (allow && transfer && !(tier === "send" ? caps.settings.hasSend : caps.settings.hasReceive)) {

@@ -1,4 +1,5 @@
 import { AppRoute } from "#/app/routes.ts";
+import { shownFolder } from "#/features/settings/agents/shownFolder.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { externalLink, guideLink } from "#/ui/guideLink.ts";
 import { TextField } from "#/ui/TextField.ts";
@@ -284,13 +285,13 @@ export function settingDetails(review: Review) {
       rows.push([permissionNames[op.tier], op.allow ? "Turn on" : "Turn off", "changed"]);
 
       for (const root of review.transferFolders ?? []) {
-        rows.push(["Folder", root]);
+        rows.push(["Folder", shownFolder(root)]);
       }
 
       return details(rows, op.allow ? consequences[op.tier] : "Work already running may finish.");
     }
 
-    rows.push(["Folder", op.path, "changed"]);
+    rows.push(["Folder", shownFolder(op.path), "changed"]);
 
     if (op._tag === "RemoveTransferFolder") {
       return details(
