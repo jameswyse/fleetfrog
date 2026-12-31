@@ -2,6 +2,8 @@
 
 From the repository root, run `pnpm install --frozen-lockfile` and `pnpm demo --mobile`. The demo uses port 57420 on loopback and a temporary PostgreSQL database. It signs you in as Kit. Don't expose it on the network. Restart the demo for a new request to approve or decline.
 
+Both builds bundle the dashboard's Lucide icons and tool names. Xcode uses the Node version installed by `pnpm install`. Make sure Android Studio can find `pnpm` on its path. Uploaded project pictures come from the hub.
+
 ## iPhone and iPad
 
 Open [the iOS project](../../apps/mobile/ios/FleetFrog.xcodeproj) in Xcode. Choose an iPhone or iPad simulator and run the FleetFrog scheme. To build without signing, run
@@ -10,9 +12,9 @@ Open [the iOS project](../../apps/mobile/ios/FleetFrog.xcodeproj) in Xcode. Choo
 pnpm exec xcodebuild -project apps/mobile/ios/FleetFrog.xcodeproj -scheme FleetFrog -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test hub selection across windows and the compact and split layouts. These tests exercise the selection logic without opening the simulator.
+Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test interrupted reads, project pictures and hub selection across windows and layouts without opening the simulator.
 
-For the keyboard test, open Fleet in the local demo on a full-screen iPad simulator, then run KeyboardTests in Xcode. It checks that the arrow keys change the selected machine and Command-F opens search.
+For the UI tests, run KeyboardTests in Xcode with the local demo open. On iPhone, start on Projects to check that leaving and reopening a project loads its problems. On a full-screen iPad, start on Fleet to check the machine details, arrow keys and Command-F.
 
 The iOS app and its widget use the same App Group for weekly balances. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
 
@@ -44,4 +46,4 @@ The mobile reader starts at `/mobile/v1/sessions/{session}/0` and follows `next`
 
 ## Try the demo
 
-Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.
+Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Pull down on a list or detail page to refresh it. Return to the app after switching away to get the latest data. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.

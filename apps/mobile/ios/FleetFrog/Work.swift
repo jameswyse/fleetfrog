@@ -19,16 +19,7 @@ enum Work: String, CaseIterable {
 }
 
 func agentName(_ tool: String) -> String {
-    switch tool {
-    case "codex": "Codex"
-    case "claude-code": "Claude Code"
-    case "grok-build": "Grok Build"
-    case "opencode": "OpenCode"
-    case "deepseek": "DeepSeek"
-    case "kimi-code": "Kimi Code"
-    case "zcode": "ZCode"
-    default: tool.capitalized
-    }
+    Dashboard.agents[tool] ?? tool.capitalized
 }
 
 func instant(_ iso: String?) -> Date? {
@@ -116,41 +107,6 @@ struct Recent: Decodable {
     }
 }
 
-struct Conversation: Decodable {
-    let steps: [Step]?
-    struct Step: Decodable, Identifiable {
-        let ordinal: Int
-        let name, summary: String
-        let failed: Bool
-        var id: Int { ordinal }
-    }
-
-    let messages: [Message]
-    let next, previous: Int?
-    let canJump: Bool?
-    struct Block: Decodable {
-        let kind: String
-        let marker: String?
-        let depth: Int?
-        let spans: [Span]
-        let rows: [[String]]?
-
-        struct Span: Decodable {
-            let text: String
-            let style, href: String?
-        }
-    }
-
-    struct Message: Decodable, Identifiable {
-        let blocks: [Block]?
-        let ordinal: Int
-        let speaker, text: String
-        let sender, senderTool: String?
-        let truncated: Bool
-        var id: Int { ordinal }
-    }
-}
-
 struct Projects: Decodable {
     let groups: [Fleet.Group]?
     let projects: [Project]
@@ -158,22 +114,6 @@ struct Projects: Decodable {
         let id, name: String
         let problems, repositories: Int
         let icon, groupId: String?
-    }
-}
-
-struct Issues: Decodable {
-    let problems: [Problem]
-    let more: Int
-    let links: [Link]?
-    struct Link: Decodable, Identifiable {
-        let id, label, detail: String
-    }
-    struct Problem: Decodable, Identifiable {
-        let id, title: String
-        let description, workaround: String?
-        let reports: Int
-        let reportedAt: String?
-        let descriptionBlocks, workaroundBlocks: [Conversation.Block]?
     }
 }
 
