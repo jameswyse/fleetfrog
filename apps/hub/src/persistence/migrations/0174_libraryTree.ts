@@ -185,6 +185,16 @@ const createTables = Effect.gen(function* () {
     data bytea not null
   )`;
 
+  yield* sql`create function forget_library_preview() returns trigger language plpgsql as $$
+  begin
+    delete from library_previews where version_id=new.version_id;
+    return null;
+  end
+  $$`;
+  yield* sql`create trigger library_listed_file_erased
+    after update of file_version_id on library_folder_files
+    for each row when (new.file_version_id is null) execute function forget_library_preview()`;
+
   yield* sql`create table library_uploads (
     id uuid primary key,
     owner text not null references users on delete cascade,
