@@ -1,37 +1,37 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use windows_service::define_windows_service;
 use windows_service::service_dispatcher;
 
-use super::status::{CONNECTED, DISCONNECTED};
+use super::services::let_updater_end_this_process;
+use super::status::DISCONNECTED;
 use super::{NAME, Places, RunningService, log_to};
 use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
 use crate::{log, report_failure, runtime};
 
 static SERVING: OnceLock<Places> = OnceLock::new();
-static WAS_CONNECTED: AtomicBool = AtomicBool::new(false);
+static SAVED_CONNECTION: Mutex<Option<&str>> = Mutex::new(None);
 
 pub fn serving() -> Option<&'static Places> {
     SERVING.get()
 }
 
-fn save_connection(places: &Places, connected: bool) {
-    let word = if connected { CONNECTED } else { DISCONNECTED };
+pub fn record_connection(connection: &'static str) {
+    let Some(places) = serving() else {
+        return;
+    };
+    let mut saved = SAVED_CONNECTION.lock().unwrap();
 
-    if let Err(error) = std::fs::write(places.connection(), word) {
-        log::warning("Could not save whether the hub is connected", error);
+    if *saved == Some(connection) {
+        return;
     }
-}
 
-pub fn record_connected(connected: bool) {
-    if let Some(places) = serving()
-        && WAS_CONNECTED.swap(connected, Ordering::Relaxed) != connected
-    {
-        save_connection(places, connected);
+    match std::fs::write(places.connection(), connection) {
+        Ok(()) => *saved = Some(connection),
+        Err(error) => log::warning("Could not save whether the hub is connected", error),
     }
 }
 
@@ -52,7 +52,11 @@ fn serve(_arguments: Vec<OsString>) {
     std::panic::set_hook(Box::new(|panic| {
         log::error("The agent stopped unexpectedly", panic);
     }));
-    save_connection(places, false);
+    record_connection(DISCONNECTED);
+
+    if let Err(error) = let_updater_end_this_process() {
+        log::warning("The updater can't end this agent if it hangs", error);
+    }
 
     let service = match RunningService::start(NAME) {
         Ok(service) => service,
@@ -63,7 +67,7 @@ fn serve(_arguments: Vec<OsString>) {
     };
     let stopped = runtime().block_on(run_agent(service.stopping.clone(), Arc::new(Recovery)));
 
-    record_connected(false);
+    record_connection(DISCONNECTED);
 
     match stopped {
         AgentStopped::Stopped => log::info("Stopped"),

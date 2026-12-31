@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -13,10 +14,15 @@ use windows_sys::Win32::Foundation::{
     ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_NOT_ACTIVE, LocalFree,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, LookupAccountNameW};
+use windows_sys::Win32::Security::{
+    DACL_SECURITY_INFORMATION, LookupAccountNameW, SetKernelObjectSecurity,
+};
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO,
     SERVICE_REQUIRED_PRIVILEGES_INFOW, SetServiceObjectSecurity,
+};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, PROCESS_TERMINATE, TerminateProcess,
 };
 
 use super::NAME;
@@ -27,6 +33,7 @@ const RESTART_AFTER: Duration = Duration::from_secs(10);
 const LONGEST_CHANGE: Duration = Duration::from_secs(30);
 const BETWEEN_CHECKS: Duration = Duration::from_millis(200);
 const LONGEST_SID: usize = 68;
+const ALL_OF_A_PROCESS: &str = "0x1fffff";
 
 const WINDOWS_DEFAULT_SERVICE_ACCESS: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
 
@@ -159,6 +166,45 @@ pub fn also_allow(service: &Service, rights: &str, sid: &str) -> Result<()> {
     }
 }
 
+pub fn let_updater_end_this_process() -> Result<()> {
+    let access = AccessRules::described_by(&format!(
+        "D:P(A;;{ALL_OF_A_PROCESS};;;SY)(A;;{ALL_OF_A_PROCESS};;;BA)(A;;{ALL_OF_A_PROCESS};;;{})(A;;{PROCESS_TERMINATE:#x};;;{})",
+        AGENT.sid()?,
+        UPDATER.sid()?,
+    ))?;
+    let changed = unsafe {
+        SetKernelObjectSecurity(
+            GetCurrentProcess(),
+            DACL_SECURITY_INFORMATION,
+            access.descriptor(),
+        )
+    };
+
+    if changed == 0 {
+        Err(Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+fn open_to_end(process: u32) -> Result<OwnedHandle> {
+    let process = unsafe { OpenProcess(PROCESS_TERMINATE, 0, process) };
+
+    if process.is_null() {
+        Err(Error::last_os_error())
+    } else {
+        Ok(unsafe { OwnedHandle::from_raw_handle(process) })
+    }
+}
+
+fn end_process(process: &OwnedHandle) -> Result<()> {
+    if unsafe { TerminateProcess(process.as_raw_handle(), 1) } == 0 {
+        Err(Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
 fn drop_unneeded_privileges(service: &Service) -> Result<()> {
     let mut only_traverse_folders: Vec<u16> =
         "SeChangeNotifyPrivilege\0\0".encode_utf16().collect();
@@ -228,4 +274,20 @@ pub fn stop(service: &Service) -> windows_service::Result<()> {
     }
 
     wait_until(service, |state| state == ServiceState::Stopped)
+}
+
+pub fn stop_or_end(service: &Service) -> windows_service::Result<()> {
+    let _ = wait_until_started(service);
+    let process = service.query_status()?.process_id.map(open_to_end);
+
+    let Err(slow) = stop(service) else {
+        return Ok(());
+    };
+    let Some(process) = process else {
+        return Err(slow);
+    };
+    let ended = process.and_then(|process| end_process(&process));
+
+    wait_until(service, |state| state == ServiceState::Stopped)
+        .map_err(|error| ended.err().map_or(error, windows_service::Error::Winapi))
 }

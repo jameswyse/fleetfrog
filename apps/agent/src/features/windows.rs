@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -11,10 +11,14 @@ use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::update::{UPDATES_ITSELF, release_version};
 use crate::version::AGENT_VERSION;
-use crate::windows_service::{Places, record_connected, serving};
+use crate::windows_clock::awake_for;
+use crate::windows_service::{
+    CONNECTED, CONNECTED_STEADILY, DISCONNECTED, Places, record_connection, serving,
+};
 use crate::windows_updater::{self, UpdateFailure};
 
 const BETWEEN_FAILURE_CHECKS: Duration = Duration::from_secs(5);
+const STEADY: Duration = Duration::from_secs(2 * 60);
 
 pub fn updates_itself() -> bool {
     UPDATES_ITSELF && serving().is_some() && windows_updater::is_installed()
@@ -53,6 +57,7 @@ impl Features {
         });
         let session = Session {
             client: client.clone(),
+            heartbeats: Heartbeats::default(),
             failure_reports: serving()
                 .map(|places| tokio::spawn(report_update_failures(client.clone(), places))),
         };
@@ -61,7 +66,7 @@ impl Features {
     }
 
     pub fn lost_hub(&self) {
-        record_connected(false);
+        record_connection(DISCONNECTED);
     }
 
     pub async fn stop(&self) {}
@@ -121,8 +126,26 @@ enum Command {
     Other,
 }
 
+#[derive(Default)]
+struct Heartbeats {
+    first: OnceLock<Duration>,
+}
+
+impl Heartbeats {
+    fn heard(&self, now: Duration) -> &'static str {
+        let first = *self.first.get_or_init(|| now);
+
+        if now.saturating_sub(first) >= STEADY {
+            CONNECTED_STEADILY
+        } else {
+            CONNECTED
+        }
+    }
+}
+
 pub struct Session {
     client: Arc<HubClient>,
+    heartbeats: Heartbeats,
     failure_reports: Option<JoinHandle<()>>,
 }
 
@@ -146,7 +169,7 @@ impl Session {
     }
 
     pub fn heard_from_hub(&self) {
-        record_connected(true);
+        record_connection(self.heartbeats.heard(awake_for()));
     }
 
     pub async fn advertise(&self) {}
@@ -183,5 +206,29 @@ impl UsageReports {
             ready_to_measure_disk: false,
             tailscale_node: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_connection_is_steady_only_once_its_own_heartbeats_span_two_minutes() {
+        let heard = |heartbeats: &Heartbeats, seconds: &[u64]| {
+            seconds
+                .iter()
+                .map(|now| heartbeats.heard(Duration::from_secs(*now)))
+                .next_back()
+        };
+        let session = Heartbeats::default();
+
+        assert_eq!(heard(&session, &[1_000]), Some(CONNECTED));
+        assert_eq!(heard(&session, &[1_015, 1_119]), Some(CONNECTED));
+        assert_eq!(heard(&session, &[1_120]), Some(CONNECTED_STEADILY));
+        assert_eq!(
+            heard(&Heartbeats::default(), &[1_121, 1_136]),
+            Some(CONNECTED)
+        );
     }
 }

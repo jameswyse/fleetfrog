@@ -16,9 +16,12 @@ pub use places::Places;
 pub use programs::{
     is_locked, once_unlocked, replaced_programs, save_tray, unless_missing, write_through,
 };
-pub use serve::{record_connected, run, serving};
+pub use serve::{record_connection, run, serving};
 pub use setup::{SetupStopped, Step, finish_install, finish_uninstall};
-pub use status::{NAME, ServiceStatus, read_status};
+pub use status::{
+    CONNECTED, CONNECTED_STEADILY, DISCONNECTED, NAME, ServiceStatus, is_connected_steadily,
+    is_recorded_disconnected, read_status,
+};
 pub use tray::show_tray;
 
 pub const FINISH_INSTALL: &str = "finish-install";

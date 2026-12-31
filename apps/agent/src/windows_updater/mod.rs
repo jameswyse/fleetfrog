@@ -18,10 +18,10 @@ use crate::config::{AgentConfig, load_pairing};
 use crate::update::{TargetError, newer_release_asset, released_file, target_version};
 use crate::version::AGENT_VERSION;
 use crate::windows_clock::awake_for;
-use crate::windows_service::services::{UPDATER, start, stop};
+use crate::windows_service::services::{UPDATER, start, stop, stop_or_end};
 use crate::windows_service::{
-    NAME, Places, RunningService, SAVE_TRAY, ServiceStatus, log_to, read_status, replaced_programs,
-    write_through,
+    NAME, Places, RunningService, SAVE_TRAY, ServiceStatus, is_connected_steadily,
+    is_recorded_disconnected, log_to, read_status, replaced_programs, write_through,
 };
 use crate::{log, report_failure, runtime};
 use trial::{Seen, Trial, Verdict};
@@ -130,10 +130,10 @@ async fn look_at_agent(
 
     if !still_runs {
         Seen::Stopped
-    } else if matches!(read_status(places), Ok(ServiceStatus::Connected)) {
-        Seen::Connected
+    } else if is_connected_steadily(places) {
+        Seen::Steady
     } else if hub_answers(hub).await {
-        Seen::OnlyTheHubAnswers
+        Seen::NotYetSteady
     } else {
         Seen::NoHub
     }
@@ -158,12 +158,22 @@ async fn try_out(places: &Places, agent: &Service, hub: &AgentConfig) -> Verdict
 
 fn put_back(places: &Places, agent: &Service) -> Result<(), String> {
     swap::put_back(places).map_err(|error| error.to_string())?;
+    stop_or_end(agent).map_err(|error| {
+        format!(
+            "the new agent is still running, because Windows couldn't stop it: {}",
+            reason(error)
+        )
+    })
+}
 
-    if let Err(error) = stop(agent) {
-        log::warning("The replaced agent is slow to stop", reason(error));
+fn stop_connected(places: &Places, agent: &Service) -> Result<(), String> {
+    stop(agent).map_err(reason)?;
+
+    if is_recorded_disconnected(places) {
+        Ok(())
+    } else {
+        Err("it couldn't record that it had disconnected".into())
     }
-
-    Ok(())
 }
 
 fn start_again(agent: &Service) {
@@ -189,8 +199,7 @@ async fn update(places: &Places, version: &str) -> Result<(), UpdateFailure> {
         ))
     })?;
 
-    if let Err(message) = stop(&agent)
-        .map_err(reason)
+    if let Err(message) = stop_connected(places, &agent)
         .and_then(|()| swap::install_new(places).map_err(|error| error.to_string()))
     {
         start_again(&agent);
