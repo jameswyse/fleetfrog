@@ -468,16 +468,12 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
 });
 export type LibraryTree = Effect.Success<ReturnType<typeof openTree>>;
 
-export const findRecorded = Effect.fnUntraced(function* (
-  folders: readonly string[],
-  besides: string | null = null,
-) {
+export const findRecorded = Effect.fnUntraced(function* (folders: readonly string[]) {
   const sql = yield* SqlClient.SqlClient;
 
   const found = yield* sql`select id from unnest(${folders}::uuid[]) f(id)
     where exists (select 1 from library_comments where item_id=f.id)
-      or exists (select 1 from library_versions
-        where item_id=f.id and change_id is distinct from ${besides}::uuid)`.pipe(
+      or exists (select 1 from library_versions where item_id=f.id)`.pipe(
     Effect.flatMap(decodeIds),
   );
 

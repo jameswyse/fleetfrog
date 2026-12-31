@@ -12,6 +12,7 @@ import {
 import { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { connect, reply as answerOf } from "../client/testMcpClient.ts";
 import { describe, librarySetup, type Contents } from "./testLibrary.ts";
 
 import type { OrganizeStep, SaveToLibrary } from "@fleetfrog/protocol/library/libraryChanges";
@@ -247,6 +248,19 @@ test(
 
       assert.match(listed, { items: [{ item: beds.id, folder }] });
       assert.match(yield* editor.client("LibraryItem", { item: beds.id }), { folder });
+
+      const { call } = yield* connect(editor.env);
+      assert.match(answerOf(yield* call("projects-show", { project })), {
+        libraryFolders: [folder],
+      });
+
+      const { files: others } = yield* saveFiles({ "Pond.md": "Pond" }, { into: { project } });
+      const [moved] = others;
+      assert(moved);
+      yield* call("library-edit", { item: moved.id, folder });
+
+      const searched = yield* call("library-search", { project, folder });
+      assert.match(answerOf(searched), { items: [{ folder }, { folder }] });
     }),
   ),
 );

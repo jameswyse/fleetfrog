@@ -26,6 +26,12 @@ import type { Layer } from "effect";
 
 import type { OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
 
+interface Change {
+  readonly id: string;
+  readonly before: Effect.Success<typeof readable>;
+  readonly isUndo: boolean;
+}
+
 type Action = Effect.Effect<void, never, Layer.Success<typeof treeLibrary>>;
 
 const refusals = new Set([
@@ -102,9 +108,13 @@ const savedVersions = Effect.gen(function* () {
       select id from library_items where trashed_at is not null or released
       union
       select i.id from library_items i join binned b on i.parent_id=b.id
+    ), listed as (
+      select f.file_version_id as id,bool_and(s.trashed_at is not null) as binned
+      from library_folder_files f join library_versions s on s.id=f.version_id group by 1
     )
-    select id,(trashed_at is not null or released or item_id in (select id from binned)) as binned
-    from library_versions`.pipe(Effect.flatMap(decodeSaved));
+    select v.id,(v.trashed_at is not null or v.released or v.item_id in (select id from binned)
+      or coalesce(l.binned,false)) as binned
+    from library_versions v left join listed l on l.id=v.id`.pipe(Effect.flatMap(decodeSaved));
 });
 
 const expire = Effect.gen(function* () {
@@ -151,7 +161,8 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
         const folders = [site, site, other, inside, plain, beds, stalls];
         const loose = [plain, beds, stalls, site];
         const files: string[] = [];
-        const changes: { id: string; before: Effect.Success<typeof readable> }[] = [];
+        const changes: Change[] = [];
+        const steppingBack: Change[] = [];
 
         const pick = <Item>(items: readonly Item[]) =>
           Random.nextIntBetween(0, Math.max(items.length, 1)).pipe(
@@ -206,6 +217,7 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
                   { _tag: "Rename", id, name: `r${step}.txt` },
                   { _tag: "Trash", id },
                   { _tag: "Restore", id },
+                  { _tag: "Pin", id, pinned: version % 2 === 0 },
                   { _tag: "Archive", id },
                   { _tag: "Unarchive", id },
                   { _tag: "Trash", id, version: 1 + (version % 3) },
@@ -247,18 +259,26 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
             Effect.gen(function* () {
               yield* share(chosen.map((one) => one.id));
               const { change } = yield* organize(...chosen);
-              changes.push({ id: change, before });
+              changes.push({ id: change, before, isUndo: false });
             });
 
-          const undoing = Effect.gen(function* () {
-            const { change } = yield* undo(past?.id ?? "");
-            changes.push({ id: change, before });
+          const undoing = (undone: Change) =>
+            Effect.gen(function* () {
+              const { change } = yield* undo(undone.id);
+              changes.push({ id: change, before, isUndo: true });
 
-            for (const place of [orchard, barn]) {
-              for (const text of past?.before[place] ?? []) {
-                named.add(text);
+              for (const place of [orchard, barn]) {
+                for (const text of undone.before[place] ?? []) {
+                  named.add(text);
+                }
               }
-            }
+            });
+
+          const next = steppingBack.shift();
+
+          const startSteppingBack = Effect.sync(() => {
+            const done = changes.filter(({ isUndo }) => !isUndo);
+            steppingBack.push(...done.toReversed().slice(0, 1 + (version % 5)));
           });
 
           const updating = (text: string) =>
@@ -315,10 +335,15 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
               { _tag: "Version", item: kept, expectedVersion: Number(current?.number ?? 1) },
             ).pipe(Effect.andThen(Effect.sync(() => named.add(String(step))))),
             ...(id === undefined ? [] : Array.replicate(updating(`Edit ${step}`), 4)),
-            ...(past === undefined ? [] : Array.replicate(undoing, 14)),
+            ...(past === undefined ? [] : Array.replicate(undoing(past), 10)),
+            ...Array.replicate(startSteppingBack, 6),
           ].map((action) => attempt(action));
 
-          const chosen = yield* pick([...erasing, ...keeping, expiring, expiring]);
+          const chosen =
+            next === undefined
+              ? yield* pick([...erasing, ...keeping, expiring, expiring])
+              : attempt(undoing(next));
+
           yield* chosen ?? Effect.void;
           yield* sweep;
 
