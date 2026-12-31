@@ -1,6 +1,11 @@
 import { Schema, Struct } from "effect";
 
-import { EntryContents, LibraryEntry, LibraryOpened } from "../library/libraryEntries.ts";
+import {
+  EntryContents,
+  LibraryEntry,
+  LibraryOpened,
+  LibraryRecent,
+} from "../library/libraryEntries.ts";
 
 const folder = LibraryEntry.fields.folder.members[0];
 const opened = LibraryOpened.fields.shown.members[0];
@@ -33,6 +38,15 @@ const row = Schema.Struct({
 export const MobileLibraryPageV1 = Schema.Struct({
   rows: Schema.Array(row),
   next: Schema.NullOr(Schema.String),
+});
+
+export const MobileLibraryRecentV1 = Schema.Struct({
+  rows: Schema.Array(
+    Schema.Struct({
+      ...LibraryRecent.value.fields,
+      entries: Schema.NonEmptyArray(row),
+    }),
+  ),
 });
 
 export const MobileLibraryItemV1 = Schema.Struct({

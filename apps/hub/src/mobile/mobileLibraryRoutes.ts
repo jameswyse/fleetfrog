@@ -6,6 +6,7 @@ import {
   MobileLibraryItemUnavailableV1,
   MobileLibraryItemV1,
   MobileLibraryPageV1,
+  MobileLibraryRecentV1,
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
 import { isStorableText } from "@fleetfrog/protocol/domain/storableText";
 import {
@@ -14,7 +15,7 @@ import {
   LibraryTreeRead,
 } from "@fleetfrog/protocol/library/libraryEntries";
 
-import { readFolder } from "../library/browseLibrary.ts";
+import { readFolder, readRecent } from "../library/browseLibrary.ts";
 import { delivery, safeFileHeaders, sendFile, sendPreview } from "../library/deliverFile.ts";
 import { ExcludeLibraryTrash, libraryReader } from "../library/libraryAccess.ts";
 import { openFromLibrary } from "../library/openEntry.ts";
@@ -51,6 +52,7 @@ const versionPath = HttpRouter.schemaPathParams(VersionAddress);
 const decodePath = Schema.decodeUnknownOption(Schema.String.check(isStorableText));
 const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(EntryCursor));
 
+const encodeRecent = HttpServerResponse.schemaJson(MobileLibraryRecentV1);
 const encodePage = HttpServerResponse.schemaJson(MobileLibraryPageV1);
 const encodeItem = HttpServerResponse.schemaJson(MobileLibraryItemV1);
 
@@ -104,7 +106,7 @@ const row = ({ contents, ...entry }: LibraryEntry) => ({
 const listPage = Effect.fnUntraced(function* (
   filters: Omit<LibraryTreeRead["Search"], "after" | "limit">,
   cursor: string | undefined,
-  mode: "recent" | "search" | "project",
+  mode: "search" | "project",
 ) {
   const { owner } = yield* CurrentCaller;
   const scope = [owner, mode, filters];
@@ -123,9 +125,14 @@ const listPage = Effect.fnUntraced(function* (
 });
 
 const recent = Effect.gen(function* () {
-  const query = yield* pageQuery.pipe(Effect.option);
+  const groups = yield* readRecent();
 
-  return Option.isNone(query) ? invalid : yield* listPage({}, query.value.after, "recent");
+  return yield* encodeRecent({
+    rows: groups.map(({ entries: [first, ...others], ...activity }) => ({
+      ...activity,
+      entries: [row(first), ...others.map(row)],
+    })),
+  });
 });
 
 const projectRecent = Effect.gen(function* () {

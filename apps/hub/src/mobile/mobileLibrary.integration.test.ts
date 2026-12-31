@@ -8,14 +8,17 @@ import { assert, test } from "ubqtest";
 import {
   MobileLibraryItemV1,
   MobileLibraryPageV1,
+  MobileLibraryRecentV1,
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { readRecent } from "../library/browseLibrary.ts";
 import { eraseFromLibrary } from "../library/eraseItems.ts";
 import { libraryReader } from "../library/libraryAccess.ts";
 import { commentOnLibrary } from "../library/libraryComments.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
+import { markOpened, recordOpened } from "../library/openEntry.ts";
 import {
   barn,
   newFolder,
@@ -85,6 +88,7 @@ const readJson = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
   });
 
 const page = readJson(MobileLibraryPageV1);
+const recent = readJson(MobileLibraryRecentV1);
 const item = readJson(MobileLibraryItemV1);
 
 const assertUnavailable = Effect.fnUntraced(function* (response: Response) {
@@ -116,7 +120,79 @@ const itemDetails = (id: string) => `${library}/items/${id}`;
 const atCursor = (path: string, next: string) => `${path}?after=${encodeURIComponent(next)}`;
 
 test(
-  "Library lists project folders and keeps Recent, folders and search stable after a new save",
+  "mobile Recent keeps the web's activity order and folded saves",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Reports", { in: { project: orchard } });
+      const into = { folder };
+
+      const {
+        files: [opened, shown, archived, trashed],
+      } = yield* save(
+        {
+          "opened.md": "Opened",
+          "shown.md": "Shown",
+          "archived.md": "Archived",
+          "trashed.md": "Trashed",
+        },
+        { into },
+      );
+
+      assert(opened && shown && archived && trashed);
+
+      const { files: newer } = yield* save(
+        { "first.md": "First", "second.md": "Second" },
+        { into },
+      );
+
+      yield* markOpened({ id: opened.id });
+      yield* recordOpened(shown.id, "chat");
+      yield* recordOpened(archived.id, "chat");
+      yield* markOpened({ id: trashed.id });
+      yield* organize({ _tag: "Archive", id: archived.id }, { _tag: "Trash", id: trashed.id });
+
+      const web = yield* readRecent();
+      assert.deepEqual(
+        web.map(({ why }) => why),
+        ["shown", "opened", "saved"],
+      );
+      assert.deepEqual(
+        web[0]?.entries.map(({ id }) => id),
+        [shown.id],
+      );
+      assert.deepEqual(
+        web[1]?.entries.map(({ id }) => id),
+        [opened.id],
+      );
+      assert.deepEqual(
+        web[2]?.entries.map(({ id }) => id).toSorted(),
+        newer.map(({ id }) => id).toSorted(),
+      );
+
+      const actual = yield* recent(yield* request(`${library}/recent`));
+      assert.match(actual, {
+        rows: web.map(({ at, why, entries }) => ({
+          at,
+          why,
+          entries: entries.map(({ id, name, project, path }) => ({ id, name, project, path })),
+        })),
+      });
+
+      const project = yield* page(yield* request(projectRecent(orchard)));
+      assert.deepEqual(
+        project.rows
+          .slice(0, 2)
+          .map(({ id }) => id)
+          .toSorted(),
+        newer.map(({ id }) => id).toSorted(),
+      );
+    }),
+  ),
+);
+
+test(
+  "Library keeps project recent files, folders and search stable after a new save",
   run(() =>
     Effect.gen(function* () {
       const { request } = yield* setup;
@@ -144,28 +220,25 @@ test(
       });
 
       const contents = yield* page(yield* request(folderPage(folder)));
-      const recent = yield* page(yield* request(`${library}/recent`));
       const forProject = yield* page(yield* request(projectRecent(orchard)));
       const search = { q: "coast", kinds: ["document"], projects: [orchard] };
       const matches = yield* page(yield* request(`${library}/search`, searchBody(search)));
-      assert(contents.next && recent.next && forProject.next && matches.next);
+      assert(contents.next && forProject.next && matches.next);
       assert.deepEqual(
         contents.rows.map(({ name }) => name),
         Object.keys(files).slice(0, 50),
       );
-      assert.equal(recent.rows.length, 50);
-      assert.deepEqual(forProject.rows, recent.rows);
+      assert.equal(forProject.rows.length, 50);
       assert.deepEqual(yield* page(yield* request(projectRecent(barn))), { rows: [], next: null });
       assert.equal((yield* request(projectRecent(randomUUID()))).status, 404);
 
       const added = yield* save({ "coast-00.md": "A new coastal survey" }, { into: { folder } });
       const addedId = added.files[0]?.id;
       assert(addedId);
-      assert.equal((yield* page(yield* request(`${library}/recent`))).rows[0]?.id, addedId);
+      assert.equal((yield* page(yield* request(projectRecent(orchard)))).rows[0]?.id, addedId);
 
       const rest = yield* page(yield* request(atCursor(folderPage(folder), contents.next)));
       assert.match(rest, { rows: [{ name: "coast-51.md" }], next: null });
-      const moreRecent = yield* page(yield* request(atCursor(`${library}/recent`, recent.next)));
 
       const moreProject = yield* page(
         yield* request(atCursor(projectRecent(orchard), forProject.next)),
@@ -175,10 +248,8 @@ test(
         yield* request(`${library}/search`, searchBody({ ...search, after: matches.next })),
       );
 
-      assert.deepEqual(moreRecent, moreProject);
-
       for (const [first, last] of [
-        [recent, moreRecent],
+        [forProject, moreProject],
         [matches, moreMatches],
       ] as const) {
         assert.deepEqual(
@@ -254,9 +325,9 @@ test(
         },
       });
       assert(details.entry.contents?.savedAt);
-      const recent = yield* page(yield* request(`${library}/recent`));
+      const activity = yield* recent(yield* request(`${library}/recent`));
       assert.deepEqual(
-        recent.rows.map(({ id }) => id),
+        activity.rows.flatMap(({ entries }) => entries.map(({ id }) => id)),
         [folder],
       );
 
@@ -346,7 +417,7 @@ test(
 
       yield* organize({ _tag: "Archive", id: archived.id }, { _tag: "Trash", id: trashed.id });
 
-      for (const path of [`${library}/recent`, folderPage(folder), projectRecent(orchard)]) {
+      for (const path of [folderPage(folder), projectRecent(orchard)]) {
         assert.deepEqual(
           (yield* page(yield* request(path))).rows.map(({ id }) => id),
           [active.id],
@@ -391,8 +462,8 @@ test(
       values (${member},'reader@example.test','Reader','user',now())`;
       const limited = yield* device(member);
       assert.deepEqual(
-        yield* page(yield* request(`${library}/recent`, undefined, limited.secret)),
-        { rows: [], next: null },
+        yield* recent(yield* request(`${library}/recent`, undefined, limited.secret)),
+        { rows: [] },
       );
 
       yield* assertUnavailable(yield* request(itemDetails(active.id), undefined, limited.secret));
