@@ -7,17 +7,22 @@ import { LoginPage } from "#/features/account/LoginPage.ts";
 import { SetUpPage } from "#/features/account/SetUpPage.ts";
 import { ApprovalPage } from "#/features/approvals/ApprovalPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
-import { ConnectMachinePage } from "#/features/connectMachine/ConnectMachinePage.ts";
 import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 
-import { firstLoading } from "./PageFallback.ts";
+import { firstLoading, PageFallback } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
 import { Reload, ReloadUnlessEditing } from "./reload.ts";
 import { AppRoute, insightNames, titles } from "./routes.ts";
+
+const ConnectMachinePage = Component.lazy("ConnectMachinePage", () =>
+  import("#/features/connectMachine/ConnectMachinePage.ts").then(
+    (module) => module.ConnectMachinePage,
+  ),
+);
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -215,6 +220,8 @@ export const App = Html.component({
 
     if (route._tag === "ConnectMachine" && state._tag !== "Unreachable") {
       return ConnectMachinePage(h, {
+        fallback: ({ _tag }) =>
+          PageFallback(h, { key: `loading:${_tag}`, props: { route, status: _tag } }),
         key: route.search.challenge,
         props: {
           route,
