@@ -5,7 +5,6 @@ use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::CreateMutexW;
-use windows_sys::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -14,6 +13,7 @@ use crate::Places;
 use crate::face::Face;
 use crate::icon::TrayIcon;
 use crate::status::{ServiceStatus, read_status};
+use crate::windows_clock::awake_for;
 use crate::windows_text::wide;
 
 const TRIES_TO_RESTART: u32 = 20;
@@ -34,13 +34,6 @@ fn claim_this_desktop() -> Option<OwnedHandle> {
     }
 
     Some(unsafe { OwnedHandle::from_raw_handle(claimed) })
-}
-
-fn awake_for() -> Duration {
-    let mut tenths_of_a_microsecond = 0;
-
-    unsafe { QueryUnbiasedInterruptTime(&mut tenths_of_a_microsecond) };
-    Duration::from_micros(tenths_of_a_microsecond / 10)
 }
 
 fn changed_at(program: &Path) -> Option<SystemTime> {

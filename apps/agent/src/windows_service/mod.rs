@@ -1,19 +1,29 @@
 mod approval;
+mod host;
+mod log_file;
 mod places;
+mod programs;
 mod serve;
+pub mod services;
 mod setup;
 mod status;
 mod tray;
 
 pub use approval::is_approved;
-pub use places::{Places, TRAY};
-pub use serve::{record_connected, run, serving, write_log};
+pub use host::RunningService;
+pub use log_file::{log_to, write_log};
+pub use places::Places;
+pub use programs::{
+    is_locked, once_unlocked, replaced_programs, save_tray, unless_missing, write_through,
+};
+pub use serve::{record_connected, run, serving};
 pub use setup::{SetupStopped, Step, finish_install, finish_uninstall};
 pub use status::{NAME, ServiceStatus, read_status};
-pub use tray::{show_tray, tray_beside_this_program};
+pub use tray::show_tray;
 
 pub const FINISH_INSTALL: &str = "finish-install";
 pub const FINISH_UNINSTALL: &str = "finish-uninstall";
+pub const SAVE_TRAY: &str = "save-tray";
 
 pub fn install(settings: &str) -> Result<(), SetupStopped> {
     if is_approved() {
