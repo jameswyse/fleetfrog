@@ -13,7 +13,7 @@ import { describeItem } from "./reviewTrash.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 export const AutomaticEmptying = Schema.Struct({
   emptyTrashDays: Schema.Literals(trashDays),
@@ -79,8 +79,10 @@ export function findAutomaticEmptying(
       .map(({ shown }) => shown)
       .toSorted((left, right) => (right.sizeBytes ?? 0) - (left.sizeBytes ?? 0));
 
-  const machinesOf = (some: typeof copies) =>
-    Arr.dedupe(some.map(({ machine }) => showUnseen(machineLabel(machine))));
+  const namesOf = (machines: ReadonlyArray<Machine>) =>
+    Arr.dedupe(machines.map((machine) => showUnseen(machineLabel(machine))));
+
+  const holdsCopies = new Set(copies.map(({ machine }) => machine.id));
 
   const findings = {
     _tag: "EmptyTrashAutomatically",
@@ -90,10 +92,17 @@ export function findAutomaticEmptying(
     held: largestFirst(oldEnough.filter((copy) => !isReady(copy))),
     soon: soon.map(({ shown, goesAt }) => ({ ...shown, goesAt })),
     later,
-    offline: machinesOf(
-      [...oldEnough, ...soon].filter(({ machine }) => machine.connection._tag === "Offline"),
+    offline: namesOf(
+      [...oldEnough, ...soon].flatMap(({ machine }) =>
+        machine.connection._tag === "Offline" ? [machine] : [],
+      ),
     ),
-    repositoriesOff: machinesOf(copies.filter(({ machine }) => !machine.features.repositories)),
+    repositoriesOff: namesOf(
+      fleet.machines.filter(
+        ({ id, features, allowsRepositories }) =>
+          allowsRepositories === false || (holdsCopies.has(id) && !features.repositories),
+      ),
+    ),
   } satisfies Omit<EmptyingFindings, "changedSinceAsked">;
 
   const identity = ({ key, machine, shown }: (typeof copies)[number]) => [

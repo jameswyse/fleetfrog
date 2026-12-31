@@ -3,7 +3,6 @@ import { T3ThreadAnswer } from "@fleetfrog/protocol/domain/t3Code";
 import { demoSessions } from "./demoSessionData.ts";
 import { uuidFrom } from "./demoWorld.ts";
 
-import type { DemoMachineKey } from "./demoFleetData.ts";
 import type { DemoSession } from "./demoSessionData.ts";
 
 export const demoT3CodeVersion = "0.1.17";
@@ -14,9 +13,6 @@ export const demoSessionId = ({ machine, repository, hoursAgo }: SessionPlace) =
   uuidFrom("session", machine, repository, String(hoursAgo));
 
 export const demoThreadId = (session: SessionPlace) => uuidFrom("thread", demoSessionId(session));
-
-export const hasDemoT3Code = (machine: DemoMachineKey) =>
-  demoSessions.some((session) => session.machine === machine && session.thread !== undefined);
 
 export function answerDemoThread(thread: string) {
   const session = demoSessions.find((demo) => demoThreadId(demo) === thread);

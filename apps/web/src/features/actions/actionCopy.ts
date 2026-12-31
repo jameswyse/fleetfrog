@@ -7,8 +7,9 @@ import {
   SkipReason,
 } from "@fleetfrog/protocol/domain/action";
 import { batchKind, BatchScope } from "@fleetfrog/protocol/domain/activity";
+import { tierNames } from "@fleetfrog/protocol/domain/agentSettings";
 
-import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
+import type { ActionKind } from "@fleetfrog/protocol/domain/action";
 import type {
   ActionBatch,
   ActionRun,
@@ -34,6 +35,7 @@ const batchPhrases = {
   DropStashes: { one: "Drop stashes in", several: "Drop stashes" },
   Archive: { one: "Archive", several: "Archive checkouts" },
   ShareArchive: { one: "Archive to shared folder", several: "Archive to shared folder" },
+  DeleteArchive: { one: "Delete saved copy", several: "Delete saved copies" },
   RestoreArchive: { one: "Restore archived copy", several: "Restore archived copies" },
   Unarchive: { one: "Unarchive", several: "Unarchive checkouts" },
   Trash: { one: "Trash", several: "Move checkouts to the trash" },
@@ -69,23 +71,6 @@ export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope
       expanded ? `${one} ${targets} on ${machineName}` : `${several} on ${machineName}`,
     All: () => (expanded ? `${one} ${targets}` : `${several} on several machines`),
   });
-}
-
-const tierNames = {
-  git: "Git",
-  cleanup: "cleanup",
-  update: "update",
-  sessions: "session collection",
-  containers: "Docker inventory",
-  "container-control": "Container control",
-  "container-cleanup": "Container clean-up",
-  send: "sending files",
-  receive: "receiving files",
-  management: "dashboard management",
-} satisfies Record<Tier, string>;
-
-function capitalised(text: string) {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 export const operationNames = {
@@ -142,7 +127,7 @@ export function describeSkip(reason: SkipReason): string {
     UniqueWork: () =>
       "It has work that exists only on this machine now. Check it again to see what would be lost",
     NotAllowed: ({ tier }) =>
-      `${capitalised(tierNames[tier])} actions are turned off on this machine. Open Settings › Agents or run fleetfrog agent allow ${tier} on the machine`,
+      `“${tierNames[tier]}” is turned off on this machine. Open Settings › Agents or run fleetfrog agent allow ${tier} on the machine`,
     AgentOutdated: () => "The agent didn’t support this action",
     RepositoriesOff: () => "Repositories are turned off in this machine's settings",
   });
@@ -213,6 +198,8 @@ function describeResult(result: ActionResult) {
 
       return path === null ? "Restored" : `Restored to ${path}`;
     },
+    ArchiveDeleted: ({ alreadyGone }) =>
+      alreadyGone ? "Already gone from the shared archive" : "Saved copy permanently deleted",
     Purged: () => "Permanently deleted",
   });
 }
@@ -306,6 +293,7 @@ const activeVerbs = {
   DropStashes: "Dropping stashes",
   Archive: "Archiving",
   ShareArchive: "Archiving",
+  DeleteArchive: "Deleting",
   RestoreArchive: "Restoring",
   Unarchive: "Unarchiving",
   Trash: "Moving to the trash",
@@ -329,6 +317,7 @@ const waitingVerbs = {
   DropStashes: "drop stashes",
   Archive: "archive",
   ShareArchive: "archive",
+  DeleteArchive: "delete",
   RestoreArchive: "restore",
   Unarchive: "unarchive",
   Trash: "move to the trash",

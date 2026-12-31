@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema, SubscriptionRef } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import {
   Headers,
@@ -15,6 +15,8 @@ import { clientTools, mcpServer } from "@fleetfrog/client-tools/mcpTools";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { checkedRelease } from "../agents/agentRelease.ts";
+import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { hubVersion } from "../hubBuild.ts";
@@ -76,9 +78,17 @@ const unknownSession = HttpServerResponse.jsonUnsafe(
   { status: 404 },
 );
 
+const asksForUpdate = Schema.is(
+  Schema.Struct({
+    method: Schema.Literal("initialize"),
+    params: Schema.Struct({ clientInfo: Schema.Struct({ name: Schema.Literal("fleetfrog") }) }),
+  }),
+);
+
 const BearerOnly = HttpRouter.middleware(
   Effect.gen(function* () {
     const context = yield* Effect.context<SqlClient.SqlClient | ChangeNotices>();
+    const { release } = yield* AgentUpdates;
     const { seal, open } = sealSessions();
 
     return (serve) =>
@@ -102,14 +112,29 @@ const BearerOnly = HttpRouter.middleware(
           return unknownSession;
         }
 
-        const headers =
-          session === undefined
-            ? request.headers
-            : Headers.set(request.headers, sessionHeader, session);
+        if (
+          session === undefined &&
+          request.method === "POST" &&
+          !request.headers["mcp-protocol-version"] &&
+          (yield* SubscriptionRef.get(release)) !== null &&
+          (yield* request.json.pipe(Effect.option, Effect.map(Option.exists(asksForUpdate)))) &&
+          (yield* checkedRelease(release)) instanceof Set
+        ) {
+          return HttpServerResponse.text(
+            `FleetFrog ${hubVersion} isn't available yet. Try again after it's released.`,
+            { status: 503 },
+          );
+        }
 
-        const response = yield* serve.pipe(
-          Effect.provideService(HttpServerRequest.HttpServerRequest, request.modify({ headers })),
-        );
+        const response =
+          session === undefined
+            ? yield* serve
+            : yield* serve.pipe(
+                Effect.provideService(
+                  HttpServerRequest.HttpServerRequest,
+                  request.modify({ headers: Headers.set(request.headers, sessionHeader, session) }),
+                ),
+              );
 
         yield* HttpEffect.appendPreResponseHandler((_, sent) => {
           const started = sent.headers[sessionHeader];

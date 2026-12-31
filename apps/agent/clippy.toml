@@ -1,0 +1,4 @@
+disallowed-methods = [
+  { path = "std::process::Command::new", reason = "It can open a window on Windows. Start the program with CREATE_NO_WINDOW." },
+  { path = "tokio::process::Command::new", reason = "It can open a window on Windows. Start the program with CREATE_NO_WINDOW." },
+]

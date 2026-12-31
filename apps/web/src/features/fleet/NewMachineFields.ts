@@ -63,7 +63,7 @@ export function NewMachineFields<M>(
             .children(
               "This includes past and future chats with Claude, Codex and other agents, plus tool calls, costs, usage and plan limits.",
             ),
-          h.div.class("mt-2 flex gap-4").children(
+          h.div.class("mt-2 flex flex-wrap gap-x-4").children(
             [true, false].map((answer) =>
               h.label
                 .key(String(answer))

@@ -1,5 +1,6 @@
 import { Redacted, Schema } from "effect";
 
+import { quotedPermission } from "./agentSettings.ts";
 import { MachineId } from "./machine.ts";
 
 export const LogQuery = Schema.Struct({
@@ -84,7 +85,7 @@ export const logProblem = (problem: NonNullable<LogPage["problem"]>): LogPage =>
 });
 
 export const logProblems = {
-  Denied: "To read logs, allow container control on the machine and for this client.",
+  Denied: `To read logs, turn on ${quotedPermission("container-control")} on the machine and let this client control containers.`,
   Missing: "This container is no longer available.",
   Unavailable:
     "Docker couldn't read these logs. Check the container's logging driver on the machine.",

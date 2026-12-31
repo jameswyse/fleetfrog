@@ -8,6 +8,7 @@ import type { Connection } from "./fleet.ts";
 import type { MachineInfo } from "./machine.ts";
 
 interface UpdatableMachine {
+  readonly waitingForRelease?: true;
   readonly info: Pick<MachineInfo, "agentVersion" | "supports">;
   readonly connection: Connection;
   readonly update: AgentUpdate | null;
@@ -51,8 +52,18 @@ export function agentBehindHub(
   return supports(machine, "updates") && olderThanHub(machine, hubVersion);
 }
 
-export const replaceByHand =
-  "This agent can't update itself. On the machine, stop the agent, replace it with a newer build and start it again.";
+export function agentUpdateAvailable(
+  machine: Pick<UpdatableMachine, "info" | "waitingForRelease">,
+  hubVersion: string,
+): boolean {
+  return !machine.waitingForRelease && agentBehindHub(machine, hubVersion);
+}
+
+export function replaceByHand({ info }: { readonly info: Pick<MachineInfo, "platform"> }) {
+  return info.platform === "windows"
+    ? "This agent can't update itself. Choose Pair again in the PC's settings, then run the new command on the PC."
+    : "This agent can't update itself. On the machine, stop the agent, replace it with a newer build and start it again.";
+}
 
 export function replacedByHand(
   machine: Pick<UpdatableMachine, "info">,
@@ -63,7 +74,7 @@ export function replacedByHand(
 
 export function canUpdateAgent(machine: UpdatableMachine, hubVersion: string): boolean {
   return (
-    agentBehindHub(machine, hubVersion) &&
+    agentUpdateAvailable(machine, hubVersion) &&
     machine.connection._tag === "Online" &&
     machine.connection.capabilities.updatesItself &&
     machine.connection.capabilities.allowedTiers.includes("update") &&

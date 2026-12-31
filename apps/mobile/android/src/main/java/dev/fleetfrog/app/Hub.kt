@@ -6,10 +6,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -21,19 +24,29 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class HubProblem(message: String, val expired: Boolean = false) : IOException(message)
+class HubProblem(message: String, val expired: Boolean = false, val missing: Boolean = false) : IOException(message)
 
 class Hub(val origin: String, private val token: String) {
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
-    suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
-        val connection = URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 15000
-            connection.readTimeout = 20000
-            if (token.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $token")
+    private fun connection(path: String) = (URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        useCaches = false
+        connectTimeout = 15000
+        readTimeout = 20000
+        if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")
+    }
+
+    suspend fun features(): List<String> {
+        val names = Hub(origin, "").request("").optJSONArray("features") ?: return emptyList()
+        return List(names.length()) { names.getString(it) }
+    }
+
+    fun liveReadings() = connection("/live").batches()
+
+    suspend fun request(path: String, body: JSONObject? = null): JSONObject {
+        val connection = connection(path)
+        return connection.exchange {
             if (body != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true
@@ -45,14 +58,27 @@ class Hub(val origin: String, private val token: String) {
                 204 -> JSONObject()
                 401 -> throw HubProblem("Your sign-in has ended.", expired = true)
                 404 -> throw HubProblem(if (path.startsWith("/sessions/") || path.startsWith("/projects/"))
-                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.")
+                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true)
                 else -> throw HubProblem("Check the hub address and try again.")
             }
-        } finally {
-            connection.disconnect()
         }
     }
 }
+
+internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000, read: () -> T): T =
+    withTimeoutOrNull(timeout) {
+        suspendCancellableCoroutine<T> { result ->
+            val io = Dispatchers.IO.asExecutor()
+            result.invokeOnCancellation { io.execute { disconnect() } }
+            io.execute {
+                try {
+                    if (result.isActive) result.resumeWith(runCatching(read))
+                } finally {
+                    disconnect()
+                }
+            }
+        }
+    } ?: throw SocketTimeoutException()
 
 private const val encoding = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
 

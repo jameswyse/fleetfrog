@@ -529,7 +529,7 @@ async fn check_remotes(
         let message = if fetch == Fetch::LocalOnly {
             "This check only covers local files."
         } else {
-            "Git actions are turned off on this machine, so its remotes weren't fetched"
+            "“Perform Git actions” is turned off on this machine, so its remotes weren't fetched"
         };
 
         return Ok((

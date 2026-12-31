@@ -101,7 +101,7 @@ export class LiveApproval extends Query.StreamService<LiveApproval>()("web/LiveA
 }
 
 function pairingCommand(
-  { endpoint, certificateFingerprint, hubVersion }: PairingDetails,
+  { endpoint, hubVersion, certificateFingerprint, postQuantumFingerprint }: PairingDetails,
   code: string,
   platform: Platform | null,
 ) {
@@ -112,7 +112,12 @@ function pairingCommand(
 
   return addMachineCommand(
     hubVersion,
-    encodePairingString({ code, agentUrl, certificateFingerprint }),
+    encodePairingString({
+      code,
+      agentUrl,
+      certificateFingerprint,
+      ...(postQuantumFingerprint !== undefined && { postQuantumFingerprint }),
+    }),
     platform,
   );
 }
@@ -346,6 +351,7 @@ const approveLabels = {
   Trash: "Trash and delete caches",
   DeleteCopy: "Delete copy",
   RemoveWorktree: "Remove worktree",
+  DeleteArchive: "Delete permanently",
   EmptyTrash: "Delete permanently",
   ChangeSettings: "Approve",
   EmptyTrashAutomatically: "Set Trash schedule",
@@ -542,6 +548,7 @@ const activeWords = {
   Trash: "Moving to the Trash",
   DeleteCopy: "Deleting",
   RemoveWorktree: "Removing",
+  DeleteArchive: "Deleting",
   EmptyTrash: "Deleting",
   ChangeSettings: "Saving",
   EmptyTrashAutomatically: "Saving",

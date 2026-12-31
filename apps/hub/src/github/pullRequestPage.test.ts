@@ -86,6 +86,47 @@ function pageFromAgents(
   );
 }
 
+test("pull request filters run before paging and the total includes every match", () => {
+  const pulls = Array.from({ length: 256 }, (_, i) => pull(256 - i));
+  const fleet = buildFleet(testFleet([testMachine(laptop), [copy(pulls, 0)]]));
+
+  const read = (page: number, query = "") =>
+    pullRequestPage(
+      fleet,
+      { filter: "all", page, machine: null, query, repositories: null },
+      null,
+      null,
+      {
+        repositories: new Map(),
+        checkedAt: null,
+        tokenExpiries: [],
+        rejected: [],
+        failure: null,
+        nearLimit: false,
+      },
+      now,
+      { demo: false, include: (row) => row.number % 2 === 0 },
+    );
+
+  const pages = [read(0), read(1), read(2), read(3)];
+  const match = read(0, "Orchard/Pump #16");
+
+  assert(!pages[0]?.rows.some(({ number }) => number === 16));
+  assert.equal(match.total, 1);
+  assert.equal(match.rows[0]?.number, 16);
+  assert.equal(read(0, "orchard/pump #17").total, 0);
+
+  assert.deepEqual(
+    pages.map(({ rows }) => rows.length),
+    [50, 50, 28, 0],
+  );
+  assert(pages.every(({ total }) => total === 128));
+  assert.deepEqual(
+    pages.flatMap(({ rows }) => rows.map((row) => row.number)).toSorted((a, b) => a - b),
+    Array.from({ length: 128 }, (_, i) => (i + 1) * 2),
+  );
+});
+
 test("an old machine reading on an ignored repo does not trigger a GitHub limit warning", () => {
   const fleet = buildFleet(testFleet([testMachine(laptop), [copy([pull(1)], -60)]]));
   const owner = GithubOwner.make("orchard");

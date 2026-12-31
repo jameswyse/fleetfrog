@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Plus } from "lucide";
+import { FolderSync, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -37,7 +37,7 @@ import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
-import { addButtonClass } from "../overview/overviewMenus.ts";
+import { addButtonClass, toolClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -47,6 +47,7 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
+import { syncToT3Code } from "../t3Projects/t3ProjectCopy.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
@@ -117,6 +118,7 @@ export const ProjectsOverview = Html.component({
     ...editorProps,
     busy: Schema.Boolean,
     owner: Schema.String,
+    admin: Schema.Boolean,
     route: OverviewRoute,
     shown: Schema.Boolean,
   }),
@@ -461,6 +463,18 @@ export const ProjectsOverview = Html.component({
           actions: [
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
+            h.props.admin &&
+              fleet?.machines.some(
+                ({ t3CodeVersion, allowsT3Projects }) => t3CodeVersion !== null || allowsT3Projects,
+              ) &&
+              h.a
+                .key("sync-to-t3-code")
+                .attr("href", AppRoute.SyncToT3Code.href())
+                .class(toolClass(false))
+                .children(
+                  Icon(h, FolderSync),
+                  h.span.class("max-md:sr-only").children(syncToT3Code),
+                ),
             h.button
               .key("create")
               .attr("type", "button")

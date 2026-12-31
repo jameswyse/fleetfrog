@@ -27,7 +27,11 @@ test(
       const services = HubServices.pipe(
         Layer.provide([
           testHubConfig({ dataDirectory, demo: true, checkForReleases: true }),
-          Layer.succeed(FetchHttpClient.Fetch, () => website.promise),
+          Layer.succeed(FetchHttpClient.Fetch, (url) =>
+            url instanceof URL && url.hostname === "api.github.com"
+              ? Promise.resolve(new Response(null, { status: 404 }))
+              : website.promise,
+          ),
         ]),
       );
 
