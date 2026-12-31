@@ -261,7 +261,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (wide) VerticalDivider()
                     if (detail || wide) key(destination, machine?.id, sandbox?.key) {
                         PullToRefreshBox(model.busy, model::reload, Modifier.weight(1f)) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                            Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState())
                                 .padding(horizontal = if (destination == "alerts") 12.dp else 18.dp).padding(bottom = 20.dp)) {
                                 if (wide && heading != null) Text(heading, Modifier.padding(vertical = 14.dp).semantics { heading() },
                                     style = MaterialTheme.typography.headlineSmall)
