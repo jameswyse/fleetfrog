@@ -201,7 +201,6 @@ export const EditEntry = Html.component({
                   owner,
                   action: Change.Apply({
                     steps: [first, ...rest],
-                    ...($.props.entry && { moving: $.props.entry }),
                   }),
                   accepted: $.model.confirmation?.readers ?? [],
                 }),

@@ -7,11 +7,12 @@ import { LibraryRefusal, OrganizeStep } from "@fleetfrog/protocol/library/librar
 
 import { describeFailure, refusal } from "../libraryFailure.ts";
 import { invalidateItems } from "../libraryQueries.ts";
-import { Entry } from "./entry.ts";
 import { FolderPage, OpenEntry, Recent, Found, Folders } from "./treeQueries.ts";
 
+import type { Entry } from "./entry.ts";
+
 export const Change = UiSchema.TaggedEnum({
-  Apply: { steps: Schema.NonEmptyArray(OrganizeStep), moving: Schema.optionalKey(Entry) },
+  Apply: { steps: Schema.NonEmptyArray(OrganizeStep) },
   Undo: { undo: Schema.String },
 });
 
@@ -78,7 +79,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
       return [];
     }
 
-    const { steps, moving } = action;
+    const { steps } = action;
     const move = steps.find((s) => s._tag === "Move");
     const update = (entry: Entry) => patchEntry(entry, steps);
 
@@ -110,23 +111,10 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
           return page;
         }
 
-        const entries = page.entries.filter((entry) => entry.id !== move?.id).map(update);
-
-        if (move && moving && !args.after) {
-          const to = move.to;
-
-          if (
-            to === null
-              ? !args.in
-              : "folder" in to
-                ? to.folder === page.folder?.id
-                : args.in && "project" in args.in && args.in.project === to.project
-          ) {
-            entries.unshift(update(moving));
-          }
-        }
-
-        return { ...page, entries };
+        return {
+          ...page,
+          entries: page.entries.filter((entry) => entry.id !== move?.id).map(update),
+        };
       }),
       Folders.patchAll((folders, args) =>
         owner !== args.owner

@@ -235,7 +235,33 @@ testOwner(
     await screen.getByRole("menuitem", { name: "Edit", exact: true }).click();
     const edit = screen.getByRole("dialog", { name: "Edit file" });
     await edit.getByRole("combobox", { name: "Location" }).selectOption({ label: "Orchard" });
+    const refresh = Promise.withResolvers<void>();
+    const reading = Promise.withResolvers<void>();
+    await browser.route(/\/client\/$/, async (route) => {
+      if (route.request.postData?.includes('"tag":"LibraryFolder"')) {
+        reading.resolve();
+        await refresh.promise;
+      }
+
+      await route.continue();
+    });
     await edit.getByRole("button", { name: "Save", exact: true }).click();
+
+    try {
+      await reading.promise;
+      await expect(edit).toBeHidden();
+
+      const first = await browser.evaluate<string>(`() => {
+        const folder = document.querySelector('a[aria-label^="Pump notes"]').closest("ul");
+        return folder.querySelector("a").getAttribute("aria-label");
+      }`);
+
+      assert.match(first, /^Pump notes/);
+    } finally {
+      refresh.resolve();
+      await browser.unroute(/\/client\/$/);
+    }
+
     await expect(garden).toBeHidden();
     const items = screen.getByRole("link", { name: /^Pump / });
     await expect(items).toHaveCount(2);

@@ -446,7 +446,7 @@ export const LibraryOverview = Html.component({
           Command.map(
             Organize.make({
               owner: $.props.owner,
-              action: Change.Apply({ moving: entry, steps: [{ _tag: "Move", id: entry.id, to }] }),
+              action: Change.Apply({ steps: [{ _tag: "Move", id: entry.id, to }] }),
             }),
             (result) => Message.Finished({ result, moved: true }),
           ),
