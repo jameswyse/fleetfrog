@@ -90,10 +90,10 @@ While `release-key.ml-dsa-87.pem` is empty, releases have only the Ed25519 signa
 2. Save the contents of the private key file in a password manager. Copy it back out and check that this prints nothing:
 
    ```sh
-   openssl pkey -pubout | diff - apps/agent/src/update/release-key.ml-dsa-87.pem
+   (stty -echo; trap 'stty echo' EXIT; openssl pkey -pubout | diff - apps/agent/src/update/release-key.ml-dsa-87.pem)
    ```
 
-   It waits for you to paste the key and press Ctrl+D.
+   It waits for you to paste the key and press Ctrl+D. The key stays hidden while you paste it.
 
 3. Sign a test file the way the workflow does. This prints nothing when the keys match:
 
