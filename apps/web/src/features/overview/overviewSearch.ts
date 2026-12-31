@@ -8,6 +8,7 @@ import type { Html } from "effect/ui/html";
 export interface OverviewSearch<M> {
   readonly inputRef: Renderer.Ref<HTMLInputElement>;
   readonly label: string;
+  readonly placeholder?: string;
   readonly value: string;
   readonly maxLength?: number;
   readonly shortcut?: boolean;
@@ -19,7 +20,7 @@ export const overviewSearch = <M>(h: Html.H<M>, options: OverviewSearch<M>) =>
   SearchBox(h, {
     inputRef: options.inputRef,
     label: options.label,
-    placeholder: "Search",
+    placeholder: options.placeholder ?? "Search",
     value: options.value,
     maxLength: options.maxLength,
     shortcut: options.shortcut,

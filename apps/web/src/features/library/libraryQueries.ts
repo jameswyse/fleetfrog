@@ -21,6 +21,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { refreshTree } from "./browse/treeQueries.ts";
 import { ReadDocument } from "./preview/markdown/ReadDocument.ts";
 import { OpenPage } from "./preview/page/OpenPage.ts";
 import { ReadText } from "./preview/ReadText.ts";
@@ -172,6 +173,7 @@ export const invalidateItems = Effect.suspend(() =>
     ReadItem.invalidate(),
     ReadNeighbours.invalidate(),
     ReadTrash.invalidate(),
+    refreshTree,
     ListItems.invalidate(),
     CountItems.invalidate(),
   ]),

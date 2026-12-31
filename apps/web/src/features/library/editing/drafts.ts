@@ -26,8 +26,17 @@ const json = Schema.fromJsonString(Draft);
 const decode = Schema.decodeUnknownOption(json);
 const encode = Schema.encodeSync(json);
 
-const startOf = ({ owner, item, path }: TextPlace) =>
-  `fleetfrog.draft.${JSON.stringify([owner, item, path])}.`;
+const startOf = ({ owner, item, path, fileId }: TextPlace) =>
+  `fleetfrog.draft.${JSON.stringify([owner, item, fileId ? { fileId } : path])}.`;
+
+export const needsFileCheck = (place: TextPlace, entry: typeof DraftEntry.Type) =>
+  place.fileId !== undefined && !entry.key.startsWith(startOf(place));
+
+const startsOf = (place: TextPlace) => {
+  const { owner, item, path } = place;
+
+  return place.fileId ? [startOf(place), startOf({ owner, item, path })] : [startOf(place)];
+};
 
 const startOfAccount = (owner: string) =>
   `fleetfrog.draft.${JSON.stringify([owner]).slice(0, -1)},`;
@@ -47,7 +56,11 @@ export const draftEditors = new Map<
 
 export function newDraftKey(place: TextPlace, resumed?: typeof DraftEntry.Type) {
   const start = startOf(place);
-  const draft = resumed?.key.slice(start.length).split(".")[0] ?? SecureRandom.uuidV4Unsafe();
+  const prefix = resumed && startsOf(place).find((part) => resumed.key.startsWith(part));
+
+  const draft =
+    (prefix ? resumed.key.slice(prefix.length).split(".")[0] : undefined) ??
+    SecureRandom.uuidV4Unsafe();
 
   return start + draft + "." + SecureRandom.uuidV4Unsafe();
 }
@@ -67,13 +80,28 @@ function entriesStartingWith(start: string) {
   }
 }
 
-export function findDraft(place: TextPlace) {
-  return (
-    entriesStartingWith(startOf(place))
+export const itemDrafts = (owner: string, item: string) =>
+  entriesStartingWith(`fleetfrog.draft.${JSON.stringify([owner, item]).slice(0, -1)},`);
+
+export function findDraft(place: TextPlace, entries = itemDrafts(place.owner, place.item)) {
+  for (const start of startsOf(place)) {
+    const latest = entries
+      .filter(({ key }) => key.startsWith(start))
       .flatMap((entry) => Option.toArray(decode(entry.value)).map((draft) => ({ ...draft, entry })))
-      .toSorted((left, right) => right.keptAt - left.keptAt)[0] ?? null
-  );
+      .toSorted((left, right) => right.keptAt - left.keptAt)[0];
+
+    if (latest) {
+      return latest;
+    }
+  }
+
+  return null;
 }
+
+export const stillKept = (entry: typeof DraftEntry.Type) =>
+  entriesStartingWith(entry.key).some(
+    ({ key, value }) => key === entry.key && value === entry.value,
+  );
 
 export const draftsOf = (owner: string) => entriesStartingWith(startOfAccount(owner));
 

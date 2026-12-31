@@ -189,7 +189,12 @@ export const LibraryItem = Schema.Struct({
     version: Version,
     lead: LibraryFile,
     files: Schema.NonEmptyArray(
-      Schema.Struct({ ...LibraryFile.fields, sha256: Schema.String, missing: Schema.Boolean }),
+      Schema.Struct({
+        ...LibraryFile.fields,
+        id: Schema.optionalKey(Id),
+        sha256: Schema.String,
+        missing: Schema.Boolean,
+      }),
     ),
     preview: Schema.Boolean,
   }),
@@ -207,7 +212,12 @@ export const LibrarySave = Schema.Struct({
   save: Id,
   to: Schema.TaggedUnion({
     New: { title: Title, project: Project, folder: Schema.optionalKey(LibraryFolderPath) },
-    Version: { item: Id, expectedVersion: Version, title: Schema.optionalKey(Title) },
+    Version: {
+      item: Id,
+      expectedVersion: Version,
+      title: Schema.optionalKey(Title),
+      keepName: Schema.optionalKey(Schema.Boolean),
+    },
   }),
   kind: Schema.optionalKey(LibraryKind),
   files: FilesToSave,

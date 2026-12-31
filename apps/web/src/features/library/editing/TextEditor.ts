@@ -501,7 +501,7 @@ export const TextEditor = Html.component({
               `Version ${latest.version} was saved while you were editing.` +
                 (changed
                   ? base.text === null
-                    ? " Saving adds yours as the newest version."
+                    ? " When you save, choose which text to use."
                     : " Saving combines separate edits. You choose between changes to the same lines."
                   : "") +
                 (otherChanges ? " Other files also changed." : ""),

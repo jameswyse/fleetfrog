@@ -592,6 +592,11 @@ test(
         const opened = yield* dashboard("LibraryItem", { item: id, ...requested });
         assert.equal(opened.shown.lead.path, path);
         assert.equal(
+          opened.shown.files.find((file) => file.path === "map.html" || file.path === "plan.html")
+            ?.id,
+          map.id,
+        );
+        assert.equal(
           opened.versions.find((v) => v.version === opened.shown.version)?.kind,
           "website",
         );

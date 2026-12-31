@@ -1,4 +1,5 @@
 import { Context, DateTime, Effect, Exit, Layer, Queue, Ref, Schema, Stream } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -534,6 +535,102 @@ test(
       assert.deepEqual(yield* Ref.get(library.trashed), []);
       yield* play.expect(Locator.text("No deleted items or versions.")).toHaveCount(1);
       yield* play.expect(Locator.text(trashed.originalPath)).toHaveCount(1);
+    }),
+  ),
+);
+
+test(
+  "permanent deletion warns only for the version used in other folders",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+
+      const targets = [
+        { item: itemId(1), version: 1 },
+        { item: itemId(1), version: 2, usedByOtherVersions: true },
+        { item: itemId(1), version: 3, usedByOtherVersions: false },
+      ];
+
+      yield* Ref.set(library.trashed, targets);
+      const { context: fleetContext } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(Layer.merge(library.ownerLayer, Reactivity.layer));
+      const context = Context.merge(fleetContext, owner);
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: false }).pipe(
+        Effect.provide(router),
+        Effect.provide(context),
+      );
+
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      const warning = Locator.text("earlier versions of websites or folders");
+
+      for (const version of [1, 2, 3]) {
+        yield* play.click(button(`Delete permanently version ${version} of Connector lid`));
+        yield* play.expect(dialog).toExist();
+        assert.equal(play.root.all(Locator.inside(dialog, warning)).length, version === 2 ? 1 : 0);
+        yield* play.click(Locator.inside(dialog, button("Cancel")));
+      }
+
+      const refresh = Reactivity.invalidate(["saves"]).pipe(
+        Effect.andThen(TestHost.settle),
+        Effect.provide(context),
+      );
+
+      yield* play.click(button("Delete permanently version 3 of Connector lid"));
+      yield* Ref.set(
+        library.trashed,
+        targets.map((row) => ({ ...row, usedByOtherVersions: true })),
+      );
+      yield* refresh;
+      yield* play.expect(Locator.inside(dialog, warning)).toExist();
+      yield* Ref.set(library.trashed, targets.slice(0, 2));
+      yield* refresh;
+      yield* play.expect(dialog).toBeAbsent();
+      yield* Ref.set(library.trashed, targets);
+      yield* refresh;
+      yield* play.expect(dialog).toBeAbsent();
+    }),
+  ),
+);
+
+test(
+  "the Library trash asks before sharing a restored version and otherwise restores it in one click",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      const first = { item: itemId(1), version: 2 };
+      const second = { item: itemId(1), version: 3 };
+
+      yield* Ref.set(library.trashed, [first, second]);
+      const { context } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(library.ownerLayer);
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(router),
+        Effect.provide(Context.merge(context, owner)),
+      );
+
+      const settle = TestHost.settle.pipe(Effect.provide(context));
+
+      yield* settle;
+      yield* play.click(button("Restore version 2 of Connector lid"));
+      yield* settle;
+      assert.deepEqual(yield* Ref.get(library.trashed), [second]);
+      yield* play.expect(dialog).toBeAbsent();
+      yield* Ref.set(library.versionReader, { client: itemId(14), label: "Orchard team" });
+      const restore = button("Restore version 3 of Connector lid");
+      yield* play.click(restore);
+      yield* settle;
+      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.click(Locator.inside(dialog, button("Cancel")));
+      assert.deepEqual(yield* Ref.get(library.trashed), [second]);
+      yield* play.click(restore);
+      yield* settle;
+      yield* play.click(button("Restore and share"));
+      yield* settle;
+      assert.deepEqual(yield* Ref.get(library.trashed), []);
+      assert.deepEqual(library.edits, ["Restore", "Restore"]);
+      yield* play.expect(restore).toBeAbsent();
     }),
   ),
 );

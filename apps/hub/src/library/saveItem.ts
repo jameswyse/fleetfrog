@@ -210,7 +210,7 @@ export const itemToSave = Effect.fnUntraced(function* (tree: LibraryTree, id: st
 
 const saveVersion = Effect.fnUntraced(function* (
   tree: LibraryTree,
-  { item: id, expectedVersion, title }: Extract<To, { _tag: "Version" }>,
+  { item: id, expectedVersion, title, keepName }: Extract<To, { _tag: "Version" }>,
   { files, kind }: ItemContents,
 ) {
   const item = yield* itemToSave(tree, id);
@@ -237,6 +237,10 @@ const saveVersion = Effect.fnUntraced(function* (
   }
 
   tree.addVersion(item, contentsOf(first, kind));
+
+  if (keepName) {
+    return undefined;
+  }
 
   return yield* rename(
     tree,

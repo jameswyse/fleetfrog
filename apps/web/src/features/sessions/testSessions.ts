@@ -357,7 +357,7 @@ export const noLibrary = {
   MissingLibraryFiles: unexpected,
 };
 
-const noLibraryTree = LibraryTreeRpcs.toLayer({
+export const noTreeHandlers = {
   LibraryAuthors: unexpected,
   LibraryComments: unexpected,
   CommentOnLibrary: unexpected,
@@ -371,7 +371,7 @@ const noLibraryTree = LibraryTreeRpcs.toLayer({
   SaveToLibrary: unexpected,
   OrganizeLibrary: unexpected,
   UndoInLibrary: unexpected,
-});
+};
 
 const isMatched = ({ session }: ListedSession) =>
   session === pumpSession || session === valveSession;
@@ -379,6 +379,9 @@ const isMatched = ({ session }: ListedSession) =>
 export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
   transfer?: (request: FileRequest) => FileResult,
+  tree: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryTreeRpcs>>> = LibraryTreeRpcs.toLayer(
+    noTreeHandlers,
+  ),
 ) {
   const problems: ProjectProblem[] = [];
   const grants: ClientGrant[] = [];
@@ -1005,7 +1008,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   );
 
   const client = yield* RpcTest.makeClient(ClientRpcs, { flatten: true }).pipe(
-    Effect.provide([handlers, library, noLibraryTree, authentication]),
+    Effect.provide([handlers, library, tree, authentication]),
   );
 
   const projectHub = yield* testProjectHub(() => client("WatchProjects", {}));

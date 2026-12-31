@@ -1306,3 +1306,53 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     transform: scale(0.62);
   }
 }
+
+[data-entry-list] {
+  --tree-step: clamp(12px, 3.5vw, 24px);
+}
+
+.library-tight {
+  --tree-adjust: 2px;
+}
+
+.library-branch {
+  position: relative;
+}
+
+.library-branch::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(27px - var(--tree-adjust, 0px) + var(--level) * var(--tree-step));
+  border-inline-start: 1px solid var(--color-line);
+  pointer-events: none;
+}
+
+.library-session {
+  padding-inline-start: var(--tree-step);
+}
+
+.library-session::after {
+  inset-inline-start: calc(var(--tree-step) / 2);
+}
+
+.library-tree-row {
+  padding-inline-start: calc(15px + var(--level) * var(--tree-step));
+}
+
+.library-hint {
+  padding-inline-start: calc(49px - 2 * var(--tree-adjust, 0px) + var(--level) * var(--tree-step));
+}
+
+.library-wait {
+  animation: library-wait 300ms step-end;
+}
+
+@keyframes library-wait {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
