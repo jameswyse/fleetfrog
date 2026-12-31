@@ -6,7 +6,7 @@ import { Pin, PinOff, PenLine } from "lucide";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 
-import { EditEntry } from "./EditEntry.ts";
+import { EditEntry, UndoEdit } from "./EditEntry.ts";
 import { Entry } from "./entry.ts";
 import { Change, Organize, Outcome } from "./organize.ts";
 import { UndoMove } from "./UndoMove.ts";
@@ -14,7 +14,7 @@ import { UndoMove } from "./UndoMove.ts";
 const Message = UiSchema.TaggedEnum({
   Edit: {},
   Closed: {},
-  Saved: { undo: Schema.NullOr(Schema.String) },
+  Saved: { undo: Schema.NullOr(UndoEdit) },
   Pin: {},
   ClosedUndo: {},
   Finished: { result: Outcome },
@@ -29,7 +29,7 @@ export const EntryActions = Html.component({
   }),
   model: Schema.Struct({
     editing: Schema.Boolean,
-    undo: Schema.NullOr(Schema.String),
+    undo: Schema.NullOr(UndoEdit),
     problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
@@ -72,8 +72,14 @@ export const EntryActions = Html.component({
         }).children(Icon(h, entry.pinned ? PinOff : Pin), entry.pinned ? "Unpin" : "Pin"),
         undo &&
           UndoMove(h, {
-            key: undo,
-            props: { owner: h.props.owner, undo, projects: h.props.projects, inline: true },
+            key: undo.change,
+            props: {
+              owner: h.props.owner,
+              undo: undo.change,
+              combined: undo.combined,
+              projects: h.props.projects,
+              inline: true,
+            },
             onEmit: () => Message.ClosedUndo(),
           }),
         problem && h.p.attr("role", "alert").class("text-danger").children(problem),

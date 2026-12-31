@@ -47,6 +47,7 @@ export const UndoMove = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     undo: Schema.String,
+    combined: Schema.Boolean,
     projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
     inline: Schema.optionalKey(Schema.Boolean),
   }),
@@ -127,6 +128,13 @@ export const UndoMove = Html.component({
       const entry = opened?.entry;
       const operation = started ?? (opened && operationFor(opened));
       const sharing = result?._tag === "Confirm" && result.readers.length > 0;
+
+      const undoLabel = h.props.combined
+        ? "Undo changes"
+        : inline && !sharing
+          ? "Undo move"
+          : "Undo";
+
       const multiple = back && back.entries.length > 1;
 
       return h.div
@@ -146,7 +154,7 @@ export const UndoMove = Html.component({
             Button(h, { onPress: Message.Retry(), disabled: busy }).children("Try again"),
           result?._tag === "Confirm" &&
             Button(h, { onPress: Message.Undo(), disabled: busy }).children(
-              sharing ? "Undo and share" : inline ? "Undo move" : "Undo",
+              sharing ? undoLabel + " and share" : undoLabel,
             ),
           multiple &&
             h.ul.class("max-h-[35dvh] w-full space-y-1 overflow-y-auto md:order-2").children(

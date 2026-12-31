@@ -27,10 +27,12 @@ const Message = UiSchema.TaggedEnum({
   More: { after: EntryCursor },
   Submitted: {},
   Closed: {},
-  Finished: { result: Outcome },
+  Finished: { result: Outcome, combined: Schema.Boolean },
 });
 
-const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { undo: Schema.NullOr(Schema.String) } });
+export const UndoEdit = Schema.Struct({ change: Schema.String, combined: Schema.Boolean });
+
+const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { undo: Schema.NullOr(UndoEdit) } });
 
 const field =
   "mt-1.5 block min-h-10 w-full rounded-md border border-line bg-canvas px-2.5 py-2 font-normal";
@@ -110,7 +112,7 @@ export const EditEntry = Html.component({
                 previewOnly: true,
                 action: Change.Apply({ steps: [{ _tag: "Move", id: entry.id, to }] }),
               }),
-              (result) => Message.Finished({ result }),
+              (result) => Message.Finished({ result, combined: false }),
             ),
           )
         : edit;
@@ -203,11 +205,11 @@ export const EditEntry = Html.component({
                   }),
                   accepted: $.model.confirmation?.readers ?? [],
                 }),
-                (result) => Message.Finished({ result }),
+                (result) => Message.Finished({ result, combined: rest.length > 0 }),
               ),
             );
       },
-      Finished: ($, { result }) => {
+      Finished: ($, { result, combined }) => {
         if (result._tag === "Confirm") {
           return $.evolve({ confirmation: result.readers.length ? result : null });
         }
@@ -218,7 +220,7 @@ export const EditEntry = Html.component({
               Events.Saved({
                 undo:
                   $.model.original.entry && !Equal.equals($.model.original.place, $.model.to)
-                    ? result.change
+                    ? { change: result.change, combined }
                     : null,
               }),
             );

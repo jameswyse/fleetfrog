@@ -756,6 +756,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             continue;
           }
 
+          if (step._tag === "Describe") {
+            continue;
+          }
+
           if (step._tag !== "Restore") {
             return yield* Effect.die(new Error("Expected a restore"));
           }

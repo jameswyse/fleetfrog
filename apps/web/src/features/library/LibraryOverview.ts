@@ -42,7 +42,7 @@ import { Choice } from "./adding/chosenFiles.ts";
 import { ArchiveItemDialog } from "./archive/ArchiveItemDialog.ts";
 import { Collection, Scope, folderSort } from "./browse/Collection.ts";
 import { Drop, trackDrops } from "./browse/drag.ts";
-import { EditEntry } from "./browse/EditEntry.ts";
+import { EditEntry, UndoEdit } from "./browse/EditEntry.ts";
 import { Entry, Request } from "./browse/entry.ts";
 import { columns, sorts } from "./browse/entryRow.ts";
 import { FolderHeader } from "./browse/FolderHeader.ts";
@@ -100,7 +100,7 @@ const Message = UiSchema.TaggedEnum({
   Dropped: { drop: Drop },
   Copied: ItemResult.fields,
   Finished: { result: Outcome, moved: Schema.Boolean },
-  Edited: { undo: Schema.NullOr(Schema.String) },
+  Edited: { undo: Schema.NullOr(UndoEdit) },
   ClosedUndo: {},
   Confirm: {},
   Dismissed: {},
@@ -195,7 +195,7 @@ export const LibraryOverview = Html.component({
     dragging: Schema.Boolean,
     expanded: Schema.Array(Schema.String),
     confirmation: Schema.NullOr(Confirmation),
-    undo: Schema.NullOr(Schema.String),
+    undo: Schema.NullOr(UndoEdit),
   }),
   message: Message,
   events: Events,
@@ -466,7 +466,7 @@ export const LibraryOverview = Html.component({
           return $.send(ToastProvider, feedback.failed(result.problem));
         }
 
-        return moved ? $.evolve({ undo: result.change }) : $.model;
+        return moved ? $.evolve({ undo: { change: result.change, combined: false } }) : $.model;
       },
       Edited: ($, { undo }) => $.evolve({ edit: null, undo }),
       Confirm: ($) => {
@@ -770,8 +770,8 @@ export const LibraryOverview = Html.component({
             ),
         undo &&
           UndoMove(h, {
-            key: undo,
-            props: { owner, undo, projects: projectChoices },
+            key: undo.change,
+            props: { owner, undo: undo.change, combined: undo.combined, projects: projectChoices },
             onEmit: () => Message.ClosedUndo(),
           }),
         editingEntry &&

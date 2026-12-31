@@ -1720,6 +1720,36 @@ for (const folder of [null, "Guides"]) {
 }
 
 test(
+  "Undo changes covers a move saved with a new description",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2), {
+        items: [
+          savedItem(2, {
+            title: "Pump report",
+            kind: "document",
+            files: [savedFile("report.md")],
+            folder: "Drawings",
+          }),
+        ],
+      });
+
+      yield* play.click(button("Edit file details"));
+      yield* play.type(
+        Locator.attr("name", "description").pipe(inDialog("Edit file")),
+        "Installation plan",
+      );
+      yield* play.change(location, itemId(998));
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.edits, ["Move", "Describe"]);
+      yield* play.expect(button("Undo changes")).toExist();
+      yield* play.expect(button("Undo move")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a long nested folder still works in search, filters and Edit, and a safe move can be undone",
   testEffect(() =>
     Effect.gen(function* () {
