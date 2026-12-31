@@ -4,7 +4,9 @@ import {
   Effect,
   Exit,
   Fiber,
+  Latch,
   Layer,
+  Logger,
   Option,
   Schedule,
   Scope,
@@ -393,20 +395,31 @@ describe("AgentSessions", () => {
 
 test(
   "keeps expiring silent agents after a failed last-seen write",
-  testEffect(() =>
-    Effect.gen(function* () {
+  testEffect(() => {
+    const writeFailed = Latch.makeUnsafe();
+
+    const logger = Logger.layer([
+      Logger.map(Logger.formatJson, (line) => {
+        if (line.includes("The hub couldn't access its data.")) {
+          writeFailed.openUnsafe();
+        }
+      }),
+    ]);
+
+    return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* Effect.asVoid(connectStudio);
       yield* sql`alter table machines add constraint reject_seen check (last_seen_at is null)`;
       yield* TestClock.adjust("61 seconds");
       assert.equal(yield* onlineSession, undefined);
+      yield* writeFailed.await;
       yield* sql`alter table machines drop constraint reject_seen`;
       yield* Effect.asVoid(connectPairedStudio);
       assert((yield* onlineSession) !== undefined);
       yield* TestClock.adjust("61 seconds");
       assert.equal(yield* onlineSession, undefined);
-    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
-  ),
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions.pipe(Layer.provideMerge(logger))));
+  }),
 );
 
 test(
