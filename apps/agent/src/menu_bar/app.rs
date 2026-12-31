@@ -884,8 +884,6 @@ fn running_build() -> Build {
 }
 
 pub fn open() -> ExitCode {
-    application::take_instance_from_bundle();
-
     if application::is_installed_app() {
         let build = running_build();
 

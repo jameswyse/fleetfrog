@@ -476,6 +476,30 @@ impl Drop for App {
 const LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT: Duration = Duration::from_secs(12);
 
 #[tokio::test]
+async fn an_apps_commands_change_its_own_instance() {
+    let world = World::new().await;
+    let app = App::packaged(&world, "Applications").await;
+
+    assert!(
+        world
+            .command_at(Path::new(&app.program()), &["agent", "deny", "git"])
+            .env_remove("FLEETFROG_INSTANCE")
+            .env_remove("FLEETFROG_CONFIG_DIR")
+            .env("HOME", world.path("person"))
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    assert!(
+        world
+            .path("person/.config/fleetfrog-dev/policy.json")
+            .exists()
+    );
+    assert!(!world.path("person/.config/fleetfrog").exists());
+}
+
+#[tokio::test]
 async fn the_app_stays_open_while_its_agent_restarts() {
     let mut world = World::new().await;
 
