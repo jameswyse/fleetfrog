@@ -42,6 +42,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { wrappedForDeepSeek } from "../history/apps/testT3Prompts.ts";
 import { StoredServices } from "../hubServices.ts";
+import { disconnectDevice } from "../mobile/connectedDevices.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { mobileSessionHash } from "../mobile/mobileSessions.ts";
@@ -489,8 +490,51 @@ describe("DemoFleet", () => {
           assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
           assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);
-          assert.equal((await request("fleet", { headers })).status, 401);
+          const ended = await request("fleet", { headers });
+          assert.equal(ended.status, 401);
+          assert.equal(ended.headers.get("fleetfrog-sign-in"), null);
         });
+      }),
+    ),
+  );
+
+  test(
+    "only an explicit device disconnect tells the app to remove saved files",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const id = randomUUID();
+        const secret = randomBytes(32).toString("base64url");
+        const hash = mobileSessionHash(url, secret);
+        const now = yield* DateTime.now;
+
+        const request = (path: string) =>
+          Effect.promise((signal) =>
+            fetch(url + "/mobile/v1/" + path, {
+              signal,
+              headers: { authorization: "Bearer " + secret },
+            }),
+          );
+
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at,device_id,device_label)
+          values (${hash},${owner},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { days: 1 }))},${id},'Phone')`;
+        yield* disconnectDevice(owner, id);
+
+        for (const path of ["fleet", "sign-in"]) {
+          const response = yield* request(path);
+          assert.equal(response.status, 401);
+          assert.equal(response.headers.get("fleetfrog-sign-in"), "disconnected");
+          assert.equal(response.headers.get("cache-control"), "no-store");
+          assert.equal(yield* Effect.promise(() => response.text()), "");
+        }
+
+        yield* sql`update disconnected_devices set expires_at='2000-01-01T00:00:00.000Z' where token_hash=${hash}`;
+
+        const expired = yield* request("sign-in");
+        assert.equal(expired.status, 401);
+        assert.equal(expired.headers.get("fleetfrog-sign-in"), null);
       }),
     ),
   );

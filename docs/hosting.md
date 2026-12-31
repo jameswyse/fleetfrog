@@ -60,6 +60,8 @@ If the proxy has its own sign-in page, agents and `fleetfrog` can't get past it.
 
 Keep `/oauth/authorize`, `/fleet/connect`, `/mobile/connect` and `/mobile/v1/authorize` behind the proxy sign-in. People open these in the browser.
 
+Pass through the `FleetFrog-Expires-At` and `FleetFrog-Sign-In` response headers, including on HTTP 401 responses. The apps use them to tell when a sign-in expires and whether you disconnected a device.
+
 To disconnect a lost phone or tablet, open your profile in the dashboard and remove it under **Connected devices**. This ends the app's access to this hub. The browser keeps its own sign-in.
 
 ## Choose how machines connect
