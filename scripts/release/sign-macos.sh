@@ -68,29 +68,48 @@ sign() {
     "$file"
 }
 
-sign "$work/build/$agent" fleetfrog
-sign "$work/build/FleetFrog.app" net.fleetfrog.menu-bar
-run ditto -c -k "$work/build" "$work/submission.zip"
-
 notary=(--key "$work/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID")
-xcrun notarytool submit "$work/submission.zip" "${notary[@]}" --wait --timeout 30m \
-  --output-format json >"$work/notary.json" 2>"$work/output" || true
-status=$(jq -r .status "$work/notary.json" 2>/dev/null || true)
 
-if [ "$status" != Accepted ]; then
-  hide_signer <"$work/output" >&2
-  submission=$(jq -r '.id // empty' "$work/notary.json" 2>/dev/null || true)
-  if [ -n "$submission" ]; then
-    xcrun notarytool log "$submission" "${notary[@]}" 2>/dev/null | jq .issues | hide_signer >&2 || true
+notarise() {
+  local status submission
+
+  xcrun notarytool submit "$1" "${notary[@]}" --wait --timeout 30m \
+    --output-format json >"$work/notary.json" 2>"$work/output" || true
+  status=$(jq -r .status "$work/notary.json" 2>/dev/null || true)
+
+  if [ "$status" != Accepted ]; then
+    hide_signer <"$work/output" >&2
+    submission=$(jq -r '.id // empty' "$work/notary.json" 2>/dev/null || true)
+    if [ -n "$submission" ]; then
+      xcrun notarytool log "$submission" "${notary[@]}" 2>/dev/null | jq .issues | hide_signer >&2 || true
+    fi
+    echo "::error::Apple didn't notarise $(basename "$1"). Its answer was \"${status:-nothing}\"." >&2
+    exit 1
   fi
-  echo "::error::Apple didn't notarise the build. Its answer was \"${status:-nothing}\"." >&2
-  exit 1
-fi
+}
 
-run xcrun stapler staple "$work/build/FleetFrog.app"
-run spctl --assess --type execute "$work/build/FleetFrog.app"
+sign "$work/build/$agent" fleetfrog
+sign "$work/build/menu-bar/FleetFrog.app" net.fleetfrog.menu-bar
+sign "$work/build/FleetFrog.app" net.fleetfrog.app
+run ditto -c -k "$work/build" "$work/submission.zip"
+notarise "$work/submission.zip"
+
+for app in "$work/build/menu-bar/FleetFrog.app" "$work/build/FleetFrog.app"; do
+  run xcrun stapler staple "$app"
+  run spctl --assess --type execute "$app"
+done
+
+mkdir "$work/image"
+run ditto "$work/build/FleetFrog.app" "$work/image/FleetFrog.app"
+ln -s /Applications "$work/image/Applications"
+run hdiutil create -volname FleetFrog -srcfolder "$work/image" -fs HFS+ -format UDZO "$work/FleetFrog.dmg"
+sign "$work/FleetFrog.dmg" net.fleetfrog.disk-image
+notarise "$work/FleetFrog.dmg"
+run xcrun stapler staple "$work/FleetFrog.dmg"
+run spctl --assess --type open --context context:primary-signature "$work/FleetFrog.dmg"
 
 mkdir -p "$signed"
-mv "$work/build/$agent" "$signed/"
-run ditto -c -k --keepParent "$work/build/FleetFrog.app" "$signed/$agent-app.zip"
-echo "Signed and notarised $agent and FleetFrog.app."
+mv "$work/build/$agent" "$work/FleetFrog.dmg" "$signed/"
+run ditto -c -k --keepParent "$work/build/menu-bar/FleetFrog.app" "$signed/$agent-app.zip"
+run ditto -c -k --keepParent "$work/build/FleetFrog.app" "$signed/FleetFrog.zip"
+echo "Signed and notarised $agent, FleetFrog.app and FleetFrog.dmg."
