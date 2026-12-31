@@ -190,7 +190,7 @@ export const changeMachineSettings = Effect.gen(function* () {
         return yield* new FeatureUnsupported({ feature: update.feature });
       }
 
-      if (machine.features[update.feature] === update.enabled) {
+      if (machine.chosenFeatures[update.feature] === update.enabled) {
         return undefined;
       }
 
