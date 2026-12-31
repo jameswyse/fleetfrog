@@ -307,7 +307,59 @@ fn a_symlinked_git_marker_blocks_pruning_without_following_the_link() {
         Some(message.clone())
     );
     fs::rename(git, home.path("away")).unwrap();
+    assert_eq!(
+        folders::measure(&program, &stop).unwrap().blocked,
+        Some(message.clone())
+    );
     assert_eq!(folders::check_contents(&program, &stop), Err(message));
+}
+
+fn broken_git_link_in_bucket(home: &Sandbox, store: &str) -> (Program, String, PathBuf) {
+    let program = fixture(home, Tool::Pnpm);
+    fs::create_dir_all(&program.others[1]).unwrap();
+    let reviewed = folders::measure(&program, &Cancel::new()).unwrap();
+    let bucket = PathBuf::from(home.path(store)).join("v11/files/ab");
+    fs::create_dir_all(&bucket).unwrap();
+    symlink(home.path("offline"), bucket.join(".git")).unwrap();
+    (program, reviewed.stamp, bucket)
+}
+
+#[test]
+fn a_broken_git_link_in_a_file_bucket_marks_the_cache_as_blocked() {
+    for store in ["pnpm/store", "pnpm/package-manager-store"] {
+        let home = Sandbox::new();
+        let (program, _, bucket) = broken_git_link_in_bucket(&home, store);
+        let cache = folders::measure(&program, &Cancel::new()).unwrap();
+        assert!(cache.blocked.unwrap().contains(bucket.to_str().unwrap()));
+    }
+}
+
+#[test]
+fn a_broken_git_link_in_a_file_bucket_added_after_review_blocks_pruning() {
+    for store in ["pnpm/store", "pnpm/package-manager-store"] {
+        let home = Sandbox::new();
+        let (program, stamp, bucket) = broken_git_link_in_bucket(&home, store);
+        let stop = Cancel::new();
+        assert!(folders::ready(&program, &stamp, &stop));
+        let message = folders::check_contents(&program, &stop).unwrap_err();
+        assert!(message.contains(bucket.to_str().unwrap()));
+    }
+}
+
+#[test]
+fn a_git_link_in_a_parent_rules_out_the_cache_even_if_the_target_disappears() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let stop = Cancel::new();
+    let reviewed = folders::measure(&program, &stop).unwrap();
+    let git = home.path("gitdata");
+    fs::create_dir(&git).unwrap();
+    symlink(&git, home.path("pnpm/store/.git")).unwrap();
+    assert!(folders::measure(&program, &stop).is_none());
+    assert!(!folders::ready(&program, &reviewed.stamp, &stop));
+    fs::rename(git, home.path("away")).unwrap();
+    assert!(folders::measure(&program, &stop).is_none());
+    assert!(!folders::ready(&program, &reviewed.stamp, &stop));
 }
 
 #[test]
