@@ -980,6 +980,7 @@ fn rescan(page: &mut Page, current: &Value) -> Option<()> {
         online: bool,
         last_discovery_at: Option<Utc>,
         last_status_at: Option<Utc>,
+        blocked: Option<String>,
     }
     let scan: Scan = read(current)?;
     page.title(&scan.name);
@@ -1000,7 +1001,10 @@ fn rescan(page: &mut Page, current: &Value) -> Option<()> {
         ("Checked for changes", ago(scan.last_status_at)),
     ];
     page.pairs(2, &pairs);
-    if scan.online {
+    if let Some(blocked) = &scan.blocked {
+        page.gap();
+        page.prose(0, Tone::Warning, blocked, None);
+    } else if scan.online {
         page.hint(
             "Look again with",
             format!(
