@@ -2166,6 +2166,66 @@ PATH="${PATH#*:}" exec git "$@"
 }
 
 #[tokio::test]
+async fn disk_use_leaves_repositories_out_while_a_scan_from_before_they_were_turned_off_runs() {
+    let mut world = World::new_in(std::path::Path::new("/var/tmp")).await;
+    world.program("docker", "#!/bin/sh\nexit 1\n");
+    world.repository("Projects/orchard", None);
+    world.repository("Archive/pears", None);
+    world.write("Archive/pears/large", vec![7; 1024 * 1024], 0);
+    world.state().configuration["archiveFolder"] = json!(world.text_path("Archive"));
+    world.program(
+        "git",
+        r#"#!/bin/sh
+case " $* " in
+  *" status "*) while [ -e "$HOME/hold" ]; do touch "$HOME/holding"; sleep 0.05; done ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+    );
+    world.start();
+    world
+        .until("the repositories are found", |state| {
+            discoveries(state).last() == Some(&(2, 2))
+        })
+        .await;
+    world.write("hold", "", 0);
+    world.send(json!({"_tag": "Refresh"}));
+    world
+        .until("a scan is running", |_| world.path("holding").exists())
+        .await;
+    let denied = world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    world
+        .until("the machine says so", |state| {
+            state.advertised.last().is_some_and(|capabilities| {
+                capabilities["permissions"]["repositories"] == json!(false)
+            })
+        })
+        .await;
+
+    world.send(json!({"_tag": "MeasureDiskUse", "requestId": "after-denial"}));
+    world
+        .until("the disk is measured", |state| !state.disk_use.is_empty())
+        .await;
+    let measured = world.state().disk_use[0]["use"].clone();
+    std::fs::remove_file(world.path("hold")).unwrap();
+
+    assert_eq!(measured["checkouts"], json!([]), "{measured}");
+    for group in measured["groups"].as_array().unwrap() {
+        if ["Repositories", "Rebuildable", "Archive", "Trash"]
+            .contains(&group["kind"].as_str().unwrap())
+        {
+            assert_eq!(group["bytes"], 0, "{group}");
+        }
+    }
+    world.stop().await;
+}
+
+#[tokio::test]
 async fn a_clone_that_finishes_after_repositories_are_turned_off_is_not_followed() {
     let mut world = World::new().await;
     world.repository("Projects/orchard", None);
