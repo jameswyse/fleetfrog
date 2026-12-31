@@ -1,5 +1,6 @@
 ---
+"@fleetfrog/hub": patch
 "@fleetfrog/web": patch
 ---
 
-Say how to finish setting up a Windows PC after declining the Windows prompt, whether you added it with a code or in your browser.
+Approving a Windows PC in your browser no longer asks about repos or coding sessions, which a PC can't send. If a PC takes over a machine that sent them, both turn off, so they can't start by themselves later.

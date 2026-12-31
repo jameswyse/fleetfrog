@@ -168,6 +168,9 @@ function commandToRun(
   };
 }
 
+export const windowsReports =
+  "The PC reports its details and usage, but not its repos or coding sessions.";
+
 function instructions(
   h: Html.H<typeof PairMessage.Type>,
   pairing: typeof Pairing.Type,
@@ -276,9 +279,7 @@ function instructions(
               .children("Expires ", RelativeTime(h, { key: "expiry", props: { at: expiresAt } })),
           ),
         windows !== null &&
-          h.p.children(
-            "On a Windows PC, run this in PowerShell instead. The PC reports its details and usage, but not its repos or coding sessions.",
-          ),
+          h.p.children(`On a Windows PC, run this in PowerShell instead. ${windowsReports}`),
         windows?.shown,
         windows?.copy,
         tailnet &&

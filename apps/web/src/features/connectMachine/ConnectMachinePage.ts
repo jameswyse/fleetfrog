@@ -26,7 +26,7 @@ import {
 } from "@fleetfrog/protocol/pairing/browserPairing";
 
 import { MachineChoices, NewMachineFields } from "../fleet/NewMachineFields.ts";
-import { pairedStatus } from "../fleet/PairMachine.ts";
+import { pairedStatus, windowsReports } from "../fleet/PairMachine.ts";
 import { nameAmong } from "./nameAmong.ts";
 
 import type { View } from "effect/ui";
@@ -128,9 +128,15 @@ const Model = Schema.Struct({
   failure: Schema.NullOr(Schema.String),
 });
 
-function chosenTarget({ existing, machine, settings }: typeof Model.Type) {
+const isWindows = ({ platform }: PairingRequest) => platform === "windows";
+
+function chosenTarget({ existing, machine, settings }: typeof Model.Type, request: PairingRequest) {
   if (existing) {
     return machine;
+  }
+
+  if (isWindows(request)) {
+    return { purpose: null, features: { repositories: false, sessions: false } };
   }
 
   const { purpose, repositories, sessions } = settings;
@@ -150,7 +156,7 @@ const declineButton = (h: H) =>
 function approvalForm(
   h: H,
   model: typeof Model.Type,
-  { name, fleet, now }: { name: string; fleet: Fleet; now: number },
+  { name, windows, fleet, now }: { name: string; windows: boolean; fleet: Fleet; now: number },
 ) {
   const { existing, machine, settings, failure } = model;
   const busy = h.isRunning(ApproveMachine);
@@ -175,7 +181,9 @@ function approvalForm(
       h.p
         .class("text-pretty")
         .children(
-          "It will report its hardware and usage to this hub. The permissions chosen on that machine decide what the hub can do there.",
+          windows
+            ? windowsReports
+            : "It will report its hardware and usage to this hub. The permissions chosen on that machine decide what the hub can do there.",
         ),
       h.p
         .class("rounded-lg bg-changes-soft p-3 text-changes")
@@ -221,7 +229,8 @@ function approvalForm(
               .children(
                 `${name} takes over that machine's name, settings and history. If another agent is connected as that machine, it's disconnected.`,
               ),
-            chosen !== undefined &&
+            !windows &&
+              chosen !== undefined &&
               (chosen.features.sessions || !supports(chosen, "sessions")) &&
               h.p.children(
                 `${name} sends this hub its past and future coding sessions, unless you turn that off there first. They go to the account that already gets sessions from ${nameAmong(chosen, fleet.machines, now)}, which may not be yours. `,
@@ -232,12 +241,13 @@ function approvalForm(
                 ),
               ),
           )
-        : NewMachineFields(h, {
-            settings,
-            disabled: busy,
-            onChoosePurpose: (purpose) => ConnectMessage.ChosePurpose({ purpose }),
-            onSwitch: (feature, enabled) => ConnectMessage.SwitchedFeature({ feature, enabled }),
-          }),
+        : !windows &&
+            NewMachineFields(h, {
+              settings,
+              disabled: busy,
+              onChoosePurpose: (purpose) => ConnectMessage.ChosePurpose({ purpose }),
+              onSwitch: (feature, enabled) => ConnectMessage.SwitchedFeature({ feature, enabled }),
+            }),
       failure !== null && h.p.attr("role", "alert").class("text-danger").children(failure),
       h.div
         .class("flex flex-wrap gap-3")
@@ -313,8 +323,8 @@ export const ConnectMachinePage = Html.component({
       SwitchedFeature: ($, { feature, enabled }) =>
         $.evolve({ settings: { ...$.model.settings, [feature]: enabled } }),
       Submitted: ($) => {
-        const target = chosenTarget($.model);
         const request = $.props.route.search;
+        const target = chosenTarget($.model, request);
 
         return target === null || request.answer !== undefined
           ? $.model
@@ -424,7 +434,10 @@ export const ConnectMachinePage = Html.component({
         return waitingForHub(h, h.queries.fleet, "page", "Hub");
       }
 
-      return page(`Add ${name} to your fleet?`, approvalForm(h, model, { name, fleet, now }));
+      return page(
+        `Add ${name} to your fleet?`,
+        approvalForm(h, model, { name, windows: isWindows(route.search), fleet, now }),
+      );
     },
   })
   .pipe(Component.provide(Layer.mergeAll(ApproveMachine.layer, AnswerMachine.layer, Now.layer)));

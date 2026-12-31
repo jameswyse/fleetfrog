@@ -66,14 +66,18 @@ function open({
   answer,
   mayAdd = true,
   now = expires - 60_000,
+  platform,
 }: {
   answer?: typeof approved | null;
   mayAdd?: boolean;
   now?: number;
+  platform?: string;
 } = {}) {
   const address =
     answer === undefined
-      ? AppRoute.ConnectMachine.href({ search: request })
+      ? AppRoute.ConnectMachine.href({
+          search: platform === undefined ? request : { ...request, platform },
+        })
       : answeredAddress(answer);
 
   const route = Option.getOrThrow(AppRoute.parse(address));
@@ -132,6 +136,47 @@ test("a machine that shares a name with one in Fleet is new until a person picks
     .change(replaced, { value: machine.id })
     .submit(Locator.tag("form"))
     .expectExact(ApproveMachine.make({ request, target: machine.id }));
+});
+
+const reports = "The PC reports its details and usage, but not its repos or coding sessions.";
+
+const formText = (scene: ReturnType<typeof open>) => Locator.textOf(scene.get(Locator.tag("form")));
+
+test("a Windows PC is added with repos and sessions off, without being asked about them", () => {
+  const scene = open({ platform: "windows" });
+
+  assert(formText(scene).includes(reports));
+  assert(!/hardware and usage/.test(formText(scene)));
+  assert(!scene.query(Locator.attr("id", "new-machine-purpose")));
+  assert(!scene.query(Locator.attr("id", "new-machine-repositories")));
+  assert(!scene.query(radio("Yes")));
+
+  scene.submit(Locator.tag("form")).expectExact(
+    ApproveMachine.make({
+      request: { ...request, platform: "windows" },
+      target: { purpose: null, features: { repositories: false, sessions: false } },
+    }),
+  );
+});
+
+test("any other platform is asked about repos and sessions", () => {
+  for (const scene of [open(), open({ platform: "darwin" })]) {
+    assert(!formText(scene).includes(reports));
+    assert(scene.query(Locator.attr("id", "new-machine-repositories")));
+    scene.submit(Locator.tag("form")).expectNone();
+  }
+});
+
+test("reconnecting says sessions will be sent, except from a Windows PC", () => {
+  const reconnecting = (platform?: string) =>
+    formText(
+      open(platform === undefined ? {} : { platform })
+        .change(reconnect, { checked: true })
+        .change(replaced, { value: machine.id }),
+    );
+
+  assert.match(reconnecting(), /past and future coding sessions/);
+  assert(!/past and future coding sessions/.test(reconnecting("windows")));
 });
 
 test("declining tells the machine without a code", () => {

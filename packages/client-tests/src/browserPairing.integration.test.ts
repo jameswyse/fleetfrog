@@ -133,6 +133,7 @@ for (const { name, change, status, expected } of [
               assert.equal(link.pathname, "/fleet/connect");
               assert.equal(link.searchParams.get("hub"), hub);
               assert(!link.searchParams.has("verifier"));
+              assert(!link.searchParams.has("platform"));
 
               const answer = (search: Record<string, string>) =>
                 Effect.promise(async () => {

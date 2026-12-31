@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Tier } from "@fleetfrog/protocol/domain/action";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { Amount } from "@fleetfrog/protocol/domain/count";
@@ -202,6 +203,7 @@ export class MachineStore extends Context.Service<
     readonly pairAgain: (pairing: {
       readonly machineId: MachineId;
       readonly tokenHash: string;
+      readonly info: MachineInfo;
       readonly pairedAt: DateTime.Utc;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly recordConnection: (connection: {
@@ -431,11 +433,13 @@ export class MachineStore extends Context.Service<
               : sql`select id from users where id = ${machine.owner}`
           }) where id = ${machine.id}`;
         }, sql.withTransaction),
-        pairAgain: Effect.fn("MachineStore.pairAgain")(({ machineId, tokenHash, pairedAt }) =>
+        pairAgain: Effect.fn("MachineStore.pairAgain")(({ machineId, tokenHash, info, pairedAt }) =>
           updateOne(
             machineId,
             sql`update machines set token_hash = ${tokenHash}, paired_at = ${DateTime.formatIso(pairedAt)},
-                tailscale_node_id = null
+                tailscale_node_id = null,
+                has_repositories = has_repositories and ${supports({ info }, "repositories")},
+                has_sessions = has_sessions and ${supports({ info }, "sessions")}
               where id = ${machineId} returning id`,
           ),
         ),

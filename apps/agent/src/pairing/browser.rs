@@ -162,6 +162,10 @@ impl Hub {
             ("expires", &expires.to_string()),
         ]);
 
+        if cfg!(windows) {
+            link.query_pairs_mut().append_pair("platform", "windows");
+        }
+
         Ok(ApprovalRequest {
             hub: self,
             listener,
