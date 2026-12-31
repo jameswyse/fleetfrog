@@ -116,6 +116,7 @@ const demoTest = <A, E>(
   );
 
 const decodeUsage = Schema.decodeUnknownSync(MobileUsageV1);
+const decodePeriod = Schema.decodeUnknownSync(MobileUsagePeriodV1);
 const decodeAccess = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }));
 
 const decodeSnapshot = Schema.decodeUnknownSync(MobileFleetV1);
@@ -307,6 +308,15 @@ describe("DemoFleet", () => {
           ) as prompts(ordinal,body)
           where owner=${owner} and title like 'Update the webhook guide%'`;
 
+        const cutoff = DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: 30 }));
+        const collector = randomUUID();
+        yield* sql`insert into claude_collection(owner,machine,observed_at)
+          values (${owner},${collector},${DateTime.formatIso(now)})`;
+        yield* sql`update history_sessions set claude_collector=${collector}
+          where owner=${owner} and session=(
+            select session from history_usage where owner=${owner} order by start limit 1
+          )`;
+
         yield* sql`insert into users(id,email,display_name,role,created_at)
           values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
         yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
@@ -481,6 +491,22 @@ describe("DemoFleet", () => {
             );
             assert(report.groups.some((item) => item.label));
           }
+
+          const comparison = await request(
+            `usage/period?timeZone=UTC&by=agent&from=${cutoff}&to=${cutoff}`,
+            { headers },
+          );
+
+          const periodResponse = await comparison.json();
+          const totals = decodePeriod(periodResponse);
+
+          assert.deepEqual(periodResponse, totals);
+          assert.match(totals, {
+            uncounted: local.uncounted,
+            claudeUsageMayBeIncompleteBefore: null,
+            previous: { claudeUsageMayBeIncompleteBefore: cutoff },
+          });
+          assert.equal(Object.hasOwn(totals.previous, "uncounted"), false);
 
           const single = await read(
             "usage/period?timeZone=GMT%2B05%3A30&by=model&from=2024-03-01&to=2024-03-01",

@@ -121,11 +121,12 @@ const usageTotals = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   tokens: Schema.Finite,
-  uncounted: Schema.Int,
+  claudeUsageMayBeIncompleteBefore: UsageReport.fields.claudeUsageMayBeIncompleteBefore,
 });
 
 export const MobileUsagePeriodV1 = Schema.Struct({
   ...usageTotals.fields,
+  uncounted: UsageReport.fields.uncounted,
   previous: usageTotals,
   groups: Schema.Array(
     Schema.Struct({ ...costFields, id: text, label: text, tokens: Schema.Finite }),
