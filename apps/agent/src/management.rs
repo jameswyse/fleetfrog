@@ -10,7 +10,7 @@ use crate::policy::{self, AgentPolicy};
 use crate::protocol::Tier;
 use crate::{private_folders, transfer::access};
 
-pub const WARNING: &str = "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders.";
+pub const WARNING: &str = "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.";
 const LOCAL: &str = "This machine doesn't allow dashboard management.";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

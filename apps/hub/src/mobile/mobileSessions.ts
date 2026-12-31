@@ -141,6 +141,27 @@ export const requestedMobileHash = Effect.gen(function* () {
   return origin && secret ? mobileSessionHash(origin, secret) : null;
 });
 
+export const mobileUnauthorized = Effect.gen(function* () {
+  const hash = yield* requestedMobileHash;
+
+  if (hash) {
+    const sql = yield* SqlClient.SqlClient;
+    const now = DateTime.formatIso(yield* DateTime.now);
+
+    const [ended] =
+      yield* sql`select 1 from disconnected_devices where token_hash = ${hash} and expires_at > ${now}`;
+
+    if (ended) {
+      return HttpServerResponse.empty({
+        status: 401,
+        headers: { ...headers, "fleetfrog-sign-in": "disconnected" },
+      });
+    }
+  }
+
+  return HttpServerResponse.empty({ status: 401, headers });
+});
+
 export const mobileAccount = Effect.gen(function* () {
   const hash = yield* requestedMobileHash;
 
