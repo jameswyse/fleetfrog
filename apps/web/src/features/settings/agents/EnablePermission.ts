@@ -10,6 +10,7 @@ import {
   AgentPermission,
   allowsPermission,
   consequences,
+  permissionNames,
   quotedPermission,
 } from "@fleetfrog/protocol/domain/agentSettings";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
@@ -79,6 +80,7 @@ export const EnablePermission = Html.component({
     machine: Machine,
     tier: AgentPermission,
     row: Schema.optionalKey(Schema.Boolean),
+    short: Schema.optionalKey(Schema.Struct({ off: Schema.String, consequence: Schema.String })),
   }),
   model: Schema.Struct({
     review: Schema.NullOr(Schema.String),
@@ -97,7 +99,7 @@ export const EnablePermission = Html.component({
       Finished: ($, { problem }) => $.evolve({ review: null, problem }),
     },
     view: (h, { review, problem }) => {
-      const { tier } = h.props;
+      const { tier, short } = h.props;
 
       const machine = permissionTarget(
         h.props.machine,
@@ -124,9 +126,14 @@ export const EnablePermission = Html.component({
         ? h.div
             .class("flex min-h-11 items-center justify-between gap-2")
             .children(
-              h.span
-                .class("min-w-0 font-medium")
-                .children(MachineLabel(h, { key: "enable", machine, layout: "cell" })),
+              h.div
+                .class("min-w-0")
+                .children(
+                  h.span
+                    .class("font-medium")
+                    .children(MachineLabel(h, { key: "enable", machine, layout: "cell" })),
+                  short && h.p.class("text-ink-muted").children(short.off),
+                ),
               h.button
                 .class("min-h-11 shrink-0 font-medium text-accent-text hover:underline")
                 .attr("aria-label", label)
@@ -151,11 +158,13 @@ export const EnablePermission = Html.component({
               .class("space-y-2")
               .children(
                 h.strong.children(
-                  "Turn on " + quotedPermission(tier) + " on " + machineLabel(machine) + "?",
+                  short
+                    ? `${permissionNames[tier]} on ${machineLabel(machine)}?`
+                    : "Turn on " + quotedPermission(tier) + " on " + machineLabel(machine) + "?",
                 ),
                 h.p.children(
                   review === revision
-                    ? consequences[tier]
+                    ? (short?.consequence ?? consequences[tier])
                     : "The settings changed. Review this change again.",
                 ),
                 h.div.class("flex gap-2").children(

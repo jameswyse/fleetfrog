@@ -2607,8 +2607,8 @@ async fn a_stalled_git_file_does_not_mark_the_shared_metadata_as_silent() {
         .write(true)
         .open(&file)
         .unwrap();
-    drop(writer);
     fs::rename(home.path("pointer"), file).unwrap();
+    drop(writer);
     assert!(read.is_err());
     assert!(!silent);
     assert!(read_git_status(&linked).await.is_ok());

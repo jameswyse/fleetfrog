@@ -1,5 +1,4 @@
 import { plural } from "#/ui/plural.ts";
-import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 
 import type {
   PlannedT3Change,
@@ -14,14 +13,16 @@ export const syncToT3Code = "Sync to T3 Code";
 export const list = new Intl.ListFormat("en-AU", { type: "conjunction" });
 
 export const machineProblems = {
-  NotAllowed: quotedPermission("t3-projects") + " is turned off.",
+  NotAllowed: "Syncing is off.",
   NotInstalled: "T3 Code isn't installed.",
-  NotRunning: "T3 Code isn't running. Open it, then check again.",
-  NoLocalAddress: "The agent can't find T3 Code's address. Restart T3 Code, then check again.",
+  NotRunning: "T3 Code isn't running.",
+  NoLocalAddress: "The agent can't find T3 Code's address. Restart T3 Code.",
   Unrecognised: "This version of T3 Code doesn't work with this agent. Update both.",
+  VersionMismatch:
+    "T3 Code and its t3 command are different versions. Run t3 update, then restart T3 Code.",
   TooLarge: "T3 Code has more threads than the agent can read.",
   TooSlow: "T3 Code took too long to answer.",
-  Failed: "T3 Code didn't answer properly. Restart it, then check again.",
+  Failed: "T3 Code didn't answer properly. Restart it.",
   Offline: "Offline.",
   OldAgent: "Update the FleetFrog agent.",
   NoAnswer: "The agent didn't answer.",

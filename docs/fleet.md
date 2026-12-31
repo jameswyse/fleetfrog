@@ -305,6 +305,8 @@ T3 Code's coding agents can read and change every folder in a project. The agent
 
 With T3 Connect on, `t3` gives only the server's public address. The agent then reads the local address from `server-runtime.json` in T3 Code's data folder, and checks that both addresses reach the same server before it signs in.
 
+T3 Code can update its server before its `t3` command. The agent reads the server's version from the same file and runs that version of `t3` when it's in T3 Code's data folder.
+
 ### Limit where the agent can clone
 
 Create `clone.json` beside `policy.json` on the machine, usually in `~/.config/fleetfrog`. For example, this allows only repos from GitHub under `~/Projects/team`.

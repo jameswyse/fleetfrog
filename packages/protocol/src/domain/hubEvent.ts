@@ -75,6 +75,7 @@ export const ApprovalAction = Schema.Literals([
   "EmptyTrashAutomatically",
   "ChangeSettings",
   "RemoveMachine",
+  "SyncToT3Code",
 ]);
 export type ApprovalAction = typeof ApprovalAction.Type;
 
