@@ -288,7 +288,7 @@ fn list_not_updated(error: config::ConfigUnavailable) -> ExitCode {
     failed
 }
 
-pub fn full_path(folder: &str) -> Result<String, ExitCode> {
+fn full_path(folder: &str) -> Result<String, ExitCode> {
     if folder.is_empty() || folder.starts_with('-') {
         return Err(usage_error(&format!(
             "Expected a folder, not \"{folder}\"."
@@ -465,6 +465,100 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
+    use transfer::access::{self, Group, Joined};
+
+    let result = if arguments.is_empty() {
+        access::configured().map(|settings| (settings, None))
+    } else {
+        let mut folders = Vec::new();
+        let mut join = false;
+        let mut new = false;
+        let mut arguments = arguments.iter().peekable();
+        while let Some(argument) = arguments.next() {
+            match argument.as_str() {
+                "--join" => join = true,
+                "--new" => new = true,
+                "--send" | "--receive" => {
+                    let tier = if argument == "--send" {
+                        Tier::Send
+                    } else {
+                        Tier::Receive
+                    };
+                    let folder =
+                        if let Some(path) = arguments.next_if(|value| !value.starts_with('-')) {
+                            match full_path(path) {
+                                Ok(path) => path,
+                                Err(code) => return code,
+                            }
+                        } else if tier == Tier::Receive {
+                            match access::default_inbox() {
+                                Ok(path) => path,
+                                Err(error) => return report_failure(&error),
+                            }
+                        } else {
+                            return report_failure("Give a folder after --send.");
+                        };
+                    folders.push((tier, folder));
+                }
+                _ => {
+                    return report_failure(
+                        "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]].",
+                    );
+                }
+            }
+        }
+        let group = match (join, new) {
+            (true, true) => return report_failure("Choose either --join or --new."),
+            (true, false) => match access::paired_machine()
+                .and_then(|_| read_transfer_code().map_err(|error| error.to_string()))
+            {
+                Ok(code) => Group::Join(code),
+                Err(error) => return report_failure(&error),
+            },
+            (false, true) => Group::New,
+            (false, false) => Group::Current,
+        };
+        access::set_up(group, &folders)
+            .map(|Joined { settings, new_code }| (Some(settings), new_code))
+    };
+    let (settings, code) = match result {
+        Ok(result) => result,
+        Err(error) => return report_failure(&error),
+    };
+    let paths = |tier| {
+        settings
+            .iter()
+            .flat_map(|settings| settings.roots(tier))
+            .map(|root| root.path.as_str())
+            .collect::<Vec<_>>()
+    };
+    let (send, receive) = (paths(Tier::Send), paths(Tier::Receive));
+    if json {
+        return client::output_line(json!({"code":code,"send":send,"receive":receive}));
+    }
+    if let Some(code) = code {
+        println!(
+            "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
+        );
+    }
+    for (direction, paths) in [("send", send), ("receive", receive)] {
+        for path in paths {
+            println!("{direction}  {path}");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn read_transfer_code() -> std::io::Result<String> {
+    if std::io::stdin().is_terminal() {
+        return rpassword::prompt_password("Transfer group code: ");
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim().to_owned())
 }
 
 #[cfg(target_os = "macos")]
@@ -763,23 +857,7 @@ pub fn main() -> ExitCode {
             match rest.first().map(String::as_str) {
                 Some("run") if !json && args.is_empty() => run(),
                 Some("pair") => pair(args, structured),
-                Some("files") => match transfer::access::setup(args) {
-                    Err(e) => report_failure(&e),
-                    Ok(answer) if structured => client::output_line(answer),
-                    Ok(answer) => {
-                        if let Some(code) = answer["code"].as_str() {
-                            println!(
-                                "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
-                            );
-                        }
-                        for key in ["send", "receive"] {
-                            for path in answer[key].as_array().into_iter().flatten() {
-                                println!("{key}  {}", path.as_str().unwrap_or_default());
-                            }
-                        }
-                        ExitCode::SUCCESS
-                    }
-                },
+                Some("files") => transfer_files(args, structured),
                 Some("allow" | "deny") => set_tier(args, rest[0] == "allow", structured),
                 #[cfg(target_os = "macos")]
                 Some("menu-bar") => show_menu_bar(args, structured),
