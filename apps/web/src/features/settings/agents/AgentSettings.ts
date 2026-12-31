@@ -550,7 +550,9 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
           .children(
             model.search
               ? "No machines match your search."
-              : "Pair a machine to see its permissions.",
+              : fleet.machines.length > 0
+                ? "The agents on your machines have no permissions to change."
+                : "Pair a machine to see its permissions.",
           ),
       h.div
         .class("@min-[28rem]:hidden")

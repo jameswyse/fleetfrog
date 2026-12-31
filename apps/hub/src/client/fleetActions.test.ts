@@ -682,3 +682,35 @@ test(
     }),
   ),
 );
+
+test(
+  "a machine whose agent doesn't report repos can't be rescanned",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, grant, machineId, review } = yield* setup;
+      const { machines } = hub;
+      const { info } = yield* machines.find(machineId);
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: [] } });
+
+      assert.match(
+        (yield* grant.client("Actions", { area: "rescan", target: machineId })).current,
+        {
+          blocked: "The agent on this machine doesn't report repos.",
+        },
+      );
+
+      const refused = yield* Effect.flip(
+        grant.client("Act", {
+          action: "Rescan",
+          input: { machineId },
+          revision: yield* review("rescan", machineId),
+        }),
+      );
+
+      assert.match(refused, {
+        _tag: "InvalidAction",
+        reason: "The agent on this machine doesn't report repos.",
+      });
+    }),
+  ),
+);

@@ -114,6 +114,8 @@ export function matchesReview(reviewed: Identities, current: Identities, key: st
 
 const invalid = (reason: string) => new InvalidAction({ reason });
 
+export const reportsNoRepositories = "The agent on this machine doesn't report repos.";
+
 export const blockedAction = (reason: string) => new InvalidAction({ reason, unavailable: true });
 
 function machineProblem(machine: Machine, action: GitAction["_tag"]) {

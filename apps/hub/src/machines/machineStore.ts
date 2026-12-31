@@ -6,7 +6,6 @@ import { SqlClient } from "effect/sql";
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Tier } from "@fleetfrog/protocol/domain/action";
-import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { Amount } from "@fleetfrog/protocol/domain/count";
@@ -26,6 +25,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { chosenAndSupported } from "./machineFeatures.ts";
 import { readingRow } from "./readingRow.ts";
 
 import type { SqlError } from "effect/sql";
@@ -328,7 +328,10 @@ export class MachineStore extends Context.Service<
               groupId: row.group_id,
               purpose: row.purpose,
               links: row.links_json,
-              features: { repositories: row.has_repositories, sessions: row.has_sessions },
+              features: chosenAndSupported(
+                { repositories: row.has_repositories, sessions: row.has_sessions },
+                row.info_json,
+              ),
               discoveryRoots: row.discovery_roots_json,
               archiveFolder: row.archive_folder,
               rootStatuses: row.root_statuses_json,
@@ -394,6 +397,8 @@ export class MachineStore extends Context.Service<
           ),
         ),
         create: Effect.fn("MachineStore.create")(function* (machine) {
+          const features = chosenAndSupported(machine.features, machine.info);
+
           yield* sql`insert into machines ${sql.insert({
             id: machine.id,
             token_hash: machine.tokenHash,
@@ -401,8 +406,8 @@ export class MachineStore extends Context.Service<
             discovery_roots_json: encodeRoots(machine.discoveryRoots),
             paired_at: DateTime.formatIso(machine.pairedAt),
             purpose: machine.purpose,
-            has_repositories: machine.features.repositories && supports(machine, "repositories"),
-            has_sessions: machine.features.sessions && supports(machine, "sessions"),
+            has_repositories: features.repositories,
+            has_sessions: features.sessions,
           })}`;
           yield* sql`update machines set owner = (${
             machine.owner === null
@@ -423,9 +428,7 @@ export class MachineStore extends Context.Service<
           info,
         }) {
           yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now},
-              usage_json = (usage_json::jsonb - 'runningCodingAgents')::text,
-              has_repositories = has_repositories and ${supports({ info }, "repositories")},
-              has_sessions = has_sessions and ${supports({ info }, "sessions")}
+              usage_json = (usage_json::jsonb - 'runningCodingAgents')::text
             where id = ${machineId}`;
         }),
         recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (id, tiers) {

@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { archivePath } from "@fleetfrog/protocol/domain/archivePlan";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -18,7 +19,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
-import { blockedAction } from "./gitActions.ts";
+import { blockedAction, reportsNoRepositories } from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -87,8 +88,15 @@ function folderReview(fleet: Fleet, machine: Machine) {
   return { copies, revision };
 }
 
-const folderProblem = ({ features }: Machine) =>
-  features.repositories ? null : "Turn on Repositories for this machine in the dashboard first.";
+function folderProblem(machine: Machine) {
+  if (!supports(machine, "repositories")) {
+    return reportsNoRepositories;
+  }
+
+  return machine.features.repositories
+    ? null
+    : "Turn on Repositories for this machine in the dashboard first.";
+}
 
 function folderPage(fleet: Fleet, machine: Machine) {
   const { copies, revision } = folderReview(fleet, machine);
