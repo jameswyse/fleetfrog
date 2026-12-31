@@ -307,3 +307,31 @@ test("a hub that shut down is restarting until it answers, and a lost one is unr
   assert.equal(lost, "Reconnecting");
   assert.equal(statusAfterDisconnect(refused, lost), "Reconnecting");
 });
+
+test(
+  "a read made before the hub connects waits for it, but not for long",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { client, write, sent } = yield* rpcConnection;
+      const current = yield* SubscriptionRef.make<DashboardClient | null>(null);
+      const hub = yield* makeHubClient(current, yield* Effect.scope);
+      const plan = { projects: [], machines: [] };
+      const read = hub.request((rpc) => rpc.PlanT3Projects());
+
+      const tooLong = yield* read.pipe(Effect.flip, Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      assert.equal((yield* Fiber.join(tooLong))._tag, "HubRequestFailed");
+
+      const waiting = yield* Effect.forkChild(read);
+      yield* TestClock.adjust("5 seconds");
+      yield* SubscriptionRef.set(current, client);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: yield* Deferred.await(sent),
+        exit: Exit.succeed(plan),
+      });
+      assert.deepEqual(yield* Fiber.join(waiting), plan);
+    }),
+  ),
+);

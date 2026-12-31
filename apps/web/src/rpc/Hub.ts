@@ -6,6 +6,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Option,
   Predicate,
   PubSub,
   Data,
@@ -135,6 +136,19 @@ export const makeHubClient = Effect.fnUntraced(function* (
     Effect.filterOrFail(Predicate.isNotNull, () => new HubRequestFailed({ message: unreachable })),
   );
 
+  const connectedSoon = SubscriptionRef.changes(current).pipe(
+    Stream.filter(Predicate.isNotNull),
+    Stream.runHead,
+    Effect.timeoutOption("10 seconds"),
+    Effect.map(Option.flatten),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(new HubRequestFailed({ message: unreachable })),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
+
   function run<A, E extends WriteError>(client: DashboardClient, call: Write<A, E>) {
     return call(client).pipe(Effect.catchCause((cause) => Effect.fail(requestError(cause))));
   }
@@ -142,7 +156,7 @@ export const makeHubClient = Effect.fnUntraced(function* (
   const request = Effect.fn("Hub.request")(function* <A>(
     call: (rpc: DashboardClient) => Effect.Effect<A, DashboardError>,
   ) {
-    return yield* run(yield* connected, call);
+    return yield* run(yield* connectedSoon, call);
   });
 
   const write = Effect.fn("Hub.write")(function* <A, E extends WriteError>(
