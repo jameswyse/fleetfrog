@@ -3,13 +3,23 @@
 //! machine's checkouts, archive records and trash. `FLEETFROG_INSTANCE` names it, and the default
 //! agent has no name.
 
+use std::sync::OnceLock;
+
 use crate::paths;
 
 pub const VARIABLE: &str = "FLEETFROG_INSTANCE";
 
+static FROM_BUNDLE: OnceLock<String> = OnceLock::new();
+
 /// The instance this agent runs as. `main` refuses to start when the name is not valid.
 pub fn current() -> Option<String> {
-    paths::env(VARIABLE)
+    paths::env(VARIABLE).or_else(|| FROM_BUNDLE.get().cloned())
+}
+
+/// Names the instance an app belongs to, for an app someone opens without the variable.
+#[cfg(target_os = "macos")]
+pub fn take_from_bundle(name: &str) {
+    FROM_BUNDLE.get_or_init(|| name.into());
 }
 
 /// Lowercase letters and digits in words joined by single hyphens, because the name becomes part

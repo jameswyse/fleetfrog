@@ -895,6 +895,9 @@ fn report_written(result: Result<(), String>) -> ExitCode {
 }
 
 pub fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    menu_bar::take_instance_from_bundle();
+
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = arguments
         .split(|arg| arg == "--")

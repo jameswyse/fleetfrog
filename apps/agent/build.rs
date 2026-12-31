@@ -1,6 +1,70 @@
 //! The release and Windows agent workflows set `FLEETFROG_RELEASE=1`, which lets the binary replace
 //! itself with a newer release. One built from source is updated with Git.
 
+use std::path::PathBuf;
+use std::process::Command;
+
+fn build_settings_window() {
+    const FOLDER: &str = "src/app_settings";
+    const SOURCES: [&str; 3] = [
+        "SettingsModel.swift",
+        "SettingsSections.swift",
+        "SettingsWindow.swift",
+    ];
+    const NEEDS_SWIFT: &str =
+        "The agent needs Swift on a Mac. Install it with `xcode-select --install`.";
+
+    println!("cargo::rerun-if-changed={FOLDER}");
+
+    let output = std::env::var("OUT_DIR").expect("Cargo sets OUT_DIR");
+    let xcrun = |arguments: &[&str]| {
+        let answer = Command::new("xcrun")
+            .args(arguments)
+            .output()
+            .expect(NEEDS_SWIFT);
+
+        assert!(answer.status.success(), "{NEEDS_SWIFT}");
+        PathBuf::from(
+            String::from_utf8(answer.stdout)
+                .expect("the path is text")
+                .trim(),
+        )
+    };
+    let libraries = xcrun(&["--find", "swiftc"])
+        .parent()
+        .expect("swiftc is in a folder")
+        .join("../lib/swift/macosx");
+    let clang_runtime =
+        xcrun(&["clang", "-print-resource-dir"]).join("lib/darwin/libclang_rt.osx.a");
+    let built = Command::new("xcrun")
+        .args([
+            "swiftc",
+            "-emit-library",
+            "-static",
+            "-parse-as-library",
+            "-O",
+        ])
+        .args(["-whole-module-optimization", "-swift-version", "5"])
+        .args([
+            "-module-name",
+            "AppSettings",
+            "-target",
+            "arm64-apple-macosx11.0",
+        ])
+        .args(["-import-objc-header", &format!("{FOLDER}/bridge.h")])
+        .args(["-o", &format!("{output}/libapp_settings.a")])
+        .args(SOURCES.map(|source| format!("{FOLDER}/{source}")))
+        .status()
+        .expect(NEEDS_SWIFT);
+
+    assert!(built.success(), "The settings window didn't compile");
+    println!("cargo::rustc-link-search=native={output}");
+    println!("cargo::rustc-link-search=native={}", libraries.display());
+    println!("cargo::rustc-link-lib=static=app_settings");
+    println!("cargo::rustc-link-arg={}", clang_runtime.display());
+    println!("cargo::rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=package.json");
     println!("cargo::rerun-if-env-changed=FLEETFROG_RELEASE");
@@ -18,8 +82,10 @@ fn main() {
         println!("cargo::rustc-env=FLEETFROG_AGENT_COMMIT={commit}");
     }
 
-    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "windows") {
-        build_in_tray();
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => build_settings_window(),
+        Ok("windows") => build_in_tray(),
+        _ => {}
     }
 
     let manifest = std::fs::read_to_string("package.json").expect("package.json is readable");
