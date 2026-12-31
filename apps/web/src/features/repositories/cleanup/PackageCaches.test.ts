@@ -50,8 +50,10 @@ test("cache sizes stay separate from savings and the review only includes checke
   assert(!scene.query(Locator.text(fileSize(go.bytes))));
   assert(scene.query(Locator.text("pnpm store prune")));
   assert(!scene.query(Locator.text("go clean -cache")));
+  assert(scene.query(Locator.text("Step 3 of 3")));
+  scene.click(button("Remove unused packages"));
+  assert(!scene.query(Locator.text("Step 3 of 3")));
   scene
-    .click(button("Remove unused packages"))
     .resolve(CleanCaches, [
       {
         item: { ...host, cache: pnpm },
@@ -59,6 +61,7 @@ test("cache sizes stay separate from savings and the review only includes checke
       },
     ])
     .resolve(focusCacheReview, { found: true });
+  assert(!scene.query(Locator.text("Step 3 of 3")));
   assert(scene.query(Locator.text("Skipped. The store changed. Scan again.")));
   assert(!scene.query(button("Remove unused packages")));
   scene.click(button("Done")).emitted({ _tag: "Done" });

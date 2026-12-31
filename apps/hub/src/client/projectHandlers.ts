@@ -268,7 +268,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             ? caller.fleetActions.pipe(
                 Effect.andThen(
                   PackageCacheActions.use((caches) =>
-                    caches.measure(machine, caller.owner, caller.id),
+                    caches.measureForClient(machine, caller.owner, caller.id),
                   ),
                 ),
                 Effect.tap(() => caller.fleetActions),

@@ -45,7 +45,13 @@ test(
         fleetActions: true,
       });
 
-      const scan = yield* run(["list"]).pipe(Effect.forkScoped);
+      const stdio = yield* connect(env);
+      const list = (yield* stdio.listTools()).find((tool) => tool.name === "caches-list");
+      assert(list);
+
+      const scan = yield* stdio
+        .callTool({ tool: list, arguments: { machine } })
+        .pipe(Effect.forkScoped);
 
       const command = Option.getOrThrow(
         yield* commands.pipe(
@@ -71,8 +77,13 @@ test(
         ],
       } as const;
 
+      assert.match((yield* Fiber.join(scan).pipe(Effect.timeout("10 seconds"))).structuredContent, {
+        _tag: "Measuring",
+        message: /List this machine's caches again/,
+      });
+      assert((yield* stdio.listTools()).some((tool) => tool.name === "caches-cleanup"));
       yield* hub.agent.ReportPackageCaches({ requestId: command.requestId, result }, hub.asMachine);
-      assert.deepEqual(JSON.parse(yield* Fiber.join(scan)), result);
+      assert.deepEqual(JSON.parse(yield* run(["list"])), result);
 
       const requested = {
         applied: "ApprovalRequested",

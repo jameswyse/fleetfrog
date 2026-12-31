@@ -331,7 +331,7 @@ export const PackageCaches = Html.component({
                 : running
                   ? "Cleaning up…"
                   : "Review " + plural(review.length, "cache"),
-              stepLabel(h, 3),
+              !running && !results && stepLabel(h, 3),
             ),
           panel.children(
             heading,

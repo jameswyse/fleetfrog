@@ -312,7 +312,10 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("ReadPackageCaches", {
     payload: { machine: CacheChoice.fields.machine },
-    success: PackageCacheResult,
+    success: Schema.Union([
+      PackageCacheResult,
+      Schema.TaggedStruct("Measuring", { message: Schema.String }),
+    ]),
   }),
   Rpc.make("RequestPackageCacheCleanup", {
     payload: CacheChoice.fields,

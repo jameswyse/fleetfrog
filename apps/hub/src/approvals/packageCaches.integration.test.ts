@@ -152,3 +152,75 @@ test(
     }),
   ),
 );
+
+test(
+  "a client can collect a slow scan once without measuring again or approving unseen caches",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, next, read, request, measure, access } = yield* setup();
+      const scan = yield* read().pipe(Effect.forkScoped);
+      const { requestId } = yield* next("MeasurePackageCaches").pipe(Effect.timeout("5 seconds"));
+      assert.match(yield* Fiber.join(scan).pipe(Effect.timeout("7 seconds")), {
+        _tag: "Measuring",
+        message: /List this machine's caches again/,
+      });
+      const result = { _tag: "Measured", caches: [cache] } as const;
+      yield* hub.agent.ReportPackageCaches({ requestId, result }, hub.asMachine);
+      assert.equal((yield* Effect.flip(request()))._tag, "InvalidAction");
+      yield* access(2, false);
+      assert.equal((yield* Effect.flip(read()))._tag, "Denied");
+      yield* access(3, true);
+      assert.deepEqual(yield* read().pipe(Effect.timeout("5 seconds")), result);
+      yield* measure();
+    }),
+  ),
+);
+
+test(
+  "interrupting a client leaves its scan running until it retries",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, next, read } = yield* setup();
+      const scan = yield* read().pipe(Effect.forkScoped);
+      const { requestId } = yield* next("MeasurePackageCaches").pipe(Effect.timeout("5 seconds"));
+      yield* Fiber.interrupt(scan);
+      assert.equal((yield* read().pipe(Effect.timeout("7 seconds")))._tag, "Measuring");
+      const result = { _tag: "Measured", caches: [cache] } as const;
+      yield* hub.agent.ReportPackageCaches({ requestId, result }, hub.asMachine);
+      assert.deepEqual(yield* read().pipe(Effect.timeout("5 seconds")), result);
+    }),
+  ),
+);
+
+test(
+  "two grants can finish the same scan and only request cleanup after each reads its result",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, next, read, request, choice, machineId: machine } = yield* setup();
+      const other = yield* hub.grant(owner, "read");
+      yield* hub.rpc(owner, {
+        _tag: "Update",
+        id: other.id,
+        revision: 1,
+        label: "Studio",
+        historyRead: false,
+        projects: "all",
+        fleetActions: true,
+      });
+      const list = () => other.client("ReadPackageCaches", { machine });
+      const ask = () => other.client("RequestPackageCacheCleanup", choice);
+      const first = yield* read().pipe(Effect.forkScoped);
+      const { requestId } = yield* next("MeasurePackageCaches").pipe(Effect.timeout("5 seconds"));
+      const second = yield* list().pipe(Effect.forkScoped);
+      assert.equal((yield* Fiber.join(first))._tag, "Measuring");
+      assert.equal((yield* Fiber.join(second))._tag, "Measuring");
+      const result = { _tag: "Measured", caches: [cache] } as const;
+      yield* hub.agent.ReportPackageCaches({ requestId, result }, hub.asMachine);
+      assert.deepEqual(yield* read(), result);
+      assert.equal((yield* Effect.flip(ask()))._tag, "InvalidAction");
+      yield* receiptOf(yield* request());
+      assert.deepEqual(yield* list(), result);
+      yield* receiptOf(yield* ask());
+    }).pipe(Effect.timeout("15 seconds")),
+  ),
+);
