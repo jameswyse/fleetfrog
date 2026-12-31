@@ -286,6 +286,31 @@ fn pnpm_checkout_added_after_review_blocks_cleanup() {
 }
 
 #[test]
+fn a_symlinked_git_marker_blocks_pruning_without_following_the_link() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let stop = Cancel::new();
+    let cache = &program.others[0];
+    fs::create_dir_all(cache).unwrap();
+    let reviewed = folders::measure(&program, &stop).unwrap();
+    let repo = cache.join("v12/metadata/plum");
+    fs::create_dir_all(&repo).unwrap();
+    let git = PathBuf::from(home.path("gitdata"));
+    fs::create_dir(&git).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/main").unwrap();
+    symlink(&git, repo.join(".git")).unwrap();
+    assert!(folders::ready(&program, &reviewed.stamp, &stop));
+    let message = folders::check_contents(&program, &stop).unwrap_err();
+    assert!(message.contains(repo.to_str().unwrap()));
+    assert_eq!(
+        folders::measure(&program, &stop).unwrap().blocked,
+        Some(message.clone())
+    );
+    fs::rename(git, home.path("away")).unwrap();
+    assert_eq!(folders::check_contents(&program, &stop), Err(message));
+}
+
+#[test]
 fn a_real_pnpm_store_with_a_new_metadata_checkout_requires_moving_the_repo() {
     let Some(pnpm) = std::env::var_os("npm_execpath") else {
         return;

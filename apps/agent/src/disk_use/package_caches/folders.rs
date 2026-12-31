@@ -224,7 +224,7 @@ fn has_git_marker(folder: &Path) -> std::io::Result<bool> {
     let marker = folder.join(".git");
     match marker.symlink_metadata() {
         Ok(info) if info.is_dir() => marker.join("HEAD").try_exists(),
-        Ok(info) => Ok(info.is_file()),
+        Ok(info) => Ok(info.is_file() || info.is_symlink()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
