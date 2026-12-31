@@ -239,6 +239,11 @@ export class FeatureUnsupported extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("FeatureUnsupported", { feature: MachineFeature }) {}
 
+export class FeatureOffOnMachine extends Schema.TaggedError<
+  FeatureOffOnMachine,
+  { readonly brand: unique symbol }
+>()("FeatureOffOnMachine", { feature: MachineFeature }) {}
+
 export class RepositoryNotFound extends Schema.TaggedError<
   RepositoryNotFound,
   { readonly brand: unique symbol }
@@ -419,7 +424,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachineFeature", {
     payload: { machineId: MachineId, feature: MachineFeature, enabled: Schema.Boolean },
-    error: Schema.Union([MachineNotFound, FeatureUnsupported]),
+    error: Schema.Union([MachineNotFound, FeatureUnsupported, FeatureOffOnMachine]),
   }),
   Rpc.make("ManageAgent", {
     payload: { machineId: MachineId, revision: Schema.String, operation: AgentOperation },

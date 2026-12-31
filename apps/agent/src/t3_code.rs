@@ -256,14 +256,25 @@ pub async fn report(
     collected_tools: watch::Receiver<Vec<HistoryTool>>,
     stop: Cancel,
 ) {
-    tokio::select! {
-        () = stop.cancelled() => return,
-        supported = reads_threads.wait_for(|supported| *supported) => if supported.is_err() {
-            return;
-        },
-    }
+    loop {
+        let started = stop
+            .unless_cancelled(reads_threads.wait_for(|reads| *reads))
+            .await
+            .is_some_and(|started| started.is_ok());
 
-    follow(&client, &collected_tools, &stop).await;
+        if !started {
+            return;
+        }
+
+        tokio::select! {
+            () = follow(&client, &collected_tools, &stop) => return,
+            stopped = reads_threads.wait_for(|reads| !*reads) => {
+                if stopped.is_err() {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

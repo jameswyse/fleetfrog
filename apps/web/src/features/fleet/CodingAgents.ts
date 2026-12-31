@@ -38,7 +38,9 @@ export function CodingAgents<M>(
     .class("ms-auto min-h-7 rounded font-medium text-accent-text hover:underline max-xs:ms-0")
     .children("Compare tool versions");
 
-  if (installed.length === 0 && !machine.features.sessions && running === undefined) {
+  const reportsAgents = machine.features.sessions && machine.codingAgents?.length !== 0;
+
+  if (installed.length === 0 && !reportsAgents && running === undefined) {
     return compareButton;
   }
 

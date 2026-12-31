@@ -140,13 +140,24 @@ pub async fn report(
     answered: AnsweredVersions,
     stop: Cancel,
 ) {
-    let supported = stop
-        .unless_cancelled(recorded.wait_for(|recorded| *recorded))
-        .await
-        .is_some_and(|supported| supported.is_ok());
+    loop {
+        let started = stop
+            .unless_cancelled(recorded.wait_for(|recorded| *recorded))
+            .await
+            .is_some_and(|started| started.is_ok());
 
-    if supported {
-        follow(&client, &answered, &stop).await;
+        if !started {
+            return;
+        }
+
+        tokio::select! {
+            () = follow(&client, &answered, &stop) => return,
+            stopped = recorded.wait_for(|recorded| !*recorded) => {
+                if stopped.is_err() {
+                    return;
+                }
+            }
+        }
     }
 }
 

@@ -2,9 +2,10 @@ import { Schema } from "effect";
 
 import { type AgentCapabilities, Tier } from "./action.ts";
 
-export const AgentPermission = Schema.Literals(
-  Tier.literals.filter((tier) => tier !== "management"),
-);
+export const AgentPermission = Schema.Literals([
+  "repositories",
+  ...Tier.literals.filter((tier) => tier !== "management"),
+]);
 export type AgentPermission = typeof AgentPermission.Type;
 
 export const AgentFolders = Schema.Struct({
@@ -31,6 +32,7 @@ export const AgentSettingsResult = Schema.Struct({
 export type AgentSettingsResult = typeof AgentSettingsResult.Type;
 
 export const permissionNames = {
+  repositories: "Show repos",
   git: "Perform Git actions",
   cleanup: "Clean up repos",
   update: "Let the hub update FleetFrog",
@@ -48,6 +50,8 @@ export const tierNames = {
 } satisfies Record<Tier, string>;
 
 export const consequences = {
+  repositories:
+    "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos, those work again too.",
   git: "Fetch, pull, clone, switch branches and stash changes. These actions can change working files.",
   cleanup:
     "Archive repos, delete repos, branches, stashes and worktrees, clear build files and discard changes when you or an agent asks. Deleted repos go to the Trash unless you choose to delete them permanently. Removing a worktree or clearing build files skips the Trash. The Trash is emptied when you ask, or on a schedule if one is set.",
@@ -81,6 +85,12 @@ export function changeSummary(change: AgentSetting) {
   });
 }
 
+export function allowsPermission(caps: AgentCapabilities, permission: AgentPermission): boolean {
+  return permission === "repositories"
+    ? caps.permissions?.repositories !== false
+    : caps.allowedTiers.includes(permission);
+}
+
 export function settingProblem(
   caps: AgentCapabilities | undefined,
   revision: string,
@@ -112,7 +122,11 @@ export function settingProblem(
 
   const { tier, allow } = op;
 
-  if (caps.allowedTiers.includes(tier) === allow) {
+  if (tier === "repositories" && caps.permissions?.repositories === undefined) {
+    return "Update the agent first.";
+  }
+
+  if (allowsPermission(caps, tier) === allow) {
     return allow ? "This permission is already on." : "This permission is already off.";
   }
 
@@ -128,6 +142,10 @@ export function settingProblem(
     !caps.allowedTiers.includes("containers")
   ) {
     return `Turn on ${quotedPermission("containers")} first.`;
+  }
+
+  if (allow && (tier === "git" || tier === "cleanup") && !allowsPermission(caps, "repositories")) {
+    return `Turn on ${quotedPermission("repositories")} first.`;
   }
 
   return null;

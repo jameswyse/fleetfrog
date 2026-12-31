@@ -132,6 +132,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   let revision = randomUUID();
   let menuBarVisible = true;
+  const permissions = { repositories: true };
 
   const advertised = (): AgentCapabilities => ({
     ...capabilities,
@@ -143,6 +144,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     checksContainerUpdates: true,
     allowedTiers: [...tiers],
     ...(!old && {
+      permissions: { ...permissions },
       settings: {
         revision,
         hasSend: Boolean(folders.send.length),
@@ -502,7 +504,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
           switch (operation._tag) {
             case "Permission":
-              if (operation.allow) {
+              if (operation.tier === "repositories") {
+                permissions.repositories = operation.allow;
+              } else if (operation.allow) {
                 tiers.add(operation.tier);
               } else {
                 tiers.delete(operation.tier);

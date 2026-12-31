@@ -1954,8 +1954,17 @@ PATH="${PATH#*:}" exec git "$@"
     let file = "config/clone.json";
     world.write(file, r#"{"host":[]}"#, 0);
     world.write("config/policy.json", "broken policy", 0);
-    let change = world
+    let repaired = world
         .command(&["agent", "allow", "git"])
+        .output()
+        .await
+        .unwrap();
+    assert!(repaired.status.success());
+    assert!(
+        String::from_utf8_lossy(&repaired.stderr).contains("fleetfrog agent allow repositories")
+    );
+    let change = world
+        .command(&["agent", "allow", "repositories"])
         .status()
         .await
         .unwrap();
@@ -2017,5 +2026,204 @@ PATH="${PATH#*:}" exec git "$@"
     world.write(file, r#"{"destinations":[]}"#, 0);
     refuses(url, target, "clone.destinations").await;
 
+    world.stop().await;
+}
+
+fn discoveries(state: &support::State) -> Vec<(usize, usize)> {
+    state
+        .reports
+        .iter()
+        .filter(|report| report["_tag"] == "Discovery")
+        .map(|report| {
+            let count = |field: &str| report[field].as_array().unwrap().len();
+            (count("roots"), count("checkouts"))
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn turning_repositories_off_on_the_machine_hides_them_until_it_turns_them_back_on() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    world.start();
+    world
+        .until("the repository is found", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    let change = async |action: &str| {
+        let change = world
+            .command(&["agent", action, "repositories"])
+            .status()
+            .await
+            .unwrap();
+        assert!(change.success());
+    };
+
+    change("deny").await;
+    world
+        .until("nothing is reported", |state| {
+            discoveries(state).last() == Some(&(0, 0))
+        })
+        .await;
+    {
+        let state = world.state();
+        assert_eq!(
+            state.advertised.last().unwrap()["permissions"]["repositories"],
+            json!(false)
+        );
+        let last = |tag: &str| state.requests.iter().rposition(|request| request == tag);
+        assert!(last("Advertise") < last("Report"), "{:?}", state.requests);
+    }
+    let refused = request_clone(
+        &world,
+        "https://code.example.test/org/repo.git",
+        "~/Projects/repo",
+    )
+    .await;
+    assert_eq!(refused["reason"]["_tag"], "RepositoriesOff", "{refused}");
+    assert!(!world.path("Projects/repo").exists());
+
+    change("allow").await;
+    world
+        .until("the repository returns", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    assert_eq!(
+        world.state().advertised.last().unwrap()["permissions"]["repositories"],
+        json!(true)
+    );
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn a_rescan_already_waiting_when_repositories_are_turned_off_reads_nothing() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(5);
+    world.program(
+        "git",
+        r#"#!/bin/sh
+echo "$PWD $*" >> "$HOME/git-calls"
+case " $* " in
+  *" status "*) while [ -e "$HOME/hold" ]; do touch "$HOME/holding"; sleep 0.05; done ;;
+esac
+PATH="${PATH#*:}" exec git "$@"
+"#,
+    );
+    world.start();
+    world
+        .until("the repository is found", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    world.write("hold", "", 0);
+    world.send(json!({"_tag": "Refresh"}));
+    world
+        .until("a scan is running", |_| world.path("holding").exists())
+        .await;
+    world.send(json!({"_tag": "Refresh"}));
+    let denied = world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    world
+        .until("the machine says so", |state| {
+            state.advertised.last().is_some_and(|capabilities| {
+                capabilities["permissions"]["repositories"] == json!(false)
+            })
+        })
+        .await;
+    std::fs::remove_file(world.path("hold")).unwrap();
+    world
+        .until("nothing is reported", |state| {
+            discoveries(state).last() == Some(&(0, 0))
+        })
+        .await;
+
+    std::fs::remove_file(world.path("git-calls")).unwrap();
+    world.write("Projects/orchard/new-file", "", 0);
+    world.send(json!({"_tag": "Refresh"}));
+    let reported = discoveries(&world.state()).len();
+    world
+        .until("the next discovery", |state| {
+            discoveries(state).len() > reported
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(!world.path("git-calls").exists());
+    assert_eq!(discoveries(&world.state()).last(), Some(&(0, 0)));
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn a_clone_that_finishes_after_repositories_are_turned_off_is_not_followed() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    world.program(
+        "git",
+        r#"#!/bin/sh
+real() { PATH="${PATH#*:}" git "$@"; }
+case " $* " in
+  *" clone "*)
+    touch "$HOME/cloning"
+    while [ ! -e "$HOME/finish" ]; do sleep 0.05; done
+    for destination; do :; done
+    cp -R "$HOME/Projects/orchard/." "$destination"
+    exit 0 ;;
+esac
+real "$@"
+"#,
+    );
+    let allowed = world
+        .command(&["agent", "allow", "git"])
+        .status()
+        .await
+        .unwrap();
+    assert!(allowed.success());
+    world.start();
+    world
+        .until("the repository is found", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    world.send(json!({
+        "_tag": "RunAction", "runId": "clone",
+        "request": {
+            "_tag": "Clone",
+            "url": "https://code.example.test/org/lilypad.git",
+            "destination": "~/Projects/lilypad"
+        }
+    }));
+    world
+        .until("the clone is running", |_| world.path("cloning").exists())
+        .await;
+    let denied = world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    world
+        .until("nothing is reported", |state| {
+            discoveries(state).last() == Some(&(0, 0))
+        })
+        .await;
+    let reported = world.state().reports.len();
+
+    world.write("finish", "", 0);
+    world
+        .until("the clone finishes", |state| !state.outcomes.is_empty())
+        .await;
+
+    assert_eq!(world.state().outcomes[0]["result"]["_tag"], "Cloned");
+    assert!(
+        world.state().reports[reported..]
+            .iter()
+            .all(|report| !report.to_string().contains("lilypad"))
+    );
     world.stop().await;
 }

@@ -30,6 +30,7 @@ import { readingRow } from "./readingRow.ts";
 
 import type { SqlError } from "effect/sql";
 
+import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { SessionCollection } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineFeature, MachineFeatures } from "@fleetfrog/protocol/domain/machineFeature";
 import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
@@ -69,6 +70,7 @@ const MachineRow = Schema.Struct({
   purpose: Schema.NullOr(MachinePurpose),
   links_json: JsonColumn(MachineLinks),
   has_repositories: Schema.Boolean,
+  allows_repositories: Schema.Boolean,
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
   coding_agents_json: Schema.NullOr(CodingAgentsColumn),
@@ -88,6 +90,7 @@ export interface MachineRecord {
   readonly links: MachineLinks;
   readonly features: MachineFeatures;
   readonly chosenFeatures: MachineFeatures;
+  readonly allowsRepositories: boolean;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -207,8 +210,8 @@ export class MachineStore extends Context.Service<
     }) => Effect.Effect<void, StorageError>;
     readonly recordPermissions: (
       id: MachineId,
-      tiers: readonly Tier[] | null,
-    ) => Effect.Effect<void, StorageError>;
+      reported: Pick<AgentCapabilities, "allowedTiers" | "permissions" | "policyReadable">,
+    ) => Effect.Effect<{ readonly repositoriesChanged: boolean }, StorageError>;
     readonly recordSeen: (id: MachineId) => Effect.Effect<void, StorageError>;
     readonly recordScan: (scan: {
       readonly machineId: MachineId;
@@ -335,8 +338,15 @@ export class MachineStore extends Context.Service<
                 groupId: row.group_id,
                 purpose: row.purpose,
                 links: row.links_json,
-                features: chosenAndSupported(chosenFeatures, row.info_json),
+                features: chosenAndSupported(
+                  {
+                    ...chosenFeatures,
+                    repositories: chosenFeatures.repositories && row.allows_repositories,
+                  },
+                  row.info_json,
+                ),
                 chosenFeatures,
+                allowsRepositories: row.allows_repositories,
                 discoveryRoots: row.discovery_roots_json,
                 archiveFolder: row.archive_folder,
                 rootStatuses: row.root_statuses_json,
@@ -437,8 +447,30 @@ export class MachineStore extends Context.Service<
               usage_json = (usage_json::jsonb - 'runningCodingAgents')::text
             where id = ${machineId}`;
         }),
-        recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (id, tiers) {
-          yield* sql`update machines set allowed_tiers_json=${tiers && JSON.stringify(tiers)} where id=${id}`;
+        recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (
+          id,
+          { allowedTiers, permissions, policyReadable },
+        ) {
+          if (!policyReadable) {
+            yield* sql`update machines set allowed_tiers_json=null where id=${id}`;
+
+            return { repositoriesChanged: false };
+          }
+
+          const hidesPrograms =
+            permissions?.repositories !== undefined && !allowedTiers.includes("sessions");
+
+          yield* sql`update machines set allowed_tiers_json=${JSON.stringify(allowedTiers)},
+              coding_agents_json=case when ${hidesPrograms} then '[]' else coding_agents_json end,
+              t3_code_version=case when ${hidesPrograms} then null else t3_code_version end
+            where id=${id}`;
+
+          const allows = permissions?.repositories ?? true;
+
+          const changed = yield* sql`update machines set allows_repositories=${allows}
+            where id=${id} and allows_repositories <> ${allows} returning id`;
+
+          return { repositoriesChanged: changed.length > 0 };
         }),
         recordSeen: Effect.fn("MachineStore.recordSeen")(function* (id) {
           yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;

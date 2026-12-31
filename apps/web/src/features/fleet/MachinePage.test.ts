@@ -14,6 +14,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { FleetPage } from "./FleetPage.ts";
 import { MachinePage } from "./MachinePage.ts";
 import {
+  at,
   machine,
   offline,
   statsOnly,
@@ -31,6 +32,69 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const settings = (machineId: MachineId) =>
   AppRoute.Machine({ params: { machineId }, search: { tab: "settings" } });
+
+for (const { management, offers } of [
+  { management: true, offers: "a button to turn it on" },
+  { management: false, offers: "the command to run there" },
+]) {
+  test(
+    `a machine that turned Repositories off itself shows ${offers}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          rescanning: false,
+          removing: null,
+        });
+
+        assert.equal(
+          play.root.query(HtmlLocator.role("switch", { name: "Repositories" })),
+          undefined,
+        );
+        assert.equal(
+          play.root.query(HtmlLocator.role("button", { name: /^Turn on “Show repos” on/ })) !==
+            undefined,
+          management,
+        );
+        assert.equal(
+          play.root.query(Locator.text("fleetfrog agent allow repositories")) !== undefined,
+          !management,
+        );
+      }).pipe(
+        Effect.provide([
+          unconfirmedHub(
+            Stream.make(
+              live({
+                ...fleet,
+                machines: [
+                  {
+                    ...machine,
+                    features: { ...machine.features, repositories: false },
+                    allowsRepositories: false,
+                    connection: {
+                      _tag: "Online",
+                      since: at,
+                      capabilities: {
+                        allowedTiers: management ? ["management"] : [],
+                        permissions: { repositories: false },
+                        policyReadable: true,
+                        updatesItself: true,
+                        settings: { revision: "current", hasSend: false, hasReceive: false },
+                      },
+                    },
+                  },
+                ],
+              }),
+            ),
+            Stream.never,
+          ),
+          TestHost.layer(),
+        ]),
+      ),
+    ),
+  );
+}
 
 test(
   "enabling repositories keeps the link draft available while working copies load",

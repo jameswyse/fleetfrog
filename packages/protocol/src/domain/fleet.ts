@@ -116,6 +116,7 @@ export const Machine = Schema.Struct({
   purpose: Schema.NullOr(MachinePurpose),
   links: MachineLinks,
   features: MachineFeatures,
+  allowsRepositories: Schema.optionalKey(Schema.Boolean),
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),

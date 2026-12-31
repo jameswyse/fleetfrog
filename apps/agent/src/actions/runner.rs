@@ -189,8 +189,12 @@ pub struct ActionRunner(Arc<Shared>);
 
 /// Why the owner's policy refuses the tier now, as the reason to log and the outcome to report,
 /// or None when it allows it. An unreadable policy allows nothing, and says so.
-fn policy_refusal(tier: Tier) -> Option<(String, ActionOutcome)> {
+fn policy_refusal(tier: Tier, needs_repositories: bool) -> Option<(String, ActionOutcome)> {
     match load_policy() {
+        Ok(policy) if needs_repositories && !policy.allows(Tier::Repositories) => Some((
+            "The repositories tier is not allowed".into(),
+            skipped(SkipReason::RepositoriesOff),
+        )),
         Ok(policy) if policy.allows(tier) => None,
         Ok(_) => Some((
             format!("The {} tier is not allowed", tier.as_str()),
@@ -205,6 +209,13 @@ fn policy_refusal(tier: Tier) -> Option<(String, ActionOutcome)> {
             Some((message.clone(), failed(message)))
         }
     }
+}
+
+fn request_refusal(request: &ActionRequest) -> Option<(String, ActionOutcome)> {
+    policy_refusal(
+        request.tier(),
+        !matches!(request, ActionRequest::Purge { .. }),
+    )
 }
 
 /// An inspection fetches only when the owner allows Git actions, which cover fetching.
@@ -825,9 +836,7 @@ impl ActionRunner {
         let cancel = &run.cancel;
         let by_owner = &run.by_owner;
         let output = ActionOutput::new();
-        let tier = request.tier();
-
-        if let Some((reason, outcome)) = policy_refusal(tier) {
+        if let Some((reason, outcome)) = request_refusal(request) {
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
@@ -887,7 +896,7 @@ impl ActionRunner {
             None
         };
 
-        if let Some((reason, outcome)) = policy_refusal(tier) {
+        if let Some((reason, outcome)) = request_refusal(request) {
             drop((slot, repository));
             return self.refuse(run_id, request, reason, outcome).await;
         }
@@ -1048,7 +1057,7 @@ impl ActionRunner {
         shared_archive: bool,
     ) -> InspectionResult {
         if shared_archive {
-            if policy_refusal(Tier::Cleanup).is_some() {
+            if policy_refusal(Tier::Cleanup, true).is_some() {
                 return InspectionResult::Failed {
                     message: "Turn on “Clean up repos” on this machine first.".into(),
                 };
@@ -1088,7 +1097,7 @@ impl ActionRunner {
         let stop = &self.0.ending;
         let stopped = || failed("The inspection was stopped.".into());
 
-        if policy_refusal(Tier::Cleanup).is_some() {
+        if policy_refusal(Tier::Cleanup, true).is_some() {
             return failed("“Clean up repos” is turned off on this machine.".into());
         }
 
