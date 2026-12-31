@@ -6,6 +6,7 @@ import { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 import { longestStoredTitle, UpdateVersion } from "@fleetfrog/protocol/projects";
 
 import { isoTime } from "../history/sessionHeader.ts";
+import { isWhole, openLibrary } from "../library/openLibrary.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { problemsIn } from "../projects/projectProblems.ts";
 import { showUnseen } from "./untrustedText.ts";
@@ -40,8 +41,9 @@ export const findProject = Effect.fnUntraced(function* (
     select saved,pending is not null as pending,
       array(select title from problems where status='open' order by series) as "openProblems",
       (select count(*)::integer from problems where status<>'open') as "closedProblems",
-      (select count(*)::integer from library_items where owner=${owner} and project_id=${projectId}
-        and last_version>0) as items,
+      (with ${openLibrary(sql, { owner, projects: "all" })}
+        select count(*)::integer from items i where i.project=${projectId} and not i.released
+          and ${isWhole(sql)}) as items,
       array(select record_id::text ||
         case when kind='update' then ':' || update_version else '' end from project_records
         where owner=${owner} and project_id=${projectId} and title is not null order by sequence) as changes

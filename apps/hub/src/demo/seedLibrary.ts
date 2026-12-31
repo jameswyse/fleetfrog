@@ -6,8 +6,12 @@ import { SqlClient } from "effect/sql";
 
 import { claimLibrary } from "../library/installedLibrary.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
-import { describeFiles, keepsBody, readableText } from "../library/saveContents.ts";
+import { openTree } from "../library/libraryTree.ts";
+import { keepsBody, readableText } from "../library/saveContents.ts";
+import { saveItem } from "../library/saveItem.ts";
 import { visibleText } from "../library/visibleText.ts";
+import { writeChange } from "../library/writeChange.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { demoClientId } from "./demoClient.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoLibraryItems, libraryItemId, librarySaveId } from "./demoLibrary.ts";
@@ -48,59 +52,84 @@ const seedVersion = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { machineIds } = yield* DemoFleet;
+  const { userId: owner } = yield* DemoVisitor;
+  const { title, project, folder, savedOn } = demo;
   const item = libraryItemId(demo);
-  const save = librarySaveId(demo, number);
-  const folder = uuidFrom("library folder", save);
-  const stored = yield* Effect.forEach(files, (file) => storeFile({ item, folder }, file));
+  const id = librarySaveId(demo, number);
+  const uploadFolder = uuidFrom("library folder", id);
+  const at = yield* ago(hoursAgo);
 
-  yield* sql`insert into library_versions ${sql.insert({
-    save_id: save,
+  const origin = savedOn
+    ? JSON.stringify({ app: "FleetFrog CLI", machine: machineIds.get(savedOn) ?? null })
+    : null;
+
+  const stored = yield* Effect.forEach(files, (file) =>
+    storeFile({ item, folder: uploadFolder }, file),
+  );
+
+  yield* sql`insert into library_uploads ${sql.insert({
+    id,
+    owner,
     item_id: item,
-    folder,
-    number,
-    expected: number - 1,
+    folder: uploadFolder,
+    plan: "{}",
     request: "demo",
-    ...(yield* describeFiles(
-      Arr.map(stored, ({ path: name }) => name),
-      null,
-      (position) => Effect.succeed(stored[position]?.body ?? null),
-    )),
-    saved_by: demoClientId,
-    reported_origin: demo.savedOn
-      ? JSON.stringify({ app: "FleetFrog CLI", machine: machineIds.get(demo.savedOn) ?? null })
-      : null,
-    saved_at: yield* ago(hoursAgo),
+    token_hash: id,
+    expires_at: at,
   })}`;
-
-  yield* sql`insert into library_files ${sql.insert(
+  yield* sql`insert into library_upload_files ${sql.insert(
     Arr.map(stored, (file, position) => ({
       ...file,
       visible_text: visibleText(file.path, file.body),
-      save_id: save,
+      upload_id: id,
       position,
       received: true,
     })),
   )}`;
-});
+
+  const tree = yield* openTree(owner);
+  yield* saveItem(
+    tree,
+    number === 1
+      ? {
+          _tag: "New",
+          title,
+          project: project === null ? null : uuidFrom("project", project),
+          ...(folder !== undefined && { folder }),
+        }
+      : { _tag: "Version", item, expectedVersion: number - 1 },
+    {
+      id: item,
+      files: Arr.map(files, ({ path: name }, position) => ({
+        path: name,
+        position,
+        sameAs: null,
+      })),
+    },
+  );
+  yield* writeChange(tree, {
+    id,
+    kind: "save",
+    request: "demo",
+    grant: demoClientId,
+    origin,
+    item,
+    upload: id,
+  });
+  yield* sql`update library_changes set at=${at},started_at=${at} where id=${id}`;
+  yield* sql`update library_items set changed_at=${at},
+      created_at=case when last_version=1 then ${at}::timestamptz else created_at end
+    where id in (select item_id from library_versions where change_id=${id})`;
+}, transaction);
 
 const seedItem = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
   const sql = yield* SqlClient.SqlClient;
-  const { userId: owner } = yield* DemoVisitor;
-  const { title, project, folder = null, pinned = false, trashedHoursAgo, versions } = demo;
-
-  yield* sql`insert into library_items ${sql.insert({
-    id: libraryItemId(demo),
-    owner,
-    project_id: project === null ? null : uuidFrom("project", project),
-    title,
-    folder,
-    pinned,
-    last_version: versions.length,
-    created_at: yield* ago(Arr.headNonEmpty(versions).hoursAgo),
-    trashed_at: trashedHoursAgo === undefined ? null : yield* ago(trashedHoursAgo),
-  })}`;
+  const { pinned = false, trashedHoursAgo, versions } = demo;
 
   yield* Effect.forEach(versions, (version, index) => seedVersion(demo, version, index + 1));
+  yield* sql`update library_items set pinned=${pinned},
+      trashed_at=${trashedHoursAgo === undefined ? null : yield* ago(trashedHoursAgo)}
+    where id=${libraryItemId(demo)}`;
 });
 
 const seedArchive = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
@@ -108,9 +137,11 @@ const seedArchive = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
   const { archived } = demo;
 
   if (archived !== undefined) {
+    const item = libraryItemId(demo);
+    yield* sql`update library_items set archived_at=${yield* ago(archived.hoursAgo)}
+      where id=${item}`;
     yield* sql`insert into library_archives ${sql.insert({
-      item_id: libraryItemId(demo),
-      archived_at: yield* ago(archived.hoursAgo),
+      item_id: item,
       archived_by: demoClientId,
       reason: archived.reason,
       replaced_by: libraryItemId(archived.replacement),
@@ -119,6 +150,6 @@ const seedArchive = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
 });
 
 export const seedLibrary = claimLibrary.pipe(
-  Effect.andThen(Effect.forEach(demoLibraryItems, seedItem, { concurrency: 6, discard: true })),
+  Effect.andThen(Effect.forEach(demoLibraryItems, seedItem, { discard: true })),
   Effect.andThen(Effect.forEach(demoLibraryItems, seedArchive, { discard: true })),
 );

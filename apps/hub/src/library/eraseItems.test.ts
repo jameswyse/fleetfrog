@@ -7,7 +7,8 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { HubConfig } from "../hubConfig.ts";
-import { eraseExpired, eraseFromLibrary, keepProjectFolder } from "./eraseItems.ts";
+import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
+import { keepProjectFolder } from "./keepProjectFolder.ts";
 import {
   barn,
   newFolder,

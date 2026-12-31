@@ -6,7 +6,7 @@ import { HubEvent, OwnerDetail } from "@fleetfrog/protocol/domain/hubEvent";
 
 import { JsonColumn } from "../persistence/database.ts";
 import { demoClientName } from "./demoClient.ts";
-import { demoLibraryItems } from "./demoLibrary.ts";
+import { demoLibraryItems, libraryItemName } from "./demoLibrary.ts";
 import { demoProjectGroups } from "./demoProjectData.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 
@@ -41,8 +41,9 @@ const projects = demoProjectGroups
     ];
   });
 
-const library = demoLibraryItems.flatMap(
-  ({ title: name, versions, trashedHoursAgo, archived }): ReadonlyArray<PastEntry> => [
+const library = demoLibraryItems
+  .map((item) => ({ ...item, title: libraryItemName(item) }))
+  .flatMap(({ title: name, versions, trashedHoursAgo, archived }): ReadonlyArray<PastEntry> => [
     ...versions.map(({ hoursAgo }, index) => ({
       hoursAgo,
       event: { _tag: "LibraryVersionSaved" as const },
@@ -66,8 +67,7 @@ const library = demoLibraryItems.flatMap(
             detail: { name, viaClient },
           },
         ]),
-  ],
-);
+  ]);
 
 const entries: Arr.NonEmptyReadonlyArray<PastEntry> = [
   {

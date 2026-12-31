@@ -7,10 +7,10 @@ import { SqlClient } from "effect/sql";
 import { assert } from "ubqtest";
 
 import { makeClient, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import { LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
 import {
   libraryFileAddress,
   LibrarySaveProgress,
-  LibraryUploadError,
   type LibrarySave,
 } from "@fleetfrog/protocol/library/libraryItem";
 

@@ -7,12 +7,13 @@ import { SqlClient } from "effect/sql";
 import { isInGitFolder } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFileMissing, LibraryUnavailable } from "@fleetfrog/protocol/library/libraryItem";
 
-import { LibraryStorage } from "./libraryStorage.ts";
-import { openVersion, VersionFile } from "./versionFiles.ts";
+import { isoTime } from "../history/sessionHeader.ts";
+import { copiesOf, openedFiles, openVersion, readStored, VersionFile } from "./versionFiles.ts";
 
 import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { LibraryReader } from "./libraryAccess.ts";
+import type { LibraryStorage } from "./libraryStorage.ts";
 
 const longestTitle = 60;
 
@@ -23,7 +24,7 @@ const decodeFiles = Schema.decodeUnknownEffect(
     Schema.Struct({
       ...VersionFile.fields,
       title: Schema.String,
-      savedAt: Schema.Date,
+      savedAt: Schema.DateFromString,
       missing: Schema.Boolean,
     }),
   ),
@@ -46,13 +47,11 @@ export const findVersionFiles = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const files =
-    yield* sql`select i.title,v.saved_at as "savedAt",v.item_id as item,v.folder,f.path,f.size::float8 as size,
-      f.sha256,f.missing
-    from ${openVersion(sql, reader, version)}
-    join library_files f on f.save_id=v.save_id order by f.position`.pipe(
-      Effect.flatMap(decodeFiles),
-    );
+  const files = yield* sql`${openVersion(sql, reader, version)}
+    select o.title,${isoTime(sql, sql`c.at`)} as "savedAt",f.path,f.size,f.sha256,f.missing,
+      ${copiesOf(sql)} as copies
+    from ${openedFiles(sql, reader)} join library_changes c on c.id=o.change_id
+    where f.id is not null order by f.position`.pipe(Effect.flatMap(decodeFiles));
 
   const [first] = files;
 
@@ -68,16 +67,15 @@ export const zipFiles = Effect.fnUntraced(function* ({
   savedAt,
   files,
 }: Effect.Success<ReturnType<typeof findVersionFiles>>) {
-  const storage = yield* LibraryStorage;
+  const context = yield* Effect.context<LibraryStorage | SqlClient.SqlClient>();
 
   const contentOf = (file: VersionFile) =>
-    storage
-      .read(file, { start: 0, length: file.size })
-      .pipe(
-        Effect.filterOrFail(Predicate.isNotNull, unreadable),
-        Stream.unwrap,
-        Stream.toAsyncIterable,
-      );
+    readStored(file, { start: 0, length: file.size }).pipe(
+      Effect.filterOrFail(Predicate.isNotNull, unreadable),
+      Stream.unwrap,
+      Stream.provideContext(context),
+      Stream.toAsyncIterable,
+    );
 
   return NodeStream.fromReadable<Uint8Array, LibraryUnavailable>({
     evaluate: () =>

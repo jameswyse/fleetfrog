@@ -42,8 +42,10 @@ import { stillHasFleetAccess } from "../client/clientGrants.ts";
 import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { purgeSession } from "../history/manageHistory.ts";
+import { eraseFromLibrary } from "../library/eraseItems.ts";
+import { trash } from "../library/itemEdits.ts";
+import { lockLibrary } from "../library/libraryTree.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
-import { erase, trash } from "../library/manageLibrary.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
@@ -224,7 +226,7 @@ export const approvals = Effect.gen(function* () {
 
   const eraseItem = Effect.fnUntraced(function* (target: Parameters<typeof trash>[0]) {
     yield* trash(target);
-    yield* erase(target);
+    yield* eraseFromLibrary(target);
     yield* sql.afterCommit(upkeep.sweepSoon);
 
     return null;
@@ -350,7 +352,7 @@ export const approvals = Effect.gen(function* () {
           const { item } = change.input;
 
           if (lock) {
-            yield* sql`select 1 from library_items where owner=${owner} and id=${item} for update`;
+            yield* lockLibrary(owner);
           }
 
           return {

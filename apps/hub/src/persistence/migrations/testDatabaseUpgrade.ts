@@ -31,7 +31,6 @@ export const upgradedProjectsView: ProjectsView = {
 export function upgradedTestDatabase<E>(
   firstNewMigration: string,
   seedOldSchema: Effect.Effect<void, E, SqlClient.SqlClient>,
-  allMigrations: Parameters<typeof Migrator.fromRecord>[0] = migrations,
 ) {
   const oldMigrations = Object.fromEntries(
     Object.entries(migrations).filter(([name]) => name < firstNewMigration),
@@ -41,7 +40,7 @@ export function upgradedTestDatabase<E>(
     Effect.gen(function* () {
       yield* migrate({ loader: Migrator.fromRecord(oldMigrations) });
       yield* seedOldSchema;
-      yield* migrate({ loader: Migrator.fromRecord(allMigrations) });
+      yield* migrate({ loader: Migrator.fromRecord(migrations) });
     }),
   ).pipe(Layer.provideMerge(DisposableClient), Layer.merge(ChangeNotices.layer));
 }

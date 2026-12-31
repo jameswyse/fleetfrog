@@ -9,7 +9,7 @@ import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import { StorageAllowance } from "../domain/user.ts";
 import { Id } from "../projects/projectFields.ts";
-import { Checksum, FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
+import { Checksum, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
 import { PageEntries } from "./pageStorage.ts";
 
 const text = (limit: number) =>
@@ -24,6 +24,9 @@ const Project = Schema.NullOr(Id);
 export const longestFolder = 60;
 export const LibraryFolder = text(longestFolder);
 const Folder = Schema.NullOr(LibraryFolder);
+const longestFolderPath = 4000;
+const longestStoredPath = 10_000;
+const longestKey = 1000;
 const Instant = Schema.String.check(Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))));
 
 const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
@@ -41,7 +44,7 @@ export const LibraryFilter = Schema.Struct({
   projects: chosen(Project, 2000),
   machines: chosen(Schema.NullOr(MachineId), 256),
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
-  folders: chosen(Folder, 200),
+  folders: chosen(Schema.NullOr(text(longestFolderPath)), 200),
   sha256: Schema.optionalKey(Checksum),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
@@ -53,9 +56,9 @@ export const LibrarySort = Schema.Struct({
 export type LibrarySort = typeof LibrarySort.Type;
 
 export const LibraryCursor = Schema.Struct({
-  key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestTitle)), Count]),
+  key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestKey)), Count]),
   item: Id,
-  section: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(longestFolder * 3))),
+  section: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(longestFolderPath + 1))),
 });
 
 const continuesSort = Schema.makeFilter(
@@ -84,7 +87,7 @@ export const LibraryRead = {
   File: Schema.Struct({
     item: Id,
     version: Version,
-    path: FilePath,
+    path: Schema.String.check(Schema.isMaxLength(longestStoredPath)),
     offset: Schema.optionalKey(Count),
   }),
   Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, sections, item: Id }),
@@ -96,7 +99,9 @@ export type LibraryRead = {
 export const LibraryArchived = Schema.Struct({
   at: Schema.String,
   reason: Schema.NullOr(Schema.String),
-  replacement: Schema.NullOr(Schema.Struct({ item: Id, title: Title, archived: Schema.Boolean })),
+  replacement: Schema.NullOr(
+    Schema.Struct({ item: Id, title: Schema.String, archived: Schema.Boolean }),
+  ),
 });
 export type LibraryArchived = typeof LibraryArchived.Type;
 
@@ -123,13 +128,13 @@ const savedVersion = {
 };
 
 const placed = {
-  folder: Folder.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  folder: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   pinned: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 };
 
 export const LibraryListing = Schema.Struct({
   item: Id,
-  title: Title,
+  title: Schema.String,
   project: Project,
   ...placed,
   ...savedVersion,
@@ -163,7 +168,7 @@ const SavedVersion = Schema.Struct(savedVersion);
 export const LibraryItem = Schema.Struct({
   pageStorage: Schema.optionalKey(PageEntries),
   item: Id,
-  title: Title,
+  title: Schema.String,
   project: Project,
   ...placed,
   createdAt: Schema.String,
@@ -211,7 +216,7 @@ export type LibrarySave = typeof LibrarySave.Type;
 
 export const SimilarItem = Schema.Struct({
   item: Id,
-  title: Title,
+  title: Schema.String,
   version: Version,
   savedAt: Schema.String,
 });
@@ -221,7 +226,7 @@ export const LibrarySaveProgress = Schema.TaggedUnion({
     save: Id,
     item: Id,
     similar: Schema.optionalKey(Schema.NonEmptyArray(SimilarItem)),
-    folders: Schema.optionalKey(Schema.NonEmptyArray(LibraryFolder)),
+    folders: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
     address: Schema.String,
     expiresAt: Schema.String,
     waiting: Schema.Array(LibraryFile.fields.path),
@@ -248,7 +253,7 @@ export const LibraryDownload = Schema.Struct({
 
 export const LibraryFolderRename = Schema.Struct({
   project: Id,
-  folder: LibraryFolder,
+  folder: text(longestFolderPath),
   name: LibraryFolder,
 });
 
@@ -298,20 +303,21 @@ export const LibraryPreview = Schema.Struct({ ...LibraryVersion.fields, image: U
 export const LibraryTrash = Schema.Array(
   Schema.Struct({
     ...LibraryTarget.fields,
-    title: Title,
+    title: Schema.String,
     kind: LibraryKindName,
     project: Project,
     size: Count,
     versions: Count,
     trashedAt: Schema.String,
     erasedAfter: Schema.String,
+    folder: Schema.NullOr(Schema.Struct({ keepTogether: Schema.Boolean, files: Count })),
   }),
 );
 
 export const MissingLibraryFiles = Schema.Array(
   Schema.Struct({
     item: Id,
-    title: Title,
+    title: Schema.String,
     version: Version,
     paths: Schema.NonEmptyArray(LibraryFile.fields.path),
   }),
@@ -442,17 +448,6 @@ export class LibraryFileUnexpected extends Schema.TaggedError<
   LibraryFileUnexpected,
   { readonly brand: unique symbol }
 >()("LibraryFileUnexpected", {}) {}
-
-export const LibraryUploadError = Schema.Union([
-  LibraryFileUnexpected,
-  LibraryFull,
-  LibraryItemMissing,
-  LibraryUnavailable,
-  LibraryUploadClosed,
-  LibraryUploadDamaged,
-  LibraryVersionOutOfDate,
-]);
-export type LibraryUploadError = typeof LibraryUploadError.Type;
 
 export const libraryFilesPath = "/library-files";
 export const resumableFileBytes = 8 * 1024 * 1024;

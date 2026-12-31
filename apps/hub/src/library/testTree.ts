@@ -13,8 +13,6 @@ import { LibraryRefused, SaveToLibrary } from "@fleetfrog/protocol/library/libra
 import { libraryUploadsPath, LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
 
 import { AuditLog } from "../activity/auditLog.ts";
-import { libraryTree } from "../persistence/migrations/0174_libraryTree.ts";
-import { migrations } from "../persistence/migrations/migrations.ts";
 import { upgradedTestDatabase } from "../persistence/migrations/testDatabaseUpgrade.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
@@ -79,20 +77,29 @@ export const asAgent = Effect.provideService(CurrentCaller, {
   containerCleanup: Effect.void,
 });
 
+export const limitedTo = (project: string) =>
+  Effect.provideService(CurrentCaller, {
+    _tag: "Grant",
+    id: agent,
+    access: "read",
+    owner,
+    role: "admin",
+    projects: Effect.succeed([project] as const),
+    history: Effect.succeed([project] as const),
+    settings: Effect.void,
+    fleetActions: Effect.void,
+    containers: Effect.void,
+    containerControl: Effect.void,
+    containerCleanup: Effect.void,
+  });
+
 export const treeLibrary = Layer.mergeAll(
   AuditLog.layer,
   LibrarySettingsStore.layer,
   asOwner,
   folderStorage.pipe(Layer.provideMerge(libraryDirectory)),
   Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
-).pipe(
-  Layer.provideMerge(
-    upgradedTestDatabase("0174_libraryTree", seed, {
-      ...migrations,
-      "0174_libraryTree": libraryTree,
-    }),
-  ),
-);
+).pipe(Layer.provideMerge(upgradedTestDatabase("0174_libraryTree", seed)));
 
 const receiveAll = Effect.fnUntraced(function* (
   started: Effect.Success<ReturnType<typeof saveToLibrary | typeof startItemSave>>,

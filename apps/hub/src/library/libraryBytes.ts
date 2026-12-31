@@ -13,14 +13,32 @@ const decode = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ id: UserId, ...LibraryStorageUsage.fields })),
 );
 
+const decodeUsed = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ used: Count })]));
+
+export const storedFiles = (sql: SqlClient.SqlClient, uploads: "received" | "expected") => sql`(
+    select distinct i.owner,s.folder,s.path,v.size from library_stored_files s
+      join library_versions v on v.id=s.version_id join library_items i on i.id=v.item_id
+    union all
+    select u.owner,u.folder,f.path,f.size from library_uploads u
+      join library_upload_files f on f.upload_id=u.id
+    where ${uploads === "received" ? sql`f.received` : sql`f.same_as is null`}
+  )`;
+
+export const readStoredBytes = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [{ used }] = yield* sql`select coalesce(sum(size),0)::float8 as used
+    from ${storedFiles(sql, "received")} f`.pipe(Effect.flatMap(decodeUsed));
+
+  return used;
+});
+
 export const libraryStorageByUser = Effect.fnUntraced(function* (scope: UserId | "all") {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql`select u.id, u.storage_allowance_bytes::float8 as "storageAllowanceBytes",
     coalesce(sum(f.size),0)::float8 as used
-    from users u left join library_items i on i.owner=u.id
-    left join library_versions v on v.item_id=i.id
-    left join library_files f on f.save_id=v.save_id and f.received
+    from users u left join ${storedFiles(sql, "received")} f on f.owner=u.id
     ${scope === "all" ? sql`` : sql`where u.id=${scope}`} group by u.id`.pipe(
     Effect.flatMap(decode),
   );
@@ -37,10 +55,7 @@ export const readStatus = Effect.gen(function* () {
   };
 });
 
-const decodeUsed = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ used: Count })]));
-
 export const readUsage = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
   const storage = yield* LibraryStorage;
 
   const readFree = Effect.gen(function* () {
@@ -50,11 +65,7 @@ export const readUsage = Effect.gen(function* () {
   }).pipe(Effect.catchTag("LibraryUnavailable", () => Effect.succeed(null)));
 
   const status = yield* readStatus;
-
-  const [{ used }] =
-    yield* sql`select coalesce(sum(size),0)::float8 as used from library_files where received`.pipe(
-      Effect.flatMap(decodeUsed),
-    );
+  const used = yield* readStoredBytes;
 
   return { ...status, used, free: status.unavailable === null ? yield* readFree : null };
 });

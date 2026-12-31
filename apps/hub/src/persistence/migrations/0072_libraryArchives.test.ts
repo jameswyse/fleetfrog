@@ -80,8 +80,8 @@ test(
       const before = yield* readItems({ sort });
       assert.match(before, { items: [{ item: plan }, { item: report }], archived: 0 });
 
-      yield* sql`insert into library_archives(item_id,archived_at,archived_by)
-        values (${plan},${archivedAt},gen_random_uuid())`;
+      yield* sql`update library_items set archived_at=${archivedAt} where id=${plan}`;
+      yield* sql`insert into library_archives(item_id,archived_by) values (${plan},gen_random_uuid())`;
       yield* SaveWriters.use(({ findWriters }) => findWriters).pipe(
         Effect.provide(SaveWriters.layer),
       );

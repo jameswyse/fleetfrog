@@ -14,6 +14,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { libraryEditor } from "./libraryAccess.ts";
+import { hasVersions, openLibrary } from "./openLibrary.ts";
 
 const decode = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ entries: JsonColumn(PageEntries), revision: Schema.Int })),
@@ -67,10 +68,11 @@ export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
   const sql = yield* SqlClient.SqlClient;
 
   const [row] =
-    yield* sql`select page_storage as entries, page_storage_revision::float8 as revision from library_items
-    where owner=${caller.owner} and id=${item} and last_version>0 and trashed_at is null for update`.pipe(
-      Effect.flatMap(decode),
-    );
+    yield* sql`select page_storage as entries, page_storage_revision::float8 as revision from library_items t
+    where id=${item} and exists (
+      with ${openLibrary(sql, { owner: caller.owner, projects: "all" })}
+      select 1 from items i where i.id=t.id and not i.in_trash and ${hasVersions(sql)})
+    for update of t`.pipe(Effect.flatMap(decode));
 
   if (!row) {
     return yield* new LibraryItemMissing();

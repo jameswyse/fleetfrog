@@ -57,9 +57,8 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
   const [totals] = yield* sql`select
       (select count(*) from projects where saved is not null)::int as projects,
       (select count(*) from history_sessions where not purged)::int as sessions,
-      (select count(*) from library_items where trashed_at is null)::int as items`.pipe(
-    Effect.flatMap(decodeTotals),
-  );
+      (select count(*) from library_items where not is_folder and trashed_at is null
+        and not released)::int as items`.pipe(Effect.flatMap(decodeTotals));
 
   const people = yield* sql`select email as name, concat_ws(', ', role,
       case when password_hash is not null then 'password' end,

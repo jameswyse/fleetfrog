@@ -43,7 +43,7 @@ test(
           "empty.txt": "",
           "C:notes.txt": "0.4 mm",
         },
-        { to: { _tag: "New", title: "../Pond: lid", project: null } },
+        { to: { _tag: "New", title: "..Pond: lid", project: null } },
       );
 
       yield* save(
@@ -79,7 +79,7 @@ test(
     Effect.gen(function* () {
       const { save, zip, sql } = yield* zipSetup;
       const saved = yield* save({ "lid.stl": "solid lid" });
-      yield* sql`update library_versions set saved_at='2026-12-20T03:04:05.678Z'`;
+      yield* sql`update library_changes set at='2026-12-20T03:04:05.678Z'`;
       const response = yield* zip(saved);
       const archive = new ZipBuffer(yield* Effect.promise(() => response.arrayBuffer()));
 
@@ -148,10 +148,11 @@ test(
 
       assert.equal(read, "broken");
 
-      yield* sql`update library_files set missing=true where path='notes.md'`;
+      yield* sql`update library_versions set missing=true where path='notes.md'`;
       assert.equal((yield* zip(saved)).status, 404);
 
-      yield* sql`update library_files set missing=false,path='.git/config' where path='notes.md'`;
+      yield* sql`update library_versions set missing=false where path='notes.md'`;
+      yield* sql`update library_folder_files set path='.git/config' where path='notes.md'`;
       assert.equal((yield* zip(saved)).status, 404);
     }),
   ),

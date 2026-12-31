@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId, SessionSave } from "@fleetfrog/protocol/domain/history";
 
-import { openItems } from "../library/libraryAccess.ts";
+import { hasVersions, openLibrary } from "../library/openLibrary.ts";
 import { versionReceipt } from "../library/readLibrary.ts";
 import { recordReceipt } from "../projects/recordSource.ts";
 import { conversationSessions } from "./copies/conversationCopies.ts";
@@ -71,7 +71,7 @@ export const readSaves = Effect.fnUntraced(function* (
   const record = recordReceipt(sql);
   const version = versionReceipt(sql);
 
-  const saves = yield* sql`with found as materialized (
+  const saves = yield* sql`with ${openLibrary(sql, reader)}, found as materialized (
       select (case when r.kind='update' then r.record_id else r.series end)::text as thing,r.recorded_at as at,r.sequence as rank,
         ${readableSource(sql, reader, record, session)} as source,
         jsonb_build_object('kind',r.kind,'title',r.title,'project',r.project_id,'record',r.record_id,
@@ -82,14 +82,18 @@ export const readSaves = Effect.fnUntraced(function* (
         and r.title is not null and r.kind<>'dismissed'
         ${projects === "all" ? sql`` : sql`and r.project_id=any(${projects}::text[])`}
       union all
-      select i.id::text,v.saved_at,v.number,
+      select i.id::text,c.at,v.number,
         ${readableSource(sql, reader, version, session)},
         jsonb_build_object('kind','library','title',i.title,'item',i.id,
           'version',v.number,'replaced',exists (select 1 from library_versions newer
-            where newer.item_id=i.id and newer.number>v.number and newer.trashed_at is null))
-      from library_versions v join library_items i on i.id=v.item_id
-      where v.save_id=any(${ids}::uuid[]) and v.number is not null and v.trashed_at is null
-        and i.trashed_at is null and ${openItems(sql, reader)}
+            where newer.item_id=i.id and newer.number>v.number and newer.trashed_at is null
+              and not newer.released))
+      from library_changes c join library_versions v on v.change_id=c.id
+        join items i on i.id=v.item_id
+      where c.id=any(${ids}::uuid[]) and v.trashed_at is null and not v.released
+        and not i.in_trash and ${hasVersions(sql)} and not exists (
+          select 1 from library_versions whole
+          where whole.change_id=c.id and whole.item_id=i.kept_in)
     ), mine as (
       select *,count(*) over (partition by thing) as versions,
         row_number() over (partition by thing order by rank desc) as latest

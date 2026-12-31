@@ -7,8 +7,15 @@ import { LibraryPlace } from "./libraryEntries.ts";
 import { FilePath, FileToSave, filesOf } from "./libraryFiles.ts";
 import {
   LibraryArchiving,
+  LibraryFileUnexpected,
+  LibraryFull,
+  LibraryItemMissing,
   LibraryReplacementRefused,
+  LibraryUnavailable,
+  LibraryUploadClosed,
+  LibraryUploadDamaged,
   LibraryVersion,
+  LibraryVersionOutOfDate,
   SimilarItem,
 } from "./libraryItem.ts";
 import { LibraryName } from "./libraryNames.ts";
@@ -172,3 +179,15 @@ export class LibraryRefused extends Schema.TaggedError<
   LibraryRefused,
   { readonly brand: unique symbol }
 >()("LibraryRefused", { reason: LibraryRefusal, step: Schema.optionalKey(Count) }) {}
+
+export const LibraryUploadError = Schema.Union([
+  LibraryFileUnexpected,
+  LibraryFull,
+  LibraryItemMissing,
+  LibraryRefused,
+  LibraryUnavailable,
+  LibraryUploadClosed,
+  LibraryUploadDamaged,
+  LibraryVersionOutOfDate,
+]);
+export type LibraryUploadError = typeof LibraryUploadError.Type;

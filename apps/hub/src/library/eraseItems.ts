@@ -7,15 +7,13 @@ import {
   LibraryVersionMissing,
   type LibraryTarget,
 } from "@fleetfrog/protocol/library/libraryItem";
-import { freeName, nameFromTitle, nameKey } from "@fleetfrog/protocol/library/libraryNames";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
-import { redirectArchives } from "./archivedItems.ts";
 import { libraryOwner } from "./libraryAccess.ts";
 import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
-import { keptInTrash } from "./manageLibrary.ts";
+import { keptInTrash } from "./readTrash.ts";
 import { readVersions } from "./treeEdits.ts";
 
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
@@ -30,6 +28,20 @@ const decodeExpired = Schema.decodeUnknownEffect(
     }),
   ),
 );
+
+const redirectArchives = Effect.fnUntraced(function* (erasing: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`with recursive erasing as (select unnest(${erasing}::uuid[]) as id),
+    onward as (
+      select a.item_id,a.replaced_by as item from library_archives a join erasing e on e.id=a.replaced_by
+      union all
+      select o.item_id,next.replaced_by from onward o join erasing e on e.id=o.item
+        left join library_archives next on next.item_id=o.item
+    )
+    update library_archives a set replaced_by=o.item from onward o
+    where o.item_id=a.item_id and (o.item is null or o.item not in (select id from erasing))`;
+});
 
 const dropUnlisted = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
@@ -194,34 +206,4 @@ export const eraseExpired = Effect.gen(function* () {
   yield* Effect.forEach(owners, ({ owner }) => sql.withTransaction(eraseExpiredOf(owner)), {
     discard: true,
   });
-});
-
-export const keepProjectFolder = Effect.fn("Library.keepProjectFolder")(function* (
-  owner: UserId,
-  project: string,
-  projectName: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const tree = yield* openTree(owner);
-  const folder = tree.children(null).find((item) => item.project === project);
-
-  if (!folder) {
-    return;
-  }
-
-  const [used] = yield* sql`select 1 from library_items where parent_id=${folder.id} limit 1`;
-
-  if (!used && folder.description === null) {
-    yield* sql`delete from library_items where id=${folder.id}`;
-
-    return;
-  }
-
-  const name = freeName(nameFromTitle(projectName, null), {
-    taken: yield* tree.takenIn(null),
-    folder: true,
-  });
-
-  yield* sql`update library_items set project_id=null,name=${name},name_key=${nameKey(name)}
-    where id=${folder.id}`;
 });

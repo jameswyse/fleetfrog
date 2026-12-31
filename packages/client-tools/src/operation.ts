@@ -97,6 +97,7 @@ export function requestResult<
         case "LibraryItemArchived":
         case "LibraryItemMissing":
         case "LibraryOnlyVersion":
+        case "LibraryRefused":
         case "LibraryReplacementRefused":
         case "LibraryUnavailable":
         case "LibraryVersionMissing":

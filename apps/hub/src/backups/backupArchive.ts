@@ -2,11 +2,11 @@ import path from "node:path";
 
 import { Cause, Effect, FileSystem, Schema, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
-import { SqlClient } from "effect/sql";
 
 import { isWholeArchive, prepareArchive } from "../installation/archive.ts";
 import { dumpFile } from "../installation/databaseBackup.ts";
 import { InstallationFailure } from "../installation/installationFailure.ts";
+import { readStoredBytes } from "../library/libraryBytes.ts";
 import { newestMigration } from "../persistence/migrationHistory.ts";
 import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 import { encryptedTo, type AgeFailure } from "./ageFiles.ts";
@@ -18,12 +18,7 @@ import type { BackupProgress as Progress } from "@fleetfrog/protocol/domain/back
 
 import type { BackupRun } from "./backupStore.ts";
 
-const decodeLibrarySize = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ bytes: Schema.Finite })]),
-);
-
 export const archiveOf = Effect.fnUntraced(function* (directory: string, recipient: string | null) {
-  const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -33,10 +28,7 @@ export const archiveOf = Effect.fnUntraced(function* (directory: string, recipie
 
   const dump = yield* fs.stat(path.join(directory, dumpFile));
 
-  const [library] =
-    yield* sql`select coalesce(sum(size),0)::float8 as bytes from library_files where received`.pipe(
-      Effect.flatMap(decodeLibrarySize),
-    );
+  const libraryBytes = yield* readStoredBytes;
 
   const tar = yield* spawner.spawn(write("pipe"));
 
@@ -55,7 +47,7 @@ export const archiveOf = Effect.fnUntraced(function* (directory: string, recipie
 
   return {
     content: Stream.concat(bytes, Stream.fromEffectDrain(requireWhole)),
-    expectedBytes: Number(dump.size) + library.bytes,
+    expectedBytes: Number(dump.size) + libraryBytes,
   };
 });
 

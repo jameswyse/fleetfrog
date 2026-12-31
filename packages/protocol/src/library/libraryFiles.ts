@@ -65,7 +65,7 @@ export const filesOf = <File extends Schema.Schema<{ readonly path: string }>>(f
 export const FilesToSave = filesOf(FileToSave);
 
 export const LibraryFile = Schema.Struct({
-  path: FilePath,
+  path: Schema.String,
   size: Count,
   mediaType: Schema.String,
 });

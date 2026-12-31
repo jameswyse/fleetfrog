@@ -169,6 +169,7 @@ import { claudeResponses } from "./0170_claudeResponses.ts";
 import { messageEndings } from "./0171_messageEndings.ts";
 import { problemsOnly } from "./0172_problemsOnly.ts";
 import { statsOnlyMachines } from "./0173_statsOnlyMachines.ts";
+import { libraryTree } from "./0174_libraryTree.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -342,4 +343,5 @@ export const migrations = {
   "0171_messageEndings": messageEndings,
   "0172_problemsOnly": problemsOnly,
   "0173_statsOnlyMachines": statsOnlyMachines,
+  "0174_libraryTree": libraryTree,
 };

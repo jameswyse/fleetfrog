@@ -172,7 +172,7 @@ test(
         if (reason === "cancel") {
           yield* editor.client("CancelLibrarySave", { save: save.save });
         } else if (reason === "expire") {
-          yield* sql`update library_versions set expires_at=clock_timestamp()-interval '1 minute' where save_id=${save.save}`;
+          yield* sql`update library_uploads set expires_at=clock_timestamp()-interval '1 minute' where id=${save.save}`;
         } else {
           assert.equal(
             (yield* request(url, {
@@ -230,7 +230,7 @@ test(
       const { start, editor, request, sql } = yield* librarySetup;
       const expired = yield* start(editor.client, input());
       const revoked = yield* start(editor.client, input());
-      yield* sql`update library_versions set expires_at=clock_timestamp()-interval '1 minute' where save_id=${expired.save}`;
+      yield* sql`update library_uploads set expires_at=clock_timestamp()-interval '1 minute' where id=${expired.save}`;
 
       const probe = Effect.fnUntraced(function* (address: string) {
         const reply = yield* request(`${address}/${path}`, { method: "HEAD" });

@@ -4,13 +4,13 @@ import { SqlClient } from "effect/sql";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ImageMediaType } from "@fleetfrog/protocol/domain/uploadedImage";
+import { LibrarySaving, LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
 import { FilePath, isText, mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryFileUnexpected,
   libraryFilesPath,
   libraryPreviewsPath,
   LibrarySaveProgress,
-  LibraryUploadError,
   libraryUploadsPath,
 } from "@fleetfrog/protocol/library/libraryItem";
 import { largestPage } from "@fleetfrog/protocol/library/savedPage";
@@ -22,7 +22,7 @@ import { transaction } from "../persistence/transaction.ts";
 import { requireLibrary } from "./installedLibrary.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { downloadRoute, openDownload } from "./libraryDownloads.ts";
-import { LibraryStorage } from "./libraryStorage.ts";
+import { receiveFile, uploadOffset } from "./libraryUploads.ts";
 import {
   callerHoldsPage,
   describeSavedPage,
@@ -32,8 +32,13 @@ import {
   savedPageRoute,
   type PageHolder,
 } from "./savedPages.ts";
-import { receiveFile, uploadOffset } from "./saveToLibrary.ts";
-import { findFile, openVersion, VersionAddress, type VersionFile } from "./versionFiles.ts";
+import {
+  findFile,
+  openVersion,
+  readStored,
+  VersionAddress,
+  type VersionFile,
+} from "./versionFiles.ts";
 import { findVersionFiles, zipFiles } from "./versionZip.ts";
 
 import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
@@ -129,11 +134,12 @@ const alreadyHas = (request: HttpServerRequest.HttpServerRequest, etag: string) 
 
 const decodeVersionAddress = Schema.decodeUnknownOption(VersionAddress);
 
-const decodePath = Schema.decodeUnknownOption(FilePath);
+const decodeUploadPath = Schema.decodeUnknownOption(FilePath);
+const decodePath = Schema.decodeUnknownOption(Schema.String);
 
 const decodePreview = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ mediaType: ImageMediaType, data: Schema.Uint8Array, save: Schema.String }),
+    Schema.Struct({ mediaType: ImageMediaType, data: Schema.Uint8Array, version: Schema.String }),
   ),
 );
 
@@ -201,13 +207,10 @@ const sendFile = Effect.fnUntraced(function* (
     });
   }
 
-  const storage = yield* LibraryStorage;
   const { start, length } = range ?? { start: 0, length: size };
-  const content = yield* storage.read(file, { start, length });
+  const content = yield* readStored(file, { start, length });
 
   if (content === null) {
-    yield* requireLibrary;
-
     return notFound;
   }
 
@@ -311,15 +314,15 @@ const servePreview = Effect.gen(function* () {
     return notFound;
   }
 
-  const [preview] = yield* sql`select p.media_type as "mediaType",p.data,p.save_id as save
-    from ${openVersion(sql, found.reader, found.version)}
-    join library_previews p on p.save_id=v.save_id`.pipe(Effect.flatMap(decodePreview));
+  const [preview] = yield* sql`${openVersion(sql, found.reader, found.version)}
+    select p.media_type as "mediaType",p.data,o.id as version
+    from opened o join library_previews p on p.version_id=o.id`.pipe(Effect.flatMap(decodePreview));
 
   if (!preview) {
     return notFound;
   }
 
-  const etag = `"${preview.save}"`;
+  const etag = `"${preview.version}"`;
   const headers = { "cache-control": privately, etag };
 
   return alreadyHas(yield* HttpServerRequest.HttpServerRequest, etag)
@@ -347,13 +350,17 @@ const uploadStatus: Readonly<Record<LibraryUploadError["_tag"], number>> = {
   LibraryFileUnexpected: 404,
   LibraryFull: 507,
   LibraryItemMissing: 404,
+  LibraryRefused: 409,
   LibraryUnavailable: 503,
   LibraryUploadClosed: 410,
   LibraryUploadDamaged: 422,
   LibraryVersionOutOfDate: 409,
 };
 
-const encodeProgress = HttpServerResponse.schemaJson(LibrarySaveProgress);
+const encodeProgress = HttpServerResponse.schemaJson(
+  Schema.Union([LibrarySaveProgress, LibrarySaving]),
+);
+
 const encodeUploadError = HttpServerResponse.schemaJson(LibraryUploadError);
 
 const refuseUpload = (error: LibraryUploadError) =>
@@ -362,7 +369,7 @@ const refuseUpload = (error: LibraryUploadError) =>
 const receiveUpload = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { token, "*": name } = yield* HttpRouter.params;
-  const path = decodePath(name);
+  const path = decodeUploadPath(name);
 
   if (token === undefined || Option.isNone(path)) {
     return yield* refuseUpload(new LibraryFileUnexpected());
@@ -404,6 +411,7 @@ const receiveUpload = Effect.gen(function* () {
       LibraryFileUnexpected: refuseUpload,
       LibraryFull: refuseUpload,
       LibraryItemMissing: refuseUpload,
+      LibraryRefused: refuseUpload,
       LibraryUnavailable: refuseUpload,
       LibraryUploadClosed: refuseUpload,
       LibraryUploadDamaged: (error) =>

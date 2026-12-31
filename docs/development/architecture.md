@@ -135,11 +135,17 @@ An agent often doesn't know its own session ID. When it saves a problem or a Lib
 
 ## The Library
 
-PostgreSQL holds titles, versions and checksums. The files go in a folder, one for each version, under their own names. A file with the installation's ID sits in that folder, and the hub checks it before every write. If a NAS goes offline, the hub refuses to save instead of writing to the empty mount point.
+The Library is one tree of folders and files, in `library_items`. Each file has versions, and each project has a folder of its own. A folder that's **kept together**, such as a website, also has versions: each one lists every file in the folder and the version of it that was there. Saving, moving, renaming or deleting something inside adds a version to that folder.
+
+Every change goes through `writeChange` in [`apps/hub/src/library`](../../apps/hub/src/library). It writes the items, their versions and the folder's list in one transaction, along with what each item was before, which is what undo reads. Reads go through `openLibrary`, which returns the folders and items this person or client can open. It also works out which of them are archived or in the Trash because a folder above them is.
+
+FleetFrog 1.6's calls work on the same tree. To them, a file or a kept-together folder is an item, and the folders between it and its project are one folder name with slashes.
+
+PostgreSQL also holds checksums. The bytes go in a folder for each save, under the files' own names, and versions with the same bytes can share a stored file. A file with the installation's ID sits in that folder, and the hub checks it before every write. If a NAS goes offline, the hub refuses to save instead of writing to the empty mount point.
 
 Saved files can contain code from anyone. The hub serves them with headers that sandbox them, so they can't act as the person signed in.
 
-A web page opens in a sandboxed frame. The browser sends no cookies from there, so the page and its files load from a signed address that covers one version. It lasts an hour in the dashboard, and in a chat as long as the address of the item's files. The page's policy lets it load only from that address, and the dashboard's policy stops the frame moving anywhere else. In a chat, scripts never run, because FleetFrog doesn't control the page around the frame.
+A web page opens in a sandboxed frame. The browser sends no cookies from there, so the page and its files load from a signed address that covers one version of a kept-together folder, or of a single file. The hub checks who asked, and that the folder is still kept together, on every request. It lasts an hour in the dashboard, and in a chat as long as the address of the item's files. The page's policy lets it load only from that address, and the dashboard's policy stops the frame moving anywhere else. In a chat, scripts never run, because FleetFrog doesn't control the page around the frame.
 
 In a chat, the MCP App is a small script that loads the viewer from the hub. The address of the item's files travels in `_meta`, which the client gives to the page and not to the agent.
 

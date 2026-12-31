@@ -1,0 +1,429 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
+import { readHistory } from "./libraryHistory.ts";
+import { markOpened, openFromLibrary, recordOpened } from "./openEntry.ts";
+import { searchLibrary } from "./searchLibrary.ts";
+import {
+  asAgent,
+  barn,
+  limitedTo,
+  newFolder,
+  orchard,
+  organize,
+  owner,
+  save,
+  treeLibrary,
+  undo,
+} from "./testTree.ts";
+
+import type { Layer } from "effect";
+
+import type { SaveToLibrary } from "@fleetfrog/protocol/library/libraryChanges";
+import type { LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
+
+const byName = { by: "name", descending: false } as const;
+
+const libraryTest = <A, E>(body: () => Effect.Effect<A, E, Layer.Success<typeof treeLibrary>>) =>
+  liveEffect(() => body().pipe(Effect.provide(treeLibrary)));
+
+const fileIn = Effect.fnUntraced(function* (
+  into: SaveToLibrary["into"] & {},
+  name: string,
+  content: string = name,
+) {
+  const saved = yield* save({ [name]: content }, { into });
+  const [file] = saved.files;
+  assert(file);
+
+  return file.id;
+});
+
+const search = (input: LibraryTreeRead["Search"]) =>
+  searchLibrary(input).pipe(
+    Effect.map((found) => ({ ...found, names: found.entries.map(({ name }) => name) })),
+  );
+
+test(
+  "a folder lists folders before files with pins first, a page at a time, and counts what's archived",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const project = { project: orchard };
+      const empty = yield* readFolder({ in: project, sort: byName });
+      assert.deepEqual(empty, { folder: null, entries: [], archived: 0, next: null });
+
+      yield* fileIn(project, "b.md", "Bees");
+      const pinned = yield* fileIn(project, "z.md");
+      const old = yield* fileIn(project, "old.md");
+      const tools = yield* newFolder("Tools", { in: project, description: "What to take" });
+      yield* newFolder("Beds", { in: project });
+      yield* fileIn({ folder: tools }, "saw.md");
+      yield* organize({ _tag: "Pin", id: pinned, pinned: true }, { _tag: "Archive", id: old });
+
+      const first = yield* readFolder({ in: project, sort: byName, limit: 3 });
+      assert.match(first, {
+        folder: { name: "Orchard", project: orchard, folder: { files: 3, archived: 1 } },
+        archived: 1,
+        entries: [
+          { name: "Beds", folder: { files: 0 }, contents: null },
+          { name: "Tools", description: "What to take", folder: { files: 1 }, path: ["Orchard"] },
+          { name: "z.md", pinned: true, folder: null },
+        ],
+      });
+      assert(first.next);
+      const rest = yield* readFolder({ in: project, sort: byName, limit: 3, after: first.next });
+      assert.match(rest, {
+        entries: [{ name: "b.md", contents: { excerpt: "Bees", lead: { path: "b.md" } } }],
+        next: null,
+      });
+
+      for (const by of ["changed", "size"] as const) {
+        const { entries } = yield* readFolder({ in: project, sort: { by, descending: true } });
+        assert.equal(entries.length, 4);
+      }
+
+      assert.match(yield* readFolder({ in: project, sort: byName, archived: true }), {
+        entries: [{ id: old, archived: { reason: null } }],
+      });
+      assert.match(yield* readFolders(), [
+        { name: "Orchard", project: orchard, files: 3 },
+        { name: "Beds", files: 0 },
+        { id: tools, name: "Tools", files: 1 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a folder opens to its file until that file leaves it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const guide = yield* newFolder("Field guide");
+      const index = yield* fileIn({ folder: guide }, "index.md");
+      const other = yield* newFolder("Other");
+      yield* organize({ _tag: "SetFolder", id: guide, opensTo: index });
+
+      const opened = Effect.gen(function* () {
+        const { entry } = yield* openFromLibrary({ id: guide });
+        const { entry: file } = yield* openFromLibrary({ id: index });
+        const folders = yield* readFolders();
+
+        return [
+          entry.folder?.opensTo,
+          folders.find(({ id }) => id === guide)?.opensTo,
+          file.opens?.name,
+        ];
+      });
+
+      assert.deepEqual(yield* opened, [index, index, "Field guide"]);
+      yield* organize({ _tag: "Move", id: index, to: { folder: other } });
+      assert.deepEqual(yield* opened, [null, null, undefined]);
+    }),
+  ),
+);
+
+test(
+  "Recent has a row for each save and each thing the person opened or was shown",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const guide = yield* newFolder("Guides");
+      const opened = yield* fileIn({ folder: guide }, "opened.md");
+      const shown = yield* fileIn({ folder: guide }, "shown.md");
+      yield* fileIn({ folder: guide }, "quiet.md");
+      yield* save({ "a.md": "A", "b.md": "B" }, { into: { folder: guide } });
+
+      yield* save(
+        { "index.html": "<p>Home", "style.css": "p{}" },
+        { into: { create: { name: "Site", in: { folder: guide } } }, keepTogether: true },
+      );
+      yield* recordOpened(shown, "chat");
+      yield* markOpened({ id: opened });
+
+      const rows = (yield* readRecent()).map(({ why, entries }) => ({
+        why,
+        names: entries.map(({ name }) => name).toSorted(),
+      }));
+
+      assert.deepEqual(rows, [
+        { why: "opened", names: ["opened.md"] },
+        { why: "shown", names: ["shown.md"] },
+        { why: "saved", names: ["Site"] },
+        { why: "saved", names: ["a.md", "b.md"] },
+        { why: "saved", names: ["quiet.md"] },
+      ]);
+
+      yield* organize({ _tag: "Trash", id: guide });
+      assert.deepEqual(yield* readRecent(), []);
+    }),
+  ),
+);
+
+test(
+  "search finds names, descriptions, notes and text, and a kept-together folder once with its file",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const beds = yield* newFolder("Beds", { description: "Where the heron grass grows" });
+      yield* fileIn({ folder: plans }, "Heron grass.md", "Watering");
+      yield* fileIn({ folder: plans }, "Care of heron grass.md", "Watering");
+      yield* fileIn({ folder: beds }, "text.md", "Cut the heron\n\nand its grass");
+      yield* save({ "noted.md": "x" }, { into: { folder: beds }, note: "Drew the heron grass" });
+      const archived = yield* fileIn({ folder: plans }, "Old.md", "Heron grass, before");
+      yield* organize({ _tag: "Archive", id: archived });
+      yield* save(
+        { "index.html": "<p>Heron", "parts/grass.css": "p{}" },
+        { into: { create: { name: "Pond", in: { folder: plans } } }, keepTogether: true },
+      );
+      yield* save(
+        { "a.md": "About heron grass", "b.md": "More heron grass" },
+        { into: { create: { name: "Notes", in: { folder: plans } } }, keepTogether: true },
+      );
+
+      const found = yield* search({ text: "heron grass" });
+      assert.deepEqual(found.names.slice(0, 2), ["Heron grass.md", "Care of heron grass.md"]);
+      assert.deepEqual(found.names.slice(2, 4).toSorted(), ["Beds", "noted.md"]);
+      assert.deepEqual(found.names.slice(4), ["Notes", "text.md"]);
+      assert.equal(found.archived, 1);
+      assert.match(found.entries[4], {
+        match: { version: 1, path: "a.md", line: "About heron grass" },
+      });
+
+      const paged: string[] = [];
+      let after: LibraryTreeRead["Search"]["after"];
+
+      do {
+        const page = yield* search({ text: "heron grass", limit: 1, ...(after && { after }) });
+        paged.push(...page.names);
+        after = page.next ?? undefined;
+      } while (after);
+
+      assert.deepEqual(paged, found.names);
+
+      assert.deepEqual((yield* search({ text: "heron", in: { folder: beds } })).names, [
+        "noted.md",
+        "text.md",
+      ]);
+      assert.deepEqual((yield* search({ text: "heron grass", archived: true })).names, ["Old.md"]);
+      assert.deepEqual((yield* search({ text: "parts/grass" })).names, ["Pond"]);
+      assert.deepEqual((yield* search({ text: "nothing like it" })).names, []);
+      assert.deepEqual((yield* search({ kinds: ["website"] })).names, ["Pond"]);
+      yield* organize({ _tag: "Pin", id: beds, pinned: true });
+      assert.deepEqual((yield* search({ pinned: true })).names, ["Beds"]);
+
+      const { entries } = yield* search({ text: "About" });
+      assert(entries[0]);
+      const { shown } = yield* openFromLibrary({ id: entries[0].id });
+      const sha256 = shown?.files[0]?.sha256;
+      assert(sha256);
+      assert.match(yield* search({ sha256 }), {
+        entries: [{ name: "Notes", match: { version: 1, path: "a.md" } }],
+      });
+    }),
+  ),
+);
+
+test(
+  "search reaches past the newest files to text in old ones",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const folder = yield* newFolder("Letters");
+      const oldest = yield* fileIn({ folder }, "first.md", "The persimmon ripened");
+
+      yield* sql`insert into library_items(owner,parent_id,is_folder,name,name_key,changed_at)
+        select ${owner},${folder},false,n||'.md',n||'.md',clock_timestamp()
+        from generate_series(1,3100) n`;
+      yield* sql`insert into library_versions(item_id,change_id,number,kind,path,size,sha256,body)
+        select i.id,(select id from library_changes limit 1),1,'document',i.name,1,'0','Plums'
+        from library_items i where i.last_version=0 and not i.is_folder`;
+
+      assert.match(yield* searchLibrary({ text: "persimmon ripened" }), {
+        entries: [{ id: oldest, match: { line: "The persimmon ripened" } }],
+        next: null,
+      });
+      const plums = yield* searchLibrary({ text: "plums" });
+      assert.equal(plums.entries.length, 100);
+      assert(plums.next);
+    }),
+  ),
+);
+
+test(
+  "an old save of a folder still names files that moved, changed or were deleted since",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const { folder, files } = yield* save(
+        { "a.md": "A", "b.md": "B", "c.md": "C" },
+        { into: { create: { name: "Wiki", in: { project: orchard } } }, keepTogether: true },
+      );
+
+      assert(folder);
+      const [a, b, c] = files;
+      assert(a && b && c);
+      const elsewhere = yield* newFolder("Elsewhere", { in: { project: barn } });
+      yield* organize({ _tag: "Move", id: b.id, to: { folder: elsewhere } });
+      yield* save(
+        { "a.md": "A2" },
+        {
+          into: { folder: folder.id },
+          details: { "a.md": { replaces: { id: a.id, version: 1 } } },
+        },
+      );
+      yield* sql`delete from library_items where id=${c.id}`;
+
+      const opened = yield* openFromLibrary({ id: folder.id, version: 1 });
+      assert.match(opened, {
+        entry: { contents: { version: 3 } },
+        versions: [{ version: 3 }, { version: 2 }, { version: 1 }],
+        shown: {
+          version: 1,
+          lead: "a.md",
+          files: [
+            { id: a.id, version: 1, path: "a.md", deleted: false },
+            { id: b.id, path: "b.md", deleted: false },
+            { id: null, path: "c.md", sha256: null, deleted: true },
+          ],
+        },
+      });
+
+      const limited = yield* openFromLibrary({ id: folder.id, version: 1 }).pipe(
+        limitedTo(orchard),
+      );
+
+      assert.deepEqual(
+        limited.shown?.files.map(({ path }) => path),
+        ["a.md", "c.md"],
+      );
+    }),
+  ),
+);
+
+test(
+  "a limited client sees only what's inside its projects now, and nobody reads through a trashed folder",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const project = { project: orchard };
+      const mine = yield* newFolder("Mine", { in: project });
+      const file = yield* fileIn({ folder: mine }, "secret.md", "Hidden persimmon");
+      const hidden = yield* fileIn({ project: barn }, "barn.md", "Hidden persimmon");
+      const top = yield* fileIn({ folder: yield* newFolder("Top") }, "top.md", "Hidden persimmon");
+      const limited = limitedTo(orchard);
+
+      const seen = Effect.gen(function* () {
+        const { names } = yield* search({ text: "persimmon" });
+        const recent = (yield* readRecent()).flatMap(({ entries }) => entries.map(({ id }) => id));
+
+        const open = yield* Effect.forEach([file, hidden, top], (id) =>
+          openFromLibrary({ id }).pipe(
+            Effect.as(true),
+            Effect.catchTag("LibraryItemMissing", () => Effect.succeed(false)),
+          ),
+        );
+
+        const history = yield* readHistory({ id: file }).pipe(
+          Effect.map(({ changes }) => changes.length > 0),
+          Effect.catchTag("LibraryItemMissing", () => Effect.succeed(false)),
+        );
+
+        return { names, recent, open, history, folders: (yield* readFolders()).length };
+      }).pipe(limited);
+
+      assert.deepEqual(yield* seen, {
+        names: ["secret.md"],
+        recent: [file],
+        open: [true, false, false],
+        history: true,
+        folders: 2,
+      });
+
+      assert.equal(
+        yield* Effect.flip(
+          readFolder({ in: { project: orchard }, sort: byName }).pipe(
+            limitedTo(barn),
+            Effect.flatMap(({ folder }) => Effect.fail(folder)),
+          ),
+        ),
+        null,
+      );
+
+      const nothing = { names: [], recent: [], open: [false, false, false], history: false };
+      yield* organize({ _tag: "Trash", id: mine });
+      assert.deepEqual(yield* seen, { ...nothing, folders: 1 });
+      assert.match(yield* openFromLibrary({ id: file }), { trashedAt: /^20/u });
+      yield* organize({ _tag: "Restore", id: mine });
+      yield* organize({ _tag: "Move", id: mine, to: { project: barn } });
+      assert.deepEqual(yield* seen, { ...nothing, folders: 1 });
+    }),
+  ),
+);
+
+test(
+  "a folder's history says what each change did, and which ones can still be undone",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { in: { project: orchard } });
+      const other = yield* newFolder("Other", { in: { project: barn } });
+
+      const { files } = yield* save(
+        { "a.md": "A", "b.md": "B" },
+        { into: { folder: plans }, note: "Two plans" },
+      ).pipe(asAgent);
+
+      const [a, b] = files;
+      assert(a && b);
+      yield* save(
+        { "a.md": "A2" },
+        { into: { folder: plans }, details: { "a.md": { replaces: { id: a.id, version: 1 } } } },
+      );
+
+      const { change } = yield* organize(
+        { _tag: "Rename", id: a.id, name: "First.md" },
+        { _tag: "Move", id: b.id, to: { folder: other } },
+      );
+
+      const { changes, next } = yield* readHistory({ id: plans });
+      assert.equal(next, null);
+      assert.match(changes, [
+        {
+          change,
+          canUndo: true,
+          what: [
+            { id: a.id, did: "renamed", from: "a.md", to: "First.md" },
+            { id: b.id, did: "moved", from: "Plans", to: "Other" },
+          ],
+        },
+        { canUndo: false, what: [{ id: a.id, name: "First.md", did: "updated" }] },
+        { note: "Two plans", by: { clientLabel: "Shed" }, what: [{ did: "added" }] },
+        { what: [{ id: plans, did: "added" }] },
+      ]);
+
+      const [limited] = (yield* readHistory({ id: plans }).pipe(limitedTo(orchard))).changes;
+      assert.match(limited, { canUndo: false, what: [{ id: a.id, did: "renamed" }] });
+      assert.equal(limited?.what.length, 1);
+
+      const page = yield* readHistory({ id: plans, limit: 1 });
+      assert(page.next !== null);
+      assert.equal((yield* readHistory({ id: plans, after: page.next })).changes.length, 3);
+
+      yield* undo(change);
+      const [undone, before] = (yield* readHistory({ id: plans })).changes;
+      assert.equal(undone?.canUndo, true);
+      assert.equal(before?.canUndo, false);
+      assert.match(yield* readHistory({ id: a.id }), {
+        changes: [{ what: [{ did: "renamed" }] }, {}, { version: 2 }, { version: 1 }],
+      });
+      assert.equal(
+        (yield* Effect.flip(readHistory({ id: randomUUID() })))._tag,
+        "LibraryItemMissing",
+      );
+    }),
+  ),
+);

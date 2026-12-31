@@ -55,7 +55,7 @@ const ordinaryFolder = (tree: LibraryTree, parent: string, name: string) =>
         nameKey(labelOf(child)) === nameKey(name),
     );
 
-const findPath = (tree: LibraryTree, base: string, names: readonly string[]) => {
+export const findPath = (tree: LibraryTree, base: string, names: readonly string[]) => {
   let folder: TreeItem | undefined = tree.items.get(base);
 
   for (const name of names) {
@@ -65,23 +65,27 @@ const findPath = (tree: LibraryTree, base: string, names: readonly string[]) => 
   return folder;
 };
 
+export const unsortedFolder = Effect.fnUntraced(function* (tree: LibraryTree) {
+  const held = yield* tree.holderOf(null, unsorted);
+  const found = held.find(({ keepTogether }) => !keepTogether);
+  const taken = yield* tree.takenIn(null);
+
+  return (
+    found ??
+    tree.create({
+      isFolder: true,
+      parent: null,
+      name: freeName(unsorted, { taken, folder: true }),
+    })
+  );
+});
+
 export const itemFolder = Effect.fnUntraced(function* (
   tree: LibraryTree,
   { project, folder }: { readonly project: string | null; readonly folder?: string | null },
 ) {
   if (project === null) {
-    const held = yield* tree.holderOf(null, unsorted);
-    const found = held.find(({ keepTogether }) => !keepTogether);
-    const taken = yield* tree.takenIn(null);
-
-    return (
-      found ??
-      tree.create({
-        isFolder: true,
-        parent: null,
-        name: freeName(unsorted, { taken, folder: true }),
-      })
-    );
+    return yield* unsortedFolder(tree);
   }
 
   yield* requireProject(tree.owner, project);

@@ -115,9 +115,6 @@ const kept = Effect.gen(function* () {
     problems: yield* sql`select to_jsonb(r)-array['confirmed_at','library_item','library_version',
         'source_session','source_ordinal','source_numbering'] as row
       from project_records r where kind not in ('decision','result') order by sequence`,
-    items: yield* sql`select to_jsonb(i) as row from library_items i`,
-    versions: yield* sql`select to_jsonb(v) as row from library_versions v order by number`,
-    files: yield* sql`select to_jsonb(f) as row from library_files f order by save_id`,
     receipts: yield* sql`select ordinal,record_receipts from history_events order by ordinal`,
     read: yield* sql`with ${problemsIn(sql, { owner, projectId })}
       select problem,title,description,workaround,cost,combined,status,came_back from problems order by title`,
@@ -180,6 +177,10 @@ test(
       assert.deepEqual(yield* kept, before);
       assert.equal(before.problems.length, problems.length);
       assert.equal(before.receipts.length, mixed.length);
+      assert.deepEqual(yield* sql`select number,path from library_versions order by number`, [
+        { number: 1, path: "lid.md" },
+        { number: 2, path: "lid.md" },
+      ]);
       assert.deepEqual(yield* sql`select count(*)::integer as records from project_records`, [
         { records: problems.length },
       ]);

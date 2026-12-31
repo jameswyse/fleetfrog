@@ -68,7 +68,7 @@ test(
           kind: "library",
           item,
           version: 2,
-          title: "Lid drawing",
+          title: "Lid drawing.md",
           versions: 2,
           replaced: false,
           source: step(4),

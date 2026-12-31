@@ -506,6 +506,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
               versions: versions.length,
               trashedAt: "2026-09-01T07:00:00.000Z",
               erasedAfter: "2026-10-01T07:00:00.000Z",
+              folder: null,
             })),
         ),
       ),

@@ -15,6 +15,7 @@ import {
   Denied,
   HistoryRpcs,
   LibraryRpcs,
+  LibraryTreeRpcs,
   NameRpcs,
   ProjectRpcs,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -355,6 +356,19 @@ export const noLibrary = {
   EraseFromLibrary: unexpected,
   MissingLibraryFiles: unexpected,
 };
+
+const noLibraryTree = LibraryTreeRpcs.toLayer({
+  LibraryFolders: unexpected,
+  LibraryFolder: unexpected,
+  RecentInLibrary: unexpected,
+  SearchLibrary: unexpected,
+  OpenFromLibrary: unexpected,
+  MarkLibraryOpened: unexpected,
+  LibraryHistory: unexpected,
+  SaveToLibrary: unexpected,
+  OrganizeLibrary: unexpected,
+  UndoInLibrary: unexpected,
+});
 
 const isMatched = ({ session }: ListedSession) =>
   session === pumpSession || session === valveSession;
@@ -986,7 +1000,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   );
 
   const client = yield* RpcTest.makeClient(ClientRpcs, { flatten: true }).pipe(
-    Effect.provide([handlers, library, authentication]),
+    Effect.provide([handlers, library, noLibraryTree, authentication]),
   );
 
   const projectHub = yield* testProjectHub(() => client("WatchProjects", {}));

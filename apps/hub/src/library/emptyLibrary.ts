@@ -7,10 +7,9 @@ export const forgetFiles = SqlClient.SqlClient.use((sql) =>
   sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`update library_storage set claimed=false`;
-      yield* sql`delete from library_versions where number is null`;
-      yield* sql`delete from library_items where last_version=0`;
+      yield* sql`delete from library_uploads`;
       yield* sql`delete from library_removals`;
-      yield* sql`update library_files set missing=true`;
+      yield* sql`update library_versions set missing=true where path is not null`;
     }),
   ),
 );

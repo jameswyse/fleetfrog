@@ -600,6 +600,7 @@ export const LibraryRpcs = RpcGroup.make(
       LibraryAllowanceExceeded,
       LibraryFull,
       LibraryItemMissing,
+      LibraryRefused,
       LibraryUnavailable,
       LibraryVersionOutOfDate,
       ProjectsUnavailable,
@@ -716,4 +717,10 @@ export const ActionRpcs = RpcGroup.make(
   }),
 ).middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs, ActionRpcs);
+export const ClientRpcs = ProjectRpcs.merge(
+  HistoryRpcs,
+  LibraryRpcs,
+  LibraryTreeRpcs,
+  NameRpcs,
+  ActionRpcs,
+);

@@ -26,6 +26,7 @@ import {
   ClientRpcs,
   HistoryRpcs,
   LibraryRpcs,
+  LibraryTreeRpcs,
   ProjectRpcs,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -135,7 +136,7 @@ function requestName(name: string) {
     return `History.${name}`;
   }
 
-  if (LibraryRpcs.requests.has(name)) {
+  if (LibraryRpcs.requests.has(name) || LibraryTreeRpcs.requests.has(name)) {
     return `Library.${name}`;
   }
 

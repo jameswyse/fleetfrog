@@ -31,6 +31,7 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { claimLibrary, requireLibrary } from "./installedLibrary.ts";
 import { libraryEditor, projectsReady } from "./libraryAccess.ts";
+import { storedFiles } from "./libraryBytes.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { openTree } from "./libraryTree.ts";
 import { keepsBody, readableText } from "./saveContents.ts";
@@ -295,17 +296,6 @@ const refuseUnsuitable = Effect.fnUntraced(function* (
   return undefined;
 });
 
-export const storedBytes = (sql: SqlClient.SqlClient, owner: UserId) => sql`(
-  select coalesce(sum(size),0) from (
-    select distinct s.folder,s.path,v.size from library_items i
-      join library_versions v on v.item_id=i.id join library_stored_files s on s.version_id=v.id
-    where i.owner=${owner}
-    union all
-    select u.folder,f.path,f.size from library_uploads u
-      join library_upload_files f on f.upload_id=u.id
-    where u.owner=${owner} and f.same_as is null
-  ) kept)`;
-
 const requireSpace = Effect.fnUntraced(function* (owner: UserId, files: LibrarySave["files"]) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
@@ -313,7 +303,8 @@ const requireSpace = Effect.fnUntraced(function* (owner: UserId, files: LibraryS
 
   const over =
     yield* sql`select 1 from users where id=${owner} and storage_allowance_bytes is not null
-      and ${incoming}+${storedBytes(sql, owner)}>storage_allowance_bytes`;
+      and ${incoming}+(select coalesce(sum(size),0) from ${storedFiles(sql, "expected")} f
+        where f.owner=${owner})>storage_allowance_bytes`;
 
   if (over.length > 0) {
     return yield* new LibraryAllowanceExceeded();
@@ -467,9 +458,11 @@ const publishWhenReady = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = open;
-  yield* sql`select 1 from library_uploads where id=${save} for update`;
 
-  if (file) {
+  const [locked] = yield* sql`select 1 from library_uploads
+    where id=${save} and folder=${folder} for update`;
+
+  if (locked && file) {
     yield* sql`update library_upload_files set received=true,same_as=null,body=${file.body},
         visible_text=${file.visible}
       where upload_id=${save} and path=${file.path}`;
@@ -480,18 +473,13 @@ const publishWhenReady = Effect.fnUntraced(function* (
       ${stillAllowed(sql)} as allowed,
       exists (select 1 from library_upload_files
         where upload_id=u.id and not received and same_as is null) as waiting
-    from library_uploads u where id=${save}`.pipe(Effect.flatMap(decodeReady));
+    from library_uploads u where id=${save} and folder=${folder}`.pipe(Effect.flatMap(decodeReady));
 
   if (!found) {
+    yield* sql`insert into library_removals(item_id,folder) values (${item},${folder})`;
     const saved = yield* findSaved(open);
 
-    if (saved) {
-      return Result.succeed(saved);
-    }
-
-    yield* sql`insert into library_removals(item_id,folder) values (${item},${folder})`;
-
-    return Result.fail(new LibraryUploadClosed());
+    return saved ? Result.succeed(saved) : Result.fail(new LibraryUploadClosed());
   }
 
   if (!found.allowed) {
@@ -566,73 +554,74 @@ const settle = Effect.fnUntraced(function* (started: SaveResult) {
     return started;
   }
 
-  return yield* publishWhenReady(open, started.address).pipe(
-    Effect.flatMap(Effect.fromResult),
-    Effect.catchTag("LibraryUploadClosed", () => Effect.fail(new LibraryItemMissing())),
-  );
+  return yield* publishWhenReady(open, started.address).pipe(Effect.flatMap(Effect.fromResult));
 });
 
-const startSave = Effect.fnUntraced(function* (input: NewSave, agreed: boolean) {
-  const { plan, files } = input;
+const startSave = Effect.fnUntraced(
+  function* (input: NewSave, agreed: boolean) {
+    const { plan, files } = input;
 
-  const project =
-    plan._tag === "Item"
-      ? plan.to._tag === "New" && plan.to.project
-      : plan.into && "project" in plan.into && plan.into.project;
+    const project =
+      plan._tag === "Item"
+        ? plan.to._tag === "New" && plan.to.project
+        : plan.into && "project" in plan.into && plan.into.project;
 
-  const resumed = yield* transaction(
-    Effect.gen(function* () {
-      return yield* resume(yield* libraryEditor, input);
-    }),
-  );
+    const resumed = yield* transaction(
+      Effect.gen(function* () {
+        return yield* resume(yield* libraryEditor, input);
+      }),
+    );
 
-  if (resumed) {
-    return { progress: yield* settle(resumed), tree: null };
-  }
+    if (resumed) {
+      return { progress: yield* settle(resumed), tree: null };
+    }
 
-  yield* refuseUnsuitable(yield* libraryEditor, files);
-  yield* projectsReady(project || null);
-  yield* claimLibrary;
+    yield* refuseUnsuitable(yield* libraryEditor, files);
+    yield* projectsReady(project || null);
+    yield* claimLibrary;
 
-  const started = yield* transaction(
-    Effect.gen(function* () {
-      const caller = yield* libraryEditor;
-      const progress = yield* resume(caller, input);
+    const started = yield* transaction(
+      Effect.gen(function* () {
+        const caller = yield* libraryEditor;
+        const progress = yield* resume(caller, input);
 
-      if (progress) {
-        return { progress, tree: null };
-      }
+        if (progress) {
+          return { progress, tree: null };
+        }
 
-      const tree = yield* openTree(caller.owner);
+        const tree = yield* openTree(caller.owner);
 
-      const item = plan._tag === "Item" && plan.to._tag === "Version" ? plan.to.item : randomUUID();
+        const item =
+          plan._tag === "Item" && plan.to._tag === "Version" ? plan.to.item : randomUUID();
 
-      yield* applyPlan(
-        tree,
-        {
-          plan,
-          item,
-          files: Array.map(files, ({ path }, position) => ({ path, position, sameAs: null })),
-        },
-        agreed || caller._tag === "Owner",
-      );
+        yield* applyPlan(
+          tree,
+          {
+            plan,
+            item,
+            files: Array.map(files, ({ path }, position) => ({ path, position, sameAs: null })),
+          },
+          agreed || caller._tag === "Owner",
+        );
 
-      yield* requireSpace(caller.owner, files);
-      const token = randomBytes(32).toString("base64url");
-      yield* insertUpload(caller, tree, input, { item, token });
+        yield* requireSpace(caller.owner, files);
+        const token = randomBytes(32).toString("base64url");
+        yield* insertUpload(caller, tree, input, { item, token });
 
-      return {
-        progress: yield* readWaiting(
-          { save: input.save, isItem: plan._tag === "Item" },
-          uploadAddress(token),
-        ),
-        tree: caller._tag === "Grant" ? tree : null,
-      };
-    }),
-  );
+        return {
+          progress: yield* readWaiting(
+            { save: input.save, isItem: plan._tag === "Item" },
+            uploadAddress(token),
+          ),
+          tree: caller._tag === "Grant" ? tree : null,
+        };
+      }),
+    );
 
-  return { ...started, progress: yield* settle(started.progress) };
-});
+    return { ...started, progress: yield* settle(started.progress) };
+  },
+  Effect.catchTag("LibraryUploadClosed", () => Effect.fail(new LibraryItemMissing())),
+);
 
 type NewItem = Extract<LibrarySave["to"], { _tag: "New" }>;
 
@@ -677,7 +666,11 @@ export const startItemSave = Effect.fn("Library.startItemSave")(function* (input
   const plan = SavePlan.cases.Item.make({ to, ...(kind && { kind }) });
   const { progress, tree } = yield* startSave({ save, request, plan, files }, true);
 
-  if (progress._tag !== "Uploading" || !("item" in progress) || !tree || to._tag !== "New") {
+  if (!("item" in progress)) {
+    return yield* new Conflict();
+  }
+
+  if (progress._tag !== "Uploading" || !tree || to._tag !== "New") {
     return progress;
   }
 
@@ -709,6 +702,10 @@ export const saveToLibrary = Effect.fn("Library.save")(function* (input: SaveToL
   }));
 
   const { progress, tree } = yield* startSave({ save, request, plan, files: sent }, agreed);
+
+  if ("item" in progress) {
+    return yield* new Conflict();
+  }
 
   if (progress._tag !== "Uploading" || !tree) {
     return progress;
@@ -759,11 +756,16 @@ const openUpload = Effect.fnUntraced(function* (token: string, path: string) {
   return { ...upload, file: upload.file };
 }, transaction);
 
-const agreeOnContents = Effect.fnUntraced(function* (save: string, path: string, sha256: string) {
+const agreeOnContents = Effect.fnUntraced(function* (
+  { save, folder }: OpenSave,
+  path: string,
+  sha256: string,
+) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [agreed] = yield* sql`update library_upload_files set sha256=coalesce(sha256,${sha256})
-    where upload_id=${save} and path=${path} returning sha256=${sha256} as same`;
+  const [agreed] = yield* sql`update library_upload_files f set sha256=coalesce(sha256,${sha256})
+    from library_uploads u where u.id=${save} and u.folder=${folder} and f.upload_id=u.id
+      and f.path=${path} returning sha256=${sha256} as same`;
 
   if (!agreed) {
     return yield* new LibraryUploadClosed();
@@ -803,7 +805,7 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
   content: Stream.Stream<Uint8Array, E, R>,
 ) {
   const upload = yield* openUpload(token, path);
-  const { file, item, folder, save } = upload;
+  const { file, item, folder } = upload;
   const address = uploadAddress(token);
 
   if (file.received) {
@@ -843,7 +845,7 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
     ),
   );
 
-  yield* agreeOnContents(save, path, received.sha256);
+  yield* agreeOnContents(upload, path, received.sha256);
   yield* received.place({ item, folder });
   const body = keep ? readableText(kept) : null;
 
