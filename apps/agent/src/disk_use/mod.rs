@@ -1,5 +1,6 @@
 mod containers;
 mod listing;
+pub mod package_caches;
 mod places;
 mod priority;
 mod readiness;

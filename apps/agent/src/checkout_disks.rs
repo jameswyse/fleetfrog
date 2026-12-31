@@ -441,11 +441,14 @@ impl Inventory {
     }
 
     pub fn check_mounts(&mut self, mounts: &Mounts) {
-        self.missing = self
-            .places()
+        self.missing = self.missing_mounts(mounts);
+    }
+
+    pub fn missing_mounts(&self, mounts: &Mounts) -> HashSet<String> {
+        self.places()
             .filter(|(_, disk)| !mounts.entries.contains_key(&disk.point))
             .map(|(_, disk)| disk.point.clone())
-            .collect();
+            .collect()
     }
 
     pub fn replaced_at(&self, path: &str, mounts: &Mounts, read: &HashSet<&str>) -> bool {
@@ -642,6 +645,11 @@ mod tests {
         }
         let mut restarted: Inventory =
             serde_json::from_slice(&serde_json::to_vec(&known).unwrap()).unwrap();
+        assert!(restarted.missing_mounts(&attached).is_empty());
+        assert_eq!(
+            restarted.missing_mounts(&detached),
+            HashSet::from(["/mnt/work".to_string()])
+        );
         restarted.check_mounts(&detached);
         assert!(restarted.under_missing_mount("/mnt/work/archive"));
         assert!(!restarted.under_missing_mount("/mnt/workshop"));
