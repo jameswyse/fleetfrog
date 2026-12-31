@@ -132,7 +132,7 @@ function pairingStatus({ _tag }: typeof Pairing.Type) {
   }
 }
 
-export function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
+function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
   if (again === undefined) {
     return now.find(({ id }) => !before.some((machine) => machine.id === id));
   }

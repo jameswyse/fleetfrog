@@ -135,6 +135,7 @@ impl ApprovalRequest {
         link.set_path("/fleet/connect");
         link.query_pairs_mut().extend_pairs([
             ("name", name.as_str()),
+            ("hub", hub.origin.as_str()),
             ("port", &port.to_string()),
             ("challenge", &challenge_for(&verifier)),
             ("state", &state),
@@ -212,7 +213,10 @@ impl Hub {
             Box::pin(tcp)
         };
         let reply = async {
-            let headers = [("Content-Type", "application/json")];
+            let headers = [
+                ("Accept", "application/json, text/html"),
+                ("Content-Type", "application/json"),
+            ];
             let mut reader = http::send_over(stream, &url, method, &headers, body).await?;
             let head = http::read_head(&mut reader).await?;
             let header = |name| head.header(name).map(String::from);

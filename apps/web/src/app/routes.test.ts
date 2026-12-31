@@ -354,6 +354,7 @@ const connectLink = (search: Readonly<Record<string, string>> = {}) =>
   String(
     new URLSearchParams({
       name: "studio",
+      hub: "https://hub.example",
       port: "49152",
       challenge: nonce,
       state: nonce,

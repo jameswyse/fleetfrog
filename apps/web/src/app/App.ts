@@ -216,7 +216,11 @@ export const App = Html.component({
     if (route._tag === "ConnectMachine" && state._tag !== "Unreachable") {
       return ConnectMachinePage(h, {
         key: route.search.challenge,
-        props: { route, mayAdd: state._tag === "Open" || state.user.role === "admin" },
+        props: {
+          route,
+          mayAdd: state._tag === "Open" || state.user.role === "admin",
+          origin: window.location.origin,
+        },
       });
     }
 

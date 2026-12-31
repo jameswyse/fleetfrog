@@ -28,7 +28,9 @@ testOwner(
     expect(address).not.toContain("code");
 
     await browser.reload();
-    await expect(screen.getByRole("heading", { name: `${machine} is approved` })).toBeVisible();
+    await expect(
+      screen.getByRole("heading", { name: `${machine} is in your fleet` }),
+    ).toBeVisible();
     await browser.goto(link);
     await screen.getByRole("radio", { name: "No", exact: true }).check();
     await button(screen, `Add ${machine}`).click();

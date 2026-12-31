@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Context, Effect, FileSystem, Layer, Stream } from "effect";
-import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { browserPairingPath } from "@fleetfrog/protocol/pairing/browserPairing";
@@ -10,16 +10,27 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliProcess } from "./testCli.ts";
 
-const supported = HttpServerResponse.jsonUnsafe({ version: 1 });
+const supported = Effect.succeed(HttpServerResponse.jsonUnsafe({ version: 1 }));
+
+const page = (title: string) =>
+  Effect.map(HttpServerRequest.HttpServerRequest, ({ headers }) =>
+    headers.accept?.includes("text/html")
+      ? HttpServerResponse.html(`<title>${title}</title>`)
+      : HttpServerResponse.empty({ status: 404 }),
+  );
 
 const serveHub = Effect.fnUntraced(function* (
-  support: HttpServerResponse.HttpServerResponse,
+  support: Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    never,
+    HttpServerRequest.HttpServerRequest
+  >,
   exchange = HttpServerResponse.empty({ status: 400 }),
 ) {
   const context = yield* Layer.build(
     HttpRouter.serve(
       Layer.mergeAll(
-        HttpRouter.add("GET", browserPairingPath, Effect.succeed(support)),
+        HttpRouter.add("GET", browserPairingPath, support),
         HttpRouter.add("POST", browserPairingPath, Effect.succeed(exchange)),
       ),
       { disableLogger: true },
@@ -67,13 +78,14 @@ test(
   "pairing by address points to a pairing string when the hub or this machine can't do it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const page = (title: string) => HttpServerResponse.html(`<title>${title}</title>`);
       const older = yield* serveHub(page("FleetFrog"));
       const other = yield* serveHub(page("Router"));
       const current = yield* serveHub(supported);
 
       const proxied = yield* serveHub(
-        HttpServerResponse.redirect("https://login.example.com/start?token=private"),
+        Effect.succeed(
+          HttpServerResponse.redirect("https://login.example.com/start?token=private"),
+        ),
       );
 
       assert.match(yield* failure(older), /too old.*create a pairing code/u);
@@ -115,6 +127,7 @@ for (const { name, change, status, expected } of [
               const link = new URL(line);
               const { port, state = "" } = Object.fromEntries(link.searchParams);
               assert.equal(link.pathname, "/fleet/connect");
+              assert.equal(link.searchParams.get("hub"), hub);
               assert(!link.searchParams.has("verifier"));
 
               const answer = (search: Record<string, string>) =>

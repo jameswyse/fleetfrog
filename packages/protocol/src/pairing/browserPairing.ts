@@ -7,6 +7,7 @@ const nonce = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u));
 
 export const PairingRequest = Schema.Struct({
   name: Schema.String,
+  hub: Schema.String,
   port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
   challenge: nonce,
   state: nonce,

@@ -1,4 +1,4 @@
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { guideLink } from "#/ui/guideLink.ts";
 import { holdsPage } from "#/ui/isEditing.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 import { Now } from "#/ui/RelativeTime.ts";
@@ -17,9 +18,10 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { pairingCallback, PairingRequest } from "@fleetfrog/protocol/pairing/browserPairing";
+import { pairingCodeLifetimeMinutes } from "@fleetfrog/protocol/pairing/pairingString";
 
 import { MachineChoices, NewMachineFields } from "../fleet/NewMachineFields.ts";
-import { awaitedMachine, pairedStatus } from "../fleet/PairMachine.ts";
+import { pairedStatus } from "../fleet/PairMachine.ts";
 
 import type { View } from "effect/ui";
 
@@ -37,25 +39,30 @@ export const ConnectMessage = UiSchema.TaggedEnum({
   Submitted: {},
   Declined: {},
   Approved: { code: Code },
+  Expired: {},
   Failed: { message: Schema.String },
 });
 
 export class ApproveMachine extends Command.Service<ApproveMachine>()("ConnectMachine/approve", {
-  args: { challenge: Schema.String, target: Target },
+  args: { request: PairingRequest, target: Target },
   success: ConnectMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (args) =>
-        hub
-          .write((client) => client.ApproveMachine(args), { whenLate: "ignore" })
+    Effect.map(Hub, (hub) =>
+      Effect.fnUntraced(function* ({ request: { challenge, expires }, target }) {
+        if ((yield* Clock.currentTimeMillis) >= expires) {
+          return ConnectMessage.Expired();
+        }
+
+        return yield* hub
+          .write((client) => client.ApproveMachine({ challenge, target }), { whenLate: "ignore" })
           .pipe(
             Effect.match({
               onFailure: ({ message }) => ConnectMessage.Failed({ message }),
               onSuccess: ({ code }) => ConnectMessage.Approved({ code }),
             }),
-          ),
+          );
+      }),
     ),
   );
 }
@@ -91,9 +98,7 @@ const openMachine = Html.ref("open-machine", "a");
 export const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
 const Model = Schema.Struct({
-  before: Schema.NullOr(
-    Schema.Array(Schema.Struct({ id: MachineId, pairedAt: Schema.DateTimeUtc })),
-  ),
+  expired: Schema.Boolean,
   paired: Schema.NullOr(MachineId),
   existing: Schema.Boolean,
   machine: Schema.NullOr(MachineId),
@@ -109,6 +114,20 @@ function chosenTarget({ existing, machine, settings }: typeof Model.Type) {
   const { purpose, repositories, sessions } = settings;
 
   return sessions === null ? null : { purpose, features: { repositories, sessions } };
+}
+
+const clockDifferenceAllowed = Duration.minutes(pairingCodeLifetimeMinutes);
+
+function pairedBy({ name, expires }: PairingRequest, fleet: Fleet) {
+  const earliest = DateTime.makeUnsafe(expires).pipe(
+    DateTime.subtractDuration(Duration.minutes(pairingCodeLifetimeMinutes)),
+    DateTime.subtractDuration(clockDifferenceAllowed),
+  );
+
+  return fleet.machines.find(
+    ({ info, pairedAt }) =>
+      (info.prettyName ?? info.hostname) === name && DateTime.isGreaterThan(pairedAt, earliest),
+  );
 }
 
 type H = Html.H<typeof ConnectMessage.Type>;
@@ -191,6 +210,15 @@ function approvalForm(
               .children(
                 `${name} takes over that machine's name, settings and history. If another agent is connected as that machine, it's disconnected.`,
               ),
+            chosen?.features.sessions &&
+              h.p.children(
+                `${name} sends this hub its past and future coding sessions, unless you turn that off there first. `,
+                guideLink(
+                  h,
+                  "Keep sessions on the machine",
+                  "sessions.md#keep-sessions-on-a-machine",
+                ),
+              ),
           )
         : NewMachineFields(h, {
             settings,
@@ -214,7 +242,11 @@ function approvalForm(
 
 export const ConnectMachinePage = Html.component({
   name: "ConnectMachinePage",
-  props: Schema.Struct({ route: AppRoute.subset(["ConnectMachine"]), mayAdd: Schema.Boolean }),
+  props: Schema.Struct({
+    route: AppRoute.subset(["ConnectMachine"]),
+    mayAdd: Schema.Boolean,
+    origin: Schema.String,
+  }),
   model: Model,
   message: ConnectMessage,
   queries: {
@@ -225,7 +257,7 @@ export const ConnectMachinePage = Html.component({
   .make({
     init: ($) =>
       $.set({
-        before: null,
+        expired: false,
         paired: null,
         existing: false,
         machine: null,
@@ -240,20 +272,13 @@ export const ConnectMachinePage = Html.component({
           return $.model;
         }
 
-        const { before, existing, machine, paired } = $.model;
+        const request = $.props.route.search;
 
-        if (before === null) {
-          return $.evolve({
-            before: fleet.machines.map(({ id, pairedAt }) => ({ id, pairedAt })),
-          });
-        }
-
-        if (paired !== null || $.props.route.search.answer !== "approved") {
+        if ($.model.paired !== null || request.answer !== "approved") {
           return $.model;
         }
 
-        const again = existing ? (machine ?? undefined) : undefined;
-        const found = awaitedMachine(before, fleet.machines, again);
+        const found = pairedBy(request, fleet);
 
         return found === undefined
           ? $.model
@@ -275,11 +300,11 @@ export const ConnectMachinePage = Html.component({
         $.evolve({ settings: { ...$.model.settings, [feature]: enabled } }),
       Submitted: ($) => {
         const target = chosenTarget($.model);
-        const { challenge, answer } = $.props.route.search;
+        const request = $.props.route.search;
 
-        return target === null || answer !== undefined
+        return target === null || request.answer !== undefined
           ? $.model
-          : $.evolve({ failure: null }).run(ApproveMachine.make({ challenge, target }));
+          : $.evolve({ failure: null }).run(ApproveMachine.make({ request, target }));
       },
       Declined: ($) =>
         $.run(
@@ -291,11 +316,12 @@ export const ConnectMachinePage = Html.component({
           AnswerMachine.make({ request: $.props.route.search, code }).pipe(Command.asNoop),
           focusHeading,
         ),
+      Expired: ($) => $.evolve({ expired: true }).run(focusHeading),
       Failed: ($, { message }) => $.evolve({ failure: message }),
     },
     view: (h, model) => {
-      const { route, mayAdd } = h.props;
-      const { answer, expires } = route.search;
+      const { route, mayAdd, origin } = h.props;
+      const { answer, expires, hub } = route.search;
       const name = route.search.name.trim() || "This machine";
       const fleet = currentFleet(h.queries.fleet);
       const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
@@ -354,10 +380,19 @@ export const ConnectMachinePage = Html.component({
         );
       }
 
-      if (now >= expires) {
+      if (model.expired || now >= expires) {
         return page(
           "This request has expired",
           text(`${name} wasn't added. To try again, go back to FleetFrog on ${name}.`),
+        );
+      }
+
+      if (hub !== origin) {
+        return page(
+          "Use this hub's other address",
+          text(
+            `${name} was given a different address for this hub, so it can't be added from here. Go back to FleetFrog on ${name} and use ${origin}.`,
+          ),
         );
       }
 

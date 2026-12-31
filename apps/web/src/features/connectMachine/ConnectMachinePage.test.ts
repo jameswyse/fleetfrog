@@ -1,4 +1,5 @@
 import { DateTime, Effect, Queue, Redacted } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -19,13 +20,32 @@ import {
 
 const challenge = "c".repeat(43);
 const expires = Date.parse("2026-09-01T00:10:00Z");
-const search = { name: "laptop", port: 49_152, challenge, state: "s".repeat(43), expires };
+const origin = "https://hub.example";
+
+const search = {
+  name: "laptop",
+  hub: origin,
+  port: 49_152,
+  challenge,
+  state: "s".repeat(43),
+  expires,
+};
+
 const heading = Locator.tag("h1");
 const replaced = HtmlLocator.role("combobox", { name: "Machine" });
 const button = (name: string) => HtmlLocator.role("button", { name });
 const radio = (name: string) => HtmlLocator.role("radio", { name });
 const reconnect = radio("Reconnect a machine that's already in Fleet");
-const laptop = { ...machine, id: MachineId.make(crypto.randomUUID()), customName: "laptop" };
+const pairedAt = DateTime.makeUnsafe(expires - 60_000);
+const info = { ...machine.info, hostname: "laptop", prettyName: null };
+
+const laptop = {
+  ...machine,
+  id: MachineId.make(crypto.randomUUID()),
+  customName: null,
+  info,
+  pairedAt,
+};
 
 function open({
   answer,
@@ -38,7 +58,7 @@ function open({
 } = {}) {
   const route = AppRoute.ConnectMachine({ search: { ...search, ...(answer && { answer }) } });
 
-  return HtmlScene.start(ConnectMachinePage, { route, mayAdd })
+  return HtmlScene.start(ConnectMachinePage, { route, mayAdd, origin })
     .resolve(HtmlCommand.Focus, { found: true })
     .loaded("now", now)
     .loaded("fleet", live(fleet));
@@ -57,7 +77,7 @@ test("an approval goes back with its code only after the hub accepts it", () => 
   scene
     .expectExact(
       ApproveMachine.make({
-        challenge,
+        request: search,
         target: { purpose: null, features: { repositories: true, sessions: true } },
       }),
     )
@@ -83,7 +103,7 @@ test("a machine that shares a name with one in Fleet is new until a person picks
   scene
     .change(replaced, { value: machine.id })
     .submit(Locator.tag("form"))
-    .expectExact(ApproveMachine.make({ challenge, target: machine.id }));
+    .expectExact(ApproveMachine.make({ request: search, target: machine.id }));
 });
 
 test("declining tells the machine without a code", () => {
@@ -113,33 +133,99 @@ test("an expired or answered request offers nothing to approve", () => {
   }
 });
 
-test("an approved machine is linked once it joins the fleet", () => {
-  const scene = open({ answer: "approved" })
-    .loaded("fleet", live({ ...fleet, machines: [machine, laptop] }))
-    .resolve(HtmlCommand.Focus, { found: true });
+test("the page follows the machine it approved, not another that joins first, even after a reload", () => {
+  const workstation = {
+    ...laptop,
+    id: MachineId.make(crypto.randomUUID()),
+    info: { ...info, hostname: "workstation" },
+  };
 
-  assert.equal(title(scene), "laptop is in your fleet");
-  assert(scene.query(HtmlLocator.role("link", { name: "Open laptop" })));
-});
+  const earlier = {
+    ...laptop,
+    pairedAt: DateTime.subtract(pairedAt, { days: 1 }),
+    id: MachineId.make(crypto.randomUUID()),
+  };
 
-test("a request to replace a machine waits for that machine to pair again", () => {
-  const again = { ...machine, pairedAt: DateTime.add(machine.pairedAt, { minutes: 1 }) };
-
-  const scene = open()
-    .change(reconnect, { checked: true })
-    .change(replaced, { value: machine.id })
-    .props({
-      route: AppRoute.ConnectMachine({ search: { ...search, answer: "approved" } }),
-      mayAdd: true,
-    })
-    .loaded("fleet", live({ ...fleet, machines: [machine, laptop] }));
+  const scene = open({ answer: "approved" }).loaded(
+    "fleet",
+    live({ ...fleet, machines: [machine, earlier, workstation] }),
+  );
 
   assert.equal(title(scene), "laptop is approved");
-  scene
-    .loaded("fleet", live({ ...fleet, machines: [again, laptop] }))
-    .resolve(HtmlCommand.Focus, { found: true });
-  assert.equal(title(scene), "studio is in your fleet");
+
+  for (const page of [scene, open({ answer: "approved" })]) {
+    page
+      .loaded("fleet", live({ ...fleet, machines: [machine, earlier, workstation, laptop] }))
+      .resolve(HtmlCommand.Focus, { found: true });
+    assert.equal(title(page), "laptop is in your fleet");
+    assert(page.query(Locator.attr("href", "/fleet/" + laptop.id)));
+  }
 });
+
+test("a machine that replaces another is found under the name it keeps", () => {
+  const office = { ...laptop, id: machine.id, customName: "Office" };
+
+  const scene = open({ answer: "approved" })
+    .loaded("fleet", live({ ...fleet, machines: [office] }))
+    .resolve(HtmlCommand.Focus, { found: true });
+
+  assert.equal(title(scene), "Office is in your fleet");
+});
+
+test("replacing a machine that sends sessions says the new one will too", () => {
+  const warning = Locator.text("past and future coding sessions, unless you turn that off");
+  const sending = { ...machine, features: { repositories: true, sessions: true } };
+  const quiet = { ...laptop, features: { repositories: true, sessions: false } };
+
+  const scene = open()
+    .loaded("fleet", live({ ...fleet, machines: [sending, quiet] }))
+    .change(reconnect, { checked: true })
+    .change(replaced, { value: quiet.id });
+
+  assert(!scene.query(warning));
+  scene.change(replaced, { value: sending.id });
+  assert(scene.query(warning));
+});
+
+test("a request made with another of the hub's addresses explains why before anyone approves it", () => {
+  const scene = HtmlScene.start(ConnectMachinePage, {
+    route: AppRoute.ConnectMachine({ search: { ...search, hub: "http://hub.example" } }),
+    mayAdd: true,
+    origin,
+  })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("now", expires - 60_000)
+    .loaded("fleet", live(fleet));
+
+  assert.equal(title(scene), "Use this hub's other address");
+  assert(scene.query(Locator.text(origin)));
+  assert(!scene.query(Locator.tag("button")));
+});
+
+test(
+  "an approval after the deadline doesn't reach the hub, even when the page's clock is behind",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, hub } = yield* controlledHub;
+      yield* TestClock.setTime(expires - 1000);
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ConnectMachinePage, {
+          route: AppRoute.ConnectMachine({ search }),
+          mayAdd: true,
+          origin,
+        });
+
+        yield* play.expect(Locator.tag("form")).toExist();
+        yield* TestClock.setTime(expires);
+        yield* play.change(radio("No"), { checked: true });
+        yield* play.submit(Locator.tag("form"));
+        yield* play.expect(Locator.text("This request has expired")).toExist();
+        assert.equal(yield* Queue.size(sent), 0);
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "approving sends the request's challenge and the choices made on the page",
@@ -151,6 +237,7 @@ test(
         const play = yield* HtmlPlay.make(ConnectMachinePage, {
           route: AppRoute.ConnectMachine({ search }),
           mayAdd: true,
+          origin,
         });
 
         yield* play.expect(Locator.tag("form")).toExist();
