@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, FolderOpen } from "lucide";
+import { Archive, ArrowDownWideNarrow, ArrowUpNarrowWide, Folder, FolderOpen } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -43,7 +43,7 @@ import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
 import { dragSource } from "./drag.ts";
 import { Request, projectFolder, type Entry } from "./entry.ts";
 import { entryMenu } from "./entryMenu.ts";
-import { entryRow, sorts } from "./entryRow.ts";
+import { entryRow, sorts, treeIconSize, treeRowSpacing } from "./entryRow.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
 import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
 
@@ -416,6 +416,28 @@ export const Collection = Html.component({
     const archivedKey = "archived-" + (folder?.folder?.id ?? project ?? "");
     const toggle = (id: string) => Message.Toggled({ id });
 
+    const toggleRow = (
+      id: string,
+      label: string,
+      icon: typeof Folder,
+      level: number,
+      open: boolean,
+    ) =>
+      h.button
+        .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+        .on("click", toggle(id))
+        .class(
+          "group flex items-center text-start text-accent-text",
+          grid ? "min-h-11 gap-2 text-sm" : treeRowSpacing,
+          !grid && hint,
+          !grid && "max-xs:min-h-11",
+        )
+        .style({ "--level": String(Math.min(level, 8)) })
+        .children(
+          Icon(h, icon, grid ? "size-5" : treeIconSize(view.compact)),
+          h.span.class("group-hover:underline").children(label),
+        );
+
     const layout = grid
       ? view.smallTiles
         ? "grid grid-cols-[repeat(auto-fill,minmax(min(10rem,100%),1fr))] gap-3"
@@ -619,17 +641,13 @@ export const Collection = Html.component({
           h.ul.class(layout).children(visible.map((e) => row(e, undefined, e.id === e.project))),
           empty.length > 0 &&
             !dragging &&
-            h.button
-              .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
-              .class(
-                grid
-                  ? "min-h-11 text-sm text-accent-text"
-                  : "library-hint text-accent-text hover:underline",
-                !grid && hint,
-              )
-              .style({ "--level": scope.projects ? "0" : "1" })
-              .on("click", toggle("empty"))
-              .children(all ? "Hide empty projects" : "Show empty projects"),
+            toggleRow(
+              "empty",
+              all ? "Hide empty projects" : "Show empty projects",
+              all ? FolderOpen : Folder,
+              scope.projects ? 0 : 1,
+              all,
+            ),
         );
 
         return scope.projects
@@ -739,20 +757,13 @@ export const Collection = Html.component({
           archive > 0 &&
           scope._tag === "Folder" &&
           !scope.archived && [
-            h.button
-              .attrs({
-                type: "button",
-                "aria-expanded": expanded.includes(archivedKey) ? "true" : "false",
-              })
-              .on("click", toggle(archivedKey))
-              .class(
-                grid
-                  ? "min-h-11 text-sm text-accent-text"
-                  : "library-hint text-accent-text hover:underline",
-                !grid && hint,
-              )
-              .style({ "--level": String(Math.min(depth, 8)) })
-              .children(`${archive} archived`),
+            toggleRow(
+              archivedKey,
+              `${archive} archived`,
+              Archive,
+              depth,
+              expanded.includes(archivedKey),
+            ),
             expanded.includes(archivedKey) &&
               nested("archive", {
                 ...childProps,

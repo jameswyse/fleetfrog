@@ -325,7 +325,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(AppRoute.Library({ search: { browse: "folders" } }));
+      const emptyProjects = button("Show empty projects");
+
       assert.equal(play.root.get(button("Projects")).attrs?.["aria-expanded"], "true");
+      assert(play.root.query(Locator.tag("svg").pipe(Locator.inside(emptyProjects))));
       yield* play.expect(button("Orchard")).toBeAbsent();
       yield* play.click(button("Show empty projects"));
       yield* play.click(button("Orchard"));

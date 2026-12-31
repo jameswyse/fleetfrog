@@ -39,6 +39,9 @@ export const sorts = [
 ] as const;
 export type Activity = Pick<LibraryRecent[number], "at" | "why">;
 
+export const treeRowSpacing = "library-tree-row gap-2.5 max-xs:gap-1";
+export const treeIconSize = (compact: boolean) => (compact ? "size-5" : "size-6");
+
 const activity = (entry: Entry, recent?: Activity) => {
   if (recent?.why === "opened") {
     return "Opened";
@@ -183,7 +186,7 @@ export function entryRow<M>(
       ? picked("icon-" + key, size)
       : (filePicture ?? Icon(h, open ? FolderOpen : Folder, size));
 
-  const treeSize = compact ? "size-5 rounded-sm" : "size-6 rounded";
+  const treeSize = treeIconSize(compact) + (compact ? " rounded-sm" : " rounded");
   const rowSize = compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md";
   const gridSize = tile ? "size-6" : "aspect-[5/3] w-full border-b border-line bg-canvas";
 
@@ -248,7 +251,7 @@ export function entryRow<M>(
           ? "h-19 gap-2 ps-2 text-sm max-xs:h-auto max-xs:min-h-19"
           : "flex-col text-[0.9375rem]"
         : tree
-          ? "library-tree-row gap-2.5"
+          ? treeRowSpacing
           : "gap-3 ps-3 md:gap-3.5 md:ps-6",
       !grid && "max-xs:h-auto max-xs:min-h-11 max-xs:py-1 max-xs:gap-1",
       !grid &&
