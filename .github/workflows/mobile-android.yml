@@ -7,6 +7,7 @@ on:
       - "apps/mobile/art/**"
       - "apps/web/mobileArt.ts"
       - "apps/web/src/ui/agentNames.ts"
+      - "packages/protocol/src/domain/agentNames.ts"
       - "apps/web/src/ui/iconLibrary.ts"
       - "apps/web/package.json"
 

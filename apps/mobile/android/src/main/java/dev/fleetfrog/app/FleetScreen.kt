@@ -174,7 +174,10 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
         val sandbox = if (!showCloud) null else sandboxes?.find(destination)
             ?: if (wide && selection == null) sandboxes?.providers?.firstNotNullOfOrNull { it.sandboxes.firstOrNull() } else null
         val detail = !wide && screen != null && fleet != null
-        val heading = when (destination) {
+        val repos = if (machine != null && updates.projectPages) projectNavigation(machine.id) else null
+        val browsing = repos?.nested == true
+        BackHandler(browsing) { repos?.back() }
+        val heading = if (browsing) repos?.title else when (destination) {
             "alerts" -> "Alerts"
             "requests" -> "Waiting for you"
             else -> null
@@ -187,8 +190,8 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     else Text("Fleet", style = MaterialTheme.typography.headlineMedium)
                 },
                 navigationIcon = {
-                    if (detail) IconButton({ selection = null }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to Fleet")
+                    if (detail) IconButton({ if (browsing) repos?.back() else selection = null }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, if (browsing) "Back" else "Back to Fleet")
                     }
                 },
                 actions = {
@@ -261,7 +264,16 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (wide) VerticalDivider()
                     if (detail || wide) key(destination, machine?.id, sandbox?.key) {
                         PullToRefreshBox(model.busy, model::reload, Modifier.weight(1f)) {
-                            Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState())
+                            if (browsing && machine != null) {
+                                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton({ repos.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                                        Text(heading.orEmpty(), style = MaterialTheme.typography.titleLarge)
+                                    }
+                                    ProjectBrowser(model.hubs.first(), "/machines/" + Uri.encode(machine.id), repos,
+                                        fleet.loaded.toInt(), wide, open, model::reload)
+                                }
+                            } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
                                 .padding(horizontal = if (destination == "alerts") 12.dp else 18.dp).padding(bottom = 20.dp)) {
                                 if (wide && heading != null) Text(heading, Modifier.padding(vertical = 14.dp).semantics { heading() },
                                     style = MaterialTheme.typography.headlineSmall)
@@ -281,7 +293,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                                                     Modifier.clickable { selection = alert.machineId })
                                         }
                                     }
-                                    else -> if (machine != null) MachineDetails(machine, model.hubs.first(), updates)
+                                    else -> if (machine != null) MachineDetails(machine, model.hubs.first(), updates, repos)
                                         else if (sandbox != null) SandboxDetails(sandbox, updates.sandboxError)
                                 }
                             }
@@ -402,7 +414,7 @@ fun uptime(boot: Instant): String {
 }
 
 @Composable
-private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates) {
+private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates, repos: ProjectNavigation?) {
     var more by rememberSaveable(machine.id) { mutableStateOf(false) }
     Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -417,10 +429,8 @@ private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates) {
         Text(machine.bootedAt?.let { "Online · Up " + uptime(it) } ?: "Online",
             style = MaterialTheme.typography.bodySmall, color = sectionColor("green"))
     }
-    if (!machine.online) Text("Offline", color = MaterialTheme.colorScheme.error)
-    if (machine.outdated) Text("Agent update available")
     Performance(hub, machine, updates)
-    machine.sampledAt?.takeIf { updates.disconnected || machine.id !in updates.readings.current }?.let { time ->
+    machine.sampledAt?.takeIf { machine.online && (updates.disconnected || machine.id !in updates.readings.current) }?.let { time ->
         val updated = runCatching { Instant.parse(time).toEpochMilli() }.getOrNull()
         if (updated != null && System.currentTimeMillis() - updated >= 180000) Text("Updated " + DateUtils.getRelativeTimeSpanString(updated),
             Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
@@ -430,6 +440,11 @@ private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates) {
         Card(Modifier.fillMaxWidth()) {
             machine.disks.forEach { disk -> disk.share?.let { Meter(disk.name, it, bytes(disk.free) + " free of " + bytes(disk.total)) } }
         }
+    }
+    if (repos != null) TextButton({ repos.show(ProjectSection.Repos) }) {
+        ProjectGlyph("library", MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text("Repos")
     }
     TextButton({ more = !more }) { Text(if (more) "Less" else "More") }
     if (more) {

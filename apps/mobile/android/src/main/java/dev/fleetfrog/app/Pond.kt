@@ -37,6 +37,13 @@ fun sectionColor(color: String?): Color = when (color) {
 }
 
 @Composable
+fun selectionColor() = sectionColor("green").copy(alpha = 0.15f)
+
+@Composable
+fun onlineColor(selected: Boolean) =
+    if (selected && !isSystemInDarkTheme()) Color(0xFF256538) else sectionColor("green")
+
+@Composable
 fun LoadingBar(modifier: Modifier = Modifier) {
     LinearProgressIndicator(modifier, color = sectionColor("green"), trackColor = MaterialTheme.colorScheme.surfaceVariant)
 }

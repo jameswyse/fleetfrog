@@ -68,7 +68,7 @@ private fun age(time: java.time.Instant) = DateUtils.getRelativeTimeSpanString(t
 fun PullCard(entry: Pull, selected: Boolean, target: Modifier) {
     val shape = RoundedCornerShape(18.dp)
     Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(shape).then(target),
-        shape = shape, color = if (selected) sectionColor("green").copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceContainer) {
+        shape = shape, color = if (selected) selectionColor() else MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(entry.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -105,7 +105,7 @@ fun PullDetail(entry: Pull, open: (Uri) -> Unit, onScroll: (Boolean) -> Unit, re
     var titleHeight by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val hidden by remember { derivedStateOf { scroll.value >= titleHeight } }
     SideEffect { onScroll(hidden) }
-    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().navigationBarsPadding().verticalScroll(scroll).padding(vertical = 12.dp),
+    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(scroll).navigationBarsPadding().padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(listOfNotNull(entry.id, entry.author?.let { "@" + it }).joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
