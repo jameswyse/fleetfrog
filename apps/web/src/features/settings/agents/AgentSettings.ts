@@ -26,6 +26,7 @@ import {
   AgentSetting,
   consequences,
   permissionNames,
+  quotedPermission,
   settingProblem,
 } from "@fleetfrog/protocol/domain/agentSettings";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -419,7 +420,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
 
   const title =
     op._tag === "Permission"
-      ? verb(op.allow) + " " + permissionNames[op.tier]
+      ? verb(op.allow) + " " + quotedPermission(op.tier)
       : {
           Exclude: "Exclude folder",
           Include: "Remove exclusion",
@@ -449,12 +450,12 @@ function confirmation(h: H, model: Model, machine: Machine) {
 
 const headings = {
   git: "Git",
-  cleanup: "Clean-up",
+  cleanup: "Clean up",
   update: "Updates",
   sessions: "Sessions",
-  containers: "Inventory",
+  containers: "Show",
   "container-control": "Control",
-  "container-cleanup": "Clean-up",
+  "container-cleanup": "Clean up",
   send: "Send",
   receive: "Receive",
 } satisfies Record<AgentPermission, string>;
@@ -595,7 +596,7 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                         .children(
                           admin
                             ? h.button
-                                .attr("aria-label", "Change " + permissionNames[tier])
+                                .attr("aria-label", "Change " + quotedPermission(tier))
                                 .class(
                                   "w-full px-1 pb-1 min-h-9 text-accent-text hover:underline focus-visible:-outline-offset-2",
                                 )

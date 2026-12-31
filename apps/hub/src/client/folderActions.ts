@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import { archivePath } from "@fleetfrog/protocol/domain/archivePlan";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -226,12 +227,12 @@ export const folderActions = Effect.gen(function* () {
     if (!machineAllows(machine, "git")) {
       if (change === "Create") {
         return yield* blockedAction(
-          "This machine must be online and allow Git actions to create a folder.",
+          `To create a folder, this machine must be online with ${quotedPermission("git")} turned on.`,
         );
       }
 
       return {
-        help: "The folder is on the list. If it's missing, use Create once the machine is online and allows Git actions.",
+        help: `The folder is on the list. If it's missing, use Create once the machine is online with ${quotedPermission("git")} turned on.`,
       };
     }
 

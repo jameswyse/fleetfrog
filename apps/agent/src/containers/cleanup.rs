@@ -43,7 +43,7 @@ fn check_access() -> Result<(), &'static str> {
     if load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerCleanup)) {
         Ok(())
     } else {
-        Err("Allow container clean-up on the machine first.")
+        Err("Turn on “Clean up containers” on the machine first.")
     }
 }
 

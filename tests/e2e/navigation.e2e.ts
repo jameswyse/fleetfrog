@@ -252,7 +252,7 @@ test("[deterministic] container detail returns focus to the matching service", a
     await expect(screen.getByText("Docker offline")).toBeVisible();
 
     const enable = screen.getByRole("button", {
-      name: "Turn on container inventory on dns-backup",
+      name: "Turn on “Show containers” on dns-backup",
     });
 
     await expect(enable).toBeHidden();

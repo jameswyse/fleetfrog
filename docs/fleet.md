@@ -222,20 +222,20 @@ Anyone with the code, including someone controlling a machine while you join it,
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory, container control, container clean-up and both file transfer permissions are off by default.
+You decide what the hub can ask each computer's agent to do. The three container permissions and both file transfer permissions are off by default.
 
-| Permission          | What it allows                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------- |
-| `git`               | Fetch, pull, clone, switch branches and stash                                               |
-| `cleanup`           | Archive, move to the trash and delete                                                       |
-| `update`            | Update the agent to the hub's version                                                       |
-| `containers`        | Read the local Docker inventory                                                             |
-| `container-control` | Control containers, read logs and update services. Requires `containers`.                   |
-| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.               |
-| `send`              | Send files from locally allowed folders to a machine in the transfer group                  |
-| `receive`           | Receive files in locally allowed folders from a machine in the transfer group               |
-| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md)            |
-| `management`        | Let the hub change permissions, see and edit session exclusions and remove transfer folders |
+| Permission                                | In commands         | What it allows                                                                                                                                                                     |
+| ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Perform Git actions**                   | `git`               | Fetch, pull, clone, switch branches and stash changes                                                                                                                              |
+| **Clean up repos**                        | `cleanup`           | Archive repos, delete repos, branches, stashes and worktrees, clear build files, discard changes and empty the Trash. Removing a worktree or clearing build files skips the Trash. |
+| **Let the hub update FleetFrog**          | `update`            | Install signed updates and restart the agent                                                                                                                                       |
+| **Share AI coding sessions**              | `sessions`          | Send coding agent sessions, their T3 Code titles and [plan limits](limits.md) to the hub                                                                                           |
+| **Show containers**                       | `containers`        | Report container names, images, ports and status                                                                                                                                   |
+| **Control containers**                    | `container-control` | Read logs, start, stop or restart containers and replace services. Requires `containers`.                                                                                          |
+| **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                              |
+| **Send files**                            | `send`              | Send files from the folders you choose to a machine in the transfer group                                                                                                          |
+| **Receive files**                         | `receive`           | Let machines in the transfer group write or replace files in the folders you choose                                                                                                |
+| **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                               |
 
 Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
 
