@@ -45,13 +45,22 @@ impl Change {
     pub fn save_locked(self) -> Result<(), String> {
         match self {
             Self::Permission { tier, allow } => {
+                let feature = match tier {
+                    Tier::ContainerControl | Tier::ContainerCleanup => {
+                        Some((Tier::Containers, "Turn on “Show containers” first."))
+                    }
+                    Tier::Git | Tier::Cleanup => {
+                        Some((Tier::Repositories, "Turn on “Show repos” first."))
+                    }
+                    _ => None,
+                };
                 if allow
-                    && matches!(tier, Tier::ContainerControl | Tier::ContainerCleanup)
+                    && let Some((feature, problem)) = feature
                     && !policy::load_policy()
                         .map_err(|e| e.message)?
-                        .allows(Tier::Containers)
+                        .allows(feature)
                 {
-                    return Err("Turn on “Show containers” first.".into());
+                    return Err(problem.into());
                 }
                 set(tier, allow)
             }

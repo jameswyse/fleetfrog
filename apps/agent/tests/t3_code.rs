@@ -278,3 +278,39 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
             .all(|report| report["answer"]["title"].is_null())
     );
 }
+
+#[tokio::test]
+async fn the_version_is_reported_only_while_the_machine_shares_sessions() {
+    let mut world = World::new().await;
+    world.program("t3", "#!/bin/sh\necho 't3 v0.1.17'\n");
+    world.state().configuration["readsT3Threads"] = true.into();
+    let denied = world
+        .command(&["agent", "deny", "sessions"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    world.start();
+    world
+        .until("the machine's usage is reported", |state| {
+            !state.usage_reports.is_empty()
+        })
+        .await;
+    assert!(world.state().t3_reports.is_empty());
+
+    let allowed = world
+        .command(&["agent", "allow", "sessions"])
+        .status()
+        .await
+        .unwrap();
+    assert!(allowed.success());
+    world
+        .until("the version is reported", |state| {
+            state
+                .t3_reports
+                .iter()
+                .any(|report| report["version"] == "0.1.17")
+        })
+        .await;
+    world.stop().await;
+}

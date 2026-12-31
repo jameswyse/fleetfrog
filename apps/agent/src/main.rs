@@ -72,6 +72,7 @@ cfg_select! {
         #[cfg(target_os = "macos")]
         mod process_memory;
         mod processor;
+        mod program_reports;
         mod protocol;
         #[cfg(test)]
         mod repository_tests;

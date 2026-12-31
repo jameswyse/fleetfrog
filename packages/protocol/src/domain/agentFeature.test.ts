@@ -31,10 +31,11 @@ test("a permission is offered only when the agent keeps permissions and has the 
   const permissionsOf = (supported?: ReadonlyArray<string>) =>
     AgentPermission.literals.filter((tier) => supportsPermission(machine(supported), tier));
 
-  assert.deepEqual(permissionsOf(), AgentPermission.literals);
+  assert.deepEqual(permissionsOf(), [...AgentPermission.literals]);
   assert.deepEqual(permissionsOf([]), []);
   assert.deepEqual(permissionsOf(["updates"]), []);
   assert.deepEqual(permissionsOf(["permissions", "repositories", "files"]), [
+    "repositories",
     "git",
     "cleanup",
     "send",

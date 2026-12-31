@@ -33,6 +33,7 @@ export function supports({ info }: SupportingMachine, feature: AgentFeature): bo
 }
 
 const permissionFeatures = {
+  repositories: "repositories",
   git: "repositories",
   cleanup: "repositories",
   update: "updates",

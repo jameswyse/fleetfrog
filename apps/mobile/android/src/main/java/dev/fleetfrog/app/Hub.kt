@@ -6,10 +6,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -26,9 +29,9 @@ class HubProblem(message: String, val expired: Boolean = false) : IOException(me
 class Hub(val origin: String, private val token: String) {
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
-    suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun request(path: String, body: JSONObject? = null): JSONObject {
         val connection = URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection
-        try {
+        return connection.exchange {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 15000
@@ -48,11 +51,24 @@ class Hub(val origin: String, private val token: String) {
                     "This item is no longer available." else "Check the hub address or update the hub for mobile access.")
                 else -> throw HubProblem("Check the hub address and try again.")
             }
-        } finally {
-            connection.disconnect()
         }
     }
 }
+
+internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000, read: () -> T): T =
+    withTimeoutOrNull(timeout) {
+        suspendCancellableCoroutine<T> { result ->
+            val io = Dispatchers.IO.asExecutor()
+            result.invokeOnCancellation { io.execute { disconnect() } }
+            io.execute {
+                try {
+                    if (result.isActive) result.resumeWith(runCatching(read))
+                } finally {
+                    disconnect()
+                }
+            }
+        }
+    } ?: throw SocketTimeoutException()
 
 private const val encoding = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
 

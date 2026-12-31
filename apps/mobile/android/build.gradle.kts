@@ -30,3 +30,16 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.browser:browser:1.9.0")
 }
+
+val dashboardResources = layout.buildDirectory.dir("generated/dashboardArt").get().asFile
+val dashboardArt = tasks.register<Exec>("dashboardArt") {
+    val web = file("../../web")
+    inputs.files(web.resolve("mobileArt.ts"), web.resolve("src/ui/agentNames.ts"),
+        web.resolve("src/ui/iconLibrary.ts"), web.resolve("package.json"))
+    outputs.dir(dashboardResources)
+    workingDir(web)
+    commandLine("pnpm", "exec", "node", "mobileArt.ts", dashboardResources)
+}
+
+android.sourceSets["main"].resources.directories.add(dashboardResources.path)
+tasks.named("preBuild") { dependsOn(dashboardArt) }
