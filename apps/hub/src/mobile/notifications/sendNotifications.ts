@@ -5,12 +5,12 @@ import { SqlClient } from "effect/sql";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { OpenReviews } from "../../approvals/openReviews.ts";
 import { readLatestResets } from "../../limits/limitResets.ts";
 import { readMenuAccounts } from "../../limits/machineLimits.ts";
 import { JsonColumn } from "../../persistence/database.ts";
 import { outliveFailures } from "../../persistence/repeatInBackground.ts";
-import { mobileOffset } from "../mobileWork.ts";
+import { logStorageFailure } from "../../persistence/storageFailure.ts";
+import { mobileOffset, mobileZone } from "../mobileWork.ts";
 import { Destination, PhonePush } from "./applePush.ts";
 import { approvalMessage, resetMessage } from "./messages.ts";
 import { waitingApprovals } from "./waitingApprovals.ts";
@@ -30,16 +30,16 @@ const encode = Schema.encodeSync(Sent);
 const Device = Schema.Struct({
   id: Schema.String,
   owner: UserId,
-  expiresAt: Schema.DateTimeUtcFromDate,
+  expiresAt: Schema.DateTimeUtcFromString,
   revision: Schema.String,
   destination: JsonColumn(Destination),
-  timeZone: Schema.String,
+  timeZone: mobileZone,
   approvals: Schema.NullOr(Schema.DateTimeUtcFromDate),
   resets: Schema.NullOr(Schema.DateTimeUtcFromDate),
   sent: Schema.NullOr(Sent),
 });
 
-const devices = Schema.decodeUnknownEffect(Schema.Array(Device));
+const decodeDevice = Schema.decodeUnknownEffect(Device);
 
 function today(day: string, history?: typeof History.Type): typeof History.Type {
   return history?.day === day ? history : { day, count: 0, covered: history?.covered ?? [] };
@@ -152,15 +152,13 @@ const deliver = Effect.fnUntraced(function* (
   if (device.approvals && available(sent.approvals, now)) {
     const { covered } = sent.approvals;
     const { pending, eligible } = yield* waitingApprovals(owner, device.approvals, now, covered);
-    const reviews = yield* OpenReviews;
-    const ready = eligible.filter((item) => !reviews.includes(owner, item.id));
 
     if (
-      ready.length &&
+      eligible.length &&
       !(yield* notify(
         approvalMessage,
-        [...covered.filter((item) => pending.includes(item)), ...ready.map((item) => item.id)],
-        ready,
+        [...covered.filter((item) => pending.includes(item)), ...eligible.map((item) => item.id)],
+        eligible,
       ))
     ) {
       return;
@@ -193,16 +191,22 @@ export const sendNotifications = Effect.fn("Mobile.sendNotifications")(function*
   const sql = yield* SqlClient.SqlClient;
 
   const subscriptions =
-    yield* sql`select device_id as id,user_id as owner,expires_at::timestamptz as "expiresAt",revision,destination,time_zone as "timeZone",
+    yield* sql`select device_id as id,user_id as owner,expires_at as "expiresAt",revision,destination,time_zone as "timeZone",
       approvals_since as approvals,resets_since as resets,sent
     from mobile_notifications join dashboard_sessions using(device_id)
-    where expires_at::timestamptz>now() and notification_consent and destination is not null`.pipe(
-      Effect.flatMap(devices),
-    );
+    where expires_at>${DateTime.formatIso(yield* DateTime.now)} and notification_consent and destination is not null`;
 
-  for (const device of subscriptions) {
-    yield* deliver(device, send, yield* DateTime.now);
-  }
+  yield* Effect.forEach(
+    subscriptions,
+    (row) =>
+      decodeDevice(row).pipe(
+        Effect.flatMap((device) =>
+          DateTime.now.pipe(Effect.flatMap((now) => deliver(device, send, now))),
+        ),
+        Effect.catch(logStorageFailure),
+      ),
+    { concurrency: 4, discard: true },
+  );
 });
 
 export const keepSendingNotifications = Effect.gen(function* () {

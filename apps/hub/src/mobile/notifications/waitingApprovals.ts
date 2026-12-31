@@ -45,6 +45,7 @@ export const waitingApprovals = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const open = yield* OpenReviews;
   const cutoff = DateTime.subtract(now, { minutes: 2 });
+  const openCutoff = DateTime.subtract(now, { minutes: 10 });
 
   const waiting =
     yield* sql`select id,expires_at as "expiresAt" from approval_requests where owner=${owner}
@@ -58,7 +59,7 @@ export const waitingApprovals = Effect.fnUntraced(function* (
   const eligible = yield* Effect.filter(
     waiting,
     Effect.fnUntraced(function* ({ id }) {
-      if (covered.includes(id) || open.includes(owner, id)) {
+      if (covered.includes(id)) {
         return false;
       }
 
@@ -67,6 +68,8 @@ export const waitingApprovals = Effect.fnUntraced(function* (
       return (
         request !== undefined &&
         DateTime.isLessThanOrEqualTo(request.requested_at, cutoff) &&
+        (DateTime.isLessThanOrEqualTo(request.requested_at, openCutoff) ||
+          !open.includes(owner, id)) &&
         !request.expired &&
         request.decision === null &&
         (yield* canReview(request))

@@ -86,7 +86,9 @@ Set the key ID and team ID in the stack's environment or its private `.env` file
 
 Connect the app again and allow notifications in the browser. Choose approvals, limit resets or both on the device. Apple receives the device token and notification. Approvals omit request details. A reset can name the provider and limit. To review a request, the phone still needs a connection to the hub and a browser sign-in.
 
-Approvals wait two minutes. Each kind of notification has its own limit of three a day. Between 9 pm and 8 am in the device's last reported time zone, the hub holds notifications until morning and groups each kind that still applies. Apple can hold a notification for up to an hour while your device is offline. The hub asks Apple to drop it sooner if quiet hours start, your sign-in expires or the request or reset expires. A notification already with Apple can still arrive after someone handles a request or you sign out. If the hub can't connect or Apple rejects a notification, the hub tries again after 15 minutes while the item still applies. If the connection drops after sending, the hub skips the retry to avoid duplicates.
+Approvals wait two minutes, or ten minutes if the request is open in a browser. Each kind of notification has its own limit of three a day. Between 9 pm and 8 am in the device's last reported time zone, the hub holds notifications until morning and groups each kind that still applies.
+
+Apple can hold a notification for up to an hour while your device is offline. The hub asks Apple to drop it sooner if quiet hours start, your sign-in expires or the request or reset expires. A notification already with Apple can still arrive after someone handles a request or you sign out. If the hub can't connect or Apple rejects a notification, the hub tries again after 15 minutes while the item still applies. If the connection drops after sending, the hub skips the retry to avoid duplicates.
 
 A Mac has its own switches. Turn off reset notifications on one device if you only want them on the other.
 

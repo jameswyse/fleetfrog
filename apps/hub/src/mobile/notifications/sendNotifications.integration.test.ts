@@ -97,7 +97,7 @@ const setup = Effect.gen(function* () {
 const services = Layer.merge(TestDatabase, OpenReviews.layer);
 
 test(
-  "only new, permitted requests waiting two minutes and not open on the dashboard notify",
+  "new requests wait two minutes and skip open, decided and unauthorised requests",
   liveEffect(() =>
     Effect.gen(function* () {
       const { sql, owner, ask, run, messages } = yield* setup;
@@ -298,6 +298,41 @@ test(
       yield* send;
       assert.deepEqual(expirations, [second + 3600, second + 900, second + 1800, second + 300]);
       assert.equal(new Set(identifiers).size, 4);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "an open review stops suppressing the phone after ten minutes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, owner, ask, run, messages } = yield* setup;
+      const reviews = yield* OpenReviews;
+      const id = yield* ask("DeleteProject", 9);
+      yield* reviews.watch(owner, id);
+      yield* run;
+      assert.equal(messages.length, 0);
+      yield* sql`update approval_requests set requested_at=now()-interval '10 minutes' where id=${id}`;
+      yield* run;
+      yield* run;
+      assert.equal(messages.length, 1);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a broken registration doesn't block delivery to a different device",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, owner, ask, run, messages } = yield* setup;
+      const id = randomUUID();
+      yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
+        select 'mobile-read:other',${owner},${id},'Other',created_at,expires_at,true from dashboard_sessions where token_hash='mobile-read:example'`;
+      yield* sql`insert into mobile_notifications(device_id,destination,time_zone,approvals_since)
+        values(${id},'not JSON','UTC',now()-interval '1 day')`;
+      yield* ask();
+      yield* run;
+      assert.equal(messages.length, 1);
     }).pipe(Effect.provide(services)),
   ),
 );
