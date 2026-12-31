@@ -9,7 +9,7 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { longestDescription, type OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
-import { EntryCursor } from "@fleetfrog/protocol/library/libraryEntries";
+import { EntryCursor, type LibraryFolders } from "@fleetfrog/protocol/library/libraryEntries";
 import { LibraryName, longestName } from "@fleetfrog/protocol/library/libraryNames";
 
 import { Entry, projectFolder } from "./entry.ts";
@@ -35,7 +35,19 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { undo: Schema.NullOr(Sc
 const field =
   "mt-1.5 block min-h-10 w-full rounded-md border border-line bg-canvas px-2.5 py-2 font-normal";
 
+const editHeading = Html.ref("Edit Library entry", "h2");
+
 const validName = Schema.is(LibraryName);
+
+const missingDestination = (
+  initialFolder: string | undefined,
+  to: Destination,
+  folders: LibraryFolders | null,
+) =>
+  initialFolder &&
+  to &&
+  "folder" in to &&
+  !folders?.some((folder) => folder.id === to.folder && !folder.archived);
 
 export const EditEntry = Html.component({
   name: "EditLibraryEntry",
@@ -43,9 +55,11 @@ export const EditEntry = Html.component({
     owner: Schema.String,
     entry: Schema.NullOr(Entry),
     place: Destination,
+    initialFolder: Schema.optionalKey(Schema.String),
     projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
   }),
   model: Schema.Struct({
+    original: Schema.Struct({ entry: Schema.NullOr(Entry), place: Destination }),
     confirmation: Schema.NullOr(Confirmation),
     name: Schema.String,
     description: Schema.String,
@@ -81,17 +95,36 @@ export const EditEntry = Html.component({
   },
 })
   .make({
-    init: ({ props: { entry, place } }) => ({
-      confirmation: null,
-      name: entry?.name ?? "",
-      description: entry?.description ?? "",
-      to: place,
-      file: entry?.folder?.opensTo ?? "",
-      keep: entry?.folder?.keepTogether ?? false,
-      inside: entry?.folder ? entry.id : "",
-      after: null,
-      problem: null,
-    }),
+    init: ($) => {
+      const { entry, place, initialFolder, owner } = $.props;
+      const to = initialFolder ? { folder: initialFolder } : place;
+
+      const edit = $.set({
+        original: { entry, place },
+        confirmation: null,
+        name: entry?.name ?? "",
+        description: entry?.description ?? "",
+        to,
+        file: entry?.folder?.opensTo ?? "",
+        keep: entry?.folder?.keepTogether ?? false,
+        inside: entry?.folder ? entry.id : "",
+        after: null,
+        problem: null,
+      });
+
+      return entry && initialFolder
+        ? edit.run(
+            Command.map(
+              Organize.make({
+                owner,
+                previewOnly: true,
+                action: Change.Apply({ steps: [{ _tag: "Move", id: entry.id, to }] }),
+              }),
+              (result) => Message.Finished({ result }),
+            ),
+          )
+        : edit;
+    },
     update: {
       Named: ($, { name }) => $.evolve({ name, problem: null }),
       Described: ($, { description }) => $.evolve({ description }),
@@ -102,12 +135,21 @@ export const EditEntry = Html.component({
       More: ($, { after }) => $.evolve({ after }),
       Closed: ($) => $.emit(Events.Closed()),
       Submitted: ($) => {
-        const { entry, owner, place } = $.props;
+        const { owner } = $.props;
+        const { entry, place } = $.model.original;
         const { to, keep, file } = $.model;
-        const name = $.model.name.trim();
-        const description = $.model.description.trim();
+        const name = $.model.name === entry?.name ? entry.name : $.model.name.trim();
 
-        if ((!entry || !projectFolder(entry)) && !validName(name)) {
+        const description =
+          $.model.description === entry?.description
+            ? entry.description
+            : $.model.description.trim();
+
+        if (missingDestination($.props.initialFolder, to, loadedValue($.queries.folders))) {
+          return $.evolve({ problem: "Choose an available folder." });
+        }
+
+        if ((!entry || (!projectFolder(entry) && name !== entry.name)) && !validName(name)) {
           return $.evolve({ problem: "Enter a name without slashes or line breaks." });
         }
 
@@ -167,7 +209,7 @@ export const EditEntry = Html.component({
                   owner,
                   action: Change.Apply({
                     steps: [first, ...rest],
-                    ...(entry && { moving: entry }),
+                    ...($.props.entry && { moving: $.props.entry }),
                   }),
                   accepted: $.model.confirmation?.readers ?? [],
                 }),
@@ -177,7 +219,7 @@ export const EditEntry = Html.component({
       },
       Finished: ($, { result }) => {
         if (result._tag === "Confirm") {
-          return $.evolve({ confirmation: result });
+          return $.evolve({ confirmation: result.readers.length ? result : null });
         }
 
         return result._tag === "Failed"
@@ -185,17 +227,24 @@ export const EditEntry = Html.component({
           : $.emit(
               Events.Saved({
                 undo:
-                  $.props.entry && !Equal.equals($.props.place, $.model.to) ? result.change : null,
+                  $.model.original.entry && !Equal.equals($.model.original.place, $.model.to)
+                    ? result.change
+                    : null,
               }),
             );
       },
     },
-    view: (h, { name, description, to, file, keep, inside, after, problem, confirmation }) => {
+    view: (
+      h,
+      { original, name, description, to, file, keep, inside, after, problem, confirmation },
+    ) => {
       const { entry, projects } = h.props;
       const folder = !entry || Boolean(entry.folder);
+      const saveLabel = entry ? "Save" : "Create folder";
       const fixed = entry && projectFolder(entry);
       const busy = h.isRunning(Organize);
       const folders = loadedValue(h.queries.folders);
+      const missing = missingDestination(h.props.initialFolder, to, folders);
       const list = loadedValue(h.queries.options);
       const selected = loadedValue(h.queries.file)?.entry;
       const map = new Map(folders?.map((f) => [f.id, f]));
@@ -210,6 +259,7 @@ export const EditEntry = Html.component({
 
       return Dialog(h, {
         key: "edit",
+        ...(h.props.initialFolder && { heading: editHeading }),
         title: entry ? (folder ? "Edit folder" : "Edit file") : "New folder",
         open: true,
         onClose: Message.Closed(),
@@ -228,7 +278,7 @@ export const EditEntry = Html.component({
                     maxlength: String(longestName),
                     dir: "auto",
                     autocomplete: "off",
-                    autofocus: fixed ? undefined : "",
+                    autofocus: fixed || h.props.initialFolder ? undefined : "",
                   })
                   .disabled(Boolean(fixed) || busy)
                   .class(field)
@@ -321,18 +371,31 @@ export const EditEntry = Html.component({
                       keep && " Pages with scripts can read every file in this folder.",
                     ),
                 ),
-              confirmation && h.p.attr("role", "status").children(confirmation.message),
+              missing &&
+                folders &&
+                !problem &&
+                h.p
+                  .attr("role", "alert")
+                  .class("text-danger")
+                  .children("Choose an available folder."),
+              confirmation && !missing && h.p.attr("role", "status").children(confirmation.message),
               h.p.attr("role", "alert").class("text-danger empty:hidden").children(problem),
-              h.div
-                .class("flex justify-end gap-2")
-                .children(
-                  Button(h, { tone: "quiet", onPress: Message.Closed(), disabled: busy }).children(
-                    "Cancel",
-                  ),
-                  Button(h, { tone: "primary", type: "submit", disabled: busy }).children(
-                    confirmation ? "Move and share" : entry ? "Save" : "Create folder",
-                  ),
+              h.div.class("flex justify-end gap-2").children(
+                Button(h, { tone: "quiet", onPress: Message.Closed(), disabled: busy }).children(
+                  "Cancel",
                 ),
+                Button(h, {
+                  tone: "primary",
+                  type: "submit",
+                  disabled: busy || Boolean(missing),
+                }).children(
+                  confirmation
+                    ? "Move and share"
+                    : h.props.initialFolder && !Equal.equals(original.place, to)
+                      ? "Move"
+                      : saveLabel,
+                ),
+              ),
             ),
         ],
       });

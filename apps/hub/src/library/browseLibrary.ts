@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { LibraryFolders, mostRecent } from "@fleetfrog/protocol/library/libraryEntries";
 
 import { isoTime } from "../history/sessionHeader.ts";
-import { transaction } from "../persistence/transaction.ts";
+import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
 import { countFiles, describeEntries, findFolder, opensTo, readPage } from "./libraryEntries.ts";
@@ -42,11 +42,12 @@ export const readFolders = Effect.fn("Library.folders")(function* () {
   return yield* sql`with ${openLibrary(sql, reader)}
     select i.id,i.title as name,i.description,i.parent_id as parent,i.project,i.pinned,
       i.keep_together as "keepTogether",${opensTo(sql)} as "opensTo",
-      i.in_archive as archived,coalesce(n.files,0) as files
+      i.in_archive as archived,coalesce(n.files,0) as files,
+      ${isoTime(sql, sql`coalesce(n.changed_at,i.changed_at)`)} as "changedAt"
     from items i left join ${countFiles(sql, sql`select id from folders`)} n on n.id=i.id
     where i.is_folder and not i.in_trash
     order by cardinality(i.names),lower(i.title),i.id`.pipe(Effect.flatMap(decodeFolders));
-}, transaction);
+}, snapshot);
 
 export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryTreeRead["Folder"]) {
   const reader = yield* libraryReader;
@@ -99,7 +100,7 @@ export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryT
     archived: count,
     next,
   };
-}, transaction);
+}, snapshot);
 
 type Row = Effect.Success<ReturnType<typeof decodeRecent>>[number];
 
@@ -140,4 +141,4 @@ export const readRecent = Effect.fn("Library.recent")(function* () {
 
     return newest && first ? [{ at: newest.at, why: newest.why, entries: [first, ...others] }] : [];
   });
-}, transaction);
+}, snapshot);

@@ -14,12 +14,13 @@ const decodeReaders = Schema.decodeUnknownEffect(
 const newReaders = Effect.fnUntraced(function* (tree: LibraryTree, id: string) {
   const item = tree.items.get(id);
   const original = tree.originals.get(id);
+  const wasHidden = tree.shownAgain.has(id);
 
-  if (!item || !original || original.parent === item.parent) {
+  if (!item || (!wasHidden && (!original || original.parent === item.parent))) {
     return [];
   }
 
-  const from = projectAbove(tree, original.parent);
+  const from = wasHidden ? null : projectAbove(tree, original?.parent ?? null);
   const to = projectAbove(tree, item.parent);
 
   if (to === null || to === from) {

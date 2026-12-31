@@ -1,7 +1,8 @@
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { ItemState, labelOf, projectAbove, refuse } from "./libraryTree.ts";
+import { laterSteps, laterVersions } from "./laterChanges.ts";
+import { findRecorded, ItemState, labelOf, projectAbove, refuse } from "./libraryTree.ts";
 import { flipVersion, readVersions, requireApart } from "./treeEdits.ts";
 import { fieldsIn, pick, sameState } from "./writeChange.ts";
 
@@ -20,6 +21,7 @@ const decodeSteps = Schema.decodeUnknownEffect(
     Schema.Struct({
       id: Schema.NullOr(Schema.String),
       name: Schema.String,
+      project: Schema.NullOr(Schema.String),
       before: Schema.NullOr(Before),
       after: State,
     }),
@@ -28,10 +30,14 @@ const decodeSteps = Schema.decodeUnknownEffect(
 type Step = Effect.Success<ReturnType<typeof decodeSteps>>[number];
 
 const decodeSaved = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ item: Schema.String, id: Schema.String, number: Schema.Int })),
+  Schema.Array(
+    Schema.Struct({ item: Schema.String, number: Schema.Int, isReplaced: Schema.Boolean }),
+  ),
 );
 
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
+
+const bringsBack = ({ before }: Step) => before === null || before.released === true;
 
 interface Changed {
   readonly id: string | null;
@@ -41,8 +47,8 @@ interface Changed {
 const currentState = Effect.fnUntraced(function* (tree: LibraryTree, step: Step) {
   const found = step.id === null ? undefined : tree.items.get(step.id);
 
-  if (!found) {
-    return null;
+  if (!found || found.released) {
+    return "Deleted";
   }
 
   const item = step.after.pageStorage === undefined ? found : yield* tree.withPageStorage(found);
@@ -51,7 +57,7 @@ const currentState = Effect.fnUntraced(function* (tree: LibraryTree, step: Step)
   const fields = fieldsIn(after);
 
   if (item.project === null && !sameState(pick(item, fields), pick(after, fields))) {
-    return null;
+    return "Changed";
   }
 
   if (versions.length > 0) {
@@ -59,20 +65,30 @@ const currentState = Effect.fnUntraced(function* (tree: LibraryTree, step: Step)
       (yield* readVersions(tree, item.id)).map(({ number, trashed }) => [number, trashed]),
     );
 
+    if (versions.some(([number]) => !states.has(number))) {
+      return "Deleted";
+    }
+
     if (versions.some(([number, trashed]) => states.get(number) !== trashed)) {
-      return null;
+      return "Changed";
     }
   }
 
-  return item;
+  return "Same";
 });
 
-const refuseChanged = (changed: ReadonlyArray<Changed | null>) => {
+const refuseChanged = (
+  changed: ReadonlyArray<Changed | null>,
+  _tag: "ChangedSince" | "DeletedSince" = "ChangedSince",
+) => {
   const entries = changed.filter((entry) => entry !== null);
 
-  return Array.isReadonlyArrayNonEmpty(entries)
-    ? refuse({ _tag: "ChangedSince", entries })
-    : Effect.void;
+  return Array.isReadonlyArrayNonEmpty(entries) ? refuse({ _tag, entries }) : Effect.void;
+};
+
+const trashCreated = (tree: LibraryTree, item: TreeItem, created: ReadonlySet<string | null>) => {
+  const kept = tree.chainFrom(item.parent).find(({ id }) => !created.has(id));
+  tree.change(item, { trashed: true, parent: kept?.id ?? null });
 };
 
 const reverse = Effect.fnUntraced(function* (
@@ -83,10 +99,9 @@ const reverse = Effect.fnUntraced(function* (
 ) {
   const { versions = [], removed: _, ...before } = step.before ?? {};
 
-  if (step.before === null) {
+  if (bringsBack(step)) {
     if (!item.isFolder) {
-      const kept = tree.chainFrom(item.parent).find(({ id }) => !created.has(id));
-      tree.change(item, { trashed: true, parent: kept?.id ?? null });
+      trashCreated(tree, item, created);
     }
 
     return;
@@ -111,46 +126,112 @@ const reverse = Effect.fnUntraced(function* (
   }
 });
 
-const findUpdated = Effect.fnUntraced(function* (
+const describeChanged = (tree: LibraryTree, id: string): Changed => {
+  const item = tree.originals.get(id) ?? tree.items.get(id);
+
+  return { id, name: item ? labelOf(item) : "" };
+};
+
+const placeOf = (tree: LibraryTree, id: string) => {
+  const item = tree.items.get(id);
+  const isGone = item !== undefined && (item.trashed || item.released);
+  const folder = item?.parent ?? (isGone ? item.lastFolder : null);
+
+  return {
+    project: item?.project ?? projectAbove(tree, folder),
+    hidden: tree.stateOf(id) === "Trashed",
+  };
+};
+type Places = ReadonlyMap<string, ReturnType<typeof placeOf>>;
+
+const readPlaces = Effect.fnUntraced(function* (tree: LibraryTree, ids: readonly string[]) {
+  const within = (id: string): readonly string[] => [
+    id,
+    ...tree.children(id).flatMap((child) => (child.isFolder ? within(child.id) : [])),
+  ];
+
+  const folders = Array.dedupe(ids.flatMap(within));
+  yield* tree.loadInside(folders);
+  const inside = folders.flatMap((id) => tree.children(id).map((child) => child.id));
+
+  return new Map(
+    [...ids, ...inside].flatMap((id) =>
+      tree.items.has(id) ? [[id, placeOf(tree, id)] as const] : [],
+    ),
+  );
+});
+
+const sequenceOf = (sql: SqlClient.SqlClient, change: string) =>
+  sql`(select sequence from library_changes where id=${change})`;
+
+const findTouched = Effect.fnUntraced(function* (
   tree: LibraryTree,
   change: string,
-  steps: readonly Step[],
+  named: readonly string[],
+  places: Places,
 ) {
-  const moved = steps.flatMap(({ id, before }) => {
-    const item = id === null ? undefined : tree.items.get(id);
-
-    if (!item || !before) {
-      return [];
-    }
-
-    const leaves =
-      before.parent !== undefined &&
-      projectAbove(tree, before.parent) !== projectAbove(tree, item.parent);
-
-    return leaves || (!item.isFolder && (before.trashed || before.released)) ? item : [];
-  });
-
-  if (moved.length === 0) {
-    return [];
-  }
-
   const sql = yield* SqlClient.SqlClient;
 
-  const updated = yield* sql`with recursive inside as (
-      select id,id as moved from unnest(${moved.map(({ id }) => id)}::uuid[]) m(id)
-      union all
-      select i.id,f.moved from library_items i join inside f on i.parent_id=f.id
-    )
-    select distinct f.moved as id from inside f join library_versions v on v.item_id=f.id
-      join library_changes c on c.id=v.change_id
-    where c.sequence>(select sequence from library_changes where id=${change})`.pipe(
+  const affected = [...places].flatMap(([id, before]) => {
+    const { project, hidden } = placeOf(tree, id);
+
+    return project !== before.project || (hidden && !before.hidden) ? id : [];
+  });
+
+  const sequence = sequenceOf(sql, change);
+
+  const touched = yield* sql`${laterSteps(
+    sql,
+    sequence,
+    sql`select unnest(${[...named, ...affected]}::uuid[])
+      union select item_id from library_versions where change_id=${change}`,
+  )}
+    union ${laterVersions(sql, sequence, sql`select unnest(${affected}::uuid[])`)}`.pipe(
     Effect.flatMap(decodeIds),
   );
 
-  const ids = new Set(updated.map(({ id }) => id));
-
-  return moved.flatMap((item) => (ids.has(item.id) ? { id: item.id, name: labelOf(item) } : []));
+  return touched.map(({ id }) => describeChanged(tree, id));
 });
+
+const refuseOtherProjects = (tree: LibraryTree, places: Places, ids: readonly string[]) => {
+  const entries = ids.flatMap((id) => {
+    const item = tree.items.get(id);
+    const before = places.get(id);
+    const { project } = placeOf(tree, id);
+
+    if (!item || !before || project === null || project === before.project) {
+      return [];
+    }
+
+    const above = tree.chainFrom(item.parent ?? item.lastFolder);
+    const top = above.findIndex((folder) => folder.project !== null);
+    const isThere = !above.some((folder) => tree.originals.has(folder.id));
+    const isOpen = item.parent !== null && tree.stateOf(item.parent) === "Current";
+    const path = above.slice(isThere && isOpen ? 0 : top);
+    const [folder] = path;
+    const holder = above[top];
+
+    return folder && holder
+      ? {
+          id,
+          name: describeChanged(tree, id).name,
+          project: labelOf(holder),
+          to: { folder: folder.id, path: path.map(labelOf).toReversed() },
+        }
+      : [];
+  });
+
+  return Array.isReadonlyArrayNonEmpty(entries)
+    ? refuse({ _tag: "InAnotherProject", entries })
+    : Effect.void;
+};
+
+const findMisplaced = (tree: LibraryTree, steps: readonly Step[]) =>
+  steps.flatMap((step) =>
+    step.id !== null && !bringsBack(step) && projectAbove(tree, step.id) !== step.project
+      ? describeChanged(tree, step.id)
+      : [],
+  );
 
 const remakeFolders = Effect.fnUntraced(function* (tree: LibraryTree, steps: readonly Step[]) {
   for (const { before } of steps.toReversed()) {
@@ -164,33 +245,45 @@ const remakeFolders = Effect.fnUntraced(function* (tree: LibraryTree, steps: rea
   }
 });
 
+function shownBefore(versions: Effect.Success<ReturnType<typeof readVersions>>, number: number) {
+  const earlier = versions.filter((version) => version.number < number);
+  const shown = earlier.findIndex(({ trashed }) => !trashed);
+
+  return earlier[shown]?.number === number - 1 - shown ? earlier[shown] : undefined;
+}
+
 const reverseSaves = Effect.fnUntraced(function* (
   tree: LibraryTree,
   change: string,
-  created: ReadonlySet<string | null>,
+  steps: readonly Step[],
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const saved = yield* sql`select v.item_id as item,v.id,v.number from library_versions v
-    where v.change_id=${change} and v.path is not null`.pipe(Effect.flatMap(decodeSaved));
+  const isStep = (id: string, matches: (step: Step) => boolean) =>
+    steps.some((step) => step.id === id && matches(step));
+
+  const saved = yield* sql`select own.item_id as item,own.number,exists (
+      ${laterVersions(sql, sequenceOf(sql, change), sql`own.item_id`)}) as "isReplaced"
+    from library_versions own
+    where own.change_id=${change} and own.path is not null`.pipe(Effect.flatMap(decodeSaved));
 
   yield* tree.load(saved.map(({ item }) => item));
 
-  return yield* Effect.forEach(saved, ({ item: id, id: version, number }) =>
+  return yield* Effect.forEach(saved, ({ item: id, number, isReplaced }) =>
     Effect.gen(function* () {
       const item = tree.items.get(id);
 
-      if (!item || item.versionId !== version) {
+      if (!item || isReplaced) {
         return { id, name: item ? labelOf(item) : "" };
       }
 
-      if (created.has(id)) {
+      if (isStep(id, bringsBack)) {
         return null;
       }
 
-      const earlier = (yield* readVersions(tree, id)).find((other) => other.number < number);
+      const earlier = shownBefore(yield* readVersions(tree, id), number);
 
-      if (earlier?.number !== number - 1 || earlier.trashed) {
+      if (!earlier || isStep(id, ({ after }) => after.versions !== undefined)) {
         return { id, name: labelOf(item) };
       }
 
@@ -268,7 +361,8 @@ export const undoChange = Effect.fnUntraced(function* (
     return yield* refuse({ _tag: "NotInThisState", id: change });
   }
 
-  const everyStep = yield* sql`select item_id as id,name,before,after from library_change_steps
+  const everyStep = yield* sql`select item_id as id,name,project_before as project,before,after
+    from library_change_steps
     where change_id=${change} order by position`.pipe(Effect.flatMap(decodeSteps));
 
   const steps = everyStep.filter(({ before }) => before?.removed === undefined);
@@ -281,16 +375,23 @@ export const undoChange = Effect.fnUntraced(function* (
   }
 
   const found = yield* Effect.forEach(steps, (step) =>
-    currentState(tree, step).pipe(Effect.map((item) => ({ step, item }))),
+    currentState(tree, step).pipe(Effect.map((state) => ({ step, state }))),
   );
 
-  yield* refuseChanged(found.map(({ step: { id, name }, item }) => (item ? null : { id, name })));
+  const inState = (wanted: "Changed" | "Deleted") =>
+    found.flatMap(({ step: { id, name }, state }) => (state === wanted ? { id, name } : []));
 
-  yield* refuseChanged(yield* findUpdated(tree, change, steps));
+  yield* refuseChanged(inState("Deleted"), "DeletedSince");
+  yield* refuseChanged(inState("Changed"));
 
-  const created = steps.filter(({ before }) => before === null);
+  const places = yield* readPlaces(
+    tree,
+    steps.flatMap(({ id }) => id ?? []),
+  );
+
+  const created = steps.filter(bringsBack);
   const createdIds = new Set(created.map(({ id }) => id));
-  yield* refuseChanged(yield* reverseSaves(tree, change, createdIds));
+  yield* refuseChanged(yield* reverseSaves(tree, change, steps));
 
   yield* remakeFolders(tree, everyStep);
 
@@ -302,26 +403,63 @@ export const undoChange = Effect.fnUntraced(function* (
     }
   }
 
+  yield* refuseOtherProjects(tree, places, ids);
+
   const folders = created.flatMap(({ id }) => {
     const item = id === null ? undefined : tree.items.get(id);
 
     return item?.isFolder && item.project === null ? item : [];
   });
 
-  yield* tree.loadInside(folders.map(({ id }) => id));
+  const folderIds = folders.map(({ id }) => id);
+
+  const recorded = yield* sql`select item_id as id from library_comments
+      where item_id=any(${folderIds}::uuid[])
+    union
+    ${laterVersions(sql, sequenceOf(sql, change), sql`select unnest(${folderIds}::uuid[])`)}`.pipe(
+    Effect.flatMap(decodeIds),
+  );
+
+  const saved = yield* findRecorded(folderIds);
 
   for (const folder of folders.toReversed()) {
-    if (tree.children(folder.id).length > 0) {
+    if (recorded.some(({ id }) => id === folder.id) || tree.children(folder.id).length > 0) {
       return yield* refuse({
         _tag: "ChangedSince",
         entries: [{ id: folder.id, name: labelOf(folder) }],
       });
     }
 
-    tree.removeFolder(folder);
+    if (saved.has(folder.id)) {
+      trashCreated(tree, folder, createdIds);
+    } else {
+      tree.removeFolder(folder);
+    }
   }
 
   yield* refuseChanged(yield* checkPlaces(tree, ids));
+  yield* refuseChanged(findMisplaced(tree, steps));
+  yield* refuseChanged(yield* findTouched(tree, change, ids, places));
 
   return ids;
+});
+
+export const requireAgreement = Effect.fnUntraced(function* (tree: LibraryTree) {
+  for (const [id, original] of tree.originals) {
+    const item = tree.items.get(id);
+
+    if (!item?.isFolder || item.project !== null) {
+      continue;
+    }
+
+    if (item.parent === null && original?.parent !== null) {
+      return yield* refuse({ _tag: "NeedsAgreement", to: "add a top-level folder" });
+    }
+
+    if (item.keepTogether && original?.keepTogether === false) {
+      return yield* refuse({ _tag: "NeedsAgreement", to: "keep a folder together" });
+    }
+  }
+
+  return undefined;
 });

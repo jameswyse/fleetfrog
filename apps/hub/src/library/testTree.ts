@@ -22,7 +22,7 @@ import { receiveFile, saveToLibrary, startItemSave } from "./libraryUploads.ts";
 import { organizeLibrary, undoInLibrary } from "./organizeLibrary.ts";
 import { describe, type Contents } from "./testLibrary.ts";
 
-import type { OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
+import type { OrganizeStep, UndoInLibrary } from "@fleetfrog/protocol/library/libraryChanges";
 
 export const owner = UserId.make(randomUUID());
 export const orchard = randomUUID();
@@ -93,13 +93,20 @@ export const limitedTo = (project: string) =>
     containerCleanup: Effect.void,
   });
 
-export const treeLibrary = Layer.mergeAll(
-  AuditLog.layer,
-  LibrarySettingsStore.layer,
-  asOwner,
-  folderStorage.pipe(Layer.provideMerge(libraryDirectory)),
-  Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
-).pipe(Layer.provideMerge(upgradedTestDatabase("0174_libraryTree", seed)));
+export const upgradedLibrary = <E>(earlier: Effect.Effect<void, E, SqlClient.SqlClient>) =>
+  Layer.mergeAll(
+    AuditLog.layer,
+    LibrarySettingsStore.layer,
+    asOwner,
+    folderStorage.pipe(Layer.provideMerge(libraryDirectory)),
+    Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
+  ).pipe(
+    Layer.provideMerge(
+      upgradedTestDatabase("0174_libraryTree", seed.pipe(Effect.andThen(earlier))),
+    ),
+  );
+
+export const treeLibrary = upgradedLibrary(Effect.void);
 
 const receiveAll = Effect.fnUntraced(function* (
   started: Effect.Success<ReturnType<typeof saveToLibrary | typeof startItemSave>>,
@@ -173,8 +180,8 @@ export const saveItem = Effect.fnUntraced(function* (
 export const organize = (...steps: readonly [OrganizeStep, ...OrganizeStep[]]) =>
   Effect.suspend(() => organizeLibrary({ change: randomUUID(), steps, agreed: true }));
 
-export const undo = (change: string) =>
-  Effect.suspend(() => undoInLibrary({ change: randomUUID(), undo: change }));
+export const undo = (change: string, options: Partial<UndoInLibrary> = {}) =>
+  Effect.suspend(() => undoInLibrary({ change: randomUUID(), undo: change, ...options }));
 
 export const refusalOf = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(

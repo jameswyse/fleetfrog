@@ -53,6 +53,15 @@ const dropUnlisted = Effect.fnUntraced(function* (owner: UserId) {
     and not exists (select 1 from library_versions where item_id=i.id)`;
 });
 
+const folderBefore = (sql: SqlClient.SqlClient) =>
+  sql`coalesce((
+      with recursive above as (
+        select id,parent_id,keep_together from library_items where id=i.parent_id
+        union all
+        select f.id,f.parent_id,f.keep_together from library_items f join above a on f.id=a.parent_id
+      )
+      select id from above where keep_together limit 1),i.parent_id,i.last_folder)`;
+
 const eraseItems = Effect.fnUntraced(function* (
   owner: UserId,
   chosen: readonly string[],
@@ -70,17 +79,9 @@ const eraseItems = Effect.fnUntraced(function* (
 
   const doomed = found.map(({ id }) => id);
 
-  const lastFolder = sql`coalesce((
-      with recursive above as (
-        select id,parent_id,keep_together from library_items where id=i.parent_id
-        union all
-        select f.id,f.parent_id,f.keep_together from library_items f join above a on f.id=a.parent_id
-      )
-      select id from above where keep_together limit 1),i.parent_id,i.last_folder)`;
-
   if (keepListed) {
     yield* sql`update library_items i
-      set last_folder=${lastFolder},parent_id=null,released=true,trashed_at=null,archived_at=null
+      set last_folder=${folderBefore(sql)},parent_id=null,released=true,trashed_at=null,archived_at=null
       where i.id=any(${doomed}::uuid[]) and not i.is_folder and exists (
         select 1 from library_versions v
           join library_folder_files f on f.file_version_id=v.id
@@ -88,7 +89,7 @@ const eraseItems = Effect.fnUntraced(function* (
         where v.item_id=i.id and not s.item_id=any(${doomed}::uuid[]))`;
   }
 
-  yield* sql`update library_items i set last_folder=${lastFolder},parent_id=null
+  yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null
     where parent_id=any(${doomed}::uuid[]) and not id=any(${doomed}::uuid[])`;
 
   yield* redirectArchives(doomed);
@@ -101,16 +102,33 @@ const eraseItems = Effect.fnUntraced(function* (
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
 
+  yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null,
+      released=true,trashed_at=null,left_out_of=null
+    from library_versions erased
+    where erased.id=${version} and i.left_out_of=erased.item_id
+      and i.trashed_at<=erased.trashed_at
+      and not exists (select 1 from library_comments where item_id=i.id)
+      and not exists (select 1 from library_versions v where v.item_id=i.id
+        and (not exists (select 1 from library_folder_files
+            where file_version_id=v.id and version_id=erased.id)
+          or exists (select 1 from library_folder_files
+            where file_version_id=v.id and version_id<>erased.id)))`;
   yield* sql`with recursive erased as (
-      delete from library_versions where id=${version} returning id,item_id
+      delete from library_versions where id=${version} returning id,item_id,trashed_at
     ), inside as (
       select item_id as id from erased
-      union all
-      select i.id from library_items i join inside f on i.parent_id=f.id
+      union
+      select i.id from library_items i join inside f on i.parent_id=f.id where i.trashed_at is null
+    ), files as (
+      select id from inside
+      union
+      select i.id from library_items i join erased on i.left_out_of=erased.item_id
+        and i.trashed_at<=erased.trashed_at
     )
     delete from library_versions v using library_folder_files l
     where l.version_id in (select id from erased) and v.id=l.file_version_id
-      and v.trashed_at is null and v.item_id in (select id from inside)
+      and v.trashed_at is null and v.item_id in (select id from files)
+      and not exists (select 1 from library_comments where item_id=v.item_id and version=v.number)
       and not exists (select 1 from library_folder_files
         where file_version_id=v.id and version_id<>l.version_id)
       and exists (select 1 from library_versions newer where newer.item_id=v.item_id

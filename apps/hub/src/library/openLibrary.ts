@@ -74,11 +74,11 @@ export const filesIn = (
       ${
         projects === "all"
           ? sql``
-          : sql`and not exists (
+          : sql`and exists (
               select 1 from library_items o join library_versions w on w.id=l.version_id
-                left join folders f on f.id=coalesce(o.parent_id,o.last_folder)
-              where o.id=l.file_id and not coalesce(
-                w.item_id=any(f.inside) or (o.trashed_at is null and not f.in_trash),false))`
+                join folders f on f.id=coalesce(o.parent_id,o.last_folder)
+              where o.id=l.file_id and (w.item_id=any(f.inside)
+                or o.trashed_at is null and not o.released and not f.in_trash))`
       }
   )`;
 

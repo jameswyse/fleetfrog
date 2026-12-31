@@ -2,6 +2,11 @@ import { Array as Arr, Effect, Latch, Layer, Ref } from "effect";
 
 import { LibraryRpcs, LibraryTreeRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import {
+  LibraryRefused,
+  type LibraryRefusal,
+  type LibraryChanged,
+} from "@fleetfrog/protocol/library/libraryChanges";
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryItemMissing,
@@ -319,6 +324,34 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   pageSize: number = 100,
 ) {
   const requests: Array<LibraryRead["Items"]> = [];
+  const undoRefusal = yield* Ref.make<LibraryRefusal | null>(null);
+  const undoPreviews: boolean[] = [];
+  const interruptedMove = yield* Ref.make(false);
+  const moved: string[] = [];
+  const parents = new Map<string, string>();
+  const edits: string[] = [];
+  const nested = saved.find((item) => item.folder)?.folder?.split("/") ?? [];
+  const nestedId = itemId(998 - nested.length);
+
+  const testFolder = (
+    index: number,
+    name: string,
+    parent: string | null,
+    project: string | null,
+  ) => ({
+    id: itemId(index),
+    name,
+    parent,
+    project,
+    changedAt: "2026-01-03T00:00:00.000Z",
+    description: null,
+    archived: false,
+    pinned: false,
+    keepTogether: false,
+    opensTo: null,
+    files: 0,
+  });
+
   const folderReads: Array<LibraryTreeRead["Folder"]> = [];
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
@@ -676,9 +709,54 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
   const tree = LibraryTreeRpcs.toLayer({
     ...noTreeHandlers,
+    UndoInLibrary: ({ change, preview = false }) =>
+      Effect.gen(function* () {
+        undoPreviews.push(preview);
+
+        if (yield* Ref.get(interruptedMove)) {
+          return yield* new StorageUnavailable();
+        }
+
+        const reason = yield* Ref.get(undoRefusal);
+
+        return reason ? yield* new LibraryRefused({ reason }) : { change, preview, results: [] };
+      }),
     OrganizeLibrary: ({ change, preview = false, steps }) =>
       Effect.gen(function* () {
+        const results: Array<LibraryChanged["results"][number]> = [];
+
         for (const step of steps) {
+          if (!preview) {
+            edits.push(step._tag);
+          }
+
+          if (step._tag === "Move") {
+            if (!preview) {
+              moved.push(step.id);
+
+              if (step.to && "folder" in step.to) {
+                parents.set(step.id, step.to.folder);
+              }
+            }
+
+            if (
+              step.to &&
+              "folder" in step.to &&
+              step.to.folder === itemId(998) &&
+              (yield* Ref.get(undoRefusal))
+            ) {
+              results.push({
+                id: step.id,
+                name: "Report",
+                files: 1,
+                path: ["Orchard"],
+                newReaders: [{ client, label: "Orchard team" }],
+              });
+            }
+
+            continue;
+          }
+
           if (step._tag !== "Restore") {
             return yield* Effect.die(new Error("Expected a restore"));
           }
@@ -692,28 +770,24 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           }
         }
 
-        return { change, preview, results: [] };
+        return { change, preview, results };
       }),
     LibraryAuthors: () => Effect.succeed([]),
     MarkLibraryOpened: () => Effect.void,
     LibraryFolders: () =>
-      Effect.succeed([
-        {
-          id: itemId(999),
-          parent: null,
-          project: null,
-          name: "Unsorted",
-          description: null,
-          archived: false,
-          pinned: false,
-          keepTogether: false,
-          opensTo: null,
-          files: 0,
-        },
+      Effect.map(Ref.get(undoRefusal), (refused) => [
+        testFolder(999, "Unsorted", null, null),
+        ...(refused || nested.length > 0 ? [testFolder(998, "Orchard", null, orchard)] : []),
+        ...nested.map((name, i) => testFolder(997 - i, name, itemId(998 - i), orchard)),
       ]),
     OpenFromLibrary: ({ id }) =>
       Effect.gen(function* () {
         yield* answering.await;
+
+        if (yield* Ref.get(interruptedMove)) {
+          return yield* new StorageUnavailable();
+        }
+
         const item = (yield* Ref.get(items)).find((candidate) => candidate.item === id);
 
         if (!item) {
@@ -723,7 +797,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         const row = listing(item);
 
         return {
-          entry: testEntry(row),
+          entry: {
+            ...testEntry(row),
+            parent: parents.get(id) ?? (item.folder ? nestedId : itemId(999)),
+          },
           shown: null,
           versions: [],
           createdAt: row.savedAt,
@@ -806,6 +883,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           ...options,
           sort: newest,
           ...(input.in && "project" in input.in && { projects: [input.in.project] as const }),
+          ...(input.in &&
+            "folder" in input.in &&
+            input.in.folder === nestedId && {
+              folders: [nested.join("/")] as const,
+            }),
         };
 
         requests.push(filter);
@@ -865,6 +947,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     archives,
     listed: requests,
     folderReads,
+    undoRefusal,
+    undoPreviews,
+    interruptedMove,
+    moved,
+    edits,
     items,
     unavailable,
     interrupted,

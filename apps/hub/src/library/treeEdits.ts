@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { freeName } from "@fleetfrog/protocol/library/libraryNames";
 
-import { labelOf, refuse } from "./libraryTree.ts";
+import { findRecorded, labelOf, refuse } from "./libraryTree.ts";
 
 import type { LibraryPlace } from "@fleetfrog/protocol/library/libraryEntries";
 
@@ -34,8 +34,6 @@ const decodeListed = Schema.decodeUnknownEffect(
 const decodeChecksums = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ id: Schema.String, sha256: Schema.NullOr(Schema.String) })),
 );
-
-const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
 
 export const requireApart = Effect.fnUntraced(function* (tree: LibraryTree, id: string) {
   const [nearest, further] = tree.chainFrom(id).filter(({ keepTogether }) => keepTogether);
@@ -157,12 +155,17 @@ export const pathInside = (tree: LibraryTree, base: string, id: string) =>
 export const removeEmptyFolders = Effect.fnUntraced(function* (tree: LibraryTree, base: string) {
   const [, ...folders] = tree.foldersFrom(base);
   yield* tree.loadInside(folders);
+  const recorded = yield* findRecorded(folders);
 
   for (const id of folders.toReversed()) {
     const folder = tree.items.get(id);
     const children = tree.children(id);
 
-    if (folder && children.every((child) => tree.stateOf(child.id) !== "Current")) {
+    if (
+      folder &&
+      !recorded.has(id) &&
+      children.every((child) => tree.stateOf(child.id) !== "Current")
+    ) {
       for (const child of children) {
         tree.change(child, { parent: null });
       }
@@ -220,28 +223,11 @@ export const readVersions = Effect.fnUntraced(function* (tree: LibraryTree, item
   }));
 });
 
-export const removeListed = Effect.fnUntraced(function* (
-  tree: LibraryTree,
-  files: readonly TreeItem[],
-) {
-  if (files.length === 0) {
-    return;
-  }
-
-  const sql = yield* SqlClient.SqlClient;
-
-  const unlisted = yield* sql`select distinct v.item_id as id from library_versions v
-    where v.item_id=any(${files.map(({ id }) => id)}::uuid[])
-      and not exists (select 1 from library_folder_files where file_version_id=v.id)`.pipe(
-    Effect.flatMap(decodeIds),
-  );
-
-  const keep = new Set(unlisted.map(({ id }) => id));
-
+export const leaveOut = (tree: LibraryTree, folder: TreeItem, files: readonly TreeItem[]) => {
   for (const file of files) {
-    tree.change(file, keep.has(file.id) ? { trashed: true } : { parent: null, released: true });
+    tree.change(file, { trashed: true }, folder.id);
   }
-});
+};
 
 const belongsIn = (tree: LibraryTree, folder: string, { id, parent, lastFolder }: TreeItem) =>
   parent === null ? lastFolder === folder : tree.chainFrom(id).some((above) => above.id === folder);
@@ -259,7 +245,6 @@ export const restoreFolder = Effect.fnUntraced(function* (
   tree: LibraryTree,
   folder: TreeItem,
   { id: save, kind }: { readonly id: string; readonly kind: LibraryKind },
-  remove: (files: readonly TreeItem[]) => ReturnType<typeof removeListed>,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -270,8 +255,12 @@ export const restoreFolder = Effect.fnUntraced(function* (
 
   yield* tree.load(listed.flatMap(({ file }) => file ?? []));
   const inFolder = yield* tree.filesUnder(folder.id);
-  const wanted = new Set(listed.map(({ file }) => file));
-  yield* remove(inFolder.filter(({ id }) => !wanted.has(id)));
+  const wanted = new Set(listed.map(({ file, version }) => (version === null ? null : file)));
+  leaveOut(
+    tree,
+    folder,
+    inFolder.filter(({ id }) => !wanted.has(id)),
+  );
 
   const checksums = yield* readChecksums(
     listed
@@ -293,10 +282,15 @@ export const restoreFolder = Effect.fnUntraced(function* (
     const file = id === null ? undefined : tree.items.get(id);
     const parent = yield* folderInside(tree, folder.id, folders);
 
-    const placed =
-      file?.archive === null && belongsIn(tree, folder.id, file)
-        ? tree.change(file, { parent, name, trashed: false, released: false })
-        : tree.create({ isFolder: false, parent, name });
+    const isIn = file && tree.stateOf(file.id) !== "Archived" && belongsIn(tree, folder.id, file);
+
+    if (!isIn || tree.stateOf(file.id) === "Trashed") {
+      tree.shownAgain.add(folder.id);
+    }
+
+    const placed = isIn
+      ? tree.change(file, { parent, name, trashed: false, released: false })
+      : tree.create({ isFolder: false, parent, name });
 
     const hasContents =
       !tree.versions.has(placed.id) &&
@@ -383,7 +377,7 @@ export const moveVersion = Effect.fnUntraced(function* (
     : yield* isUnchangedSince(item.id, move.version);
 
   if (changes) {
-    yield* restoreFolder(tree, item, shown, (files) => removeListed(tree, files));
+    yield* restoreFolder(tree, item, shown);
   }
 });
 

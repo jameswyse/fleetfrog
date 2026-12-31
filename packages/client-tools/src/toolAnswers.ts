@@ -11,7 +11,7 @@ import {
   SessionTimeline,
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
-import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import { Project, ProjectLink, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import { PromptAnswer } from "./promptSteps.ts";
@@ -38,7 +38,7 @@ export const locatedProblem = [
 
 const known = {
   libraryItems: Count,
-  libraryFolders: Schema.Array(LibraryFolder),
+  libraryFolders: Schema.Array(LibraryFolderPath),
   pinnedItems: Schema.Array(Schema.Struct(Struct.pick(LibraryListing.fields, ["item", "title"]))),
   problems: Schema.Array(Schema.Struct(Struct.pick(ProjectProblem.fields, locatedProblem))),
   moreProblems: Count,

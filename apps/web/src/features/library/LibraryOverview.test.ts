@@ -10,6 +10,7 @@ test("moving a folder offers other branches and empty projects and excludes the 
     project: null,
     name,
     pinned: false,
+    changedAt: "2026-01-03T00:00:00.000Z",
     description: null,
     files: 0,
     keepTogether: false,

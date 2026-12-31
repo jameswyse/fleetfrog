@@ -1663,6 +1663,157 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+const editFile = Locator.tag("form").pipe(inDialog("Edit file"));
+const location = Locator.attr("name", "location");
+
+test(
+  "a long nested folder still works in search, filters and Edit, and a safe move can be undone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const folder = [
+        "Drawings for the pond pump",
+        "Second workshop",
+        "Lids and connectors",
+        "Checked before printing",
+        "Final set",
+      ].join("/");
+
+      const { play, visit, follow, hub } = yield* openPage(AppRoute.Library(), {
+        items: [
+          savedItem(2, {
+            title: "Pump report",
+            kind: "document",
+            files: [savedFile("report.md")],
+            folder,
+          }),
+          savedItem(3, { title: "Pump notes", kind: "document", files: [savedFile("notes.md")] }),
+        ],
+      });
+
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump notes")).toExist();
+      yield* play.expect(link("Pump report")).toExist();
+      yield* visit(
+        AppRoute.Library.href({
+          search: { projects: [ProjectId.make(orchard)], folders: [folder] },
+        }),
+      );
+      assert.deepEqual(hub.listed.at(-1)?.folders, [folder]);
+      yield* play.expect(link("Pump notes")).toBeAbsent();
+      yield* follow(link("Pump report"));
+      yield* play.click(button("Edit file details"));
+      yield* play.change(location, itemId(998));
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      assert.equal(hub.moved.length, 1);
+      assert.deepEqual(hub.undoPreviews, [true]);
+      yield* play.click(button("Undo move"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.undoPreviews, [true, true, false]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a refused batch undo offers one move per item and checks access before each move",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openPage(latest(2));
+      const to = { folder: itemId(998), path: ["Orchard"] };
+
+      yield* Ref.set(hub.undoRefusal, {
+        _tag: "InAnotherProject",
+        entries: [
+          { id: itemId(2), name: "Pump report", project: "Orchard", to },
+          { id: itemId(3), name: "Planting checklist", project: "Orchard", to },
+        ],
+      });
+      yield* play.click(button("Edit file details"));
+      yield* play.change(location, "project/" + workshop);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      yield* play.expect(button("Undo move")).toBeAbsent();
+      const moveReport = button("Move back Pump report to Orchard");
+      yield* play.click(moveReport);
+      yield* TestHost.settle;
+      assert.equal(HtmlLocator.value(play.root.get(location)), to.folder);
+      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.click(button("Cancel").pipe(inDialog("Edit file")));
+      assert.equal(hub.moved.length, 1);
+      yield* play.click(moveReport);
+      yield* TestHost.settle;
+      yield* change(
+        orchardItems.map((item) =>
+          item.item === itemId(2) ? { ...item, title: "Updated report" } : item,
+        ),
+      );
+      yield* play.submit(editFile);
+      assert.deepEqual(hub.edits, ["Move", "Move"]);
+      yield* TestHost.settle;
+      yield* play.expect(moveReport).toBeAbsent();
+      yield* play.click(button("Move back Planting checklist to Orchard"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Move and share")).toExist();
+      assert.equal(hub.moved.length, 2);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.undoPreviews, [true]);
+      assert.equal(hub.moved.length, 3);
+      yield* play.expect(button(/Move back/)).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Move back retries an interrupted preview or opening a file and keeps edits during a failed refresh",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openPage(latest(2));
+
+      yield* Ref.set(hub.undoRefusal, {
+        _tag: "InAnotherProject",
+        entries: [
+          {
+            id: itemId(3),
+            name: "Planting checklist",
+            project: "Orchard",
+            to: { folder: itemId(998), path: ["Orchard"] },
+          },
+        ],
+      });
+      yield* play.click(button("Edit file details"));
+      yield* play.change(location, "project/" + workshop);
+      yield* Ref.set(hub.interruptedMove, true);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      yield* Ref.set(hub.interruptedMove, false);
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      yield* Ref.set(hub.interruptedMove, true);
+      yield* play.click(button("Move back"));
+      yield* TestHost.settle;
+      yield* play
+        .expect(Locator.text("Couldn't open this item. Check the Library and try again."))
+        .toExist();
+      yield* Ref.set(hub.interruptedMove, false);
+      yield* play.click(button("Move back"));
+      yield* TestHost.settle;
+      const description = Locator.attr("name", "description").pipe(inDialog("Edit file"));
+      yield* play.type(description, "Unfinished draft");
+      yield* Ref.set(hub.interruptedMove, true);
+      yield* change(orchardItems);
+      assert.equal(HtmlLocator.value(play.root.get(description)), "Unfinished draft");
+      yield* Ref.set(hub.interruptedMove, false);
+      yield* change(orchardItems);
+      assert.equal(HtmlLocator.value(play.root.get(description)), "Unfinished draft");
+      yield* play.click(button("Cancel").pipe(inDialog("Edit file")));
+      assert.equal(hub.moved.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const versionForm = Locator.tag("form").pipe(inDialog("Add version"));
 
 test(

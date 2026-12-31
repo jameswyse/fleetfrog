@@ -17,9 +17,15 @@ import { searchWords, shortestTextSearch } from "@fleetfrog/protocol/library/sea
 
 import { receiptSource } from "../history/receiptSources.ts";
 import { writtenKey } from "../history/saveWriters.ts";
-import { hasPhrase, matchedText, phrasePattern, runSearch } from "../history/searchText.ts";
+import {
+  hasPhrase,
+  matchedText,
+  phrasePattern,
+  runSearch,
+  withoutWorkers,
+} from "../history/searchText.ts";
 import { isoTime } from "../history/sessionHeader.ts";
-import { transaction } from "../persistence/transaction.ts";
+import { snapshot } from "../persistence/transaction.ts";
 import { clientLabel, libraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
@@ -256,6 +262,7 @@ export function matchedFile(
   sql: SqlClient.SqlClient,
   reader: LibraryReader,
   { text, sha256 }: Pick<LibraryFilter, "text" | "sha256">,
+  selected: Statement.Fragment = sql`true`,
 ) {
   const files = sql`library_versions m
     cross join lateral ${filesIn(sql, reader, sql`m.id`)} f`;
@@ -277,7 +284,7 @@ export function matchedFile(
       'offset',case when ${inText} then ${found.offset} end,'snippet',${found.snippet}) as match
     from ${files},unnest(${terms}::text[],${terms.map(phrasePattern)}::text[])
       with ordinality t(term,pattern,place)
-    where m.id=any(p.versions) and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
+    where m.id=any(p.versions) and ${selected} and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
     order by (${inText}) is not true,t.place,m.number desc,f.position<>coalesce(v.lead,0),f.position limit 1`;
 }
 
@@ -286,10 +293,10 @@ function describeVersion(sql: SqlClient.SqlClient, source: Statement.Fragment) {
     'savedBy',c.saved_by,${source},'size',t.size,'files',t.files,'filesMissing',t.missing`;
 }
 
-const search = <A>(
+export const inSearch = <A>(
   text: string | undefined,
   effect: Effect.Effect<A, StorageError, SqlClient.SqlClient>,
-) => (text === undefined ? effect : runSearch(effect));
+) => (text === undefined ? effect : runSearch(withoutWorkers(effect)));
 
 const countArchived = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
   const sql = yield* SqlClient.SqlClient;
@@ -299,7 +306,7 @@ const countArchived = Effect.fnUntraced(function* (reader: LibraryReader, filter
   const [{ items }] = yield* sql`with ${openLibrary(sql, reader)}
     select count(*)::integer as items ${source} and ${matches}`.pipe(
     Effect.flatMap(decodeCount),
-    (count) => search(filter.text, count),
+    (count) => inSearch(filter.text, count),
     sql.withTransaction,
   );
 
@@ -343,7 +350,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
     left join lateral (${matchedFile(sql, reader, input)}) m on true
     order by p.section,p.key ${direction},p.id ${direction}`.pipe(
     Effect.flatMap(decodeRows),
-    (rows) => search(text, rows),
+    (rows) => inSearch(text, rows),
   );
 
   const rows = found.slice(0, limit);
@@ -376,7 +383,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
         ? { key: last.key, item: last.item, ...(sections && { section: last.section }) }
         : null,
   });
-}, transaction);
+}, snapshot);
 
 export const readCounts = Effect.fn("Library.counts")(function* (input: LibraryRead["Counts"]) {
   const reader = yield* libraryReader;
@@ -391,9 +398,9 @@ export const readCounts = Effect.fn("Library.counts")(function* (input: LibraryR
       ${source} and ${matches}
     ) found group by kind,project,folder,machine order by kind,project,folder,machine`.pipe(
     Effect.flatMap(decodeCounts),
-    (counts) => search(input.text, counts),
+    (counts) => inSearch(input.text, counts),
   );
-}, transaction);
+}, snapshot);
 
 export const readNeighbours = Effect.fn("Library.neighbours")(function* (
   input: LibraryRead["Neighbours"],
@@ -433,11 +440,11 @@ export const readNeighbours = Effect.fn("Library.neighbours")(function* (
       case when exists (select 1 from found where id=${item}) then
         (select 1+count(*)::integer from found f,here h
           where ${before}) end as position`.pipe(Effect.flatMap(decodeNeighbours), (rows) =>
-    search(input.text, rows),
+    inSearch(input.text, rows),
   );
 
   return neighbours;
-}, transaction);
+}, snapshot);
 
 const decodeVersions = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -550,4 +557,4 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
       preview: preview !== undefined,
     },
   });
-}, transaction);
+}, snapshot);

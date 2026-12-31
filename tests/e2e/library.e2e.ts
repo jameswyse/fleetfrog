@@ -217,10 +217,19 @@ testOwner(
     await orchard.click();
     const plan = link(screen, "Pump plan");
     await plan.dragTo(orchard);
-    await expect(button(screen, "Undo")).toBeVisible();
+    await expect(button(screen, "Move back")).toBeVisible();
     await expect(garden).toBeHidden();
     await expect(plan).toBeVisible();
-    await button(screen, "Undo").click();
+    await button(screen, "Move back").click();
+    const moveBack = screen.getByRole("dialog", { name: "Edit file" });
+    await expect(
+      browser.locator('[role="dialog"] select[name="location"] option:checked'),
+    ).toHaveText("Garden");
+    await moveBack.getByRole("button", { name: "Cancel" }).click();
+    await expect(garden).toBeHidden();
+    await button(screen, "Move back").click();
+    await moveBack.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(button(screen, "Move back")).toBeHidden();
     await expect(garden).toBeVisible();
     await button(screen, "Actions for Pump plan").click();
     await screen.getByRole("menuitem", { name: "Edit", exact: true }).click();

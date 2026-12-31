@@ -178,6 +178,20 @@ test(
       assert.deepEqual(yield* dashboard("LibraryAuthors", {}), [
         { kind: "client", label: "Executor" },
       ]);
+      yield* editor.client("CommentOnLibrary", {
+        id,
+        action: "add",
+        text: "Which one?",
+        model: "heron",
+      });
+      yield* sql`delete from project_grants where id=${editor.id}`;
+      assert.deepEqual(yield* dashboard("LibraryAuthors", {}), [
+        { kind: "client", label: "Executor" },
+      ]);
+      assert.match(yield* dashboard("LibraryComments", { id }), [
+        { by },
+        { by: { source: null, reportedOrigin: { app: "Executor", model: "heron" } } },
+      ]);
     }),
   ),
 );
@@ -196,6 +210,133 @@ for (const field of ["note", "save"] as const) {
 
         yield* settle;
         assert.match(yield* read, { source: { session } });
+      }),
+    ),
+  );
+}
+
+test(
+  "receipts read from files cannot confirm a legacy save, a batch save or a comment",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { id, change, read, comments, saved, commented, start, upload, settle, sql } =
+        yield* setup;
+
+      yield* sql`update library_changes set item_id=${id} where id=${change}`;
+
+      const readLog = (call: string) =>
+        line({ ...common, kind: "call", call, name: "Bash", body: "cat library-" + call + ".log" });
+
+      yield* upload([start, readLog("save"), saved, readLog("comment"), commented]);
+      yield* settle;
+      assert.match(yield* read, { source: null });
+      assert.match(yield* comments, [{ by: { source: null } }]);
+      yield* upload([
+        start,
+        readLog("legacy"),
+        line({
+          ...common,
+          kind: "result",
+          call: "legacy",
+          body: JSON.stringify({ status: "SavedToLibrary", save: change, item: id }),
+        }),
+      ]);
+      yield* settle;
+      assert.match(yield* read, { source: null });
+    }),
+  ),
+);
+
+test(
+  "a hidden receipt names one save even if two agents give the same note",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { change, call, read, start, upload, settle } = yield* setup;
+      yield* upload([start, call("save", JSON.stringify({ save: randomUUID(), note }))]);
+      yield* settle;
+      assert.match(yield* read, { source: null });
+      const session = yield* upload([start, call("save", JSON.stringify({ save: change, note }))]);
+      yield* settle;
+      assert.match(yield* read, { source: { session } });
+    }),
+  ),
+);
+
+test(
+  "the app and model on the call take precedence over other nearby activity",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { read, saved, start, upload, settle } = yield* setup;
+
+      const session = yield* upload([
+        start,
+        line({
+          ...common,
+          kind: "call",
+          name: "library-save",
+          body: "{}",
+          call: "save",
+          model: "heron",
+        }),
+        line({ ...common, kind: "assistant", body: "Checking", model: "other" }),
+        saved,
+      ]);
+
+      yield* settle;
+      assert.match(yield* read, { source: { session, model: "heron" } });
+    }),
+  ),
+);
+
+test(
+  "Executor can hide the comment receipt if the call names the item and the comment",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { id, comments, call, start, upload, settle, editor } = yield* setup;
+      const text = "The longest bolts are missing";
+      yield* editor.client("CommentOnLibrary", { id, action: "add", text });
+      const session = yield* upload([start, call("comment", JSON.stringify({ id, text }))]);
+      yield* settle;
+      assert.match(yield* comments, [{ by: { source: null } }, { by: { source: { session } } }]);
+    }),
+  ),
+);
+
+for (const format of ["operation", "path", "command"] as const) {
+  test(
+    "Executor receipts identify the app and model when the tool is named by " + format,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { read, comments, start, upload, saved, commented, settle } = yield* setup;
+
+        const invoke = (name: string) => {
+          const tool = "library-" + name;
+
+          const [runner, input] =
+            format === "command"
+              ? (["Bash", { command: "executor call fleetfrog." + tool + " '{}'" }] as const)
+              : format === "path"
+                ? ([
+                    "mcp__executor__call",
+                    { calls: { path: "tools.fleetfrog." + tool, args: {} } },
+                  ] as const)
+                : (["mcp__executor__fleetfrog", { operation: tool, input: {} }] as const);
+
+          return line({
+            ...common,
+            kind: "call",
+            call: name,
+            name: runner,
+            model: "heron",
+            body: JSON.stringify(input),
+          });
+        };
+
+        const session = yield* upload([start, invoke("save"), saved, invoke("comment"), commented]);
+        yield* settle;
+        const source = { session, model: "heron" };
+        assert.match(yield* read, { source });
+        assert.match(yield* comments, [{ by: { source } }]);
       }),
     ),
   );

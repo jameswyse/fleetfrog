@@ -7,7 +7,7 @@ import { LibraryItemMissing, LibraryVersionMissing } from "@fleetfrog/protocol/l
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { isoTime } from "../history/sessionHeader.ts";
-import { transaction } from "../persistence/transaction.ts";
+import { snapshot, transaction } from "../persistence/transaction.ts";
 import { libraryReader, type LibraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
 import { describeContents, describeEntries } from "./libraryEntries.ts";
@@ -81,7 +81,7 @@ const readShown = Effect.fnUntraced(function* (
       : saved.find(({ number }) => number === version);
 
   if (!shown) {
-    return yield* new LibraryVersionMissing();
+    return version === undefined ? { versions, shown: null } : yield* new LibraryVersionMissing();
   }
 
   const files = yield* sql`with ${openLibrary(sql, reader)}
@@ -137,7 +137,7 @@ export const openFromLibrary = Effect.fn("Library.open")(function* (
       : { versions: [], shown: null }),
     ...(Predicate.isNotNullish(pageValues) && { pageValues }),
   });
-}, transaction);
+}, snapshot);
 
 export const recordOpened = Effect.fnUntraced(function* (id: string, where: "dashboard" | "chat") {
   const reader = yield* libraryReader;

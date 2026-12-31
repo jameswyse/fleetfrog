@@ -23,8 +23,8 @@ export const longestReason = 240;
 const Project = Schema.NullOr(Id);
 export const longestFolder = 60;
 export const LibraryFolder = text(longestFolder);
-const Folder = Schema.NullOr(LibraryFolder);
 const longestFolderPath = 4000;
+export const LibraryFolderPath = text(longestFolderPath);
 const longestStoredPath = 10_000;
 const longestKey = 1000;
 const Instant = Schema.String.check(Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))));
@@ -44,7 +44,7 @@ export const LibraryFilter = Schema.Struct({
   projects: chosen(Project, 2000),
   machines: chosen(Schema.NullOr(MachineId), 256),
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
-  folders: chosen(Schema.NullOr(text(longestFolderPath)), 200),
+  folders: chosen(Schema.NullOr(LibraryFolderPath), 200),
   sha256: Schema.optionalKey(Checksum),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
@@ -206,7 +206,7 @@ export const LibraryNeighbours = Schema.Struct({
 export const LibrarySave = Schema.Struct({
   save: Id,
   to: Schema.TaggedUnion({
-    New: { title: Title, project: Project, folder: Schema.optionalKey(LibraryFolder) },
+    New: { title: Title, project: Project, folder: Schema.optionalKey(LibraryFolderPath) },
     Version: { item: Id, expectedVersion: Version, title: Schema.optionalKey(Title) },
   }),
   kind: Schema.optionalKey(LibraryKind),
@@ -253,7 +253,7 @@ export const LibraryDownload = Schema.Struct({
 
 export const LibraryFolderRename = Schema.Struct({
   project: Id,
-  folder: text(longestFolderPath),
+  folder: LibraryFolderPath,
   name: LibraryFolder,
 });
 
@@ -270,7 +270,7 @@ export const LibraryEdit = Schema.Struct({
   item: Id,
   title: Schema.optionalKey(Title),
   project: Schema.optionalKey(Project),
-  folder: Schema.optionalKey(Folder),
+  folder: Schema.optionalKey(Schema.NullOr(LibraryFolderPath)),
   pinned: Schema.optionalKey(Schema.Boolean),
 });
 

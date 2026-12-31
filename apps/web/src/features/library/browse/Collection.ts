@@ -282,7 +282,6 @@ export const Collection = Html.component({
           ...f,
           archived: undefined,
           path: [],
-          changedAt: "changedAt" in f && typeof f.changedAt === "string" ? f.changedAt : "",
           opened: null,
           folder: { ...f, archived: 0 },
           contents: null,

@@ -7,7 +7,8 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
-import { eraseExpired } from "./eraseItems.ts";
+import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
+import { commentOnLibrary } from "./libraryComments.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { markOpened, openFromLibrary, recordOpened } from "./openEntry.ts";
 import { searchLibrary } from "./searchLibrary.ts";
@@ -19,6 +20,7 @@ import {
   orchard,
   organize,
   owner,
+  refusalOf,
   save,
   treeLibrary,
   undo,
@@ -96,6 +98,38 @@ test(
         { name: "Orchard", project: orchard, files: 3 },
         { name: "Beds", files: 0 },
         { id: tools, name: "Tools", files: 1 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "the folder tree dates each folder by the newest file inside it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const beds = yield* newFolder("Beds", { in: { project: orchard } });
+      const notes = yield* newFolder("Notes", { in: { folder: beds } });
+      yield* newFolder("Empty", { in: { folder: beds } });
+      const old = yield* fileIn({ folder: beds }, "old.md");
+      const recent = yield* fileIn({ folder: notes }, "recent.md");
+      const trashed = yield* fileIn({ folder: notes }, "trashed.md");
+      yield* organize({ _tag: "Trash", id: trashed });
+
+      yield* sql`update library_items set changed_at=case id when ${old} then '2026-01-01'
+        when ${recent} then '2026-03-01' when ${trashed} then '2026-06-01'
+        else '2025-01-01' end::timestamptz`;
+
+      const dates = (yield* readFolders()).map(({ name, changedAt }) => [
+        name,
+        changedAt.slice(0, 7),
+      ]);
+
+      assert.deepEqual(dates, [
+        ["Orchard", "2026-03"],
+        ["Beds", "2026-03"],
+        ["Empty", "2025-01"],
+        ["Notes", "2026-03"],
       ]);
     }),
   ),
@@ -230,6 +264,123 @@ test(
 );
 
 test(
+  "a matching line takes precedence over another file's name in an author search",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const into = { folder: site };
+      yield* save(
+        { "heron.md": "About egret", "egret.md": "About heron" },
+        { into, note: "Notes about both" },
+      );
+      yield* fileIn(into, "other.md", "About heron and egret").pipe(asAgent);
+
+      for (const [text, path] of [
+        ["egret", "heron.md"],
+        ["heron", "egret.md"],
+      ] as const) {
+        assert.match(yield* search({ text, authors: [{ kind: "person" }] }), {
+          entries: [{ name: "Site", match: { path, line: `About ${text}` } }],
+        });
+      }
+    }),
+  ),
+);
+
+test(
+  "an author and search text must match the same current file in a folder kept together",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const into = { folder: site };
+      const home = yield* fileIn(into, "index.html", "Welcome");
+      const style = yield* fileIn(into, "style.css", "purple").pipe(asAgent);
+      yield* commentOnLibrary({ id: home, action: "add", text: "Update the masthead" });
+      yield* commentOnLibrary({ id: style, action: "add", text: "Adjust the palette" });
+
+      const person = { authors: [{ kind: "person" }] } as const;
+
+      for (const criteria of [
+        person,
+        { text: "masthead" },
+        { ...person, text: "masthead" },
+        { ...person, text: "Welcome" },
+      ]) {
+        assert.match(yield* search(criteria), {
+          entries: [{ name: "Site", match: { path: "index.html" } }],
+        });
+        assert.deepEqual((yield* search({ ...criteria, in: into })).names, ["index.html"]);
+      }
+
+      for (const text of ["purple", "palette", "style.css"]) {
+        assert.deepEqual((yield* search({ ...person, text })).names, []);
+      }
+
+      yield* save(
+        { "index.html": "New" },
+        { into, details: { "index.html": { replaces: { id: home, version: 1 } } } },
+      ).pipe(asAgent);
+      assert.deepEqual((yield* search(person)).names, []);
+    }),
+  ),
+);
+
+test(
+  "a comment match names the file that belongs to a folder kept together",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const home = yield* fileIn({ folder: site }, "index.html", "Home");
+      const style = yield* fileIn({ folder: site }, "style.css", "purple");
+      yield* commentOnLibrary({ id: home, action: "add", text: "Update the masthead" });
+      const byComment = search({ text: "masthead" });
+      assert.match(yield* byComment, {
+        entries: [{ name: "Site", match: { path: "index.html" } }],
+      });
+      yield* commentOnLibrary({ id: style, action: "add", text: "Colour the masthead" });
+      const first = (yield* byComment).entries[0]?.match?.path;
+      assert(first === "index.html" || first === "style.css");
+      assert.equal((yield* byComment).entries[0]?.match?.path, first);
+      yield* organize({ _tag: "Archive", id: home });
+      assert.match(yield* byComment, { entries: [{ match: { path: "style.css" } }] });
+      yield* organize({ _tag: "Archive", id: style });
+      assert.deepEqual((yield* byComment).names, []);
+    }),
+  ),
+);
+
+test(
+  "a search inside a folder kept together, or one below it, finds its files one by one",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+
+      const { files } = yield* save(
+        { "pond.md": "Reeds", "parts/lid.md": "Reeds", "parts/old.md": "Reeds" },
+        { into: { folder: site } },
+      );
+
+      const lid = files.find(({ name }) => name === "lid.md");
+      const old = files.find(({ name }) => name === "old.md");
+      assert(lid && old);
+      yield* organize({ _tag: "Archive", id: old.id });
+      const { entry } = yield* openFromLibrary({ id: lid.id });
+      assert(entry.parent !== null);
+
+      const everywhere = yield* search({ text: "reeds" });
+      assert.match(everywhere, { names: ["Site"], archived: 0 });
+      const inside = yield* search({ text: "reeds", in: { folder: site } });
+      assert.deepEqual(inside.names.toSorted(), ["lid.md", "pond.md"]);
+      assert.equal(inside.archived, 1);
+      const below = yield* search({ text: "reeds", in: { folder: entry.parent } });
+      assert.deepEqual(below.names, ["lid.md"]);
+      const parts = yield* search({ text: "parts", in: { folder: site } });
+      assert.deepEqual(parts.names, ["parts"]);
+    }),
+  ),
+);
+
+test(
   "search reaches past the newest files to text in old ones",
   libraryTest(() =>
     Effect.gen(function* () {
@@ -301,7 +452,7 @@ test(
 
       assert.deepEqual(
         limited.shown?.files.map(({ path }) => path),
-        ["a.md", "c.md"],
+        ["a.md"],
       );
     }),
   ),
@@ -395,7 +546,7 @@ test(
       assert.match(changes, [
         {
           change,
-          canUndo: true,
+          canUndo: false,
           what: [
             { id: a.id, did: "renamed", from: "a.md", to: "First.md" },
             { id: b.id, did: "moved", from: "Plans", to: "Other" },
@@ -414,17 +565,95 @@ test(
       assert(page.next !== null);
       assert.equal((yield* readHistory({ id: plans, after: page.next })).changes.length, 3);
 
-      yield* undo(change);
+      const renamed = yield* organize({ _tag: "Rename", id: a.id, name: "Second.md" });
+      yield* undo(renamed.change);
       const [undone, before] = (yield* readHistory({ id: plans })).changes;
       assert.equal(undone?.canUndo, true);
       assert.equal(before?.canUndo, false);
       assert.match(yield* readHistory({ id: a.id }), {
-        changes: [{ what: [{ did: "renamed" }] }, {}, { version: 2 }, { version: 1 }],
+        changes: [{ what: [{ did: "renamed" }] }, {}, {}, { version: 2 }, { version: 1 }],
       });
       assert.equal(
         (yield* Effect.flip(readHistory({ id: randomUUID() })))._tag,
         "LibraryItemMissing",
       );
+    }),
+  ),
+);
+
+test(
+  "a folder's history offers the changes that can be undone, and only those",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { in: { project: orchard } });
+      const other = yield* newFolder("Other", { in: { project: orchard } });
+      const { files } = yield* save({ "a.md": "A" }, { into: { folder: plans } });
+      const [a] = files;
+      assert(a);
+
+      const check = Effect.fnUntraced(function* (
+        id: string,
+        expected: Readonly<Record<string, boolean>>,
+      ) {
+        const { changes } = yield* readHistory({ id });
+
+        for (const [change, canUndo] of Object.entries(expected)) {
+          assert.equal(changes.find((found) => found.change === change)?.canUndo, canUndo);
+        }
+      });
+
+      const { change: moved } = yield* organize({
+        _tag: "Move",
+        id: a.id,
+        to: { folder: other },
+      });
+
+      const { change: renamed } = yield* organize({ _tag: "Rename", id: a.id, name: "b.md" });
+      yield* check(a.id, { [moved]: false, [renamed]: true });
+
+      const { change: undone } = yield* undo(renamed);
+      yield* check(a.id, { [moved]: true, [renamed]: false, [undone]: true });
+
+      const { change: putBack } = yield* undo(undone);
+      yield* check(a.id, { [moved]: false, [renamed]: true, [undone]: false, [putBack]: true });
+
+      yield* undo(renamed);
+      const { change: pinned } = yield* organize({ _tag: "Pin", id: a.id, pinned: true });
+      yield* check(a.id, { [moved]: true, [pinned]: true });
+      const { change: unpinned } = yield* organize({ _tag: "Pin", id: a.id, pinned: false });
+      yield* check(a.id, { [moved]: true, [pinned]: false, [unpinned]: true });
+
+      yield* undo(moved);
+      yield* check(a.id, { [moved]: false });
+
+      const update = (text: string, version: number) =>
+        save({ "b.md": text }, { details: { "b.md": { replaces: { id: a.id, version } } } });
+
+      yield* update("A2", 1);
+
+      const { change: restored } = yield* organize({
+        _tag: "RestoreVersion",
+        id: a.id,
+        version: 1,
+      });
+
+      yield* check(a.id, { [restored]: true });
+      yield* update("A4", 3);
+      yield* check(a.id, { [restored]: false });
+
+      const parts = randomUUID();
+
+      const { change: made } = yield* organize({
+        _tag: "CreateFolder",
+        id: parts,
+        name: "Parts",
+        in: { folder: plans },
+      });
+
+      const { change: unmade } = yield* undo(made);
+      yield* check(plans, { [unmade]: true });
+      const { change: remade } = yield* undo(unmade);
+      yield* check(plans, { [unmade]: false, [remade]: true });
     }),
   ),
 );
@@ -488,6 +717,250 @@ test(
 );
 
 test(
+  "moving a folder by hand shares its older versions, and undoing never does",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const client = randomUUID();
+      yield* sql`insert into project_grants(owner,id,access,label,project_ids)
+        values (${owner},${client},'read','Barn only',${[barn]}::text[])`;
+
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const moved = yield* organize({ _tag: "Move", id: site, to: { project: barn } });
+      const back = yield* undo(moved.change);
+      const file = yield* fileIn({ folder: site }, "12.txt");
+      const trashed = yield* organize({ _tag: "Trash", id: file });
+      yield* sql`update library_items set trashed_at=trashed_at-interval '31 days'`;
+      yield* eraseExpired;
+
+      const seen = openFromLibrary({ id: site, version: 1 }).pipe(limitedTo(barn));
+
+      assert.match(yield* refusalOf(undo(back.change)), {
+        _tag: "InAnotherProject",
+        entries: [{ id: site, name: "Site", project: "Barn" }],
+      });
+
+      assert.equal((yield* Effect.flip(seen))._tag, "LibraryItemMissing");
+
+      assert.deepEqual(yield* refusalOf(undo(trashed.change)), {
+        _tag: "DeletedSince",
+        entries: [{ id: file, name: "12.txt" }],
+      });
+
+      const { results } = yield* organize({ _tag: "Move", id: site, to: { project: barn } });
+      assert.match(results[0], { newReaders: [{ client, label: "Barn only" }] });
+      assert.match(yield* seen, { shown: { files: [{ path: "12.txt" }] } });
+    }),
+  ),
+);
+
+const expire = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`update library_items set trashed_at=trashed_at-interval '31 days'`;
+  yield* eraseExpired;
+});
+
+const seenBy = (project: string, id: string, version: number) =>
+  openFromLibrary({ id, version }).pipe(
+    limitedTo(project),
+    Effect.map(({ shown }) => shown?.files.map(({ path }) => path)),
+  );
+
+const canUndo = Effect.fnUntraced(function* (id: string, change: string) {
+  const { changes } = yield* readHistory({ id });
+
+  return changes.find((found) => found.change === change)?.canUndo;
+});
+
+test(
+  "undo never puts anything back into another project, and says where it was",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const beds = yield* newFolder("Beds", { in: { project: orchard } });
+      const file = yield* fileIn({ folder: beds }, "a.txt");
+      const moved = yield* organize({ _tag: "Move", id: file, to: { project: barn } });
+      assert.equal(yield* canUndo(file, moved.change), false);
+
+      assert.deepEqual(yield* refusalOf(undo(moved.change)), {
+        _tag: "InAnotherProject",
+        entries: [
+          {
+            id: file,
+            name: "a.txt",
+            project: "Orchard",
+            to: { folder: beds, path: ["Orchard", "Beds"] },
+          },
+        ],
+      });
+
+      yield* organize({ _tag: "Trash", id: beds });
+      const refused = yield* refusalOf(undo(moved.change));
+      assert(refused._tag === "InAnotherProject");
+      const [{ to }] = refused.entries;
+      assert.deepEqual(to.path, ["Orchard"]);
+      yield* organize({ _tag: "Move", id: file, to: { folder: to.folder } });
+    }),
+  ),
+);
+
+test(
+  "a batch is refused whole when undoing part of it would put something in another project",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const near = yield* fileIn({ project: orchard }, "near.txt");
+      const far = yield* fileIn({ project: orchard }, "far.txt");
+
+      const batch = yield* organize(
+        { _tag: "Rename", id: near, name: "renamed.txt" },
+        { _tag: "Move", id: far, to: { project: barn } },
+      );
+
+      assert.equal(yield* canUndo(near, batch.change), false);
+      assert.match(yield* refusalOf(undo(batch.change)), {
+        _tag: "InAnotherProject",
+        entries: [{ id: far }],
+      });
+      assert.equal((yield* openFromLibrary({ id: near })).entry.name, "renamed.txt");
+    }),
+  ),
+);
+
+test(
+  "undo still takes something back out of a project",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const loose = yield* newFolder("Loose");
+      const file = yield* fileIn({ folder: loose }, "a.txt");
+      const moved = yield* organize({ _tag: "Move", id: file, to: { project: orchard } });
+      assert.equal(yield* canUndo(file, moved.change), true);
+      const back = yield* undo(moved.change);
+      assert.equal(yield* canUndo(file, back.change), false);
+      assert.match(yield* refusalOf(undo(back.change)), { _tag: "InAnotherProject" });
+    }),
+  ),
+);
+
+test(
+  "undo doesn't reach into another project that a file's folder has moved to since",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { in: { project: orchard } });
+      const file = yield* fileIn({ folder: plans }, "a.txt");
+      const renamed = yield* organize({ _tag: "Rename", id: file, name: "b.txt" });
+      const trashed = yield* organize({ _tag: "Trash", id: file });
+      assert.equal(yield* canUndo(plans, trashed.change), true);
+      yield* organize({ _tag: "Move", id: plans, to: { project: barn } });
+
+      const refused = Effect.fnUntraced(function* (change: string) {
+        assert.equal(yield* canUndo(plans, change), false);
+        assert.deepEqual(yield* refusalOf(undo(change)), {
+          _tag: "ChangedSince",
+          entries: [{ id: file, name: "b.txt" }],
+        });
+      });
+
+      yield* refused(trashed.change);
+      yield* organize({ _tag: "Restore", id: file });
+      yield* organize({ _tag: "Move", id: plans, to: { project: orchard } });
+      yield* organize({ _tag: "Move", id: plans, to: { project: barn } });
+      yield* refused(renamed.change);
+    }),
+  ),
+);
+
+test(
+  "undoing a batch that restored an old version in another project shows nobody its files",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const set = yield* newFolder("Set", { in: { project: barn }, keepTogether: true });
+      const secret = yield* fileIn({ folder: set }, "secret.txt");
+      yield* organize({ _tag: "Move", id: secret, to: { project: barn } });
+      yield* organize({ _tag: "Move", id: set, to: { project: orchard } });
+      assert.deepEqual(yield* seenBy(orchard, set, 1), []);
+
+      const batch = yield* organize(
+        { _tag: "Move", id: set, to: { project: barn } },
+        { _tag: "RestoreVersion", id: set, version: 1 },
+      );
+
+      assert.match(yield* refusalOf(undo(batch.change)), { _tag: "InAnotherProject" });
+    }),
+  ),
+);
+
+test(
+  "a file whose 30 days run out doesn't show again in an old save of a folder it had left",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const set = yield* newFolder("Set", { in: { project: barn }, keepTogether: true });
+      const plans = yield* newFolder("Plans", { in: { project: barn } });
+      const secret = yield* fileIn({ folder: set }, "secret.txt");
+      yield* organize({ _tag: "Move", id: secret, to: { folder: plans } });
+      yield* organize({ _tag: "Trash", id: secret });
+      yield* organize({ _tag: "Move", id: set, to: { project: orchard } });
+      yield* organize({ _tag: "Move", id: plans, to: { project: orchard } });
+      assert.deepEqual(yield* seenBy(orchard, set, 1), []);
+      yield* expire;
+      assert.deepEqual(yield* seenBy(orchard, set, 1), []);
+    }),
+  ),
+);
+
+test(
+  "deleting a file for good doesn't bring its name back for a client that couldn't open it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const set = yield* newFolder("Set", { in: { project: orchard }, keepTogether: true });
+      const secret = yield* fileIn({ folder: set }, "secret.txt");
+      yield* organize({ _tag: "Move", id: secret, to: { project: barn } });
+      yield* organize({ _tag: "Trash", id: secret });
+      assert.deepEqual(yield* seenBy(orchard, set, 1), []);
+      yield* eraseFromLibrary({ item: secret, version: null });
+      assert.deepEqual(yield* seenBy(orchard, set, 1), []);
+      assert.match(yield* openFromLibrary({ id: set, version: 1 }), {
+        shown: { files: [{ path: "secret.txt", deleted: true }] },
+      });
+    }),
+  ),
+);
+
+test(
+  "bringing back a version that was hidden names the clients that can open it again",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const client = randomUUID();
+      yield* sql`insert into project_grants(owner,id,access,label,project_ids)
+        values (${owner},${client},'read','Barn only',${[barn]}::text[])`;
+      const readers = [{ client, label: "Barn only" }];
+      const file = yield* fileIn({ project: barn }, "a.txt");
+
+      yield* save(
+        { "a.txt": "Second" },
+        { details: { "a.txt": { replaces: { id: file, version: 1 } } } },
+      );
+
+      const shown = yield* organize({ _tag: "RestoreVersion", id: file, version: 1 });
+      assert.equal(shown.results[0]?.newReaders, undefined);
+      yield* organize({ _tag: "Trash", id: file, version: 1 });
+      const copied = yield* organize({ _tag: "RestoreVersion", id: file, version: 1 });
+      assert.match(copied.results[0], { newReaders: readers });
+      const back = yield* organize({ _tag: "Restore", id: file, version: 1 });
+      assert.match(back.results[0], { newReaders: readers });
+
+      const set = yield* newFolder("Set", { in: { project: barn }, keepTogether: true });
+      const elsewhere = yield* fileIn({ folder: set }, "b.txt");
+      yield* organize({ _tag: "Move", id: elsewhere, to: { project: orchard } });
+      const whole = yield* organize({ _tag: "RestoreVersion", id: set, version: 1 });
+      assert.match(whole.results[0], { newReaders: readers });
+
+      const limited = organize({ _tag: "Restore", id: file, version: 1 }).pipe(limitedTo(barn));
+      assert.equal((yield* Effect.flip(limited))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
   "old saves of a folder still open after it stops being kept together",
   libraryTest(() =>
     Effect.gen(function* () {
@@ -502,6 +975,26 @@ test(
         (yield* Effect.flip(openFromLibrary({ id: site, version: 9 })))._tag,
         "LibraryVersionMissing",
       );
+    }),
+  ),
+);
+
+test(
+  "an empty folder that's kept together opens before anything is saved in it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      assert.match(yield* openFromLibrary({ id: site }), {
+        entry: { contents: null },
+        versions: [],
+        shown: null,
+      });
+      assert.equal(
+        (yield* Effect.flip(openFromLibrary({ id: site, version: 1 })))._tag,
+        "LibraryVersionMissing",
+      );
+      yield* save({ "a.txt": "A" }, { into: { folder: site } });
+      assert.match(yield* openFromLibrary({ id: site }), { shown: { version: 1 } });
     }),
   ),
 );

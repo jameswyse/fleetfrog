@@ -43,7 +43,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { LibraryMaker } from "@fleetfrog/protocol/library/libraryEntries";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
-import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import { ClosedAs, ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 const auditLog = {
@@ -99,7 +99,7 @@ const shownItem = {
 };
 
 const { item, version } = LibraryRead.Item.fields;
-const LibraryFolders = Schema.Array(Schema.NullOr(LibraryFolder));
+const LibraryFolders = Schema.Array(Schema.NullOr(LibraryFolderPath));
 
 const failure = Schema.optionalKey(Schema.String);
 

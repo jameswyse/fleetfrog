@@ -89,8 +89,12 @@ const openFolder = Effect.fnUntraced(function* (
 
 const checkVersions = Effect.fnUntraced(function* (
   tree: LibraryTree,
-  { files, remove }: SentFiles,
+  { into, files, remove }: SentFiles,
+  folder: TreeItem | null,
 ) {
+  const updates = into !== undefined && "version" in into;
+  const isInside = (id: string) => tree.chainFrom(id).some((above) => above.id === folder?.id);
+
   const outOfDate = yield* Effect.forEach(files, ({ replaces }) =>
     Effect.gen(function* () {
       if (!replaces) {
@@ -100,7 +104,7 @@ const checkVersions = Effect.fnUntraced(function* (
       const { id, version } = replaces;
       const item = yield* tree.needCurrent(id);
 
-      if (item.isFolder || item.version === null) {
+      if (item.isFolder || item.version === null || (updates && !isInside(id))) {
         return yield* refuse({ _tag: "NotFound", id });
       }
 
@@ -117,8 +121,8 @@ const checkVersions = Effect.fnUntraced(function* (
   for (const id of remove ?? []) {
     const item = yield* tree.needCurrent(id);
 
-    if (item.project !== null) {
-      return yield* refuse({ _tag: "ProjectFolder", id });
+    if (item.isFolder || !isInside(id)) {
+      return yield* refuse({ _tag: "NotFound", id });
     }
 
     tree.change(item, { trashed: true });
@@ -169,7 +173,7 @@ export const saveFiles = Effect.fnUntraced(function* (
   agreed: boolean,
 ) {
   const folder = yield* openFolder(tree, sent, agreed);
-  yield* checkVersions(tree, sent);
+  yield* checkVersions(tree, sent, folder);
   const updates = sent.into !== undefined && "version" in sent.into;
   const paths = new Map<string, string>();
   const sentTo = new Set<string>();
@@ -246,5 +250,5 @@ export const saveFiles = Effect.fnUntraced(function* (
     return yield* askForPlace(tree, sent);
   }
 
-  return folder;
+  return { folder, files: [...sentTo] };
 });

@@ -58,6 +58,7 @@ import {
   Found,
   Recent,
 } from "./browse/treeQueries.ts";
+import { UndoMove } from "./browse/UndoMove.ts";
 import { copyItemLink, announceResult, ItemResult } from "./itemRequests.ts";
 import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
 import { typedArgs } from "./libraryListing.ts";
@@ -100,7 +101,7 @@ const Message = UiSchema.TaggedEnum({
   Copied: ItemResult.fields,
   Finished: { result: Outcome, moved: Schema.Boolean },
   Edited: { undo: Schema.NullOr(Schema.String) },
-  Undo: {},
+  ClosedUndo: {},
   Confirm: {},
   Dismissed: {},
   Added: { item: LibraryTarget.fields.item },
@@ -484,19 +485,8 @@ export const LibraryOverview = Html.component({
           ),
         );
       },
-      Dismissed: ($) => $.evolve({ undo: null, confirmation: null }),
-      Undo: ($) =>
-        !$.model.undo
-          ? $.model
-          : $.evolve({ undo: null }).run(
-              Command.map(
-                Organize.make({
-                  owner: $.props.owner,
-                  action: Change.Undo({ undo: $.model.undo }),
-                }),
-                (result) => Message.Finished({ result, moved: false }),
-              ),
-            ),
+      Dismissed: ($) => $.evolve({ confirmation: null }),
+      ClosedUndo: ($) => $.evolve({ undo: null }),
       Menu: ($, { open }) => $.evolve({ menu: open }),
       Create: ($) =>
         $.evolve({
@@ -779,15 +769,11 @@ export const LibraryOverview = Html.component({
               Button(h, { tone: "quiet", onPress: Message.Dismissed() }).children("Cancel"),
             ),
         undo &&
-          h.div
-            .class(
-              "sticky top-16 z-10 flex items-center gap-3 rounded-md bg-surface px-4 py-2 text-sm shadow-sm",
-            )
-            .children(
-              h.span.attr("role", "status").children("Moved"),
-              Button(h, { onPress: Message.Undo() }).children("Undo"),
-              Button(h, { tone: "quiet", onPress: Message.Dismissed() }).children("Dismiss"),
-            ),
+          UndoMove(h, {
+            key: undo,
+            props: { owner, undo, projects: projectChoices },
+            onEmit: () => Message.ClosedUndo(),
+          }),
         editingEntry &&
           EditEntry(h, {
             key: "edit",

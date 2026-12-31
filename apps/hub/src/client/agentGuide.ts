@@ -62,7 +62,7 @@ Use \`localStorage\` for small changes like ticked boxes. FleetFrog keeps up to 
 - **Merge duplicate open problems** with \`problems-merge\`. Set \`problem\` to the duplicate ID and \`into\` to the one to keep.
 - **Mark a problem fixed** with \`problems-fix\` once other agents will get your fix, such as after it merges. To choose what to fix, call \`problems-list\`.
 
-If you report, save or archive from a script or a program, such as one Executor runs, print or return the whole answer. For \`library-save\`, its receipt is enough. FleetFrog uses it to link what you did to your session.
+If you report a problem or archive a file from a script, print or return the whole answer. To link a save to your session, name \`library-save\` in the call and return its receipt. This also applies when you use Executor.
 
 Anyone who can open the project can read what you report, so leave out secrets and private details.
 

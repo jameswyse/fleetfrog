@@ -123,7 +123,7 @@ export const UndoInLibrary = Schema.Struct({
   change: Id,
   undo: Id,
   preview: Schema.optionalKey(Schema.Boolean),
-  note: written.note,
+  ...written,
 });
 export type UndoInLibrary = typeof UndoInLibrary.Type;
 
@@ -146,12 +146,24 @@ export type LibraryChanged = typeof LibraryChanged.Type;
 
 const Named = Schema.Struct({ id: Id, name: Schema.String });
 
+const affected = {
+  entries: Schema.NonEmptyArray(Schema.Struct({ ...Named.fields, id: Schema.NullOr(Id) })),
+};
+
 export const LibraryRefusal = Schema.TaggedUnion({
-  ChangedSince: {
-    entries: Schema.NonEmptyArray(Schema.Struct({ ...Named.fields, id: Schema.NullOr(Id) })),
-  },
+  ChangedSince: affected,
+  DeletedSince: affected,
   FileNeedsFolder: {},
   FolderGone: { id: Id },
+  InAnotherProject: {
+    entries: Schema.NonEmptyArray(
+      Schema.Struct({
+        ...Named.fields,
+        project: Schema.String,
+        to: Schema.Struct({ folder: Id, path: Schema.Array(Schema.String) }),
+      }),
+    ),
+  },
   InsideItself: { id: Id },
   KeptTogether: Named.fields,
   NameTaken: {

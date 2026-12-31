@@ -12,6 +12,7 @@ import {
 import { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { connect, reply as answerOf } from "../client/testMcpClient.ts";
 import { describe, librarySetup, type Contents } from "./testLibrary.ts";
 
 import type { OrganizeStep, SaveToLibrary } from "@fleetfrog/protocol/library/libraryChanges";
@@ -213,6 +214,53 @@ test(
           folder: { keepTogether: false, files: 1 },
         },
       ]);
+    }),
+  ),
+);
+
+test(
+  "calls from 1.6 clients answer with the whole path of a long nested folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, editor, project } = yield* setup;
+
+      const names = ["Spring", "Summer", "Autumn"].map(
+        (season) => `${season} ${"beds ".repeat(8)}end`,
+      );
+
+      const [outer, middle, inner] = [randomUUID(), randomUUID(), randomUUID()];
+
+      yield* organize(
+        { _tag: "CreateFolder", id: outer, name: names[0] ?? "", in: { project } },
+        { _tag: "CreateFolder", id: middle, name: names[1] ?? "", in: { folder: outer } },
+        { _tag: "CreateFolder", id: inner, name: names[2] ?? "", in: { folder: middle } },
+      );
+
+      const { files } = yield* saveFiles({ "Beds.md": "Beds" }, { into: { folder: inner } });
+      const [beds] = files;
+      assert(beds);
+      const folder = names.join("/");
+
+      const listed = yield* editor.client("LibraryItems", {
+        folders: [folder],
+        sort: { by: "saved", descending: true },
+      });
+
+      assert.match(listed, { items: [{ item: beds.id, folder }] });
+      assert.match(yield* editor.client("LibraryItem", { item: beds.id }), { folder });
+
+      const { call } = yield* connect(editor.env);
+      assert.match(answerOf(yield* call("projects-show", { project })), {
+        libraryFolders: [folder],
+      });
+
+      const { files: others } = yield* saveFiles({ "Pond.md": "Pond" }, { into: { project } });
+      const [moved] = others;
+      assert(moved);
+      yield* call("library-edit", { item: moved.id, folder });
+
+      const searched = yield* call("library-search", { project, folder });
+      assert.match(answerOf(searched), { items: [{ folder }, { folder }] });
     }),
   ),
 );

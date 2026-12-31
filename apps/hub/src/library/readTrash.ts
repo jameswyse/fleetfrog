@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { LibraryTrash } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
-import { transaction } from "../persistence/transaction.ts";
+import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { filesIn, hasVersions, openLibrary } from "./openLibrary.ts";
 
@@ -53,4 +53,4 @@ export const readTrash = Effect.fn("Library.readTrash")(function* () {
         select f.file,f.size from ${filesIn(sql, reader, sql`v.id`)} f where t.version is not null
       ) f
     ) s order by t.trashed_at desc,t.item,t.version`.pipe(Effect.flatMap(decodeTrash));
-}, transaction);
+}, snapshot);

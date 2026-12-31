@@ -4,7 +4,7 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { LibraryMaker } from "@fleetfrog/protocol/library/libraryEntries";
-import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath } from "@fleetfrog/protocol/library/libraryItem";
 
 import {
   choiceFilter,
@@ -24,7 +24,7 @@ export const LibraryPatch = Schema.Struct({
   pinned: Schema.optional(Schema.Literal(true)),
   type: Schema.optional(LibraryType),
   projects: Schema.optional(Schema.Array(Schema.NullOr(ProjectId))),
-  folders: Schema.optional(Schema.Array(Schema.NullOr(LibraryFolder))),
+  folders: Schema.optional(Schema.Array(Schema.NullOr(LibraryFolderPath))),
   machines: Schema.optional(Schema.Array(Schema.NullOr(MachineId))),
   period: Schema.optional(SessionPeriod),
   from: Schema.optional(CalendarDay),

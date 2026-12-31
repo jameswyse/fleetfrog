@@ -3,7 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { Command, UiSchema } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
+import { LibraryRefusal, OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
 
 import { describeFailure, refusal } from "../libraryFailure.ts";
 import { invalidateItems } from "../libraryQueries.ts";
@@ -29,7 +29,12 @@ export const RestoreTarget = Schema.Struct({
 export const Outcome = UiSchema.TaggedEnum({
   Confirm: Confirmation.fields,
   Changed: { change: Schema.String },
-  Failed: { problem: Schema.String, restore: Schema.optionalKey(RestoreTarget) },
+  Failed: {
+    problem: Schema.String,
+    retryable: Schema.optionalKey(Schema.Boolean),
+    back: Schema.optionalKey(LibraryRefusal.cases.InAnotherProject),
+    restore: Schema.optionalKey(RestoreTarget),
+  },
 });
 
 const patchEntry = (entry: Entry, steps: readonly OrganizeStep[]) => {
@@ -64,11 +69,12 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
   args: {
     owner: Schema.String,
     action: Change,
+    previewOnly: Schema.optionalKey(Schema.Boolean),
     accepted: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   success: Outcome,
-  optimistic: ({ owner, action }) => {
-    if (action._tag !== "Apply") {
+  optimistic: ({ owner, action, previewOnly }) => {
+    if (previewOnly || action._tag !== "Apply") {
       return [];
     }
 
@@ -135,7 +141,9 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
   },
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(OwnerClient, (api) => ({ owner, action, accepted = [] }) => {
+    Effect.map(OwnerClient, (api) => ({ owner, action, previewOnly, accepted = [] }) => {
+      const undo = action._tag === "Undo";
+
       const requestChange = (preview: boolean) => {
         const change = SecureRandom.uuidV4Unsafe();
 
@@ -155,7 +163,11 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
                     : null;
 
                 return Effect.succeed(
-                  Outcome.Failed({ problem: refusal(reason), ...(restore && { restore }) }),
+                  Outcome.Failed({
+                    problem: refusal(reason),
+                    ...(reason._tag === "InAnotherProject" && { back: reason }),
+                    ...(restore && { restore }),
+                  }),
                 );
               }),
             ),
@@ -165,6 +177,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
 
       return Effect.gen(function* () {
         if (
+          previewOnly ||
           action._tag === "Undo" ||
           action.steps.some(
             (step) =>
@@ -184,11 +197,11 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
               .map((reader) => [reader.client, reader.label ?? "Unnamed client"]),
           );
 
-          if ([...readers.keys()].some((client) => !accepted.includes(client))) {
+          if (previewOnly || [...readers.keys()].some((client) => !accepted.includes(client))) {
             return Outcome.Confirm({
               action,
               readers: [...readers.keys()],
-              message: [...readers.values()].join(", ") + " will gain access.",
+              message: readers.size ? [...readers.values()].join(", ") + " will gain access." : "",
             });
           }
         }
@@ -198,7 +211,15 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
         return "_tag" in answer ? answer : Outcome.Changed({ change: answer.change });
       }).pipe(
         Effect.catch((error) =>
-          Effect.succeed(Outcome.Failed({ problem: describeFailure(error, "change the Library") })),
+          Effect.succeed(
+            Outcome.Failed({
+              retryable: undo,
+              problem:
+                undo && previewOnly
+                  ? "Moved. " + describeFailure(error, "check whether you can undo the move")
+                  : describeFailure(error, undo ? "undo the move" : "change the Library"),
+            }),
+          ),
         ),
         Effect.tap((result) => (result._tag === "Changed" ? invalidateItems : Effect.void)),
       );

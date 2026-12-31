@@ -31,8 +31,22 @@ export const unavailableReasons = {
 
 export function refusal(reason: LibraryRefusal) {
   switch (reason._tag) {
+    case "InAnotherProject": {
+      const [entry] = reason.entries;
+
+      return reason.entries.length === 1
+        ? `Undo can't move ${entry.name} back to ${entry.project}. Move it there yourself to check who can open it.`
+        : "Undo can't move these items back to another project. Move them one at a time to check who can open them.";
+    }
+
+    case "DeletedSince":
+      return reason.entries.length === 1
+        ? `"${reason.entries[0].name}" is no longer in the Trash, so this can't be undone.`
+        : `These items are no longer in the Trash, so this can't be undone. ${reason.entries.map((e) => e.name).join(", ")}.`;
     case "ChangedSince":
-      return `Changed since the move: ${reason.entries.map((e) => e.name).join(", ")}. Check the folder and move them back individually.`;
+      return reason.entries.length === 1
+        ? `"${reason.entries[0].name}" has changed since, so this can't be undone. Move or rename it yourself instead.`
+        : `These items have changed since, so this can't be undone. Move or rename them individually. ${reason.entries.map((e) => e.name).join(", ")}.`;
     case "NameTaken":
       return `This folder already contains "${reason.name}". Choose a different name or location.`;
     case "InsideItself":

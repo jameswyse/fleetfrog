@@ -51,16 +51,19 @@ const decodeFolders = Schema.decodeUnknownEffect(
       id: Schema.String,
       archived: Schema.Boolean,
       trashed: Schema.Boolean,
+      kept: Schema.Boolean,
     }),
   ),
 );
 
 export const countFiles = (sql: Sql, wanted: Statement.Fragment) => sql`(
     select top.id,(sum(n.files) filter (where top.in_archive or not a.in_archive))::integer as files,
-      (sum(n.files) filter (where not top.in_archive and a.in_archive))::integer as archived
+      (sum(n.files) filter (where not top.in_archive and a.in_archive))::integer as archived,
+      max(n.changed_at) filter (where top.in_archive or not a.in_archive) as changed_at
     from folders f cross join unnest(f.inside) above(id) join folders top on top.id=above.id
       cross join lateral (
-        select ${marks.archive(sql)} as archived,${marks.trash(sql)} as trashed,count(*) as files
+        select ${marks.archive(sql)} as archived,${marks.trash(sql)} as trashed,count(*) as files,
+          max(i.changed_at) as changed_at
         from library_items i where i.parent_id=f.id and not i.is_folder group by 1,2
       ) n cross join lateral (select f.in_archive or n.archived as in_archive) a
     where f.inside&&array(${wanted}) and top.id in (${wanted})
@@ -144,7 +147,7 @@ export const findFolder = Effect.fnUntraced(function* (reader: LibraryReader, pl
       : sql`f.project=${place.project} and cardinality(f.inside)=1`;
 
   const [found] = yield* sql`with ${openLibrary(sql, reader)}
-    select f.id,f.in_archive as archived,f.in_trash as trashed from folders f
+    select f.id,f.in_archive as archived,f.in_trash as trashed,f.in_kept as kept from folders f
     where ${chosen} ${reader.trash ? sql`` : sql`and not f.in_trash`}`.pipe(
     Effect.flatMap(decodeFolders),
   );
@@ -157,6 +160,7 @@ const decodeFound = Schema.decodeUnknownEffect(
     Schema.Struct({
       id: Schema.String,
       rank: Schema.Int,
+      candidates: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
       key: Schema.Union([Schema.String, Schema.Finite]),
     }),
   ),
@@ -180,7 +184,7 @@ export const readPage = Effect.fnUntraced(function* (
   const type = by === "name" ? sql`text` : sql`float8`;
 
   const rows = yield* sql`with ${tables}, found as materialized (${found})
-    select id,rank,key from found
+    select * from found
     ${
       after
         ? sql`where rank>${after.rank} or (rank=${after.rank}
@@ -194,5 +198,5 @@ export const readPage = Effect.fnUntraced(function* (
   const page = rows.slice(0, limit);
   const last = rows.length > limit ? page.at(-1) : undefined;
 
-  return { page, next: last ?? null };
+  return { page, next: last ? { id: last.id, key: last.key, rank: last.rank } : null };
 });

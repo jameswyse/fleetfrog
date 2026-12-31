@@ -48,10 +48,12 @@ const TreeItem = Schema.Struct({
   version: Schema.NullOr(Schema.Int),
   versionId: Schema.NullOr(Schema.String),
   lastFolder: Schema.NullOr(Schema.String),
+  leftOutOf: Schema.NullOr(Schema.String),
 });
 export type TreeItem = typeof TreeItem.Type;
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(TreeItem));
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
 
 export type Contents =
   | { readonly from: "Upload"; readonly position: number; readonly kind?: LibraryKind }
@@ -101,6 +103,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   const kept = new Map<string, FolderSave>();
   const versions = new Map<string, Contents>();
   const versionsFlipped = new Map<string, Map<number, boolean>>();
+  const shownAgain = new Set<string>();
   yield* lockLibrary(owner);
 
   const index = (item: TreeItem) => {
@@ -128,6 +131,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
         case when a.item_id is not null then json_build_object('id',a.id,'by',a.archived_by,
           'reason',a.reason,'replacement',a.replaced_by) end as archive,
         i.trashed_at is not null as trashed,i.released,i.last_folder as "lastFolder",
+        i.left_out_of as "leftOutOf",
         v.number as version,v.id as "versionId"
       from library_items i
         left join lateral (select id,number from library_versions
@@ -247,6 +251,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       version: null,
       versionId: null,
       lastFolder: null,
+      leftOutOf: null,
       ...item,
     };
 
@@ -257,7 +262,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
     return created;
   };
 
-  const change = ({ id }: TreeItem, patch: ItemState) => {
+  const change = ({ id }: TreeItem, patch: ItemState, leftOutOf: string | null = null) => {
     const item = expect(id);
     const places = placing.some((field) => patch[field] !== undefined);
 
@@ -275,6 +280,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       ...item,
       ...patch,
       ...(left && { lastFolder: keptAbove(item.parent)?.id ?? item.parent }),
+      ...(patch.trashed !== undefined && { leftOutOf }),
     };
 
     unindex(item);
@@ -425,6 +431,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
     projectFolder,
     folderAt,
     versionsFlipped,
+    shownAgain,
     flipVersion: (
       { id }: TreeItem,
       { number, trashed }: { readonly number: number; readonly trashed: boolean },
@@ -466,6 +473,18 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   };
 });
 export type LibraryTree = Effect.Success<ReturnType<typeof openTree>>;
+
+export const findRecorded = Effect.fnUntraced(function* (folders: readonly string[]) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const found = yield* sql`select id from unnest(${folders}::uuid[]) f(id)
+    where exists (select 1 from library_comments where item_id=f.id)
+      or exists (select 1 from library_versions where item_id=f.id)`.pipe(
+    Effect.flatMap(decodeIds),
+  );
+
+  return new Set(found.map(({ id }) => id));
+});
 
 export const projectAbove = (tree: LibraryTree, id: string | null) =>
   tree.chainFrom(id).find(({ project }) => project !== null)?.project ?? null;

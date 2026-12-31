@@ -19,6 +19,30 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 type Sql = SqlClient.SqlClient;
 
 export const librarySavePattern = "library[-_ ]?save";
+const commentPattern = "library[-_ ]?comment";
+
+export function libraryCall(
+  sql: Sql,
+  action: "save" | "comment",
+  name: Statement.Fragment,
+  body: Statement.Fragment,
+) {
+  const tool = action === "save" ? librarySavePattern : commentPattern;
+  const invocation = String.raw`${tool}["'\\\] ]*\(|fleetfrog[ ]+library[ ]+${action}([ ]|$)|executor[ ]+call[ ]+(tools\.)?fleetfrog\.${tool}([ ]|$)`;
+  const argument = String.raw`"operation"\s*:\s*"${tool}"|"path"\s*:\s*"(tools\.)?fleetfrog\.${tool}"`;
+
+  return sql`(${name} ~* ${`(^|[._ -])${tool}$`} or ${body} ~* ${invocation}
+    or (${name} ~* '(^|[._-])executor([._-]|$)' and replace(${body},chr(92),'') ~* ${argument}))`;
+}
+
+const savesByClients = (sql: Sql) => sql`(
+  select *,null::uuid as commented_on from client_saves
+  union all
+  select i.owner,c.id,c.written_at,c.writer_searched,${commentPattern},c.text,c.item_id
+  from library_comments c join library_items i on i.id=c.item_id
+  where c.written_by is not null and c.edited_at is null
+)`;
+
 const shortestText = 16;
 const longestWait = "10 minutes";
 const clockDifference = "30 seconds";
@@ -27,6 +51,9 @@ const savesPerPass = 100;
 const indexedParts = /[^\n\t\\'"`$!]{3,}/gu;
 
 export const writtenKey = (sql: Sql, save: Statement.Fragment) => sql`'written:'||${save}`;
+
+export const writtenCommentKey = (sql: Sql, id: Statement.Fragment) =>
+  sql`'written-comment:'||${id}`;
 
 const withoutEscapes = (sql: Sql, text: Statement.Fragment) =>
   sql`translate(${text},${"\n\t\\'\"`"},'nt')`;
@@ -42,8 +69,8 @@ interface Search {
 
 const matchingCalls = (sql: Sql, { owner, calls, saves }: Search) =>
   sql`with saves as materialized (
-      select ${writtenKey(sql, sql`s.id`)} as key,s.id,s.at,s.required_pattern,${withoutEscapes(sql, sql`s.text`)} as text
-      from client_saves s where s.owner=${owner} and ${saves}
+      select case when s.commented_on is null then ${writtenKey(sql, sql`s.id`)} else ${writtenCommentKey(sql, sql`s.id`)} end as key,s.id,s.at,s.required_pattern,s.commented_on,${withoutEscapes(sql, sql`s.text`)} as text
+      from ${savesByClients(sql)} s where s.owner=${owner} and ${saves}
         and (s.required_pattern=${librarySavePattern} or char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText})
     ), calls as materialized (
       select e.session,e.ordinal,e.body,e.details::json->>'name' as tool,${recordedAt(sql, "e")} as at
@@ -54,8 +81,13 @@ const matchingCalls = (sql: Sql, { owner, calls, saves }: Search) =>
     select c.session,c.ordinal,array_agg(s.key) as keys
     from calls c join saves s on ${madeBetween(sql, sql`c.at`, sql`c.at`)}
       and ((s.required_pattern=${librarySavePattern} and strpos(c.body,s.id::text)>0)
-        or (char_length(s.text)>=${shortestText} and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0))
-      and (s.required_pattern is null or c.body ~* s.required_pattern or c.tool ~* s.required_pattern)
+        or (char_length(s.text)>=${shortestText}
+          and (s.required_pattern is distinct from ${librarySavePattern} or c.body !~* ${String.raw`save["'\\ ]*[:=]["'\\ ]*[0-9a-f-]{36}`}) and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0))
+      and case
+        when s.commented_on is not null then strpos(c.body,s.commented_on::text)>0
+          and ${libraryCall(sql, "comment", sql`c.tool`, sql`c.body`)}
+        when s.required_pattern=${librarySavePattern} then ${libraryCall(sql, "save", sql`c.tool`, sql`c.body`)}
+        else s.required_pattern is null or c.body ~* s.required_pattern or c.tool ~* s.required_pattern end
     group by c.session,c.ordinal`;
 
 const markWriters = Effect.fnUntraced(function* (owner: UserId, written: Statement.Fragment) {
@@ -134,6 +166,7 @@ const searchForWriter = Effect.fnUntraced(function* ({
 
   yield* sql`update project_records set writer_searched=true where record_id=${id}`;
   yield* sql`update library_changes set writer_searched=true where id=${id}`;
+  yield* sql`update library_comments set writer_searched=true where id=${id}`;
   yield* sql`update library_archives set writer_searched=true where id=${id}`;
 
   return foundWriter;
@@ -151,7 +184,7 @@ export class SaveWriters extends Context.Service<
       const oneAtATime = yield* Semaphore.make(1);
 
       const readUnsearched =
-        sql`select owner,id,text,required_pattern is not distinct from ${librarySavePattern} as library from client_saves
+        sql`select owner,id,text,required_pattern is not distinct from ${librarySavePattern} as library from ${savesByClients(sql)} saves
         where not writer_searched order by at limit ${savesPerPass}`.pipe(
           Effect.flatMap(decodeUnsearched),
         );

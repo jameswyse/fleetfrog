@@ -96,9 +96,114 @@ test(
       assert.deepEqual(yield* readTree, ["Right/", "Right/Left/"]);
 
       const named = yield* organize({ _tag: "Rename", id: left, name: "West" });
-      yield* organize({ _tag: "Pin", id: left, pinned: true });
-      yield* undo(named.change);
-      assert.deepEqual(yield* readTree, ["Right/", "Right/Left/"]);
+      const described = yield* organize({ _tag: "Describe", id: left, description: "Reeds" });
+
+      assert.deepEqual(yield* refusalOf(undo(named.change)), {
+        _tag: "ChangedSince",
+        entries: [{ id: left, name: "West" }],
+      });
+
+      yield* undo(described.change);
+      assert.deepEqual(yield* readTree, ["Right/", "Right/West/"]);
+    }),
+  ),
+);
+
+test(
+  "changes are undone one after another, newest first, but not past one that was put back",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.md": "A" }, { into: { folder: plans } });
+      const [a] = files;
+      assert(a);
+      const start = yield* readTree;
+
+      const first = yield* organize(
+        { _tag: "Rename", id: a.id, name: "one.md" },
+        { _tag: "Rename", id: plans, name: "Drawings" },
+      );
+
+      const middle = yield* readTree;
+      const second = yield* organize({ _tag: "Rename", id: a.id, name: "two.md" });
+      const third = yield* organize({ _tag: "Trash", id: plans });
+
+      yield* undo(third.change);
+      const undone = yield* undo(second.change);
+      assert.deepEqual(yield* readTree, middle);
+
+      const putBack = yield* undo(undone.change);
+      assert.match(yield* refusalOf(undo(first.change)), {
+        _tag: "ChangedSince",
+        entries: [{ id: a.id }],
+      });
+
+      yield* undo(putBack.change);
+      const back = yield* undo(first.change);
+      assert.deepEqual(yield* readTree, start);
+
+      yield* undo(back.change);
+      assert.deepEqual(yield* readTree, middle);
+      yield* undo(first.change);
+      assert.deepEqual(yield* readTree, start);
+    }),
+  ),
+);
+
+test(
+  "older versions brought back one after another are undone the same way",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { keepTogether: true });
+      const { files } = yield* save({ "a.md": "A" }, { into: { folder: plans } });
+      const [a] = files;
+      assert(a);
+
+      const update = (text: string, version: number) =>
+        save(
+          { "a.md": text },
+          { into: { folder: plans }, details: { "a.md": { replaces: { id: a.id, version } } } },
+        );
+
+      yield* update("A2", 1);
+      yield* update("A3", 2);
+      const first = yield* organize({ _tag: "RestoreVersion", id: a.id, version: 1 });
+      const second = yield* organize({ _tag: "RestoreVersion", id: a.id, version: 2 });
+      assert.deepEqual(yield* readList(plans), ["a.md A2"]);
+
+      yield* undo(second.change);
+      assert.deepEqual(yield* readList(plans), ["a.md A"]);
+      yield* undo(first.change);
+      assert.deepEqual(yield* readList(plans), ["a.md A3"]);
+    }),
+  ),
+);
+
+test(
+  "a pin doesn't stop an earlier change from being undone, and stays",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const plans = yield* newFolder("Plans");
+      const old = yield* newFolder("Old", { in: { project: orchard } });
+      const { files } = yield* save({ "a.md": "A", "b.md": "B" }, { into: { folder: plans } });
+      const [a, b] = files;
+      assert(a && b);
+      const start = yield* readTree;
+
+      const tidied = yield* organize(
+        { _tag: "Move", id: a.id, to: { folder: old } },
+        { _tag: "Move", id: b.id, to: { folder: old } },
+      );
+
+      const pinned = yield* organize({ _tag: "Pin", id: a.id, pinned: true });
+      yield* undo(tidied.change);
+      assert.deepEqual(yield* readTree, start);
+
+      assert.deepEqual(yield* sql`select id from library_items where pinned`, [{ id: a.id }]);
+
+      yield* organize({ _tag: "Pin", id: a.id, pinned: false });
+      assert.match(yield* refusalOf(undo(pinned.change)), { _tag: "ChangedSince" });
     }),
   ),
 );
@@ -211,6 +316,29 @@ test(
         ],
       }).pipe(asAgent);
     }),
+  ),
+);
+
+test(
+  "an agent's undo needs the same agreement as the change it makes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const off = yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
+      const refused = yield* undo(off.change).pipe(asAgent, refusalOf);
+      assert.deepEqual(refused, { _tag: "NeedsAgreement", to: "keep a folder together" });
+      yield* undo(off.change, { agreed: true }).pipe(asAgent);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`select keep_together from library_items where id=${site}`, [
+        { keep_together: true },
+      ]);
+
+      const moved = yield* organize({ _tag: "Move", id: site, to: { project: orchard } });
+      const top = yield* undo(moved.change).pipe(asAgent, refusalOf);
+      assert.deepEqual(top, { _tag: "NeedsAgreement", to: "add a top-level folder" });
+      yield* undo(moved.change);
+      assert.deepEqual(yield* readTree, ["Project/", "Site/"]);
+    }).pipe(Effect.provide(treeLibrary)),
   ),
 );
 

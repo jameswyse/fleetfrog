@@ -8,14 +8,15 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { EditEntry } from "./EditEntry.ts";
 import { Entry } from "./entry.ts";
-import { Change, Organize, Outcome, Confirmation } from "./organize.ts";
+import { Change, Organize, Outcome } from "./organize.ts";
+import { UndoMove } from "./UndoMove.ts";
 
 const Message = UiSchema.TaggedEnum({
   Edit: {},
   Closed: {},
   Saved: { undo: Schema.NullOr(Schema.String) },
   Pin: {},
-  Undo: {},
+  ClosedUndo: {},
   Finished: { result: Outcome },
 });
 
@@ -27,7 +28,6 @@ export const EntryActions = Html.component({
     projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
   }),
   model: Schema.Struct({
-    confirmation: Schema.NullOr(Confirmation),
     editing: Schema.Boolean,
     undo: Schema.NullOr(Schema.String),
     problem: Schema.NullOr(Schema.String),
@@ -35,7 +35,7 @@ export const EntryActions = Html.component({
   message: Message,
 })
   .make({
-    init: () => ({ confirmation: null, editing: false, undo: null, problem: null }),
+    init: () => ({ editing: false, undo: null, problem: null }),
     update: {
       Edit: ($) => $.evolve({ editing: true, problem: null }),
       Closed: ($) => $.evolve({ editing: false }),
@@ -52,36 +52,13 @@ export const EntryActions = Html.component({
             (result) => Message.Finished({ result }),
           ),
         ),
-      Undo: ($) =>
-        $.model.confirmation
-          ? $.run(
-              Command.map(
-                Organize.make({
-                  owner: $.props.owner,
-                  action: $.model.confirmation.action,
-                  accepted: $.model.confirmation.readers,
-                }),
-                (result) => Message.Finished({ result }),
-              ),
-            )
-          : $.model.undo
-            ? $.evolve({ undo: null }).run(
-                Command.map(
-                  Organize.make({
-                    owner: $.props.owner,
-                    action: Change.Undo({ undo: $.model.undo }),
-                  }),
-                  (result) => Message.Finished({ result }),
-                ),
-              )
-            : $.model,
+      ClosedUndo: ($) => $.evolve({ undo: null }),
       Finished: ($, { result }) =>
         $.evolve({
-          confirmation: result._tag === "Confirm" ? result : null,
           problem: result._tag === "Failed" ? result.problem : null,
         }),
     },
-    view: (h, { editing, undo, problem, confirmation }) => {
+    view: (h, { editing, undo, problem }) => {
       const { entry } = h.props;
 
       return h.div.class("flex flex-wrap items-center gap-1").children(
@@ -93,9 +70,12 @@ export const EntryActions = Html.component({
           disabled: h.isRunning(Organize),
           onPress: Message.Pin(),
         }).children(Icon(h, entry.pinned ? PinOff : Pin), entry.pinned ? "Unpin" : "Pin"),
-        confirmation && h.span.attr("role", "status").children(confirmation.message),
-        confirmation && Button(h, { onPress: Message.Undo() }).children("Move and share"),
-        undo && Button(h, { onPress: Message.Undo() }).children("Undo move"),
+        undo &&
+          UndoMove(h, {
+            key: undo,
+            props: { owner: h.props.owner, undo, projects: h.props.projects, inline: true },
+            onEmit: () => Message.ClosedUndo(),
+          }),
         problem && h.p.attr("role", "alert").class("text-danger").children(problem),
         editing &&
           EditEntry(h, {
