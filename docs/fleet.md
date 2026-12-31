@@ -173,7 +173,7 @@ fleetfrog agent files --join --receive
 
 To link another machine later, run `fleetfrog agent files --code` on any linked machine to see the code again. Machines linked with version 1.6 or earlier didn't save it. If none of yours has it, run `fleetfrog agent files --new` on one and link the others again with the new code.
 
-To unlink a machine, run `fleetfrog agent files --unlink` on it. It stops sharing its transfer folders, and the others stay linked to each other.
+To unlink a machine, run `fleetfrog agent files --unlink` on it. It stops sharing its transfer folders. The others stay linked to each other, and the code still works.
 
 Run `fleetfrog agent files` without options to list the folders you've allowed.
 
@@ -199,13 +199,13 @@ fleetfrog agent deny receive
 
 ### Who can read the files
 
-The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read, and never sends the code to the hub. Both agents check that the other's certificate was signed with the same code and names the expected machine.
+The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read. It never sends that file to the hub, and it removes linking codes from the coding agent sessions it collects. Both agents check that the other's certificate was signed with the same code and names the expected machine.
 
 Transfers use hybrid X25519 and ML-KEM-768 key exchange, so someone who records one now can't decrypt it later with a quantum computer. New linking codes and certificates use ML-DSA-65 signatures. Machines linked with version 1.6 or earlier keep their Ed25519 ones until you create a new code.
 
 The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another linked machine or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a linked machine an attacker controls.
 
-Anyone with the code, including someone controlling a linked machine, can impersonate any of them. Unlinking a machine doesn't cancel its copy of the code. If you lose a machine or the code, remove the machine in **Fleet**, run `fleetfrog agent files --new` on one you trust and link the others again with the new code. Existing folder permissions stay in place.
+Anyone with the code, including someone controlling a linked machine, can impersonate any of them. Unlinking a machine doesn't cancel its copy of the code. If a machine is lost or sold, first remove it in **Fleet**. Then, or if someone else sees the code, run `fleetfrog agent files --new` on a machine you trust and link the others again with the new code. Existing folder permissions stay in place.
 
 ## Choose what the hub can do
 

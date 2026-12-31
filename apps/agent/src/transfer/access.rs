@@ -7,7 +7,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::checkout_disks::{NetworkShare, network_share};
-use crate::{config, files::replace_private, paths, policy, protocol::Tier};
+use crate::{
+    config,
+    files::{refuse_linked_settings, replace_private},
+    paths, policy,
+    protocol::Tier,
+};
 
 use super::folders::{absolute_directory, inside_build_folder, protected};
 use super::identity::{Identity, create_code};
@@ -485,6 +490,8 @@ pub fn unlink() -> Result<(), String> {
     if !fs::exists(file()).map_err(|_| SETUP)? {
         return Err(NOT_LINKED.into());
     }
+    refuse_linked_settings(&file()).map_err(|e| e.to_string())?;
+    policy::load_policy().map_err(|e| e.message)?;
     policy::change_locked(&[], &[Tier::Send, Tier::Receive]).map_err(|e| e.message)?;
     fs::remove_file(file()).map_err(|e| e.to_string())
 }

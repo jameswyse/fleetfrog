@@ -1,6 +1,6 @@
 pub mod access;
 mod folders;
-mod identity;
+pub mod identity;
 mod stream;
 
 use crate::{

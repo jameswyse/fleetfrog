@@ -21,15 +21,26 @@ const decodeFiles = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ code: Schema.NullOr(Schema.String) })),
 );
 
+const decodeSaved = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
+
 const temporaryFolder = Effect.acquireRelease(
   Effect.sync(() => mkdtempSync(path.join(tmpdir(), "fleetfrog-linked-"))),
   (folder) => Effect.sync(() => rmSync(folder, { recursive: true })),
 );
 
 const codeFrom1_6 = () => {
-  const { privateKey } = generateKeyPairSync("ed25519");
+  const { d = "", x = "" } = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
 
-  return "fft1_" + privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url");
+  const key = Buffer.concat([
+    Buffer.from("3051020101300506032b657004220420", "hex"),
+    Buffer.from(d, "base64url"),
+    Buffer.from("812100", "hex"),
+    Buffer.from(x, "base64url"),
+  ]);
+
+  return "fft1_" + key.toString("base64url");
 };
 
 const startAgent = Effect.fnUntraced(function* (
@@ -65,9 +76,16 @@ const startAgent = Effect.fnUntraced(function* (
     return decodeFiles(run.stdout.toString());
   };
 
+  const forgetCode = () => {
+    const saved = path.join(config, "transfers.json");
+    const { code, ...settings } = decodeSaved(readFileSync(saved, "utf8"));
+    assert(code);
+    writeFileSync(saved, JSON.stringify(settings));
+  };
+
   const start = ChildProcess.make(program, ["agent", "run"], { env, stdout: "ignore" });
 
-  return { folder, files, start };
+  return { folder, files, forgetCode, start };
 });
 
 const transfer = Effect.fnUntraced(function* (code: "new" | "from 1.6") {
@@ -88,10 +106,13 @@ const transfer = Effect.fnUntraced(function* (code: "new" | "from 1.6") {
     assert(created);
     assert.equal(from.files(["--code"]).code, created);
     to.files(["--join", "--receive", to.folder], created);
+    assert.equal(to.files(["--code"]).code, created);
   } else {
     const shared = codeFrom1_6();
     from.files(["--join", "--send", from.folder], shared);
     to.files(["--join", "--receive", to.folder], shared);
+    from.forgetCode();
+    to.forgetCode();
   }
 
   const contents = randomBytes(600_000);
@@ -110,12 +131,13 @@ const transfer = Effect.fnUntraced(function* (code: "new" | "from 1.6") {
     },
   }).pipe(
     Effect.repeat({
-      until: (result) => result._tag === "Review",
+      until: (result) =>
+        result._tag !== "Failed" || !result.message.startsWith("Choose two online"),
       schedule: Schedule.spaced("100 millis"),
     }),
   );
 
-  assert(review._tag === "Review");
+  assert(review._tag === "Review", JSON.stringify(review));
 
   yield* client("TransferFiles", { request: { _tag: "Send", id: review.id, replace: false } });
 

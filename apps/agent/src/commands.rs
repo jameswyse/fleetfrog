@@ -582,7 +582,7 @@ fn unlink_machine(json: bool) -> ExitCode {
         Ok(()) if json => client::output_line(json!({"unlinked":true})),
         Ok(()) => {
             println!(
-                "This machine is unlinked, and its transfer folders are no longer shared. Your other machines stay linked to each other."
+                "This machine is unlinked, and its transfer folders are no longer shared. Your other machines stay linked to each other, and their code still works."
             );
             ExitCode::SUCCESS
         }

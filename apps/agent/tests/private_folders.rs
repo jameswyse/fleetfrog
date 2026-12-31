@@ -1635,12 +1635,33 @@ async fn a_linked_machine_shows_its_code_again_until_it_is_unlinked() {
 
     let error = files(&["--code"]).await.unwrap_err();
     assert!(error.contains("isn't linked"), "{error}");
-    let created = files(&["--send", &shared]).await.unwrap()["code"].clone();
+    let created = files(&["--send", &shared, "--receive"]).await.unwrap()["code"].clone();
     assert!(created.as_str().unwrap().starts_with("fft2_"));
     assert_eq!(files(&["--code"]).await.unwrap()["code"], created);
     assert_eq!(files(&[]).await.unwrap()["code"], Value::Null);
 
+    let policy_file = world.path("config/policy.json");
+    let policy = fs::read(&policy_file).unwrap();
+    fs::write(&policy_file, "{").unwrap();
+    let error = files(&["--unlink"]).await.unwrap_err();
+    assert!(error.contains("not valid"), "{error}");
+    fs::write(&policy_file, policy).unwrap();
+    assert_eq!(files(&["--code"]).await.unwrap()["code"], created);
+
     let settings = world.path("config/transfers.json");
+    let moved = world.path("moved.json");
+    fs::rename(&settings, &moved).unwrap();
+    symlink(&moved, &settings).unwrap();
+    let error = files(&["--unlink"]).await.unwrap_err();
+    assert!(error.contains("remove any other links"), "{error}");
+    fs::rename(&moved, &settings).unwrap();
+    files(&["--unlink"]).await.unwrap();
+    assert!(!settings.exists());
+    let policy: Value = serde_json::from_slice(&fs::read(&policy_file).unwrap()).unwrap();
+    let allowed = policy["allowedTiers"].as_array().unwrap();
+    assert!(!allowed.contains(&"send".into()) && !allowed.contains(&"receive".into()));
+
+    files(&["--send", &shared]).await.unwrap();
     let mut saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
     saved.as_object_mut().unwrap().remove("code");
     fs::write(&settings, saved.to_string()).unwrap();
@@ -1649,13 +1670,5 @@ async fn a_linked_machine_shows_its_code_again_until_it_is_unlinked() {
 
     files(&["--unlink"]).await.unwrap();
     assert!(!settings.exists());
-    let policy: Value =
-        serde_json::from_slice(&fs::read(world.path("config/policy.json")).unwrap()).unwrap();
-    assert!(
-        !policy["allowedTiers"]
-            .as_array()
-            .unwrap()
-            .contains(&"send".into())
-    );
     assert!(files(&["--unlink"]).await.is_err());
 }
