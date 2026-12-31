@@ -10,8 +10,8 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::config::load_policy;
 use crate::hub::rpc::HubClient;
+use crate::policy::load_policy;
 use crate::process::run_tool;
 use crate::protocol::{AgentRequest, Tier};
 

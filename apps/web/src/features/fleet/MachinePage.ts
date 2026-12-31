@@ -10,7 +10,9 @@ import { forwardLink } from "#/ui/forwardLink.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
@@ -124,7 +126,9 @@ export const MachinePage = Html.component({
 
     const content = {
       overview: () => [
-        MachineNotices(h, described, { diskUnavailable: requested === "disk" }),
+        MachineNotices(h, described, {
+          diskUnavailable: requested === "disk" && supports(machine, "disk-use"),
+        }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
         MachineDisks(h, { key: "disks", props: { machine } }),
         machine.connection._tag === "Online" &&
@@ -146,10 +150,11 @@ export const MachinePage = Html.component({
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),
         h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
-          MachineActivity(h, {
-            key: "activity",
-            props: { owner: features.sessions ? owner : null, machineId },
-          }),
+          (features.sessions || supports(machine, "repositories")) &&
+            MachineActivity(h, {
+              key: "activity",
+              props: { owner: features.sessions ? owner : null, machineId },
+            }),
           owner !== null &&
             features.sessions &&
             UsageSummary(h, { key: "usage", props: { owner, route } }),
@@ -187,12 +192,14 @@ export const MachinePage = Html.component({
           key: "configuration",
           props: { fleet, machine },
         }),
-        MachineFeatures(h, { key: "features", props: { machine, receivedAt } }),
+        MachineFeature.literals.some((feature) => supports(machine, feature)) &&
+          MachineFeatures(h, { key: "features", props: { machine, receivedAt } }),
         SettingsSection(h, {
           title: "Agent",
           children: [
             AgentUpdate(h, { key: "update", props: { fleet, machine } }),
             owner !== null &&
+              supports(machine, "files") &&
               machine.connection._tag === "Online" &&
               shownTab(machine, "files") === undefined &&
               SettingsRow(h, {

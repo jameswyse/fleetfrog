@@ -12,7 +12,8 @@ import { stayRefused } from "#/rpc/stayRefused.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+import { type Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { CollectedSessions } from "./collectedText.ts";
@@ -46,6 +47,31 @@ const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   Cleared: {},
 });
+
+function noMachinesText(h: Html.H<typeof Message.Type>, machines: ReadonlyArray<Machine>) {
+  if (machines.length === 0) {
+    return [
+      "No machines yet. ",
+      h.a
+        .attr("href", AppRoute.Pair.href())
+        .class("text-accent-text hover:underline")
+        .children("Add a machine"),
+    ];
+  }
+
+  if (!machines.some((machine) => supports(machine, "sessions"))) {
+    return ["The agents on your machines don't report coding sessions."];
+  }
+
+  return [
+    "Agent sessions are off on every machine. Choose one in ",
+    h.a
+      .attr("href", AppRoute.Fleet.href())
+      .class("text-accent-text hover:underline")
+      .children("Fleet"),
+    " to turn them on in its settings.",
+  ];
+}
 
 export const Collection = Html.component({
   name: "Collection",
@@ -124,24 +150,7 @@ export const Collection = Html.component({
           machines.length === 0
             ? h.p
                 .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
-                .children(
-                  ...(fleet.machines.length === 0
-                    ? [
-                        "No machines yet. ",
-                        h.a
-                          .attr("href", AppRoute.Pair.href())
-                          .class("text-accent-text hover:underline")
-                          .children("Add a machine"),
-                      ]
-                    : [
-                        "Agent sessions are off on every machine. Choose one in ",
-                        h.a
-                          .attr("href", AppRoute.Fleet.href())
-                          .class("text-accent-text hover:underline")
-                          .children("Fleet"),
-                        " to turn them on in its settings.",
-                      ]),
-                )
+                .children(noMachinesText(h, fleet.machines))
             : h.ul
                 .attrs({ role: "list", "aria-label": "Session collection by machine and agent" })
                 .class("text-sm")

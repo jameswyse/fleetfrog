@@ -85,6 +85,14 @@ const system = {
   versions: { git: "2.0.0", nodejs: "24.11.0", pnpm: "10.7.1", docker: "29.0.2" },
 };
 
+const statsOnlyMachine = {
+  ...machine,
+  platform: "windows",
+  supports: [],
+  githubCli: tag("Unavailable", { reason: "missing" }),
+  system: { ...system, versions: { git: null }, model: null, kind: null, hypervisor: null },
+};
+
 const machines = [
   ...["server", "cloud", "linux", "desktop", "laptop", "mac-mini", "mac-studio"].map((kind) => ({
     ...machine,
@@ -105,6 +113,7 @@ const machines = [
     githubCli: tag("Unavailable", { reason: "missing" }),
     system: { ...system, versions: { git: null }, model: null, kind: null, hypervisor: null },
   },
+  statsOnlyMachine,
 ];
 
 const targets = [
@@ -928,7 +937,6 @@ export const wireMessages = {
         cpuUsedShare: null,
         disks: [],
         memoryUsedBytes: null,
-        loadAverage: [1.25, 0.5, 0.25],
         sampledAt: at,
       },
     },
@@ -1058,7 +1066,7 @@ export const wireMessages = {
         gpuUsedShare: 0.25,
       },
     },
-    { usage: { cpuUsedShare: null, memoryUsedBytes: null, loadAverage: [1.25, 0.5, 0.25] } },
+    { usage: { cpuUsedShare: null, memoryUsedBytes: null } },
   ]),
   ReportDiskUse: rpc([
     { requestId, result: tag("Measured", { use: diskUse }) },

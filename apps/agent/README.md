@@ -1,6 +1,6 @@
 # FleetFrog agent
 
-The agent runs on Linux and macOS as a single native binary. It needs Git but runs without Node.js.
+The agent runs on Linux and macOS as a single native binary. It needs Git but runs without Node.js. An [experimental Windows build](#try-it-on-windows) only reports the machine's details and its CPU, memory and disk use.
 
 An agent run with `FLEETFROG_INSTANCE` set, such as `dev`, is a separate instance. It keeps its pairing and policy in `~/.config/fleetfrog-dev`, writes its own action log and installs its own service, so it runs beside the default agent. It still shares the machine's checkouts, archive records and trash. The [development guide](../../docs/development/README.md#pair-an-agent) explains how to set one up.
 
@@ -23,6 +23,23 @@ apps/agent/dist/fleetfrog agent install
 ```
 
 Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog agent install` again to restart it.
+
+## Try it on Windows
+
+The Windows build runs on 64-bit Windows 10 and 11. It isn't in releases, so use one from the same revision as the hub.
+
+1. Open a finished **Windows agent** run in GitHub Actions, download `fleetfrog-windows-x64` and unzip it. Use `fleetfrog-windows-arm64` on an ARM PC. The program isn't signed, so Windows may ask you to confirm before it runs.
+2. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and macOS, so copy only the word that starts with `ffp1_`.
+3. Open a terminal in the folder with `fleetfrog.exe` and run:
+
+   ```powershell
+   .\fleetfrog.exe agent pair <pairing-string>
+   .\fleetfrog.exe agent run
+   ```
+
+It runs until you press Ctrl+C or close the terminal. To update it, replace the file and start it again. It keeps its settings in `%LOCALAPPDATA%\FleetFrog`, which only your account can read.
+
+To build it on Windows, install Rust and the Visual Studio C++ build tools. In this folder, set `AWS_LC_SYS_PREBUILT_NASM` to `1` and run `cargo build --release --locked --bin fleetfrog`. The other tests in this folder need Linux or macOS, so run `cargo test --locked --bin fleetfrog` on Windows.
 
 ## Develop
 

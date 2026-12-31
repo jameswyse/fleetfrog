@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::time::Duration;
 
 pub trait TickCounter: Copy {
@@ -37,7 +38,7 @@ pub type SystemTicks = ProcessorTicks<u64>;
 #[cfg(target_os = "macos")]
 pub type SystemTicks = ProcessorTicks<u32>;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn parse_proc_stat(text: &str) -> Option<SystemTicks> {
     let fields = text
         .lines()
@@ -56,7 +57,7 @@ fn parse_proc_stat(text: &str) -> Option<SystemTicks> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub fn read_ticks() -> Option<SystemTicks> {
     parse_proc_stat(&std::fs::read_to_string("/proc/stat").ok()?)
 }
@@ -89,6 +90,51 @@ pub fn read_ticks() -> Option<SystemTicks> {
     })
 }
 
+#[cfg(windows)]
+pub fn read_ticks() -> Option<SystemTicks> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetActiveProcessorGroupCount, GetSystemTimes};
+
+    let covers_every_processor = unsafe { GetActiveProcessorGroupCount() } == 1;
+
+    if !covers_every_processor {
+        return None;
+    }
+
+    let mut times = [FILETIME::default(); 3];
+    let [idle, kernel, user] = &mut times;
+
+    if unsafe { GetSystemTimes(idle, kernel, user) } == 0 {
+        return None;
+    }
+
+    let [idle, kernel_and_idle, user] =
+        times.map(|time| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime));
+
+    Some(ProcessorTicks {
+        busy: kernel_and_idle.saturating_sub(idle) + user,
+        idle,
+    })
+}
+
+#[cfg(unix)]
+pub fn read_load_average() -> Option<[f64; 3]> {
+    let mut load = [0f64; 3];
+
+    // SAFETY: `getloadavg` writes at most three samples.
+    unsafe {
+        libc::getloadavg(load.as_mut_ptr(), 3);
+    }
+
+    Some(load)
+}
+
+#[cfg(windows)]
+pub fn read_load_average() -> Option<[f64; 3]> {
+    None
+}
+
+#[cfg(unix)]
 pub fn processor_time(who: libc::c_int) -> Duration {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
 
@@ -113,7 +159,7 @@ pub fn processor_time(who: libc::c_int) -> Duration {
 mod tests {
     use super::*;
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn counts_iowait_as_idle_and_guest_time_once() {
         let before = parse_proc_stat(

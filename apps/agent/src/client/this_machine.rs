@@ -1,7 +1,8 @@
 use super::page::{Page, cell};
 use super::terminal::{Screen, Tone};
-use crate::config::{AgentConfig, AgentPolicy};
-use crate::{audit, config, machine, service};
+use crate::config::AgentConfig;
+use crate::policy::{self, AgentPolicy};
+use crate::{audit, config, service, version};
 
 pub struct Status<'a> {
     pub client: Option<&'a str>,
@@ -17,7 +18,7 @@ pub fn text(screen: &Screen, status: &Status) -> String {
         page.pairs(0, &[("Sign-in", cell(client))]);
         page.gap();
     }
-    page.title(format!("Agent {}", machine::agent_build()));
+    page.title(format!("Agent {}", version::agent_build()));
     let Some(pairing) = status.pairing else {
         page.prose(
             0,
@@ -71,7 +72,7 @@ pub fn text(screen: &Screen, status: &Status) -> String {
             ("Log", cell(service::log_location()).quiet()),
             ("Record of actions", cell(audit::audit_log_path()).quiet()),
             ("Pairing file", cell(config::config_path()).quiet()),
-            ("Policy file", cell(config::policy_path()).quiet()),
+            ("Policy file", cell(policy::policy_path()).quiet()),
         ],
     );
     if matches!(status.service, Some(Ok(false))) {

@@ -2,9 +2,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::actions::Context;
+use crate::cancel::Cancel;
 use crate::git::{CheckoutLocation, locate_checkout};
 use crate::output::ActionOutput;
-use crate::process::{Cancel, run_git};
+use crate::process::run_git;
 
 pub struct Sandbox(PathBuf);
 

@@ -326,6 +326,25 @@ test(
 );
 
 test(
+  "session collection turned off while the agent doesn't support it stays off afterwards",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, ask, page } = yield* setup;
+      const { machineId, machines } = hub;
+      const { info } = yield* machines.find(machineId);
+      yield* machines.setFeature({ machineId, feature: "sessions", enabled: true });
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: [] } });
+
+      const request = yield* ask("machines", "SetMachineSessions", { machineId, sessions: false });
+      assert.equal((yield* page.approve(request.id, request.revision))._tag, "Finished");
+
+      yield* machines.recordConnection({ machineId, info });
+      assert.equal((yield* machines.find(machineId)).features.sessions, false);
+    }),
+  ),
+);
+
+test(
   "approval rechecks the admin role, client access and sign-in options",
   liveEffect(() =>
     Effect.gen(function* () {

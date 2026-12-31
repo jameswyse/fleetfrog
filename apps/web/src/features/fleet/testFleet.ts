@@ -25,7 +25,7 @@ import { LiveAlerts } from "../alerts/liveAlerts.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 
 import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
@@ -93,6 +93,31 @@ export const offline = {
   ...machine,
   id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000"),
   connection: { _tag: "Offline", lastSeenAt: null } as const,
+};
+
+export const statsOnly: Machine = {
+  ...machine,
+  id: MachineId.make("eeeeeeee-0000-4000-8000-000000000000"),
+  info: {
+    ...machine.info,
+    hostname: "orchard-pc",
+    platform: "windows",
+    homeDirectory: "C:\\Users\\dev",
+    supports: [],
+  },
+  features: { repositories: false, sessions: false },
+  connection: {
+    _tag: "Online",
+    since: at,
+    capabilities: { allowedTiers: [], policyReadable: true, updatesItself: false },
+  },
+  discoveryRoots: [],
+  usage: {
+    cpuUsedShare: 0.25,
+    memoryUsedBytes: 400,
+    disks: [{ name: "C:", holdsHome: true, totalBytes: 100, freeBytes: 60, purgeableBytes: 0 }],
+    sampledAt: at,
+  },
 };
 
 export const fleet: RepositoryFleet = {

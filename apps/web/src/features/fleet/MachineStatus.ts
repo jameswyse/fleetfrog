@@ -1,4 +1,5 @@
 import { Tier } from "@fleetfrog/protocol/domain/action";
+import { supportsAnyPermission, supportsPermission } from "@fleetfrog/protocol/domain/agentFeature";
 import { tierNames } from "@fleetfrog/protocol/domain/agentSettings";
 
 import type { Html } from "effect/ui/html";
@@ -22,6 +23,10 @@ const tierFeatures = {
 const tierList = new Intl.ListFormat("en-AU", { type: "conjunction" });
 
 export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
+  if (!supportsAnyPermission(machine)) {
+    return null;
+  }
+
   if (machine.connection._tag === "Offline") {
     return h.span.children("Known when the machine is online");
   }
@@ -37,6 +42,10 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
   const { allowedTiers, updatesItself } = machine.connection.capabilities;
 
   const tiers = Tier.literals.filter((tier) => {
+    if (tier !== "management" && !supportsPermission(machine, tier)) {
+      return false;
+    }
+
     if (
       tier === "containers" ||
       tier === "container-control" ||

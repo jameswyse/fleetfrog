@@ -157,17 +157,23 @@ function instructions(
   const name = known === undefined ? "the new machine" : machineLabel(known);
   const released = isRelease(hubVersion);
 
+  const directions = () => {
+    if (known?.info.platform === "windows") {
+      return `Create a pairing code. On ${name}, stop the agent, run the command in the folder that has fleetfrog.exe, then start the agent again.`;
+    }
+
+    return released
+      ? `Create a pairing code, then run the command on ${name}${features.repositories ? " as the user who owns its repositories" : ""}. It installs the agent, pairs it with this hub and starts it.`
+      : `On ${name}, build the agent from the same revision as this hub. Create a code and run the command to pair and start the agent. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog instead.`;
+  };
+
   const newCode = (tone: "primary" | "secondary") =>
     h.form
       .on("submit", PairMessage.RequestedCode())
       .children(Button(h, { type: "submit", tone, disabled: creating }).children("New code"));
 
   const steps = [
-    h.p(
-      released
-        ? `Create a pairing code, then run the command on ${name}${features.repositories ? " as the user who owns its repositories" : ""}. It installs the agent, pairs it with this hub and starts it.`
-        : `On ${name}, build the agent from the same revision as this hub. Create a code and run the command to pair and start the agent. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog instead.`,
-    ),
+    h.p(directions()),
     known !== undefined &&
       features.sessions &&
       (released
@@ -213,7 +219,12 @@ function instructions(
 
     case "Active": {
       const { pairingString, expiresAt, tailnet, loopback } = pairing.offer;
-      const command = addMachineCommand(hubVersion, Redacted.value(pairingString));
+
+      const command = addMachineCommand(
+        hubVersion,
+        Redacted.value(pairingString),
+        known?.info.platform ?? null,
+      );
 
       return [
         ...steps,
@@ -257,12 +268,18 @@ function instructions(
   }
 }
 
+function startingHelp({ info }: Machine) {
+  return info.platform === "windows"
+    ? "To start it, run .\\fleetfrog.exe agent run on the machine."
+    : "If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.";
+}
+
 function pairedStatus(h: Html.H<typeof PairMessage.Type>, machine: Machine) {
   return [
     h.span.class("font-semibold").children(machineLabel(machine)),
     machine.connection._tag === "Online"
       ? " is connected."
-      : " is paired and connects when its agent starts. If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.",
+      : ` is paired and connects when its agent starts. ${startingHelp(machine)}`,
   ];
 }
 

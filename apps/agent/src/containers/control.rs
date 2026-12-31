@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Container, get, list, request, socket};
 use crate::audit::{self, AuditEntry};
-use crate::config::load_policy;
+use crate::policy::load_policy;
 use crate::protocol::Tier;
 
 pub(super) const PROTECTED: &str = "FleetFrog needs this container. Manage it on the machine.";
@@ -138,7 +138,7 @@ pub(super) fn check_access() -> Result<(), &'static str> {
     if load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerControl)) {
         Ok(())
     } else {
-        Err("Allow container control on the machine first.")
+        Err("Turn on “Control containers” on the machine first.")
     }
 }
 

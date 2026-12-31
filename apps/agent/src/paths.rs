@@ -11,7 +11,13 @@ pub fn grok_home() -> PathBuf {
         .map_or_else(|| PathBuf::from(home()).join(".grok"), PathBuf::from)
 }
 
+#[cfg(windows)]
+pub fn home() -> String {
+    env("USERPROFILE").unwrap_or_else(|| "C:\\".into())
+}
+
 /// The home directory as Node's `os.homedir()` finds it: `HOME`, or else the user's account.
+#[cfg(unix)]
 pub fn home() -> String {
     if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
         return home.to_string_lossy().into_owned();
@@ -360,7 +366,7 @@ pub fn unarchive_destination(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

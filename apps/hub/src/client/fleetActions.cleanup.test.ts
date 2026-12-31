@@ -378,7 +378,7 @@ test(
       );
 
       assert(failure._tag === "InvalidAction" && failure.unavailable);
-      assert.contains(failure.reason, "doesn't allow cleanup actions");
+      assert.contains(failure.reason, "“Clean up repos” is turned off");
     }),
   ),
 );

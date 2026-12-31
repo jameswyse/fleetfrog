@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Container, Image, Network, Volume, control, get, list, request, socket};
 use crate::audit::{self, AuditEntry};
-use crate::config::load_policy;
+use crate::policy::load_policy;
 use crate::protocol::Tier;
 use crate::time::Utc;
 
@@ -43,7 +43,7 @@ fn check_access() -> Result<(), &'static str> {
     if load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerCleanup)) {
         Ok(())
     } else {
-        Err("Allow container clean-up on the machine first.")
+        Err("Turn on “Clean up containers” on the machine first.")
     }
 }
 

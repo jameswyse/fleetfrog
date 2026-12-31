@@ -14,14 +14,15 @@ use futures_util::FutureExt;
 use tokio::sync::Semaphore;
 
 use crate::audit::{self, AuditEntry};
-use crate::config::load_policy;
+use crate::cancel::Cancel;
 use crate::git::CheckoutLocation;
 use crate::hub::rpc::HubClient;
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::menu_bar::MenuBar;
 use crate::output::ActionOutput;
 use crate::paths::{self, DestinationCheck};
-use crate::process::{Cancel, GitError};
+use crate::policy::load_policy;
+use crate::process::GitError;
 use crate::protocol::{
     ActionOutcome, ActionRequest, ActionResult, ActionUpdate, AgentRequest, BranchAtCommit,
     CleanupTarget, GitGuard, InspectionResult, Placement, SkipReason, StashAtCommit, Tier,
@@ -1049,7 +1050,7 @@ impl ActionRunner {
         if shared_archive {
             if policy_refusal(Tier::Cleanup).is_some() {
                 return InspectionResult::Failed {
-                    message: "Allow cleanup actions on this machine first.".into(),
+                    message: "Turn on “Clean up repos” on this machine first.".into(),
                 };
             }
             let source = if path.is_empty() {

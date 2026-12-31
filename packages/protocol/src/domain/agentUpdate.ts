@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { supports } from "./agentFeature.ts";
 import { Count } from "./count.ts";
 
 import type { AutomationSettings } from "./automation.ts";
@@ -7,7 +8,7 @@ import type { Connection } from "./fleet.ts";
 import type { MachineInfo } from "./machine.ts";
 
 interface UpdatableMachine {
-  readonly info: Pick<MachineInfo, "agentVersion">;
+  readonly info: Pick<MachineInfo, "agentVersion" | "supports">;
   readonly connection: Connection;
   readonly update: AgentUpdate | null;
 }
@@ -39,11 +40,25 @@ export function compareVersions(left: string, right: string): number {
   return index === -1 ? 0 : (leftNumbers[index] ?? 0) - (rightNumbers[index] ?? 0);
 }
 
+function olderThanHub({ info }: Pick<UpdatableMachine, "info">, hubVersion: string) {
+  return compareVersions(info.agentVersion, hubVersion) < 0;
+}
+
 export function agentBehindHub(
   machine: Pick<UpdatableMachine, "info">,
   hubVersion: string,
 ): boolean {
-  return compareVersions(machine.info.agentVersion, hubVersion) < 0;
+  return supports(machine, "updates") && olderThanHub(machine, hubVersion);
+}
+
+export const replaceByHand =
+  "This agent can't update itself. On the machine, stop the agent, replace it with a newer build and start it again.";
+
+export function replacedByHand(
+  machine: Pick<UpdatableMachine, "info">,
+  hubVersion: string,
+): boolean {
+  return !supports(machine, "updates") && olderThanHub(machine, hubVersion);
 }
 
 export function canUpdateAgent(machine: UpdatableMachine, hubVersion: string): boolean {

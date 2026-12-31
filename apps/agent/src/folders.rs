@@ -1,6 +1,6 @@
 use crate::audit::{self, AuditEntry};
-use crate::config::load_policy;
 use crate::paths::{self, FolderPathCheck};
+use crate::policy::load_policy;
 use crate::protocol::{FolderOutcome, Tier};
 
 fn failed(message: impl Into<String>) -> FolderOutcome {

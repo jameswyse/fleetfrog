@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 
 use futures_util::future::join_all;
 
+use crate::core_protocol::Disk;
 use crate::paths;
-use crate::protocol::Disk;
 use crate::silent_drives::ask;
 #[cfg(target_os = "macos")]
 use crate::startup_volume::read_startup_volume;

@@ -11,6 +11,7 @@ import { forwardLink } from "#/ui/forwardLink.ts";
 import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -58,7 +59,15 @@ function trendFigures(h: Html.H<Message>, trend: DiskTrend, problem: boolean) {
 function diskRow(
   h: Html.H<Message>,
   disk: Disk,
-  { trend, problem }: { readonly trend: DiskTrend | null; readonly problem: boolean },
+  {
+    trend,
+    problem,
+    canUseTrash,
+  }: {
+    readonly trend: DiskTrend | null;
+    readonly problem: boolean;
+    readonly canUseTrash: boolean;
+  },
 ) {
   const { label, mountedAt } = describeDiskPlace(disk);
   const share = diskShare(disk) ?? 0;
@@ -113,7 +122,10 @@ function diskRow(
             `${free} free${purgeable === null ? "" : `, including ${purgeable} macOS can purge`}`,
           ),
           trend && trendFigures(h, trend, problem),
-          problem && disk.holdsHome && forwardLink(h, AppRoute.Trash.href(), "Open Trash"),
+          problem &&
+            disk.holdsHome &&
+            canUseTrash &&
+            forwardLink(h, AppRoute.Trash.href(), "Open Trash"),
         ),
     );
 }
@@ -172,6 +184,7 @@ export const MachineDisks = Html.component({
             diskRow(h, disk, {
               trend: diskTrend(disk, history),
               problem: nearlyFullDisks.includes(disk),
+              canUseTrash: supports(machine, "repositories"),
             }),
           ),
         ),

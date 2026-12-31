@@ -341,6 +341,7 @@ dependencies = [
  "unicode-width",
  "url",
  "webpki-roots",
+ "windows-sys 0.101.0",
  "zstd",
  "tokio",
  "block2",

@@ -1,5 +1,6 @@
 import { Struct } from "effect";
 
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { Connection, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import type { ProjectSnapshot, VisibleMachine } from "@fleetfrog/protocol/projects";
@@ -49,8 +50,7 @@ export function visibleMachines(
                 Offline: (offline) => offline,
               }),
               usage,
-              t3CodeVersion,
-              codingAgents,
+              ...(supports({ info }, "sessions") && { t3CodeVersion, codingAgents }),
             },
           ];
     },

@@ -1,3 +1,4 @@
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 
 import { FactTable } from "./FactTable.ts";
@@ -22,6 +23,10 @@ export function CodingAgents<M>(
     readonly compare: M;
   },
 ) {
+  if (!supports(machine, "sessions")) {
+    return h.text("");
+  }
+
   const installed = installedAgents(machine);
   const missing = missingAgents(machine);
   const running = currentUsage(machine)?.runningCodingAgents;

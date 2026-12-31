@@ -85,6 +85,50 @@ On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/su
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
+### How the agent is built
+
+The agent has three parts, so a build for another system can start small and add features later.
+
+| Part             | What it does                                                                                               | Where                                                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core             | Pairs, stays connected and reports the machine's readings. Every build has it                              | [`connection.rs`](../../apps/agent/src/connection.rs), [`core_protocol.rs`](../../apps/agent/src/core_protocol.rs), [`pairing.rs`](../../apps/agent/src/pairing.rs) and [`usage.rs`](../../apps/agent/src/usage.rs) |
+| System functions | Ask the operating system for something the core needs, such as a private file, the disks or the CPU's load | `files`, `disks` and `machine`, with the Windows version of each in its own `windows.rs`. Short readings, such as [`cpu_usage.rs`](../../apps/agent/src/cpu_usage.rs), keep every system's version in one file      |
+| Features         | Everything else, such as repositories, sessions and updates                                                | [`features.rs`](../../apps/agent/src/features.rs) starts them and handles the hub's commands. A build without features uses [`features/absent.rs`](../../apps/agent/src/features/absent.rs) in its place            |
+
+The core calls only what both `features` files offer, and never names a feature. [`main.rs`](../../apps/agent/src/main.rs) lists the modules that each system compiles. Windows has the core and no features.
+
+To bring a feature to Windows:
+
+1. Move the feature's modules out of the `unix` list in `main.rs`, and its crates out of the `cfg(unix)` dependencies in `Cargo.toml`. The compiler then names each system call that needs a Windows version.
+2. Give Windows its own `features/windows.rs`, based on `absent.rs`, that starts the feature and handles its commands.
+3. Add the feature to `supports` in [`machine/windows.rs`](../../apps/agent/src/machine/windows.rs) and its abilities to `capabilities`. The hub and dashboard then offer it for that machine without a change.
+4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
+
+A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).
+
+### What an agent supports
+
+Some agents do less than others. An agent lists its features in `supports`, part of the machine details it sends when it pairs and connects: `repositories`, `sessions`, `containers`, `disk-use`, `files` and `updates`. An agent that leaves the list out has all six. A feature added later is off unless the agent names it.
+
+The hub stores the list with the machine, so it also applies while the machine is offline. It never works out what an agent can do from its operating system. Ask [`agentFeature.ts`](../../packages/protocol/src/domain/agentFeature.ts), which also says which feature each permission belongs to. The dashboard leaves out pages, switches and permissions for a feature the agent doesn't have.
+
+`supports` says what the program can do. A machine's permissions, which it sends in `capabilities` with each connection, say what its owner allows. FleetFrog offers a feature only when both say yes.
+
+Repositories and sessions also have a switch for each machine in the dashboard. A machine uses the feature only when it's both chosen and supported, which [`machineFeatures.ts`](../../apps/hub/src/machines/machineFeatures.ts) works out. The hub keeps the choice while the agent doesn't support the feature.
+
+### The smallest agent
+
+An agent that only reports a machine's stats needs four messages. [A test](../../apps/hub/src/agents/agentServer.test.ts) runs one against the hub.
+
+| Message       | How it's sent                     | What it needs                                                                                                              |
+| ------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Pair`        | HTTP `POST /pair`, once           | The pairing code, the machine's details with `supports: []`, and no `suggestedRoots`. The answer holds the machine's token |
+| `Connect`     | WebSocket `/agent`, each time     | The machine's details, and `capabilities` with no `allowedTiers`, `policyReadable: true` and `updatesItself: false`        |
+| `Heartbeat`   | The same socket, every 15 seconds | Nothing                                                                                                                    |
+| `ReportUsage` | The same socket, every minute     | The share of CPU used, memory used, disks and the time. CPU and memory can be `null`, and the load average can be left out |
+
+`Connect` stays open and carries the hub's commands. This agent only has to read `Configure`, and can ignore everything in it. It can also send `ReportLiveUsage` when `Configure` asks for live readings, if its capabilities include `reportsLiveUsage`.
+
 ## Saves and sessions
 
 An agent often doesn't know its own session ID. When it saves a problem or a Library item, the hub's reply includes a receipt. FleetFrog later finds that receipt in the collected session, and links the two. If two unrelated sessions hold the same receipt, it doesn't link either. Without a receipt, it looks for [the text the agent wrote](sessions.md#what-a-session-saved).

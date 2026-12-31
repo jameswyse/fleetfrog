@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { isSignInOn, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { sharesSessions } from "../machines/machineFeatures.ts";
 import { lockHistory } from "./lockHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -27,7 +28,7 @@ export const lockCollectionOwner = Effect.fnUntraced(function* (
     return null;
   }
 
-  const collecting = sql`m.id=${machine} and m.has_sessions and not ${tool}=any(m.uncollected_tools)`;
+  const collecting = sql`m.id=${machine} and ${sharesSessions(sql, "m")} and not ${tool}=any(m.uncollected_tools)`;
 
   const [user] = yield* sql`select u.id as owner from users u join machines m on m.owner=u.id
     where ${collecting} for share of u`.pipe(Effect.flatMap(decodeOwner));

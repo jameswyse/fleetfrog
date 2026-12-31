@@ -7,6 +7,7 @@ import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 import { Alerts } from "../alerts/alerts.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAddresses } from "../dashboard/dashboardAddresses.ts";
+import { sharesSessions } from "../machines/machineFeatures.ts";
 import { readLatestResets } from "./limitResets.ts";
 import { askForLimits, readMenuAccounts } from "./machineLimits.ts";
 
@@ -28,10 +29,11 @@ const findOwner = Effect.fnUntraced(function* (machine: MachineId) {
 
   const sql = yield* SqlClient.SqlClient;
 
-  const [row] = yield* sql`select owner,role,has_sessions as "sharesSessions" from machines
+  const [row] =
+    yield* sql`select owner,role,${sharesSessions(sql, "machines")} as "sharesSessions" from machines
     join users on users.id=machines.owner where machines.id=${machine}`.pipe(
-    Effect.flatMap(decodeOwners),
-  );
+      Effect.flatMap(decodeOwners),
+    );
 
   return row ?? null;
 });

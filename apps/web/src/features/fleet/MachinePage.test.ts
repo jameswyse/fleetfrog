@@ -16,6 +16,7 @@ import { MachinePage } from "./MachinePage.ts";
 import {
   machine,
   offline,
+  statsOnly,
   live,
   fleet,
   controlledHub,
@@ -834,3 +835,56 @@ test(
     ),
   ),
 );
+
+for (const connection of [statsOnly.connection, offline.connection]) {
+  test(
+    `a machine that only reports stats offers nothing its agent can't do while ${connection._tag}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const page = (tab?: "settings" | "disk") =>
+          HtmlPlay.make(MachinePage, {
+            route: AppRoute.Machine({
+              params: { machineId: statsOnly.id },
+              search: tab === undefined ? {} : { tab },
+            }),
+            owner: "kit",
+            rescanning: false,
+            removing: null,
+          }).pipe(Effect.map(({ root }) => root));
+
+        const overview = yield* page();
+
+        for (const missing of ["Repos", "Disk", "Files"]) {
+          assert.equal(overview.query(HtmlLocator.role("link", { name: missing })), undefined);
+        }
+
+        assert.equal(overview.query(Locator.text("Recent actions")), undefined);
+        assert.equal(overview.query(Locator.text("Compare tool versions")), undefined);
+        assert.equal(overview.query(Locator.text("Load average")), undefined);
+
+        const disk = yield* page("disk");
+        assert.equal(
+          disk.query(Locator.text("Update the agent before measuring this disk.")),
+          undefined,
+        );
+
+        const configured = yield* page("settings");
+
+        for (const missing of ["Features", "File transfers", "What the hub can do"]) {
+          assert.equal(configured.query(Locator.text(missing)), undefined);
+        }
+
+        assert.equal(configured.query(HtmlLocator.role("button", { name: /Update/ })), undefined);
+        assert(configured.query(Locator.text("Agent version")));
+        assert(configured.query(HtmlLocator.role("link", { name: "Pair again" })));
+      }).pipe(
+        Effect.provide(
+          unconfirmedHub(
+            Stream.make(live({ ...fleet, machines: [{ ...statsOnly, connection }] })),
+            Stream.never,
+          ),
+        ),
+      ),
+    ),
+  );
+}

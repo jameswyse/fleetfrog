@@ -3,16 +3,8 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+pub use crate::core_protocol::*;
 use crate::time::Utc;
-
-pub type Count = u64;
-
-#[derive(Deserialize)]
-#[serde(tag = "_tag")]
-pub enum PairingFailure {
-    InvalidPairingCode,
-    StorageUnavailable,
-}
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -887,70 +879,6 @@ pub struct ReportedRoot {
     pub resolved_path: Option<String>,
 }
 
-// Machines.
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-#[serde(tag = "_tag")]
-pub enum GithubCli {
-    Available { login: String },
-    Unavailable { reason: String },
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-pub struct MachineModel {
-    pub name: String,
-    pub detail: Option<String>,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-pub struct Cpu {
-    pub model: String,
-    pub cores: Count,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-pub struct Versions {
-    pub git: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nodejs: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pnpm: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub docker: Option<String>,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SystemInfo {
-    pub os: String,
-    pub model: Option<MachineModel>,
-    pub kind: Option<&'static str>,
-    pub hypervisor: Option<String>,
-    pub architecture: String,
-    pub cpu: Cpu,
-    pub memory_bytes: u64,
-    pub booted_at: Utc,
-    pub versions: Versions,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct Disk {
-    pub name: String,
-    pub holds_home: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub thin_pool: Option<String>,
-    pub total_bytes: u64,
-    pub free_bytes: u64,
-    pub purgeable_bytes: u64,
-}
-
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -1038,74 +966,10 @@ pub enum DiskUseResult {
     Failed { message: String },
 }
 
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Copy, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkSpeed {
-    pub received_bytes_per_second: u64,
-    pub sent_bytes_per_second: u64,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct LiveUsage {
-    pub cpu_used_share: Option<f64>,
-    pub memory_used_bytes: Option<u64>,
-    pub load_average: [f64; 3],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub network_speed: Option<NetworkSpeed>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cpu_celsius: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gpu_used_share: Option<f64>,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct SystemUsage {
-    #[serde(flatten)]
-    pub live: LiveUsage,
-    pub disks: Vec<Disk>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub running_coding_agents: Option<usize>,
-    pub sampled_at: Utc,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct MachineInfo {
-    pub hostname: String,
-    pub pretty_name: Option<String>,
-    pub platform: &'static str,
-    pub home_directory: String,
-    pub agent_version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent_commit: Option<&'static str>,
-    pub agent_runtime: &'static str,
-    pub github_cli: GithubCli,
-    pub system: SystemInfo,
-}
-
 // Hub commands and reports.
-
-const SHORTEST_WAIT_SECONDS: u64 = 1;
-const LONGEST_WAIT_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
-
-fn waitable(seconds: u64) -> u64 {
-    seconds.clamp(SHORTEST_WAIT_SECONDS, LONGEST_WAIT_SECONDS)
-}
 
 fn wait_seconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
     u64::deserialize(deserializer).map(waitable)
-}
-
-fn optional_wait_seconds<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<u64>, D::Error> {
-    Option::deserialize(deserializer).map(|seconds| seconds.map(waitable))
 }
 
 #[cfg_attr(test, derive(Serialize))]
@@ -1760,15 +1624,6 @@ pub enum T3CodeTurn {
 #[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[serde(tag = "tag", content = "payload", rename_all_fields = "camelCase")]
 pub enum AgentRequest {
-    Pair {
-        code: String,
-        info: MachineInfo,
-        suggested_roots: Vec<String>,
-    },
-    Connect {
-        info: MachineInfo,
-        capabilities: AgentCapabilities,
-    },
     Report {
         report: ScanReport,
     },
@@ -1796,12 +1651,6 @@ pub enum AgentRequest {
         request_id: String,
         outcome: FolderOutcome,
     },
-    ReportUsage {
-        usage: SystemUsage,
-        ready_to_measure_disk: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        tailscale_node: Option<String>,
-    },
     ReportContainerLogs {
         request_id: String,
         page: crate::containers::logs::Page,
@@ -1812,9 +1661,6 @@ pub enum AgentRequest {
     },
     ReportContainers {
         reading: crate::containers::Reading,
-    },
-    ReportLiveUsage {
-        usage: LiveUsage,
     },
     ReportInspection {
         request_id: String,
@@ -1853,7 +1699,6 @@ pub enum AgentRequest {
     },
     HistoryBatch(HistoryBatch),
     HistoryActivity(HistoryActivity),
-    Heartbeat(()),
     TargetVersion(()),
     ReportUpdateFailure {
         version: String,
@@ -1929,13 +1774,15 @@ pub struct MenuBarReading {
     pub limits: Vec<MenuBarAccount>,
 }
 
-impl AgentRequest {
-    pub fn message(&self, id: u64) -> serde_json::Value {
-        let mut message = serde_json::json!(self);
-        message["_tag"] = "Request".into();
-        message["id"] = id.into();
-        message["headers"] = serde_json::json!([]);
-        message
+impl Request for AgentRequest {
+    fn repeats_until_stored(&self) -> bool {
+        matches!(
+            self,
+            AgentRequest::ReportAction {
+                update: ActionUpdate::Finished { .. },
+                ..
+            } | AgentRequest::ReportUpdateFailure { .. }
+        )
     }
 }
 
