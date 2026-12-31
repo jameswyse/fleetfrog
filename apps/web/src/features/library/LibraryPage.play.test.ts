@@ -1753,11 +1753,14 @@ test(
   "saved machine and folder filters still narrow the Library and stay within the project tab",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, play, visit } = yield* openPage(
+      const { hub, play, visit, address } = yield* openPage(
         AppRoute.Library({ search: { machines: [MachineId.make(studio)] } }),
       );
 
       assert.deepEqual(hub.listed.at(-1)?.machines, [MachineId.make(studio)]);
+      yield* play.click(button("Remove filter: Studio, machine"));
+      yield* TestHost.settle;
+      assert.equal(address(), "/library");
       yield* visit(
         AppRoute.Project.href({
           params: { projectId: orchard },
@@ -1767,6 +1770,50 @@ test(
       assert.deepEqual(hub.listed.at(-1)?.folders, ["Guides", "Drawings"]);
       assert.deepEqual(hub.listed.at(-1)?.projects, [orchard]);
       yield* play.expect(link("Pump report")).toBeAbsent();
+      yield* play.click(button("Remove filter: Guides, folder"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.listed.at(-1)?.folders, ["Drawings"]);
+      yield* play.click(button("Filters, 1 active"));
+      yield* play.click(button("Clear all"));
+      yield* TestHost.settle;
+      assert.equal(
+        address(),
+        AppRoute.Project.href({ params: { projectId: orchard }, search: { tab: "library" } }),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "linked folders and machines stay removable even when missing and out of the Filters menu",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const known = MachineId.make(studio);
+      const missing = MachineId.make(itemId(999));
+
+      const { play, hub } = yield* openPage(
+        AppRoute.Library({
+          search: {
+            folders: ["Guides/Missing", null],
+            machines: [known, missing, null],
+          },
+        }),
+      );
+
+      yield* play.click(button("Filters, 5 active"));
+      yield* play.expect(button("Type")).toExist();
+      yield* play.expect(button(/^Folder(,|$)/)).toBeAbsent();
+      yield* play.expect(button(/^Machine(,|$)/)).toBeAbsent();
+      yield* play.click(button("Filters, 5 active"));
+      yield* play.click(button("Remove filter: Unknown machine, machine"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.listed.at(-1)?.machines, [known, null]);
+      yield* play.click(button("Remove filter: Guides/Missing, folder"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.listed.at(-1)?.folders, [null]);
+      yield* play.expect(button("Remove filter: No project subfolder, folder")).toExist();
+      yield* play.expect(button("Remove filter: No machine, machine")).toExist();
+      yield* play.expect(button("Remove filter: Studio, machine")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

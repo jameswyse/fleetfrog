@@ -164,8 +164,9 @@ export type SwitchField = typeof SwitchField.Type;
 const LinkedField = Schema.Struct({
   kind: Schema.tag("linked"),
   id: FieldId,
-  label: Schema.String,
-  name: Schema.String,
+  chosen: Schema.Array(
+    Schema.Struct({ key: Schema.String, label: Schema.String, name: Schema.String }),
+  ),
 });
 
 export const FilterField = Schema.Union([
@@ -278,16 +279,14 @@ export function activeFilters(filter: FilterField): ReadonlyArray<ActiveFilter> 
           ]
         : [];
     case "linked":
-      return [
-        {
-          key: field,
-          field,
-          label: filter.label,
-          name: filter.name,
-          editable: false,
-          removal: { kind: "switched", on: false },
-        },
-      ];
+      return filter.chosen.map(({ key, label, name }) => ({
+        key: `${field}-${key}`,
+        field,
+        label,
+        name,
+        editable: false,
+        removal: { kind: "chose", key },
+      }));
 
     default: {
       const _exhaustive: never = filter;

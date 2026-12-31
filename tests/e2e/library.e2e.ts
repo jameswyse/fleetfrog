@@ -83,6 +83,46 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] filters from a Library link can be removed separately or cleared together",
+  async ({ fleet, screen, browser }) => {
+    const valves = "Engineering/Installation/Specifications/Valves";
+    const pumps = "Engineering/Installation/Specifications/Pumps";
+    const maintenance = "Maintenance/Installation/Specifications/Valves";
+
+    const search = new URLSearchParams({
+      folders: JSON.stringify([valves, pumps, maintenance]),
+      machines: JSON.stringify(["cbf13df0-cdf6-409c-8ec9-0b6a876db493"]),
+    });
+
+    await browser.goto(`${fleet.url}/library?${search.toString()}`);
+
+    await expect(button(screen, "Filters, 4 active")).toBeVisible();
+
+    const readable = await browser.evaluate<ReadonlyArray<string>>(
+      `[...document.querySelectorAll('[aria-label="Active filters"] [title]')]
+        .filter(item => item.scrollWidth <= item.clientWidth && item.scrollHeight <= item.clientHeight)
+        .map(item => item.textContent)`,
+    );
+
+    expect(readable).toContain(valves);
+    expect(readable).toContain(pumps);
+    expect(readable).toContain(maintenance);
+
+    await button(screen, `Remove filter: ${valves}, folder`).click();
+    await expect(button(screen, "Filters, 3 active")).toBeVisible();
+    await expect(button(screen, `Remove filter: ${pumps}, folder`)).toBeVisible();
+    await expect(button(screen, "Remove filter: Unknown machine, machine")).toBeVisible();
+    await expect
+      .poll(async () => new URL(await browser.url()).searchParams.get("folders"))
+      .toBe(JSON.stringify([pumps, maintenance]));
+
+    await button(screen, "Clear all").click();
+    await expect(button(screen, "Filters")).toBeVisible();
+    await expect(browser).toHaveURL(/\/library$/);
+  },
+);
+
+testOwner(
   "[deterministic] a missing page after a version check reloads the requested section",
   async ({ fleet, screen, browser }) => {
     const home = /^https?:\/\/[^/]+\/$/;

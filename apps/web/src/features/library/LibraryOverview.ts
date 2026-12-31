@@ -570,12 +570,7 @@ export const LibraryOverview = Html.component({
       const directoryId = search.directory;
       const place = directoryId ? { folder: directoryId } : project ? { project } : null;
 
-      const filtered =
-        typedText(typed) !== "" ||
-        isFiltered(filters) ||
-        search.archived ||
-        Boolean(search.folders?.length) ||
-        Boolean(search.machines?.length);
+      const filtered = typedText(typed) !== "" || isFiltered(filters) || search.archived;
 
       const gridPage = h.queries.gridPage;
       const loading = AsyncResult.isInitial(gridPage) && gridPage.waiting;

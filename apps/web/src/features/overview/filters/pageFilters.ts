@@ -1,6 +1,6 @@
 import { listOrNothing, type FacetOption } from "../facetFields.ts";
 import { toggled } from "../overviewMenus.ts";
-import { activeFilters } from "./filterFields.ts";
+import { activeFilters, fieldNames } from "./filterFields.ts";
 
 import type { FilePath } from "@fleetfrog/protocol/domain/history";
 
@@ -197,8 +197,39 @@ export function linkedFilter<M>(options: {
   const { id, label, name, onRemove } = options;
 
   return {
-    field: { kind: "linked", id, label, name },
-    onChange: (change) => (change.kind === "switched" ? onRemove : undefined),
+    field: { kind: "linked", id, chosen: [{ key: id, label, name }] },
+    onChange: (change) => (change.kind === "chose" ? onRemove : undefined),
+  };
+}
+
+export function linkedChoices<M, Value extends string | null>(options: {
+  readonly id: FieldId;
+  readonly active: ReadonlyArray<Value> | undefined;
+  readonly label: (value: Value) => string;
+  readonly onChange: (next: ReadonlyArray<Value> | undefined) => M;
+}): PageFilter<M> | false {
+  const { id, active, label, onChange } = options;
+
+  if (!active?.length) {
+    return false;
+  }
+
+  const chosen = [...new Set(active)].map((value) => {
+    const text = label(value);
+
+    return {
+      key: keyOf(value),
+      label: text,
+      name: `${text}, ${fieldNames[id].label.toLowerCase()}`,
+    };
+  });
+
+  return {
+    field: { kind: "linked", id, chosen },
+    onChange: (change) =>
+      change.kind === "chose"
+        ? onChange(listOrNothing(active.filter((value) => keyOf(value) !== change.key)))
+        : undefined,
   };
 }
 
