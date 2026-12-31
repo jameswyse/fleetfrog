@@ -11,6 +11,7 @@ const NEAR_LIMIT: f64 = 90.0;
 const MOST_LETTERS: usize = 100;
 const NO_READING: &str = "No reading yet";
 const CANNOT_REACH_THE_HUB: &str = "Can't reach the hub";
+const AGENT_NOT_RUNNING: &str = "Agent not running";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -166,6 +167,7 @@ pub fn icon(snapshot: &Snapshot, now: Utc) -> String {
 
 pub fn status(snapshot: &Snapshot, now: Utc) -> String {
     match (&snapshot.hub, &snapshot.activity) {
+        (HubState::NotRunning, _) => AGENT_NOT_RUNNING.into(),
         (HubState::Unreachable { last_heard, .. }, _) => match last_heard {
             Some(at) => format!("Can't reach the hub. Last heard {}", describe_ago(*at, now)),
             None => CANNOT_REACH_THE_HUB.into(),
@@ -299,9 +301,7 @@ pub fn figure(
         };
     };
 
-    let unreachable = snapshot
-        .is_unreachable()
-        .then(|| CANNOT_REACH_THE_HUB.to_string());
+    let unreachable = why_unreachable(snapshot).map(String::from);
 
     Figure {
         style: match (left(&limit), limit.tone) {
@@ -320,10 +320,14 @@ pub fn figure(
 }
 
 fn why_no_reading(snapshot: &Snapshot) -> &'static str {
-    if snapshot.is_unreachable() {
-        CANNOT_REACH_THE_HUB
-    } else {
-        NO_READING
+    why_unreachable(snapshot).unwrap_or(NO_READING)
+}
+
+fn why_unreachable(snapshot: &Snapshot) -> Option<&'static str> {
+    match snapshot.hub {
+        HubState::NotRunning => Some(AGENT_NOT_RUNNING),
+        HubState::Unreachable { .. } => Some(CANNOT_REACH_THE_HUB),
+        HubState::Connecting | HubState::Connected => None,
     }
 }
 
@@ -1416,6 +1420,30 @@ mod tests {
             last_heard: None,
             for_long: false
         }));
+    }
+
+    #[test]
+    fn a_limit_says_why_it_has_no_reading() {
+        for (hub, expected) in [
+            (HubState::NotRunning, "Agent not running"),
+            (unreachable_since(None), "Can't reach the hub"),
+            (HubState::Connected, "No reading yet"),
+        ] {
+            let snapshot = Snapshot {
+                hub,
+                ..connected(Vec::new())
+            };
+            let rows = limits_rows(&snapshot, "codex", now(), |_| String::new());
+
+            assert!(
+                matches!(&rows[..], [Row::Account { detail, .. }] if detail == expected),
+                "{expected}"
+            );
+            assert_eq!(
+                figure(&snapshot, "codex", now(), |_| String::new()).tooltip,
+                format!("Codex, {}", expected.to_lowercase())
+            );
+        }
     }
 
     #[test]

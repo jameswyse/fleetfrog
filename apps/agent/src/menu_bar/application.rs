@@ -32,7 +32,15 @@ pub fn is_application() -> bool {
 }
 
 pub fn is_installed_app() -> bool {
-    running_identifier() == Some(installed_app::identifier())
+    running_identifier().is_some_and(|identifier| installed_app::is_identifier(&identifier))
+}
+
+pub fn take_instance_from_bundle() {
+    if let Some(identifier) = running_identifier()
+        && let Some(name) = installed_app::instance_in(&identifier)
+    {
+        instance::take_from_bundle(name);
+    }
 }
 
 fn identifier() -> String {

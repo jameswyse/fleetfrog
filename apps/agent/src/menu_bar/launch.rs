@@ -14,6 +14,7 @@ use crate::process::run_tool;
 use crate::service::launchd_log_path;
 
 pub const LONGEST_START: Duration = Duration::from_secs(30);
+pub const OPENED_BY_AGENT: &str = "FLEETFROG_OPENED_BY_AGENT";
 pub const TOOK_TOO_LONG: &str = "It took too long to start";
 
 pub struct Connection {
