@@ -1721,7 +1721,7 @@ fn syncing_to_t3_code_lists_each_change_and_asks_before_any_is_made() {
     }
     for (problem, title) in [
         (Value::Null, "T3 Code matches FleetFrog"),
-        (json!("Offline"), "couldn't check T3 Code on any machine"),
+        (json!("Offline"), "No machine is ready to sync"),
     ] {
         let answer = json!({"current": {"projects": [], "machines": [
             {"machineId": "m-1", "label": "barn", "problem": problem}

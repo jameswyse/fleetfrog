@@ -11,14 +11,18 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use url::Url;
 
-use super::address::{find_address, running_server_file};
+use super::address::{data_folder, find_address, find_program};
 use super::run;
 use crate::cancel::Cancel;
 use crate::http::{RESPONSE_TOO_LARGE, Response, open_stream, request};
-use crate::installed_programs::{PATIENCE, find_installed};
+use crate::installed_programs::PATIENCE;
 use crate::log;
 
 const PROTOCOL: &str = "2";
+const VERSION_REFUSALS: [&str; 2] = [
+    "does not support database migration",
+    "would change its database schema",
+];
 const PATIENCE_PER_REQUEST: Duration = Duration::from_secs(60);
 
 pub const READ: &str = "orchestration:read";
@@ -32,6 +36,7 @@ pub enum Unavailable {
     NotRunning,
     NoLocalAddress,
     Unrecognised,
+    VersionMismatch,
     TooLarge,
     TooSlow,
     Failed,
@@ -57,7 +62,7 @@ pub struct Refused {
 
 pub struct T3Server {
     address: Url,
-    launcher: PathBuf,
+    program: PathBuf,
     session: IssuedSession,
 }
 
@@ -107,7 +112,7 @@ impl T3Server {
     pub fn at_address(address: Url) -> T3Server {
         T3Server {
             address,
-            launcher: PathBuf::new(),
+            program: PathBuf::new(),
             session: IssuedSession {
                 session_id: "session".into(),
                 token: "token".into(),
@@ -116,8 +121,8 @@ impl T3Server {
     }
 
     pub async fn open(scopes: &[&str], stopping: &Cancel) -> Result<T3Server, Unavailable> {
-        let launcher = find_installed("t3").ok_or(Unavailable::NotInstalled)?;
-        let printed = run(&launcher, &["mcp", "url", "--json"], PATIENCE, stopping)
+        let program = find_program().ok_or(Unavailable::NotInstalled)?;
+        let printed = run(&program, &["mcp", "url", "--json"], PATIENCE, stopping)
             .await
             .map_err(|_| Unavailable::Failed)?;
 
@@ -125,9 +130,9 @@ impl T3Server {
             return Err(explain(&String::from_utf8_lossy(&printed.stderr)));
         }
 
-        let file = running_server_file();
+        let data = data_folder();
         let address = stopping
-            .unless_cancelled(find_address(decode(&printed.stdout)?, &file))
+            .unless_cancelled(find_address(decode(&printed.stdout)?, &data))
             .await
             .unwrap_or(Err(Unavailable::Failed))?;
         let mut args = vec![
@@ -145,24 +150,32 @@ impl T3Server {
             args.extend(["--scope", scope]);
         }
 
-        let issued = run(&launcher, &args, PATIENCE, &Cancel::new())
+        let issued = run(&program, &args, PATIENCE, &Cancel::new())
             .await
             .map_err(|_| Unavailable::Failed)?;
 
         if !issued.status.success() {
-            return Err(Unavailable::Failed);
+            let refusal = String::from_utf8_lossy(&issued.stderr);
+
+            return Err(
+                if VERSION_REFUSALS.iter().any(|says| refusal.contains(says)) {
+                    Unavailable::VersionMismatch
+                } else {
+                    Unavailable::Failed
+                },
+            );
         }
 
         Ok(T3Server {
             address,
             session: decode(&issued.stdout)?,
-            launcher,
+            program,
         })
     }
 
     pub async fn close(self) {
         let args = ["auth", "session", "revoke", &self.session.session_id];
-        let revoked = run(&self.launcher, &args, PATIENCE, &Cancel::new()).await;
+        let revoked = run(&self.program, &args, PATIENCE, &Cancel::new()).await;
 
         if !revoked.is_ok_and(|finished| finished.status.success()) {
             log::warning_only(

@@ -1010,6 +1010,7 @@ export const wireMessages = {
         "NotRunning",
         "NoLocalAddress",
         "Unrecognised",
+        "VersionMismatch",
         "TooLarge",
         "TooSlow",
         "Failed",

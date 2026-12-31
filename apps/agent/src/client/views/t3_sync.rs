@@ -135,6 +135,9 @@ fn describe_problem(problem: &str) -> &'static str {
         "NotAllowed" => "“Sync projects to T3 Code” is turned off.",
         "NotInstalled" => "T3 Code isn't installed.",
         "NotRunning" => "T3 Code isn't running.",
+        "VersionMismatch" => {
+            "T3 Code and its t3 command are different versions. Run t3 update, then restart T3 Code."
+        }
         "Offline" => "Offline.",
         "OldAgent" => "Update the FleetFrog agent.",
         _ => "FleetFrog couldn't check T3 Code.",
@@ -159,7 +162,7 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
         page.title(if plan.machines.iter().any(|each| each.problem.is_none()) {
             "T3 Code matches FleetFrog on the machines FleetFrog could check."
         } else {
-            "FleetFrog couldn't check T3 Code on any machine."
+            "No machine is ready to sync."
         });
     }
     for project in &plan.projects {
