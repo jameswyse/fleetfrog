@@ -37,9 +37,24 @@ Pairing again keeps the machine's permissions. If dashboard management is on, ad
 
 The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
+### Add a computer that already has FleetFrog
+
+If you installed `fleetfrog` for its commands, you can add the computer without a pairing code. Use the address you open the dashboard at:
+
+```sh
+fleetfrog agent pair https://hub.example.com
+fleetfrog agent install
+```
+
+Your browser opens the hub. Sign in as an admin, check the computer's name and choose **Add**. To give the computer the name, settings and history of a machine that's already in Fleet, choose **Reconnect a machine** first. Its coding sessions then go to the account that already gets that machine's sessions, which may not be yours. Approve a request within 10 minutes, and only if you started it yourself on that computer.
+
+Over SSH or on a computer with no browser, use a pairing code instead.
+
+If the hub's address starts with `http://`, use a pairing code instead, or add `--insecure` if something else encrypts the connection, such as Tailscale.
+
 ### Add a Windows PC
 
-Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11, and isn't in FleetFrog's releases yet. Update your hub first, because an older one can't add a Windows PC.
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11, and isn't in FleetFrog's releases yet. Update your hub first, because an older one can't add a Windows PC. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
 
 1. Sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it.
 2. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and Macs, so copy only the word that starts with `ffp1_`.
@@ -64,6 +79,8 @@ To remove it, run the same command with `uninstall` in place of `status`, then r
 ### If it doesn't appear or stays offline
 
 On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+
+When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
 If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 

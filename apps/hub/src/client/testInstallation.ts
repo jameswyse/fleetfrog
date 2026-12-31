@@ -56,6 +56,7 @@ import { StoredServices } from "../hubServices.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { BrowserPairingRoutes } from "../pairing/browserPairingRoutes.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
@@ -120,9 +121,10 @@ function* serveInstallation(
   );
 
   const context = yield* Layer.build(
-    HttpRouter.serve(Layer.mergeAll(ClientServer, DashboardSocket, AuthRoutes), {
-      disableLogger: true,
-    }).pipe(
+    HttpRouter.serve(
+      Layer.mergeAll(ClientServer, DashboardSocket, AuthRoutes, BrowserPairingRoutes),
+      { disableLogger: true },
+    ).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
       Layer.provideMerge(database),

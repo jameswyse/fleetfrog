@@ -52,7 +52,6 @@ impl Tier {
         }
     }
 
-    /// The permission's name in the dashboard.
     pub fn name(self) -> &'static str {
         match self {
             Tier::Git => "Perform Git actions",
