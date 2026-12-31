@@ -279,31 +279,27 @@ export const SendFiles = Html.component({
               h.p.children("From ", place(result.machine, result.source)),
               h.p.children("To ", place(result.to, result.destination)),
             ),
-          h.div
-            .class(
-              "max-h-96 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-surface",
-            )
-            .children(
-              ordered.slice(0, limit).map(({ path, size, previous }) =>
-                h.div
-                  .key(path)
-                  .class("flex min-h-11 items-center gap-2 px-3 text-sm")
-                  .children(
-                    Icon(h, File, "text-ink-muted"),
-                    h.span.class("grow wrap-anywhere").children(path),
-                    previous !== null &&
-                      h.span
-                        .class("font-medium text-changes")
-                        .children("Replaces " + formatBytes(previous)),
-                    h.span.class("shrink-0").children(formatBytes(size)),
-                  ),
-              ),
-              files.length > limit &&
-                Button(h, {
-                  tone: "quiet",
-                  onPress: Message.More({ limit: Math.max(limit + 100, replacing) }),
-                }).children(limit < replacing ? "Show all replacements to continue" : "Show more"),
+          h.div.class("max-h-96 overflow-y-auto rounded-xl border border-line bg-surface").children(
+            ordered.slice(0, limit).map(({ path, size, previous }) =>
+              h.div
+                .key(path)
+                .class("flex min-h-11 items-center gap-2 px-3 text-sm")
+                .children(
+                  Icon(h, File, "text-ink-muted"),
+                  h.span.class("grow wrap-anywhere").children(path),
+                  previous !== null &&
+                    h.span
+                      .class("font-medium text-changes")
+                      .children("Replaces " + formatBytes(previous)),
+                  h.span.class("shrink-0").children(formatBytes(size)),
+                ),
             ),
+            files.length > limit &&
+              Button(h, {
+                tone: "quiet",
+                onPress: Message.More({ limit: Math.max(limit + 100, replacing) }),
+              }).children(limit < replacing ? "Show all replacements to continue" : "Show more"),
+          ),
           omitted &&
             h.div.class("space-y-1 text-sm").children(
               h.p

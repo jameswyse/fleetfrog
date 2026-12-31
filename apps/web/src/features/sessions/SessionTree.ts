@@ -293,7 +293,7 @@ export function sessionBranch<M>(
     .children(
       menu
         .area(session)
-        .class("relative")
+        .class("relative has-[>button:is(:hover,:focus-visible)]:[&>a]:bg-row-hover")
         .children(
           nests &&
             h.button

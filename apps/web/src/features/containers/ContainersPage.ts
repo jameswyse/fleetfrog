@@ -829,7 +829,7 @@ export const ContainersPage = Html.component({
                           .children(
                             h.summary
                               .class(
-                                "section-heading flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold md:gap-2",
+                                "section-heading flex min-h-11 border-line group-open:border-b cursor-pointer list-none items-center gap-1.5 px-3 py-2 font-semibold md:gap-2",
                                 kind === "images" && "md:px-4",
                                 actions && "pe-11",
                               )

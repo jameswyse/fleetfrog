@@ -203,15 +203,13 @@ function mergeChoices(
       choices &&
       choices.length > 0 &&
       h.div
-        .class(
-          "max-h-64 divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line",
-        )
+        .class("max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-line")
         .children(
           choices.map((p) =>
             h.label
               .key(p.problemId)
               .class(
-                "flex cursor-pointer items-start gap-3 px-3 py-2 has-checked:bg-accent-soft hover:bg-surface-raised",
+                "flex cursor-pointer items-start gap-3 px-3 py-2.5 not-has-checked:hover:bg-surface-raised has-checked:bg-accent-soft",
               )
               .children(
                 h.input

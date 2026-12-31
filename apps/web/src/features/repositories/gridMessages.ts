@@ -82,4 +82,4 @@ export const groupHeading = Html.ref("Group heading", "button");
 export const choose = Html.ref("Choose repositories", "button");
 
 export const focusRing =
-  "outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset";
+  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset";

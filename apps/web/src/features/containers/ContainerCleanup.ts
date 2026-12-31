@@ -84,7 +84,7 @@ function report(
           outcomes.map(({ item, problem }) =>
             h.div
               .key(cleanupKey(item))
-              .class("flex flex-wrap items-center gap-x-3 px-3 py-2")
+              .class("flex flex-wrap items-center gap-x-3 border-t border-line px-3 py-2")
               .children(
                 ...cleanupRow(h, item),
                 problem
@@ -282,7 +282,7 @@ export const ContainerCleanup = Html.component({
                         h.label
                           .key(item.id)
                           .class(
-                            "flex min-h-12 cursor-pointer items-center gap-3 py-2 ps-6 pe-3 hover:bg-fill",
+                            "flex min-h-12 cursor-pointer items-center gap-3 border-t border-line py-2 ps-6 pe-3 hover:bg-fill",
                           )
                           .children(
                             h.input

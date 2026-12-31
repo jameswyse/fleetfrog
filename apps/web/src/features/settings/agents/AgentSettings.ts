@@ -14,7 +14,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { rowHighlight } from "#/ui/rowHighlight.ts";
+import { rowHighlight, stickyCellOutline } from "#/ui/rowHighlight.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -601,7 +601,9 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                         .attr("scope", "row")
                         .class(
                           sticky +
-                            " font-normal group-hover/row:bg-row-hover group-has-focus-visible/row:bg-row-hover",
+                            " font-normal " +
+                            stickyCellOutline +
+                            "group-hover/row:bg-row-hover group-has-focus-visible/row:bg-row-hover",
                         )
                         .children(identity(h, m, fleet.hubVersion, "row")),
                       AgentPermission.literals.map((tier) =>

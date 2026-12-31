@@ -3,6 +3,7 @@ import { CircleDashed } from "lucide";
 
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
+import { rowOutline, stickyCellOutline } from "#/ui/rowHighlight.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { unfinishedCloneFor } from "../../actions/runLookup.ts";
@@ -145,7 +146,8 @@ function repositoryRowHeader<M>(
   return h.th
     .attr("scope", "row")
     .class(
-      "border-line p-0 text-start @max-machines:block @max-machines:border-b @machines:sticky @machines:start-0 @machines:z-[1] @machines:bg-surface @machines:group-hover/row:bg-row-hover @machines:group-has-focus-visible/row:bg-row-hover",
+      stickyCellOutline +
+        "border-line p-0 text-start @max-machines:block @max-machines:border-b @machines:sticky @machines:start-0 @machines:z-[1] @machines:bg-surface @machines:group-hover/row:bg-row-hover @machines:group-has-focus-visible/row:bg-row-hover",
     )
     .children(
       area(link.linkId)
@@ -183,7 +185,7 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable<M>) {
     )
     .children(
       h.table.class("w-full border-collapse @max-machines:block @machines:table-fixed").children(
-        h.thead.class("section-heading @max-machines:sr-only").children(
+        h.thead.class("section-heading border-b border-line @max-machines:sr-only").children(
           h.tr.class("bg-inherit").children(
             h.th
               .attr("scope", "col")
@@ -201,7 +203,8 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable<M>) {
               h.tr
                 .key(repository.key)
                 .class(
-                  "group/row border-line @machines:hover:bg-row-hover @machines:has-focus-visible:bg-row-hover @max-machines:block @max-machines:overflow-hidden @max-machines:rounded-xl @max-machines:border @max-machines:bg-surface",
+                  rowOutline +
+                    "group/row border-line @machines:hover:bg-row-hover @machines:has-focus-visible:bg-row-hover @max-machines:block @max-machines:overflow-hidden @max-machines:rounded-xl @max-machines:border @max-machines:bg-surface",
                 )
                 .children(
                   repositoryRowHeader(h, table, repository),

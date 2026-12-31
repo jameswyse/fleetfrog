@@ -195,7 +195,7 @@ export function pickMachines<M>(
       h.div
         .attr("aria-hidden", "true")
         .class(
-          "hidden grid-cols-[minmax(0,1fr)_10rem_10rem] lg:grid-cols-[minmax(0,1fr)_10rem_10rem_minmax(0,1fr)] bg-fill-hover ps-19 pe-4 py-2 text-end text-sm font-medium text-ink-muted md:grid",
+          "hidden grid-cols-[minmax(0,1fr)_10rem_10rem] lg:grid-cols-[minmax(0,1fr)_10rem_10rem_minmax(0,1fr)] border-b border-line bg-fill-hover ps-19 pe-4 py-2 text-end text-sm font-medium text-ink-muted md:grid",
         )
         .children(
           h.span.class("text-start").children("Machine"),
