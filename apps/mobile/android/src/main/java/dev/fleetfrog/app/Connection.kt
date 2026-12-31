@@ -15,4 +15,4 @@ internal suspend fun <T> prepareSignIn(
 }
 
 internal fun pullNotice(partial: Boolean, empty: Boolean): String? =
-    if (!partial) null else if (empty) "No pull requests to show" else "Some pull requests may be missing."
+    if (!partial) null else if (empty) "Couldn't check all pull requests." else "Some pull requests may be missing."

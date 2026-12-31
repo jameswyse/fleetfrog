@@ -136,7 +136,45 @@ class Checkout(json: JSONObject) {
     val session = json.optJSONObject("session")?.let(::Session)
 }
 
+enum class PullFilter(val label: String) { All("All"), Review("Review"), Blocked("Blocked") }
+
+fun pullPath(page: Int, filter: PullFilter, query: String, details: Boolean) = buildString {
+    append(Screen.Pulls.path)
+    append("?page=").append(page)
+    if (details) {
+        append("&filter=").append(filter.name.lowercase())
+        if (query.isNotBlank()) append("&q=").append(java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20"))
+    }
+}
+
+class Reviewers(json: JSONObject) {
+    private fun JSONObject.names(key: String) = getJSONArray(key).let { rows -> List(rows.length()) { rows.getString(it) } }
+    val approved = json.names("approved")
+    val changes = json.names("changesRequested")
+    val waiting = json.names("awaitingReview")
+    val partial = json.getBoolean("partial")
+}
+
 class Pull(json: JSONObject) : Entry {
+    val opened = instant(json.text("openedAt"))
+    val readAt = instant(json.text("readAt"))
+    val comments = json.number("comments")?.toInt()
+    val reviewers = json.optJSONObject("reviewers")?.let(::Reviewers)
+    val decision = when (json.text("reviewDecision")) {
+        "APPROVED" -> "Approved"
+        "CHANGES_REQUESTED" -> "Changes requested"
+        "REVIEW_REQUIRED" -> "Review required"
+        else -> null
+    }
+    val merge = when (json.text("mergeStateStatus")) {
+        "BEHIND" -> "Behind the base branch"
+        "BLOCKED" -> "Merge blocked"
+        "DIRTY" -> "Merge conflicts"
+        "DRAFT" -> "Draft"
+        "UNSTABLE" -> "Some checks haven't passed"
+        "HAS_HOOKS" -> "Merge hooks required"
+        else -> null
+    }
     val additions = json.number("additions")?.toInt()
     val deletions = json.number("deletions")?.toInt()
     val updated = instant(json.text("updatedAt"))
@@ -147,7 +185,16 @@ class Pull(json: JSONObject) : Entry {
     val section = json.text("section")
     val author = json.text("author")
     val branch = json.getString("branch")
-    val checks = json.text("actions") ?: json.text("checks")
+    val checks = json.text("checks")
+    val actions = json.text("actions")
+    val summaryCheck = when {
+        checks == "FAILURE" || checks == "ERROR" -> checks
+        actions == "failed" -> actions
+        checks == "PENDING" || checks == "EXPECTED" -> checks
+        actions == "running" -> actions
+        checks == "SUCCESS" -> checks
+        else -> actions
+    }
     val stale = json.getBoolean("stale")
     val state = when {
         json.getBoolean("draft") -> "Draft"
@@ -159,10 +206,11 @@ class Pull(json: JSONObject) : Entry {
         status == "approved" -> "Approved"
         status == "ready" -> "Ready to merge"
         status == "awaiting-review" -> "Awaiting review"
-        json.text("section") == "review" -> "Review requested"
+        status == "your-review" || section == "review" -> "Review requested"
         else -> "Open"
     }
-    val url = json.text("url")?.takeIf { it.startsWith("https://github.com/") }?.let(Uri::parse)
+    private val link = json.text("url")?.takeIf { it.startsWith("https://github.com/") }
+    val url get() = link?.let(Uri::parse)
 }
 
 class WorkPage(json: JSONObject, screen: Screen) {
