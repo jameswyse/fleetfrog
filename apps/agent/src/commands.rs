@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::browser_approval::open_browser;
 #[cfg(target_os = "macos")]
 use crate::menu_bar;
+use crate::pairing::PairingInvite;
+use crate::pairing::browser::{ADD_MACHINE, ApprovalError, Hub};
 use crate::protocol::Tier;
 use crate::{
     cancel, client, config, connection, instance, log, management, pairing, paths, policy,
@@ -24,8 +27,27 @@ fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     }
 }
 
+enum Pairing {
+    Invite(PairingInvite),
+    Approval(Hub),
+}
+
+async fn approve_in_browser(hub: Hub) -> Result<PairingInvite, ApprovalError> {
+    let request = hub.request_approval().await?;
+
+    if !open_browser(request.link()) {
+        return Err(ApprovalError::NoBrowser);
+    }
+
+    eprintln!(
+        "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}\nNo browser here? {ADD_MACHINE}",
+        request.link()
+    );
+    request.wait().await
+}
+
 fn pair(arguments: &[String], json: bool) -> ExitCode {
-    let mut pairing_string = None;
+    let mut target = None;
     let mut insecure = false;
     let mut allow = Vec::new();
     let mut rest = arguments.iter();
@@ -46,23 +68,30 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             flag if flag.starts_with('-') => {
                 return usage_error("Unknown option.");
             }
-            value if pairing_string.is_none() => pairing_string = Some(value.to_string()),
+            value if target.is_none() => target = Some(value.to_string()),
             _ => return usage_error("Unexpected argument."),
         }
     }
 
-    let Some(pairing_string) = pairing_string else {
-        return usage_error(
-            "Missing the pairing string shown when pairing a machine in the dashboard.",
-        );
+    let Some(target) = target else {
+        return usage_error("Missing the hub's address, or a pairing string from the dashboard.");
     };
-
-    let Some(invite) = pairing::decode_pairing_string(&pairing_string) else {
-        return report_failure(
-            "That is not a FleetFrog pairing string. Copy the command again from the dashboard.",
-        );
+    let runtime = runtime();
+    let pairing = if target.contains("://") {
+        match runtime.block_on(Hub::check(&target, insecure)) {
+            Ok(hub) => Pairing::Approval(hub),
+            Err(error) => return report_failure(&error.describe(&target)),
+        }
+    } else {
+        match pairing::decode_pairing_string(&target) {
+            Some(invite) => Pairing::Invite(invite),
+            None => {
+                return report_failure(
+                    "That is not a FleetFrog pairing string. Copy the command again from the dashboard, or give the hub's address, such as https://hub.example.com.",
+                );
+            }
+        }
     };
-    let agent_url = invite.agent_url.clone();
 
     if management::enabled() {
         eprintln!(
@@ -81,7 +110,15 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             allow.push(Tier::Management);
         }
     }
-    match runtime().block_on(policy::pair_and_allow(invite, insecure, &allow)) {
+    let invite = match pairing {
+        Pairing::Invite(invite) => invite,
+        Pairing::Approval(hub) => match runtime.block_on(approve_in_browser(hub)) {
+            Ok(invite) => invite,
+            Err(error) => return report_failure(&error.describe(&target)),
+        },
+    };
+    let agent_url = invite.agent_url.clone();
+    match runtime.block_on(policy::pair_and_allow(invite, insecure, &allow)) {
         Ok(machine_id) => {
             if json {
                 return client::output_line(json!({"machineId":machine_id,"paired":true}));
@@ -159,7 +196,7 @@ fn run() -> ExitCode {
     match stopped {
         connection::AgentStopped::NotPaired => {
             eprintln!(
-                "This machine is not paired yet. Run `fleetfrog agent pair <pairing-string>` first."
+                "This machine is not paired yet. Run `fleetfrog agent pair <hub-address>` first."
             );
             ExitCode::SUCCESS
         }
@@ -451,11 +488,11 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
 
             if change.changed {
                 println!(
-                    "{} now {verb} on this machine. The hub sees the change within 15 seconds.",
-                    tier.subject(true)
+                    "“{}” is now {verb} on this machine. The hub sees the change within 15 seconds.",
+                    tier.name()
                 );
             } else {
-                println!("{} already {verb} on this machine.", tier.subject(false));
+                println!("“{}” was already {verb} on this machine.", tier.name());
             }
 
             if allow && tier == Tier::Sessions {

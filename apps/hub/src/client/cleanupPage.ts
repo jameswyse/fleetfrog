@@ -1,4 +1,5 @@
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { revisionOf } from "./settingActions.ts";
@@ -35,7 +36,7 @@ export function machineProblem(machine: Machine, action: ActionKind = "Trash") {
 
   return blocker._tag === "MachineOffline"
     ? `${label} is offline. Reconnect it first.`
-    : `${label} doesn't allow cleanup actions.`;
+    : `${quotedPermission("cleanup")} is turned off on ${label}.`;
 }
 
 export function pageOf<Current extends { readonly blocked: string | null }>(

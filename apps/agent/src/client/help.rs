@@ -1,13 +1,14 @@
 use super::arguments::{Command, Field, commands, default_verb};
 use super::page::{Page, cell, width};
 use super::terminal::{Screen, Tone, plain_screen};
+use crate::protocol::Tier;
 use std::io::{self, Write};
 
 const AGENT: &[(&str, &str, &str)] = &[
     ("status", "", "Check pairing and the background service"),
     (
         "pair",
-        "<pairing-string> [--insecure] [--allow <tier>]...",
+        "<hub-address | pairing-string> [--insecure] [--allow <tier>]...",
         "Connect this machine to a hub",
     ),
     (
@@ -478,11 +479,15 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                 if verb == Some(name) {
                     let mut text = format!("{about}\n\nUsage\n  fleetfrog agent {name} {usage}\n");
                     if matches!(name, "allow" | "deny" | "pair") {
-                        text.push_str("\nTiers\n  git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, management\n\nUse a folder with sessions, send or receive. See fleetfrog agent files --help for setup options.\n");
+                        text.push_str("\nTiers\n");
+                        for tier in Tier::ALL {
+                            text.push_str(&format!("  {:<19}{}\n", tier.as_str(), tier.name()));
+                        }
+                        text.push_str("\nUse a folder with sessions, send or receive. See fleetfrog agent files --help for setup options.\n");
                     }
                     if name == "pair" {
                         text.push_str(
-                            "Use --insecure only to pair over plain HTTP on a trusted network.\n",
+                            "\nWith an address, an admin approves this machine in the browser. On a machine with no browser, use the pairing string from Fleet > Add machine.\nUse --insecure only when something else encrypts a connection that has no TLS.\n",
                         );
                     }
                     return write!(out, "{}", fitted(text.trim_end(), &screen));

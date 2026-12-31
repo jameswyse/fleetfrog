@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Fiber, Schema } from "effect";
+import { DateTime, Effect, Fiber, Schema, SubscriptionRef } from "effect";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -384,6 +384,46 @@ test(
 );
 
 const updatable = { updatesItself: true, allowedTiers: ["git", "update"] } as const;
+
+test(
+  "a pending release blocks the dashboard, paired CLI and client actions until the files arrive",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, owner, machineId, list, act, review } = yield* adminClient(updatable);
+      const revision = yield* review("update-agent", "all");
+      yield* SubscriptionRef.set(hub.updates.release, new Set());
+      yield* hub.feed.invalidate;
+
+      assert.match((yield* list("update-agent", "all")).current, { machines: [] });
+      assert.match((yield* list("update-agent", machineId)).current, {
+        machines: [{ machineId, update: { state: "OutOfDate" }, blocked: /isn't available yet/ }],
+      });
+      yield* Effect.flip(act("UpdateAgent", { target: "all" }, revision));
+      assert.match(
+        yield* Effect.flip(
+          hub.dashboard.UpdateAgent({ machineId }, { headers: { cookie: owner } }),
+        ),
+        { _tag: "AgentNotUpdatable" },
+      );
+      assert.match(yield* Effect.flip(hub.agent.TargetVersion(undefined, hub.asMachine)), {
+        _tag: "AgentReleasePending",
+      });
+      assert.equal((yield* hub.machines.find(machineId)).update, null);
+
+      yield* SubscriptionRef.set(hub.updates.release, "checking");
+
+      const recovery = yield* hub.agent
+        .TargetVersion(undefined, hub.asMachine)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+
+      yield* SubscriptionRef.set(hub.updates.release, null);
+      assert.deepEqual(yield* Fiber.join(recovery), {
+        version: hubVersion,
+      });
+      yield* hub.dashboard.UpdateAgent({ machineId }, { headers: { cookie: owner } });
+    }),
+  ),
+);
 
 test(
   "updating every agent names the machine that restarts and credits the client",

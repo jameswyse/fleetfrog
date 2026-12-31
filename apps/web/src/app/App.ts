@@ -13,10 +13,16 @@ import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 
-import { firstLoading } from "./PageFallback.ts";
+import { firstLoading, PageFallback } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
 import { Reload, ReloadUnlessEditing } from "./reload.ts";
 import { AppRoute, insightNames, titles } from "./routes.ts";
+
+const ConnectMachinePage = Component.lazy("ConnectMachinePage", () =>
+  import("#/features/connectMachine/ConnectMachinePage.ts").then(
+    (module) => module.ConnectMachinePage,
+  ),
+);
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -210,6 +216,19 @@ export const App = Html.component({
       const user = state._tag === "SignedIn" ? state.user : null;
 
       return ClientSignInPage(h, { key: user?.id ?? "open", props: { route, user } });
+    }
+
+    if (route._tag === "ConnectMachine" && state._tag !== "Unreachable") {
+      return ConnectMachinePage(h, {
+        fallback: ({ _tag }) =>
+          PageFallback(h, { key: `loading:${_tag}`, props: { route, status: _tag } }),
+        key: route.search.challenge,
+        props: {
+          route,
+          mayAdd: state._tag === "Open" || state.user.role === "admin",
+          origin: window.location.origin,
+        },
+      });
     }
 
     if (route._tag === "Approval" && state._tag !== "Unreachable") {

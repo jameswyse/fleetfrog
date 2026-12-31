@@ -26,9 +26,10 @@ import {
   AgentSetting,
   consequences,
   permissionNames,
+  quotedPermission,
   settingProblem,
 } from "@fleetfrog/protocol/domain/agentSettings";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { agentUpdateAvailable } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -215,14 +216,14 @@ function state(machine: Machine, hubVersion: string) {
   }
 
   if (!caps.settings) {
-    return agentBehindHub(machine, hubVersion) ? "Update available" : "Update required";
+    return agentUpdateAvailable(machine, hubVersion) ? "Update available" : "Update required";
   }
 
   if (!caps.allowedTiers.includes("management")) {
     return "Not managed from here";
   }
 
-  return agentBehindHub(machine, hubVersion) ? "Update available" : "";
+  return agentUpdateAvailable(machine, hubVersion) ? "Update available" : "";
 }
 
 function identity(h: H, machine: Machine, hubVersion: string, key: string, summary = false) {
@@ -419,7 +420,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
 
   const title =
     op._tag === "Permission"
-      ? verb(op.allow) + " " + permissionNames[op.tier]
+      ? verb(op.allow) + " " + quotedPermission(op.tier)
       : {
           Exclude: "Exclude folder",
           Include: "Remove exclusion",
@@ -449,12 +450,12 @@ function confirmation(h: H, model: Model, machine: Machine) {
 
 const headings = {
   git: "Git",
-  cleanup: "Clean-up",
+  cleanup: "Clean up",
   update: "Updates",
   sessions: "Sessions",
-  containers: "Inventory",
+  containers: "Show",
   "container-control": "Control",
-  "container-cleanup": "Clean-up",
+  "container-cleanup": "Clean up",
   send: "Send",
   receive: "Receive",
 } satisfies Record<AgentPermission, string>;
@@ -595,7 +596,7 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                         .children(
                           admin
                             ? h.button
-                                .attr("aria-label", "Change " + permissionNames[tier])
+                                .attr("aria-label", "Change " + quotedPermission(tier))
                                 .class(
                                   "w-full px-1 pb-1 min-h-9 text-accent-text hover:underline focus-visible:-outline-offset-2",
                                 )

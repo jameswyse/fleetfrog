@@ -53,12 +53,14 @@ test("[deterministic] agent permissions keep the focused cell and confirmation b
 
     await browser.setViewport({ width: 390, height: 844 });
     await screen.getByRole("button", { name: "Change permission" }).click();
-    await screen.getByRole("button", { name: /^Agent updates/ }).click();
+    await screen.getByRole("button", { name: /^Let the hub update FleetFrog/ }).click();
     await screen.getByRole("checkbox", { name: "MacBook Pro" }).click();
     await screen.getByRole("checkbox", { name: "Mac Studio" }).click();
     await screen.getByRole("button", { name: "Turn on for 2 machines" }).click();
     await expect(screen.getByText("Updated 2 machines.")).toBeVisible();
-    await expect(screen.getByRole("button", { name: /MacBook Pro.*Agent updates/ })).toBeVisible();
+    await expect(
+      screen.getByRole("button", { name: /MacBook Pro.*Let the hub update FleetFrog/ }),
+    ).toBeVisible();
   } finally {
     await demo.close();
   }
@@ -74,12 +76,12 @@ test("[deterministic] container clean-up needs opt-in and a fresh review after t
     await browser.setViewport({ width: 1440, height: 960 });
     await browser.goto(demo.url + "/settings/agents");
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    const studio = "Container clean-up on Mac Studio · ";
+    const studio = "Clean up containers on Mac Studio · ";
     await button(studio + "On").click();
     await button("Turn off").click();
     await expect(button(studio + "Off")).toBeVisible();
     await expect(
-      screen.getByRole("button", { name: /Container clean-up on (nas|homelab) ·/ }),
+      screen.getByRole("button", { name: /Clean up containers on (nas|homelab) ·/ }),
     ).toHaveCount(0);
 
     await browser.goto(demo.url + "/containers");
@@ -88,8 +90,8 @@ test("[deterministic] container clean-up needs opt-in and a fresh review after t
       .first()
       .click();
     await button("Clean up").click();
-    await button("Turn on container clean-up on Mac Studio").click();
-    await expect(screen.getByText(/This can permanently delete data/)).toBeVisible();
+    await button("Turn on “Clean up containers” on Mac Studio").click();
+    await expect(screen.getByText(/deleted volume.s data is gone for good/)).toBeVisible();
     await button("Turn on").click();
     await expect(screen.getByText("Reopen Clean up to include Mac Studio.")).toBeVisible();
     await expect(screen.getByRole("checkbox", { name: /Unused networks/ })).toHaveCount(0);

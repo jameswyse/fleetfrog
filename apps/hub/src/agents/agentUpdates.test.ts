@@ -1,4 +1,5 @@
-import { DateTime, Effect, Layer, Stream } from "effect";
+import { DateTime, Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
@@ -10,6 +11,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../activity/activityStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { testHubConfig } from "../testHubConfig.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
@@ -21,6 +23,7 @@ import type { MachineInfo } from "@fleetfrog/protocol/domain/machine";
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
 const TestUpdates = AgentUpdates.layer.pipe(
+  Layer.provideMerge(testHubConfig()),
   Layer.provideMerge(Layer.mock(FileTransfers, { busy: Effect.sync(() => new Set<MachineId>()) })),
   Layer.provideMerge(ActivityStore.layer),
   Layer.provideMerge(TestAgentSessions),
@@ -362,6 +365,65 @@ describe("AgentUpdates", () => {
           assert.match(yield* studioUpdate, { _tag: "Failed", failures: 1 });
         }).pipe(Effect.provide(AgentUpdates.layer, { local: true }));
       }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
+  );
+
+  test(
+    "a restart clears exhausted retries for an unpublished version but keeps a rollback",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const machines = yield* MachineStore;
+        const { targetVersion } = yield* AgentUpdates;
+        yield* addStudio;
+
+        const restart = AgentUpdates.pipe(
+          Effect.provide(
+            AgentUpdates.layer.pipe(Layer.provide(testHubConfig({ checkForReleases: true }))),
+            { local: true },
+          ),
+          Effect.provideService(FetchHttpClient.Fetch, () =>
+            Promise.resolve(new Response(null, { status: 404 })),
+          ),
+        );
+
+        for (const [message, rolledBack, keep] of [
+          [`There is no FleetFrog ${targetVersion} release on GitHub.`, false, false],
+          [
+            `FleetFrog ${targetVersion} has no SHA256SUMS.sig, so the release's signature didn't check out and it wasn't installed.`,
+            false,
+            false,
+          ],
+          [`FleetFrog ${targetVersion} has no fleetfrog-macos-aarch64 to download.`, false, false],
+          [`There is no FleetFrog ${targetVersion} release on GitHub.`, true, true],
+          ["The signature didn't check out.", false, true],
+        ] as const) {
+          yield* machines.changeAgentUpdate(studio, () => ({
+            _tag: "Failed",
+            version: targetVersion,
+            message,
+            at: DateTime.makeUnsafe(0),
+            failures: 3,
+            rolledBack,
+          }));
+          yield* restart;
+          assert.equal((yield* studioUpdate)?._tag ?? null, keep ? "Failed" : null);
+        }
+
+        const updates = yield* restart;
+        yield* SubscriptionRef.set(updates.release, "unknown");
+        yield* updates.fail({
+          machineId: studio,
+          version: targetVersion,
+          message: `There is no FleetFrog ${targetVersion} release on GitHub.`,
+        });
+        assert.equal(
+          willRetryUpdate(yield* studioUpdate, {
+            ...defaultAutomationSettings,
+            updateAgents: true,
+          }),
+          true,
+        );
+      }).pipe(Effect.provide(TestUpdates)),
     ),
   );
 
