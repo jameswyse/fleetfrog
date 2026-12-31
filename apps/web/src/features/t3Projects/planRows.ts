@@ -30,7 +30,7 @@ const partlyTicked = Mount.make(
     ).pipe(Effect.as(Component.noop)),
 );
 
-const path = "font-mono text-xs wrap-anywhere text-ink-muted";
+const path = "font-mono text-xs whitespace-pre-wrap wrap-anywhere text-ink-muted";
 
 const layouts = [
   {
@@ -110,7 +110,7 @@ function folderLines<M>(h: Html.H<M>, folders: readonly PlannedFolder[]) {
   );
 }
 
-function changeDetails<M>(h: Html.H<M>, change: PlannedT3Change) {
+export function changeDetails<M>(h: Html.H<M>, change: PlannedT3Change) {
   const note = (text: string | null) => text && h.span.class("block text-ink-muted").children(text);
 
   switch (change._tag) {
@@ -295,7 +295,9 @@ export function planRows<M>(h: Html.H<M>, plan: T3ProjectsPlan, options: Options
                     .children(
                       h.span
                         .class("block font-semibold wrap-anywhere")
-                        .children(ProjectLabel(h, projectId, { name, icon, group: { color } })),
+                        .children(
+                          ProjectLabel(h, projectId, { name, icon, group: { color }, wraps: true }),
+                        ),
                       h.span
                         .class("mt-0.5 block text-ink-muted wrap-anywhere", layout.summary)
                         .children(

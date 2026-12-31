@@ -73,6 +73,7 @@ Anyone who can open the project can read what you report, so leave out secrets a
 - For cost, \`usage-show\` ranks sessions and \`sessions-timeline\` finds the prompts that made one slow or expensive. Set \`prompt\` for what one of them spent its time on and, with repo and machine access, how busy the machine was.
 - For what fails, is denied or repeats, or how agents and models compare, \`insights-show\` counts it across sessions. Give the unknown count with any rate. To see why, \`insights-failures\` counts the reasons, with an example of each, and lists the calls.
 - Use \`repos-local\` to check where work is still uncommitted or unpushed. If you find the work on another machine, tell the person which machine has it before continuing. Use \`repos-pulls\` for open pull requests.
+- For package caches, call \`caches-list\` with a machine ID. If it returns \`Measuring\`, call it again within five minutes. The sizes describe the folders, not how much space cleanup will free. Skip blocked caches. Use \`caches-cleanup\` with the machine, tool and stamp from your scan and give the person the approval link for each operation.
 - For machines, their disks and whether they're connected, call \`machines-list\`. For what's left of each plan, call \`limits-show\`.
 - For what needs attention across the fleet, integrations and backups, call \`alerts-list\`. Only an admin with settings access to all projects can read it.
 - For the hub's version, or details to include when reporting a problem with FleetFrog, call \`actions-list\` with area \`about\`. To check for a new version, use area \`updates\`.
@@ -99,6 +100,8 @@ To clone a GitHub repo that no machine has yet, list \`clone\` with \`github:own
 To free up disk space, run \`disk-use\` on the machine to measure it, which can take several minutes. List \`disk-use\` until it finishes, then list \`disk-use-copies\` for the largest repo folders.
 
 To keep the code, list \`clear-build-files\` with the machine ID as target. Check the build folders, then run \`ClearRebuildable\` with the revision. Set \`input.machineId\` to the machine ID and \`input.paths\` to the absolute paths of the selected copies or worktrees. Give your person the single approval link. Approval permanently deletes everything in the listed build folders.
+
+To make T3 Code's projects match FleetFrog's, list \`sync-to-t3-code\`. It shows what would change on each machine. Tell your person which old projects would be archived, then run \`SyncToT3Code\` with the revision and give them the approval link. To leave something out, set \`input.keys\` to just the ones to include.
 
 Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied. Set \`removeCaches\` only if your person wants to delete the caches for good. Give them the approval link.
 

@@ -341,7 +341,7 @@ mod tests {
         let (outcome, ()) = tokio::join!(
             exclusive(async {
                 let message = blocked.await.unwrap().unwrap();
-                Outcome::Skipped { message }
+                super::super::skipped(&message)
             }),
             async {
                 waiting.recv().await.unwrap();
@@ -352,7 +352,7 @@ mod tests {
             }
         );
         assert!(
-            matches!(&outcome, Outcome::Skipped { message } if message.contains(&project)),
+            matches!(&outcome, Outcome::Skipped { message, .. } if message.contains(&project)),
             "{outcome:?}"
         );
         let (go, pnpm, stop) = (&go, &pnpm, &stop);

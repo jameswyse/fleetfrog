@@ -140,7 +140,6 @@ export function listSandboxes({ connected, jobs = [] }: CloudSandboxesStatus, se
 
 export const isActive = (status: CloudSandboxesStatus) =>
   (status.jobs?.length ?? 0) > 0 ||
-  status.actionsCost !== undefined ||
   status.connected.some(({ reading, failure }) => reading !== null || failure !== null);
 
 const emptyAnswers = {
@@ -174,21 +173,17 @@ const providerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
 export function awakeCount(status: CloudSandboxesStatus) {
   const { awake, running } = listSandboxes(status);
 
-  return status.connected.length === 0 && running.length === 0
-    ? null
-    : awake.length + running.length;
+  return awake.length + running.length;
 }
 
 export function describeSandboxGroup(status: CloudSandboxesStatus): BuiltInGroup {
-  const count = awakeCount(status);
-
   return {
     group: sandboxGroup,
     before: status.before,
-    count: count === null ? "GitHub Actions" : describeAwake(count),
+    count: describeAwake(awakeCount(status)),
     source: `From ${providerList.format([
       ...status.connected.map(({ provider }) => sandboxProviderNames[provider]),
-      ...(status.actionsCost || status.jobs?.length ? ["GitHub"] : []),
+      ...(status.jobs?.length ? ["GitHub"] : []),
     ])}`,
   };
 }

@@ -101,6 +101,13 @@ export const ChosenT3Changes = Schema.Struct({
 });
 export type ChosenT3Changes = typeof ChosenT3Changes.Type;
 
+export const T3SyncReview = Schema.Struct({
+  projects: Schema.Array(PlannedT3Project),
+  machines: Schema.Array(Schema.Struct({ machineId: MachineId, label: Schema.String })),
+  changes: Schema.NonEmptyArray(ChosenT3Changes),
+});
+export type T3SyncReview = typeof T3SyncReview.Type;
+
 const error = Schema.Union([Denied, ProjectsUnavailable]);
 
 export const T3ProjectRpcs = RpcGroup.make(

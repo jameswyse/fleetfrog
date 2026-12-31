@@ -10,6 +10,22 @@ use url::Url;
 
 use crate::http;
 
+pub fn origin(raw: &str) -> Result<String, String> {
+    let problem =
+        "Give the hub address, such as https://hub.example.com, without a path or credentials.";
+    let url = Url::parse(raw).map_err(|_| problem)?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(problem.into());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
 /// An endpoint below the agent URL, keeping any path prefix a reverse proxy adds. Pairing uses the
 /// HTTP scheme that matches the WebSocket one.
 pub fn hub_endpoint(agent_url: &Url, endpoint: &str) -> Url {

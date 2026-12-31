@@ -43,6 +43,7 @@ pub fn is_open() -> bool {
 #[unsafe(no_mangle)]
 extern "C" fn fleetfrog_settings_closed() {
     IS_OPEN.store(false, Ordering::Relaxed);
+    crate::menu_bar::show_links(false);
     crate::menu_bar::leave_when_unused();
 }
 

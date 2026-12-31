@@ -79,7 +79,7 @@
     C00000000000000000000003 = {
       isa = PBXShellScriptBuildPhase;
       name = "Bundle dashboard icons and tool names";
-      inputPaths = ("$(SRCROOT)/../../web/mobileArt.ts", "$(SRCROOT)/../../web/src/ui/agentNames.ts", "$(SRCROOT)/../../web/src/ui/iconLibrary.ts", "$(SRCROOT)/../../web/package.json");
+      inputPaths = ("$(SRCROOT)/../../web/mobileArt.ts", "$(SRCROOT)/../../web/src/ui/agentNames.ts", "$(SRCROOT)/../../../packages/protocol/src/domain/agentNames.ts", "$(SRCROOT)/../../web/src/ui/iconLibrary.ts", "$(SRCROOT)/../../web/package.json");
       outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/project-icons.json", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/agent-names.json");
       shellPath = /bin/sh;
       shellScript = "export PATH=\"$SRCROOT/../../../node_modules/.bin:$PATH\"\nif ! command -v node >/dev/null; then\n  echo \"error: Node.js is missing. Run pnpm install in the repository root.\" >&2\n  exit 1\nfi\nnode \"$SRCROOT/../../web/mobileArt.ts\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"";

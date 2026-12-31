@@ -1333,40 +1333,6 @@ test(
 );
 
 test(
-  "GitHub billing alone shows even zero cost without empty sandbox rows",
-  testEffect(() =>
-    withFleet(
-      ({ play, answerSandboxes }) =>
-        Effect.gen(function* () {
-          const actionsCost = {
-            since: DateTime.makeUnsafe("2026-12-01"),
-            dollars: 0,
-            partial: false,
-          };
-
-          yield* answerSandboxes({ connected: [], before: null, actionsCost });
-          assert(play.root.query(sandboxesHeading));
-          assert(
-            play.root.query(
-              Locator.text(
-                "$0.00 for GitHub Actions in December after discounts, including storage",
-              ),
-            ),
-          );
-          assert.equal(play.root.query(button(/inactive|CI runners/)), undefined);
-          assert(play.root.query(button("Cloud sandboxes")));
-          yield* answerSandboxes({ ...onlyBoat, actionsCost: { ...actionsCost, partial: true } });
-          assert(play.root.query(Locator.text("some accounts unavailable")));
-          assert(play.root.query(Locator.text("at list price")));
-          yield* answerSandboxes({ connected: [], before: null });
-          assert.equal(play.root.query(sandboxesHeading), undefined);
-        }),
-      { sandboxes: onlyBoat },
-    ),
-  ),
-);
-
-test(
   "Needs attention shows each machine's alerts with where to fix them, even with Disk hidden",
   testEffect(() =>
     withFleet(

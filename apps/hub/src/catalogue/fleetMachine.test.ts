@@ -56,7 +56,7 @@ test("pairs each configured discovery folder with what the agent last found ther
   ]);
 });
 
-test("an offline machine shows when it was last seen and an online one shows its session", () => {
+test("an offline machine shows when it was last seen and an online one its session, without the group it's linked in", () => {
   const capabilities = {
     allowedTiers: ["git" as const],
     policyReadable: true,
@@ -70,7 +70,12 @@ test("an offline machine shows when it was last seen and an online one shows its
   assert.deepEqual(
     fleetMachine(
       record,
-      { since: at, lastHeartbeatAt: 0, sessionId: "session", capabilities },
+      {
+        since: at,
+        lastHeartbeatAt: 0,
+        sessionId: "session",
+        capabilities: { ...capabilities, linkGroup: "group" },
+      },
       new Map(),
     ).connection,
     { _tag: "Online", since: at, capabilities },

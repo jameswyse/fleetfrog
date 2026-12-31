@@ -13,6 +13,7 @@ use crate::menu_bar::settings::{self, IconStyle, Topic};
 use crate::menu_bar::{HubState, LIMIT_TOOLS, Snapshot, status};
 use crate::protocol::Tier;
 use crate::time::Utc;
+use crate::transfer::access::{self, Group};
 use crate::version::agent_build;
 use crate::{log, policy, private_folders, service};
 
@@ -55,6 +56,7 @@ struct Live {
     status: String,
     hub: String,
     dashboard: Option<String>,
+    linked_machines: Option<Vec<String>>,
     notifications_blocked: bool,
 }
 
@@ -76,6 +78,7 @@ impl Live {
                 .map(|snapshot| snapshot.hub_name.clone())
                 .unwrap_or_default(),
             dashboard: snapshot.and_then(|snapshot| snapshot.dashboard.clone()),
+            linked_machines: snapshot.and_then(|snapshot| snapshot.linked_machines.clone()),
             notifications_blocked: latest.notifications_blocked,
         }
     }
@@ -91,7 +94,23 @@ enum Choice {
     Icon(IconStyle),
     Notifications { topic: Topic, on: bool },
     Limit { tool: String, shown: bool },
+    ShowLinks(bool),
+    ShowCode,
+    CreateCode,
+    Link { code: String },
+    LinkAgain,
+    Unlink,
+    AddFolder { tier: Tier, folder: String },
+    AddInbox,
+    RemoveFolder { tier: Tier, folder: String },
     Start,
+}
+
+#[derive(Serialize)]
+struct Answer {
+    #[serde(flatten)]
+    shown: Shown,
+    code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -104,6 +123,7 @@ struct Shown {
     unreadable_permissions: Option<String>,
     left_out: Vec<String>,
     unreadable_left_out: Option<String>,
+    files: Files,
     menu_bar: MenuBar,
     log: String,
 }
@@ -124,6 +144,41 @@ struct MenuBar {
     limits: Vec<Limit>,
 }
 
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct Files {
+    linked: bool,
+    has_code: bool,
+    send: Vec<String>,
+    receive: Vec<String>,
+    unreadable: Option<String>,
+}
+
+impl Files {
+    fn now() -> Self {
+        let paths = |settings: &access::Settings, tier| {
+            let roots = settings.roots(tier).iter();
+
+            roots.map(|root| root.path.clone()).collect()
+        };
+
+        match access::configured() {
+            Ok(Some(settings)) => Self {
+                linked: settings.is_for_this_pairing(),
+                has_code: settings.code().is_ok(),
+                send: paths(&settings, Tier::Send),
+                receive: paths(&settings, Tier::Receive),
+                unreadable: None,
+            },
+            Ok(None) => Self::default(),
+            Err(_) => Self {
+                unreadable: Some(access::file()),
+                ..Self::default()
+            },
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Limit {
     tool: &'static str,
@@ -136,7 +191,16 @@ impl Shown {
         let policy = policy::load_policy();
         let left_out = private_folders::load();
         let menu_bar = settings::load();
-        let is_on = |tier| policy.as_ref().is_ok_and(|policy| policy.allows(tier));
+        let files = Files::now();
+        let is_on = |tier| {
+            let lacks_folders = match tier {
+                Tier::Send => files.send.is_empty(),
+                Tier::Receive => files.receive.is_empty(),
+                _ => false,
+            };
+
+            !lacks_folders && policy.as_ref().is_ok_and(|policy| policy.allows(tier))
+        };
         let permissions = Tier::ALL.map(|tier| {
             let permission = Permission {
                 name: tier.name(),
@@ -177,13 +241,14 @@ impl Shown {
                     .filter(|limit| latest.offered_limits.contains(limit.tool))
                     .collect(),
             },
+            files,
             log: service::log_location(),
             live: Live::of(&latest),
         }
     }
 }
 
-fn apply(choice: Choice) -> Result<(), String> {
+fn apply(choice: Choice) -> Result<Option<String>, String> {
     match choice {
         Choice::Permission { tier, allow } => save(Change::permission(tier, allow)?),
         Choice::LeaveOut { folder } => save(Change::exclude(&folder)?),
@@ -196,7 +261,37 @@ fn apply(choice: Choice) -> Result<(), String> {
         Choice::Limit { tool, shown } => {
             change_menu_bar(|settings| settings.show_limit(tool, shown))
         }
+        Choice::ShowLinks(shows) => {
+            crate::menu_bar::show_links(shows);
+            Ok(())
+        }
+        Choice::ShowCode => return access::linking_code().map(Some),
+        Choice::CreateCode => {
+            return access::set_up(Group::New, &[]).map(|joined| joined.new_code);
+        }
+        Choice::Link { code } => access::set_up(Group::Join(code.trim().into()), &[]).map(drop),
+        Choice::LinkAgain => access::set_up(Group::Join(access::linking_code()?), &[]).map(drop),
+        Choice::Unlink => access::unlink(),
+        Choice::AddFolder { tier, folder } => add_folder(tier, folder),
+        Choice::AddInbox => add_folder(Tier::Receive, access::default_inbox()?),
+        Choice::RemoveFolder { tier, folder } => {
+            save(Change::RemoveTransferFolder { path: folder, tier })
+        }
         Choice::Start => start(),
+    }
+    .map(|()| None)
+}
+
+fn add_folder(tier: Tier, folder: String) -> Result<(), String> {
+    let is_first = access::linked()?.roots(tier).is_empty();
+
+    policy::load_policy().map_err(|error| error.message)?;
+    access::change(tier, Some(&folder), true)?;
+
+    if is_first {
+        save(Change::permission(tier, true)?)
+    } else {
+        Ok(())
     }
 }
 
@@ -221,15 +316,22 @@ fn start() -> Result<(), String> {
 }
 
 fn answer(choice: Option<&str>) -> String {
-    let problem = choice.and_then(|choice| {
+    let answer = choice.map_or(Ok(None), |choice| {
         serde_json::from_str(choice)
             .map_err(|error| error.to_string())
             .and_then(apply)
             .inspect_err(|problem| log::warning("Could not make a change from Settings", problem))
-            .err()
     });
+    let (code, problem) = match answer {
+        Ok(code) => (code, None),
+        Err(problem) => (None, Some(problem)),
+    };
 
-    serde_json::to_string(&Shown::now(problem)).unwrap()
+    serde_json::to_string(&Answer {
+        shown: Shown::now(problem),
+        code,
+    })
+    .unwrap()
 }
 
 #[cfg(test)]
@@ -288,8 +390,8 @@ mod tests {
             .args(["-target", "arm64-apple-macosx14.0"])
             .args(["-import-objc-header", &format!("{FOLDER}/bridge.h")])
             .args(["-o", &program])
-            .args(["CheckMessages", "SettingsModel", "SettingsSections"].map(source))
-            .arg(source("SettingsWindow"))
+            .args(["CheckMessages", "SettingsFiles", "SettingsModel"].map(source))
+            .args(["SettingsSections", "SettingsWindow"].map(source))
             .output()
             .unwrap();
 
@@ -358,6 +460,23 @@ mod tests {
                 Choice::Limit {
                     tool: "codex".into(),
                     shown: true
+                },
+                Choice::ShowLinks(true),
+                Choice::ShowCode,
+                Choice::CreateCode,
+                Choice::Link {
+                    code: "a code".into()
+                },
+                Choice::LinkAgain,
+                Choice::Unlink,
+                Choice::AddFolder {
+                    tier: Tier::Send,
+                    folder: "/Users/kermit/Builds".into()
+                },
+                Choice::AddInbox,
+                Choice::RemoveFolder {
+                    tier: Tier::Receive,
+                    folder: "/Users/kermit/FleetFrog Inbox".into()
                 },
                 Choice::Start,
             ]
@@ -450,5 +569,119 @@ mod tests {
 
         follow(&State::without_agent());
         assert_eq!(offered(r#"{"visible":true}"#), codex(false));
+    }
+
+    #[test]
+    fn machines_are_linked_and_folders_shared_without_a_running_agent() {
+        if !runs_alone("machines_are_linked_and_folders_shared_without_a_running_agent") {
+            return;
+        }
+
+        let folder = |name: &str| {
+            let path = crate::paths::join(&crate::paths::home(), name);
+
+            std::fs::create_dir(&path).unwrap();
+            crate::paths::resolve_existing(&path).unwrap()
+        };
+        let (builds, exports) = (folder("Builds"), folder("Exports"));
+        let add = |folder: &str| {
+            after(&serde_json::json!({"addFolder": {"tier": "send", "folder": folder}}).to_string())
+        };
+        let remove = |folder: &str| {
+            after(
+                &serde_json::json!({"removeFolder": {"tier": "send", "folder": folder}})
+                    .to_string(),
+            )
+        };
+        let sends =
+            |shown: &serde_json::Value| shown["permissions"]["send"]["on"].as_bool().unwrap();
+
+        let pair_as = |machine: &str| {
+            crate::config::save_agent_config(&crate::config::AgentConfig {
+                machine_id: machine.into(),
+                token: "test".into(),
+                agent_url: "http://localhost".into(),
+                certificate_pem: None,
+            })
+            .unwrap();
+        };
+
+        pair_as("00000000-0000-4000-8000-000000000001");
+        assert!(add(&builds)["problem"].is_string());
+        assert_eq!(after(r#""showCode""#)["files"]["linked"], false);
+
+        let created = after(r#""createCode""#);
+        let code = created["code"].as_str().unwrap().to_owned();
+
+        assert_eq!(created["files"]["hasCode"], true);
+        assert_eq!(after(r#""showCode""#)["code"], code);
+        assert!(!answer(None).contains(&code));
+
+        policy::change_policy(&[Tier::Send, Tier::Receive], &[]).unwrap();
+        let without_folders = after(r#""showCode""#);
+        assert!(!sends(&without_folders));
+        assert_eq!(without_folders["permissions"]["receive"]["on"], false);
+
+        let shared = add(&builds);
+        assert_eq!(shared["files"]["send"], serde_json::json!([builds]));
+        assert!(sends(&shared));
+
+        after(r#"{"permission":{"tier":"send","allow":false}}"#);
+        assert!(!sends(&add(&exports)));
+        assert!(sends(&after(
+            r#"{"permission":{"tier":"send","allow":true}}"#
+        )));
+        assert!(sends(&remove(&builds)));
+        assert!(!sends(&remove(&exports)));
+
+        let inbox = after(r#""addInbox""#);
+        assert_eq!(inbox["files"]["receive"].as_array().unwrap().len(), 1);
+        assert_eq!(inbox["permissions"]["receive"]["on"], true);
+
+        std::fs::write(policy::policy_path(), "{").unwrap();
+        assert!(add(&builds)["problem"].is_string());
+        let kept = after(&serde_json::json!({"removeFolder": {"tier": "receive", "folder": inbox["files"]["receive"][0]}}).to_string());
+        assert!(kept["problem"].is_string());
+        assert_eq!(kept["files"]["receive"], inbox["files"]["receive"]);
+        assert_eq!(std::fs::read_to_string(policy::policy_path()).unwrap(), "{");
+        std::fs::remove_file(policy::policy_path()).unwrap();
+
+        pair_as("00000000-0000-4000-8000-000000000002");
+        let paired_again = after(r#""showCode""#);
+        assert_eq!(paired_again["files"]["linked"], false);
+        assert_eq!(paired_again["files"]["hasCode"], true);
+        assert_eq!(access::link_group(), None);
+
+        let rejoined = after(r#""linkAgain""#);
+        assert_eq!(rejoined["files"]["linked"], true);
+        assert_eq!(rejoined["files"]["receive"], inbox["files"]["receive"]);
+        assert!(rejoined["code"].is_null());
+        assert_eq!(after(r#""showCode""#)["code"], code);
+        assert!(access::link_group().is_some());
+
+        assert_ne!(after(r#""createCode""#)["code"], code);
+        let moved = after(&serde_json::json!({"link": {"code": code}}).to_string());
+        assert_eq!(moved["files"]["receive"], inbox["files"]["receive"]);
+        assert_eq!(after(r#""showCode""#)["code"], code);
+
+        assert_eq!(after(r#""unlink""#)["files"]["linked"], false);
+
+        let mistyped = after(r#"{"link":{"code":"fft2_mistyped"}}"#);
+        assert_eq!(
+            mistyped["problem"],
+            "That code didn't work. Copy the current code from a linked machine."
+        );
+        assert_eq!(mistyped["files"]["linked"], false);
+
+        let joined =
+            after(&serde_json::json!({"link": {"code": format!(" {code}\n")}}).to_string());
+        assert_eq!(joined["files"]["linked"], true);
+        assert!(joined["code"].is_null());
+
+        std::fs::write(access::file(), "{").unwrap();
+        assert_eq!(
+            after(r#""showCode""#)["files"]["unreadable"],
+            access::file()
+        );
     }
 }
