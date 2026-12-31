@@ -144,6 +144,22 @@ test(
 );
 
 test(
+  "Previous and Next follow Recent across projects in the order shown before opening the file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, follow, address } = yield* openPage(AppRoute.Library());
+      yield* follow(link("Pump report"));
+      yield* play.expect(Locator.text("2 of 4")).toExist();
+      yield* follow(link("Next item"));
+      assert.equal(address(), AppRoute.print(latest(3)));
+      yield* play.expect(Locator.text("3 of 4")).toExist();
+      yield* follow(link("Previous item"));
+      assert.equal(address(), AppRoute.print(latest(2)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "Recent shows the newest 100 and a search finds an older save",
   testEffect(() =>
     Effect.gen(function* () {

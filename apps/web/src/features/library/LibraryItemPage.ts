@@ -49,7 +49,7 @@ import {
 import { describeMissing } from "./libraryFailure.ts";
 import { kindLabel, saverName } from "./libraryLabels.ts";
 import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
-import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
+import { ReadItem, ReadNeighbours, ReadStatus, refreshItem, typedText } from "./libraryQueries.ts";
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { addressIn } from "./preview/fileVersions.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
@@ -69,6 +69,24 @@ const LazyTextEditor = Component.lazy("TextEditor", () =>
 
 const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 type ItemRoute = typeof ItemRoute.Type;
+
+const recentOrder = (props: {
+  recent?: readonly string[];
+  text: typeof SearchText.Type;
+  route: ItemRoute;
+  inFolder?: boolean;
+}) =>
+  !props.inFolder && !props.route.search.project && !typedText(props.text)
+    ? props.recent
+    : undefined;
+
+function neighboursIn(ids: readonly string[], item: string) {
+  const index = ids.indexOf(item);
+
+  return index < 0
+    ? null
+    : { previous: ids[index - 1], next: ids[index + 1], position: index + 1, total: ids.length };
+}
 
 const Message = UiSchema.TaggedEnum({
   Opened: {},
@@ -218,6 +236,7 @@ export const LibraryItemPage = Html.component({
     entry: Schema.optionalKey(Entry),
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
+    recent: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   model: Schema.Struct({
     opened: Schema.Boolean,
@@ -254,7 +273,14 @@ export const LibraryItemPage = Html.component({
       args: ({ props, queries }) => {
         const { directory, browse, pinned, authors } = props.overview.search;
 
-        if (props.inFolder || directory || browse || pinned || authors?.length) {
+        if (
+          recentOrder(props) ||
+          props.inFolder ||
+          directory ||
+          browse ||
+          pinned ||
+          authors?.length
+        ) {
           return undefined;
         }
 
@@ -403,7 +429,12 @@ export const LibraryItemPage = Html.component({
             };
 
       const loaded = keepLoaded(h.queries.item);
-      const around = loadedValue(h.queries.neighbours);
+      const order = recentOrder(h.props);
+
+      const around = order
+        ? neighboursIn(order, route.params.item)
+        : loadedValue(h.queries.neighbours);
+
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
       const available = unavailable === null;
       const places = loadedPlaces(h.queries.projects);

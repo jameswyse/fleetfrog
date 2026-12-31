@@ -39,6 +39,7 @@ import { loadedPlaces, noPlaces } from "../../sessions/sessionList.ts";
 import { SearchText, Today } from "../../sessions/sessionQueries.ts";
 import { dayOf } from "../../sessions/sessionsView.ts";
 import { describeFailure } from "../libraryFailure.ts";
+import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
 import { dragSource } from "./drag.ts";
 import { Request, projectFolder, type Entry } from "./entry.ts";
 import { entryMenu } from "./entryMenu.ts";
@@ -86,6 +87,7 @@ const Message = UiSchema.TaggedEnum({
   Prepare: { id: Schema.String, place: LibraryPlace, preview: Schema.Boolean },
   Ready: { id: Schema.String, problem: Schema.NullOr(Schema.String) },
   Loaded: { page: LibraryFolderPage },
+  Ordered: { ids: Schema.Array(Schema.String) },
   Retry: {},
 });
 type Message = typeof Message.Type;
@@ -121,12 +123,21 @@ export const Collection = Html.component({
   }),
   message: Message,
   events: Events,
-  reads: { toasts: { provider: ToastProvider, optional: true } },
+  reads: {
+    list: { provider: OpenLibraryList, optional: true },
+    toasts: { provider: ToastProvider, optional: true },
+  },
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     recent: {
       query: Recent,
+      onChange: (result) =>
+        AsyncResult.isSuccess(result)
+          ? Message.Ordered({
+              ids: result.value.flatMap((row) => row.entries.map((entry) => entry.id)),
+            })
+          : undefined,
       args: ({ props: { owner, scope, base } }) =>
         (base ?? scope)._tag === "Recent" ? { owner } : undefined,
     },
@@ -183,6 +194,7 @@ export const Collection = Html.component({
         Command.map(load, (problem) => (preview ? Component.noop : Message.Ready({ id, problem }))),
       );
     },
+    Ordered: ($, { ids }) => $.send(OpenLibraryList, RecentOrder({ ids })),
     Loaded: ($, { page }) => ($.props.after ? $ : $.evolve({ previous: page })),
     Ready: ($, { id, problem }) => {
       if (!$.model.opening.includes(id)) {
