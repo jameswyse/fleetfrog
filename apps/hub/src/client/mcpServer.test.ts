@@ -9,6 +9,7 @@ import {
   deletionAreas,
   fleetAreas,
   requestsArea,
+  syncToT3CodeArea,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -833,6 +834,7 @@ test(
         ...fleetAreas,
         ...deletionAreas,
         requestsArea,
+        syncToT3CodeArea,
       ]);
 
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);

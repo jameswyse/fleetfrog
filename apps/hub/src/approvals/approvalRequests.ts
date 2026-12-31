@@ -21,14 +21,20 @@ import { cleanupReport } from "./cleanupReport.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
+import type { T3SyncReview } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
 import type { ServiceSelection } from "@fleetfrog/protocol/domain/serviceUpdate";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
+export const unconfirmedSync = "FleetFrog couldn't confirm the changes.";
+
 export const canSeeApproval = (role: Role, action: ApprovalAction) =>
   role === "admin" ||
-  (action !== "CleanPackageCache" && action !== "CleanContainers" && action !== "UpdateService");
+  (action !== "CleanPackageCache" &&
+    action !== "CleanContainers" &&
+    action !== "UpdateService" &&
+    action !== "SyncToT3Code");
 
 const answerWithin = "24 hours";
 const keptAfterwards = "7 days";
@@ -90,6 +96,7 @@ const decodeStates = Schema.decodeUnknownEffect(
       machine: Schema.NullOr(Schema.String),
       selection: Schema.NullOr(Schema.fromJsonString(CleanupSelection)),
       cache_result: RequestRow.fields.cache_result,
+      agent_result: Schema.NullOr(Schema.String),
       cleanup_result: RequestRow.fields.cleanup_result,
       state: Schema.Literals([
         "Waiting",
@@ -142,7 +149,8 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
       | ((CleanupSelection | ServiceSelection | CacheSelection) & { readonly reason?: never })
       | { readonly reason?: string }
       | { readonly change: RequestedSetting; readonly reason?: never }
-      | { readonly session: string; readonly reason?: never };
+      | { readonly session: string; readonly reason?: never }
+      | (T3SyncReview & { readonly reason?: string });
     readonly revision: string;
     readonly seen: ReadonlyArray<string>;
   },
@@ -251,6 +259,9 @@ const deletion = Effect.gen(function* () {
     when r.action='CleanContainers' then
     case when r.cleanup_result is null and r.decided_at>now()-interval '2 minutes' then 'Running'
       when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='SyncToT3Code' then
+    case when r.agent_result is null and r.decided_at>now()-interval '20 minutes' then 'Running'
+      when r.agent_result is distinct from '' then 'Failed' end
     when r.action='ChangeSettings' and r.target like 'ChangeAgent/%' then
     case when r.agent_result is null and r.decided_at>now()-interval '1 minute' then 'Running'
       when r.agent_result is distinct from '' then 'Failed' end
@@ -263,7 +274,7 @@ const deletion = Effect.gen(function* () {
 });
 
 export const listRequests = Effect.fn("Approvals.list")(function* (
-  { owner, id: client }: Grant,
+  { owner, id: client, role }: Grant,
   canReadCleanup: boolean,
   canUpdateService: boolean,
   canCleanCaches: boolean,
@@ -275,10 +286,10 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
   const found =
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
       case when r.action='CleanContainers' and r.decision='Approved' then r.input_json end as selection,
-      r.cleanup_result,r.cache_result,
+      r.cleanup_result,r.cache_result,r.agent_result,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action in ('DeleteProject','CleanContainers','UpdateService','CleanPackageCache') or (r.action='ChangeSettings' and (r.target like 'DeleteUser/%' or r.target like 'ChangeAgent/%')) then coalesce(${yield* deletion},'Done')
+        when r.action in ('DeleteProject','CleanContainers','UpdateService','CleanPackageCache','SyncToT3Code') or (r.action='ChangeSettings' and (r.target like 'DeleteUser/%' or r.target like 'ChangeAgent/%')) then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -288,7 +299,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
         bool_and(status='Succeeded') as succeeded
       from action_runs where batch_id=r.batch_id
     ) runs on true
-    where r.owner=${owner} and r.client=${client} and (${canCleanCaches} or r.action<>'CleanPackageCache') and (${canReadCleanup} or r.action<>'CleanContainers') and (${canUpdateService} or r.action<>'UpdateService') ${target === undefined ? sql`` : sql`and r.id=${target}`}
+    where r.owner=${owner} and r.client=${client} and (${canCleanCaches} or r.action<>'CleanPackageCache') and (${canReadCleanup} or r.action<>'CleanContainers') and (${canUpdateService} or r.action<>'UpdateService') and (${canSeeApproval(role, "SyncToT3Code")} or r.action<>'SyncToT3Code') ${target === undefined ? sql`` : sql`and r.id=${target}`}
     order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
 
   if (target !== undefined && !found.length) {
@@ -318,6 +329,10 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
               : request.state,
         ...(cleanup && { cleanup }),
         ...(request.cache_result && { cache: request.cache_result }),
+        ...(request.action === "SyncToT3Code" &&
+          request.state === "Failed" && {
+            problem: request.agent_result ?? unconfirmedSync,
+          }),
         ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
         requestedAt: DateTime.formatIso(request.requested_at),
         expiresAt: DateTime.formatIso(request.expires_at),

@@ -8,6 +8,7 @@ import {
   deletionAreas,
   fleetCommands,
   requestsArea,
+  syncToT3CodeArea,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 
 import { fileOperations } from "./libraryOperations.ts";
@@ -140,7 +141,7 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   };
 }
 
-const actionAreas = [...fleetAreas, ...deletionAreas, requestsArea];
+const actionAreas = [...fleetAreas, ...deletionAreas, syncToT3CodeArea, requestsArea];
 
 const names = { "actions-list": "settings-list", "actions-run": "settings-set" };
 
@@ -185,7 +186,7 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
                 ...field,
                 options:
                   name === "actions-run"
-                    ? [...fleetCommands, ...deletionAreas, "cancel"]
+                    ? [...fleetCommands, ...deletionAreas, syncToT3CodeArea, "cancel"]
                     : actionAreas,
               }
             : field,

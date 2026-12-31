@@ -1661,6 +1661,83 @@ fn removing_a_machine_says_what_goes_and_what_stays() {
 }
 
 #[test]
+fn syncing_to_t3_code_lists_each_change_and_asks_before_any_is_made() {
+    let answer = json!({"current": {
+        "projects": [{"projectId": "p-1", "name": "Orchard", "machines": [
+            {"machineId": "m-1", "changes": [
+                {"_tag": "Update", "key": "u", "chosen": true, "renamedFrom": "orchard-api", "icon": true,
+                    "folders": [{"path": "/code/orchard-web", "repository": "orchard-web"}],
+                    "restores": false, "holdsOtherRepositories": false},
+                {"_tag": "Archive", "key": "a", "chosen": true, "title": "orchard-web",
+                    "folders": ["/code/orchard-web"], "unfinished": false, "ownSettings": null},
+                {"_tag": "Archive", "key": "b", "chosen": true, "title": "orchard-docs",
+                    "folders": ["/code/orchard-docs"], "unfinished": true, "ownSettings": null}
+            ]},
+            {"machineId": "m-2", "changes": [
+                {"_tag": "Add", "key": "c", "chosen": false, "beside": "Pears",
+                    "folders": [{"path": "/src/orchard", "repository": "orchard"}]}
+            ]}
+        ]}],
+        "machines": [
+            {"machineId": "m-1", "label": "potting-shed", "problem": null},
+            {"machineId": "m-2", "label": "barn", "problem": null},
+            {"machineId": "m-3", "label": "greenhouse", "problem": "Offline"}
+        ]
+    }});
+    let shown = at(
+        200,
+        "actions-list",
+        &answer,
+        json!({"area": "sync-to-t3-code"}),
+    );
+    for part in [
+        "Orchard",
+        "potting-shed",
+        "Update: rename from “orchard-api”, change icon, add /code/orchard-web",
+        "Archive “orchard-web”",
+        "Keep “orchard-docs”, because it has an unfinished thread",
+        "Add with /src/orchard (not included)",
+        "greenhouse  Offline.",
+        "fleetfrog actions run sync-to-t3-code",
+        "Nothing changes until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    for (change, question) in [
+        (json!({}), "Ask to sync 1 project to T3 Code?"),
+        (
+            json!({"keys": ["u", "a"]}),
+            "Ask to sync 2 changes to T3 Code?",
+        ),
+    ] {
+        let shown = settings::review(
+            &plain(100),
+            "sync-to-t3-code",
+            &answer,
+            &change,
+            &Value::Null,
+        );
+        assert!(shown.contains(question), "{shown}");
+    }
+    for (problem, title) in [
+        (Value::Null, "T3 Code matches FleetFrog"),
+        (json!("Offline"), "No machine is ready to sync"),
+    ] {
+        let answer = json!({"current": {"projects": [], "machines": [
+            {"machineId": "m-1", "label": "barn", "problem": problem}
+        ]}});
+        let shown = at(
+            200,
+            "actions-list",
+            &answer,
+            json!({"area": "sync-to-t3-code"}),
+        );
+        assert!(shown.contains(title), "{shown}");
+        assert!(!shown.contains("actions run"), "{shown}");
+    }
+}
+
+#[test]
 fn a_setting_that_needs_approval_gives_its_link_instead_of_saying_it_was_saved() {
     let answer = json!({"applied": "ApprovalRequested", "result": {"requestId": "r-1",
         "state": "Waiting", "link": "https://hub.example/approve/r-1",
@@ -2245,12 +2322,14 @@ fn package_cache_requests_include_the_outcome_and_measured_sizes() {
 }
 
 #[test]
-fn cleanup_requests_distinguish_confirmed_and_unconfirmed_deletions() {
+fn finished_requests_distinguish_confirmed_and_unconfirmed_changes() {
     let answer = json!({"current":[
         {"requestId":"r-1","action":"CleanContainers","name":"2 containers","state":"Partial",
         "cleanup":{"deleted":["web"],"notDeleted":["worker"],"unknown":[],"problem":"Docker refused."}},
         {"requestId":"r-2","action":"CleanContainers","name":"backup","state":"Unknown",
-        "cleanup":{"deleted":[],"notDeleted":[],"unknown":["backup"],"problem":"Check Docker."}}
+        "cleanup":{"deleted":[],"notDeleted":[],"unknown":["backup"],"problem":"Check Docker."}},
+        {"requestId":"r-3","action":"SyncToT3Code","name":"2 projects","state":"Failed",
+        "problem":"barn: FleetFrog couldn't confirm 2 changes.\npotting-shed: FleetFrog couldn't confirm 1 change."}
     ]});
     let shown = at(80, "actions-list", &answer, json!({"area":"requests"}));
     for part in [
@@ -2259,6 +2338,10 @@ fn cleanup_requests_distinguish_confirmed_and_unconfirmed_deletions() {
         "Docker refused.",
         "Unconfirmed: backup",
         "Check Docker.",
+        "Sync to T3 Code: 2 projects",
+        "Approved, with changes to check",
+        "barn: FleetFrog couldn't confirm 2 changes.",
+        "potting-shed: FleetFrog couldn't confirm 1 change.",
     ] {
         assert!(shown.contains(part), "{part} missing from {shown}");
     }

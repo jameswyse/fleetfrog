@@ -101,6 +101,8 @@ To free up disk space, run \`disk-use\` on the machine to measure it, which can 
 
 To keep the code, list \`clear-build-files\` with the machine ID as target. Check the build folders, then run \`ClearRebuildable\` with the revision. Set \`input.machineId\` to the machine ID and \`input.paths\` to the absolute paths of the selected copies or worktrees. Give your person the single approval link. Approval permanently deletes everything in the listed build folders.
 
+To make T3 Code's projects match FleetFrog's, list \`sync-to-t3-code\`. It shows what would change on each machine. Tell your person which old projects would be archived, then run \`SyncToT3Code\` with the revision and give them the approval link. To leave something out, set \`input.keys\` to just the ones to include.
+
 Inspect each copy the person wants gone, then use \`remove-worktree\` for a worktree or \`trash\` for a main copy. The Trash still takes up space until it's emptied. Set \`removeCaches\` only if your person wants to delete the caches for good. Give them the approval link.
 
 If \`actions-run\` is missing or refused, tell the person which access it needs. They can allow settings or repo and machine actions in **Settings › Clients**. For project edits, they need to connect again with edit access.

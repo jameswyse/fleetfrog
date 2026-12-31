@@ -14,11 +14,20 @@ const tile = "md:rounded-xl md:border md:border-line md:bg-surface";
 export function machineProblemList<M>(
   h: Html.H<M>,
   { machines }: T3ProjectsPlan,
-  { known, onCheckAgain }: { readonly known: readonly Machine[]; readonly onCheckAgain: M },
+  {
+    known,
+    checking,
+    onCheckAgain,
+  }: { readonly known: readonly Machine[]; readonly checking: boolean; readonly onCheckAgain: M },
 ) {
-  const missing = machines.flatMap(({ machineId, label, problem }) =>
-    problem ? { machineId, label, problem } : [],
-  );
+  const allows = (machineId: string) =>
+    known.some(({ id, allowsT3Projects }) => id === machineId && allowsT3Projects);
+
+  const missing = machines.flatMap(({ machineId, label, problem }) => {
+    const turnedOn = checking && problem === "NotAllowed" && allows(machineId);
+
+    return problem && !turnedOn ? { machineId, label, problem } : [];
+  });
 
   if (missing.length === 0) {
     return null;
@@ -26,18 +35,25 @@ export function machineProblemList<M>(
 
   const items = missing.map(({ machineId, label, problem }) => {
     const machine = known.find(({ id }) => id === machineId);
-    const state = h.p.class("text-ink-muted").children(machineProblems[problem]);
 
-    if (problem === "NotAllowed" && machine && managed(machine)) {
+    if (problem === "NotAllowed" && machine && managed(machine) && !allows(machineId)) {
       return h.li
         .key(machineId)
         .class(tile, "px-3 py-2 wrap-anywhere sm:px-4")
         .children(
           EnablePermission(h, {
             key: "allow-" + machineId,
-            props: { machine, tier: "t3-projects", row: true },
+            props: {
+              machine,
+              tier: "t3-projects",
+              row: true,
+              short: {
+                off: machineProblems.NotAllowed,
+                consequence:
+                  "FleetFrog can create, change and archive T3 Code projects there, including which folders their agents can use.",
+              },
+            },
           }),
-          state,
         );
     }
 
@@ -53,7 +69,7 @@ export function machineProblemList<M>(
             name: label,
           }),
         ),
-        state,
+        h.p.class("text-ink-muted").children(machineProblems[problem]),
         problem === "NotAllowed" &&
           h.p
             .class("text-ink-muted")

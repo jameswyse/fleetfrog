@@ -173,8 +173,9 @@ import { repositoriesPermission } from "./0175_repositoriesPermission.ts";
 import { archiveDeletion } from "./0176_archiveDeletion.ts";
 import { mobileNotifications } from "./0177_mobileNotifications.ts";
 import { t3Projects } from "./0178_t3Projects.ts";
-import { packageCacheEvents } from "./0181_packageCacheEvents.ts";
 import { disconnectedDevices } from "./0179_disconnectedDevices.ts";
+import { syncRequests } from "./0180_syncRequests.ts";
+import { packageCacheEvents } from "./0181_packageCacheEvents.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -352,6 +353,7 @@ export const migrations = {
   "0176_archiveDeletion": archiveDeletion,
   "0177_mobileNotifications": mobileNotifications,
   "0178_t3Projects": t3Projects,
-  "0181_packageCacheEvents": packageCacheEvents,
   "0179_disconnectedDevices": disconnectedDevices,
+  "0180_syncRequests": syncRequests,
+  "0181_packageCacheEvents": packageCacheEvents,
 };

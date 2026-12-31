@@ -18,6 +18,7 @@ mod repos;
 mod sandboxes;
 mod sessions;
 pub mod settings;
+mod t3_sync;
 mod tidy;
 mod transfers;
 mod usage;

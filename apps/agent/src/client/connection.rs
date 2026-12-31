@@ -136,12 +136,14 @@ fn response_timeout(message: &Value) -> Option<Duration> {
         {
             Some(Duration::from_secs(190))
         }
+        "actions-list" if input["area"] == "sync-to-t3-code" => Some(Duration::from_secs(190)),
+        "actions-run" if input["action"] == "SyncToT3Code" => Some(Duration::from_secs(190)),
         _ => None,
     }
 }
 
 #[test]
-fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
+fn only_syncs_and_targeted_shared_archive_reviews_get_the_full_window() {
     let timeout = |name: &str, arguments: Value| {
         response_timeout(
             &json!({"method": "tools/call", "params": {"name": name, "arguments": arguments}}),
@@ -160,6 +162,12 @@ fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
         assert_eq!(timeout("actions-list", json!({"area":area})), None);
         assert_eq!(timeout("actions-run", input.clone()), None);
         assert!(timeout("actions-list", input).is_some_and(|window| window.as_secs() > 180));
+    }
+    for (name, input) in [
+        ("actions-list", json!({"area":"sync-to-t3-code"})),
+        ("actions-run", json!({"action":"SyncToT3Code"})),
+    ] {
+        assert!(timeout(name, input).is_some_and(|window| window.as_secs() > 180));
     }
 }
 

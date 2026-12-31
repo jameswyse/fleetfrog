@@ -80,6 +80,12 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     return verb + " " + asked.name + onMachine(asked) + end;
   }
 
+  if (asked.action === "SyncToT3Code") {
+    const verb = { Done: "Synced", Running: "Syncing", Waiting: "Sync" }[phase];
+
+    return `${verb} ${asked.name} to T3 Code${end}`;
+  }
+
   if (asked.action === "ChangeSettings") {
     return phase === "Waiting" ? asked.name + "?" : `Approved "${asked.name}"`;
   }
@@ -185,7 +191,7 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
     return "Build folders";
   }
 
-  if (findings._tag === "ChangeSettings") {
+  if (findings._tag === "ChangeSettings" || findings._tag === "SyncToT3Code") {
     return phase === "Waiting" ? "What will change" : "What you approved";
   }
 
@@ -320,6 +326,16 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "ChangeSettings") {
     return null;
+  }
+
+  if (findings._tag === "SyncToT3Code") {
+    const archives = findings.projects.some(({ machines }) =>
+      machines.some(({ changes }) => changes.some(({ _tag }) => _tag === "Archive")),
+    );
+
+    return archives && phase === "Waiting"
+      ? "Old projects are archived, not deleted. To bring one back, open Settings › Projects in T3 Code."
+      : null;
   }
 
   if (findings._tag === "EmptyTrashAutomatically") {
@@ -467,6 +483,7 @@ const nothingTitles = {
   ChangeSettings: "Nothing changed",
   EmptyTrashAutomatically: "Nothing changed",
   RemoveMachine: "Nothing was removed",
+  SyncToT3Code: "Nothing was synced",
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
@@ -488,6 +505,7 @@ const mayBePartDone = {
   ChangeSettings: "The setting may already be saved.",
   EmptyTrashAutomatically: "The setting may already be saved.",
   RemoveMachine: "It may already be removed.",
+  SyncToT3Code: "Some projects may already be synced.",
 } satisfies Record<Asked["action"], string>;
 
 function describeDone(result: ActionResult, { action, machine }: Finished) {
@@ -559,6 +577,10 @@ function describeSaved(action: Asked["action"]) {
     return "You can check the result in Settings.";
   }
 
+  if (action === "SyncToT3Code") {
+    return "Every change you approved was made.";
+  }
+
   if (action === "EmptyTrashAutomatically") {
     return "FleetFrog deletes each copy once it has been in the Trash that long.";
   }
@@ -609,6 +631,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 
   if (action === "UpdateService" && outcome._tag === "Failed") {
     return { title: "Check the service", lead: approved, text: outcome.message, trash: false };
+  }
+
+  if (action === "SyncToT3Code" && outcome._tag === "Failed") {
+    return {
+      title: "Check the sync",
+      lead: approved,
+      text: `${outcome.message}\nTo see what's left, open Sync to T3 Code in Projects.`,
+      trash: false,
+    };
   }
 
   if (action === "CleanContainers" && outcome._tag === "Failed") {
@@ -735,6 +766,7 @@ const untouched = {
   ChangeSettings: () => "This request hasn't changed any settings",
   EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
   RemoveMachine: ({ name }) => `${name} is still in FleetFrog`,
+  SyncToT3Code: () => "This request didn't change T3 Code",
 } satisfies Record<Asked["action"], (asked: Asked) => string>;
 
 export function shortPage(decided: Decided, now: number): ShortPage {
