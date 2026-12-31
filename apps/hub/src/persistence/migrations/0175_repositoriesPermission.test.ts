@@ -16,7 +16,7 @@ const machineId = MachineId.make(randomUUID());
 const at = "2026-01-01T00:00:00.000Z";
 
 const upgrade = upgradedTestDatabase(
-  "0174_repositoriesPermission",
+  "0175_repositoriesPermission",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const [fixture] = demoMachines;

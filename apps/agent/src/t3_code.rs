@@ -15,6 +15,7 @@ use crate::history::private_sessions::are_shared;
 use crate::hub::rpc::HubClient;
 use crate::installed_programs::{self, PATIENCE, Patience, find_installed, is_version};
 use crate::log;
+use crate::program_reports::ProgramReports;
 use crate::protocol::{AgentRequest, HistoryTool, T3CodeTurn, T3ThreadAnswer};
 
 const VERSION_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -133,7 +134,7 @@ fn rest_after(took: Duration, failures: u32) -> Duration {
 }
 
 async fn send(
-    client: &HubClient,
+    client: Arc<HubClient>,
     version: Option<String>,
     answer: Option<T3ThreadAnswer>,
 ) -> Result<T3CodeTurn, String> {
@@ -146,7 +147,9 @@ async fn send(
 }
 
 async fn follow(
-    client: &HubClient,
+    client: &Arc<HubClient>,
+    reports: &ProgramReports,
+    reads_threads: &watch::Receiver<bool>,
     collected_tools: &watch::Receiver<Vec<HistoryTool>>,
     stop: &Cancel,
 ) {
@@ -192,7 +195,11 @@ async fn follow(
         let turn = tokio::select! {
             biased;
             () = stop.cancelled() => return,
-            turn = send(client, version, answer.take()) => turn,
+            turn = reports.send(reads_threads, send(client.clone(), version, answer.take())) => turn,
+        };
+        let Some(turn) = turn else {
+            pause(look_again_at, stop).await;
+            continue;
         };
         let wait = match (turn, &installed) {
             (Ok(_), None) => {
@@ -252,10 +259,13 @@ async fn pause(until: Instant, stop: &Cancel) {
 
 pub async fn report(
     client: Arc<HubClient>,
+    reports: ProgramReports,
     mut reads_threads: watch::Receiver<bool>,
     collected_tools: watch::Receiver<Vec<HistoryTool>>,
     stop: Cancel,
 ) {
+    let allowed = reads_threads.clone();
+
     loop {
         let started = stop
             .unless_cancelled(reads_threads.wait_for(|reads| *reads))
@@ -267,7 +277,7 @@ pub async fn report(
         }
 
         tokio::select! {
-            () = follow(&client, &collected_tools, &stop) => return,
+            () = follow(&client, &reports, &allowed, &collected_tools, &stop) => return,
             stopped = reads_threads.wait_for(|reads| !*reads) => {
                 if stopped.is_err() {
                     return;

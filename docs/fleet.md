@@ -60,7 +60,7 @@ A machine's **Overview** lists its coding agents and their versions, and which s
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
 
-You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). The agent stops reading its repos and refuses Git actions and clean-up there. To bring its repos back, allow them again:
+You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, so nothing in the Trash is deleted. To bring them back, allow them again:
 
 ```sh
 fleetfrog agent deny repositories

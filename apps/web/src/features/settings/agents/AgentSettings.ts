@@ -363,7 +363,7 @@ function turnOffWarning(tier: AgentPermission) {
   }
 
   return tier === "repositories"
-    ? "Its repos leave the dashboard until you turn this on again. Work already running may finish."
+    ? "Its repos leave the dashboard, including any in the Trash, until you turn this on again. Work already running may finish."
     : "The agent will refuse new requests. Work already running may finish.";
 }
 

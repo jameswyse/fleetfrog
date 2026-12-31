@@ -2227,3 +2227,126 @@ real "$@"
     );
     world.stop().await;
 }
+
+#[tokio::test]
+async fn a_trashed_checkout_stays_and_is_not_reported_while_repositories_are_off() {
+    let mut world = World::new().await;
+    let main = world.text_path("Projects/main");
+    world.repository("Projects/main", None);
+    world.start();
+    world
+        .until("the repository is found", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    world.send(json!({"_tag":"Inspect","requestId":"main","path":main,"worktree":null}));
+    world
+        .until("the inspection", |state| !state.inspections.is_empty())
+        .await;
+    let fingerprint = world.state().inspections[0]["inspection"]["fingerprint"].clone();
+    world.send(json!({"_tag":"RunAction","runId":"trash","request":{"_tag":"Trash","path":main,"fingerprint":fingerprint,"removeCaches":false}}));
+    let trashed = |state: &support::State| {
+        state
+            .reports
+            .iter()
+            .rfind(|report| report["_tag"] == "Trash")
+            .and_then(|report| report["items"][0]["id"].as_str().map(str::to_owned))
+    };
+    world
+        .until("the Trash item", |state| trashed(state).is_some())
+        .await;
+    let id = trashed(&world.state()).unwrap();
+
+    world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    world
+        .until("nothing is reported", |state| {
+            discoveries(state).last() == Some(&(0, 0))
+        })
+        .await;
+    world.state().reports.clear();
+    let purge = json!({"_tag":"RunAction","runId":"purge","request":{"_tag":"Purge","target":{"_tag":"Checkout","id":id}}});
+    world.send(purge.clone());
+    world
+        .until("the refusal", |state| state.outcomes.len() == 2)
+        .await;
+    assert_eq!(
+        world.state().outcomes[1]["reason"]["_tag"],
+        "RepositoriesOff"
+    );
+    world.send(json!({"_tag": "Refresh"}));
+    world
+        .until("another discovery", |state| !discoveries(state).is_empty())
+        .await;
+    assert_eq!(trashed(&world.state()), None);
+
+    world
+        .command(&["agent", "allow", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    world
+        .until("the Trash is reported again", |state| {
+            trashed(state).as_ref() == Some(&id)
+        })
+        .await;
+    world.send(purge);
+    world
+        .until("the deletion", |state| state.outcomes.len() == 3)
+        .await;
+    assert_eq!(world.state().outcomes[2]["result"]["_tag"], "Purged");
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn a_damaged_policy_stops_reading_repositories_and_leaves_the_trash_unreported() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    world.start();
+    world
+        .until("the repository and the Trash are reported", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+                && state.reports.iter().any(|report| report["_tag"] == "Trash")
+        })
+        .await;
+    let policy = world.path("config/policy.json");
+    let saved = std::fs::read(&policy).unwrap();
+
+    world.write("config/policy.json", "{damaged", 0);
+    world
+        .until("the agent stops reading", |state| {
+            discoveries(state).last() == Some(&(0, 0))
+        })
+        .await;
+    {
+        let mut state = world.state();
+        assert_eq!(
+            state.advertised.last().unwrap()["policyReadable"],
+            json!(false)
+        );
+        state.reports.clear();
+    }
+    world.send(json!({"_tag": "Refresh"}));
+    world
+        .until("another discovery", |state| !discoveries(state).is_empty())
+        .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        world
+            .state()
+            .reports
+            .iter()
+            .all(|report| report["_tag"] != "Trash")
+    );
+
+    std::fs::write(&policy, saved).unwrap();
+    world
+        .until("the repository returns", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    world.stop().await;
+}
