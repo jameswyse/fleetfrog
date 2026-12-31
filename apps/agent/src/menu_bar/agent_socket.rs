@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,7 +10,6 @@ use super::messages::Build;
 use crate::config::config_directory;
 
 const LONGEST_INTRODUCTION: Duration = Duration::from_secs(5);
-const ROOM_TO_RECONNECT: Duration = Duration::from_secs(2);
 
 pub fn path() -> PathBuf {
     PathBuf::from(config_directory()).join("app.sock")
@@ -41,11 +41,15 @@ impl AgentSocket {
         })
     }
 
-    pub async fn connect(&self, menu_bar: &MenuBar) -> Result<Connection, String> {
+    pub async fn connect(
+        &self,
+        menu_bar: &MenuBar,
+        opens_after: Duration,
+    ) -> Result<Connection, String> {
         let mut state = menu_bar.subscribe();
         let open = async {
             let _ = state.wait_for(|state| state.settings.runs()).await;
-            tokio::time::sleep(ROOM_TO_RECONNECT).await;
+            tokio::time::sleep(opens_after).await;
 
             let settings = format!("FLEETFROG_CONFIG_DIR={}", config_directory());
 
@@ -77,7 +81,7 @@ impl AgentSocket {
         }
     }
 
-    pub async fn turn_others_away(&self) {
+    pub async fn turn_others_away(&self) -> Infallible {
         while self.listener.accept().await.is_ok() {}
         std::future::pending().await
     }

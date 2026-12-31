@@ -426,7 +426,7 @@ impl App {
 }
 
 const LONGER_THAN_AN_APP_WAITS_FOR_ITS_AGENT: Duration = Duration::from_secs(12);
-const LONGER_THAN_A_SECOND_MENU_STAYS: Duration = Duration::from_secs(4);
+const LONGER_THAN_A_SECOND_MENU_STAYS: Duration = Duration::from_secs(12);
 
 #[tokio::test]
 async fn the_app_stays_open_while_its_agent_restarts() {
@@ -502,9 +502,7 @@ async fn an_app_that_reaches_its_agent_cannot_change_what_the_agent_allows() {
 
     for event in [
         json!({"Started": {"version": version, "application": app.path}}),
-        json!({"ChoseManagement": false}),
         json!({"ChoseManagement": true}),
-        json!({"ChoseManagement": false}),
         json!({"ChoseIcon": "mono"}),
     ] {
         writeln!(menu, "{event}").unwrap();

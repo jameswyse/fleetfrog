@@ -26,19 +26,20 @@ pub fn program_in(app: &Path) -> PathBuf {
     app.join(PROGRAM)
 }
 
-async fn is_missing_at_the_next_check(app: &Path) -> bool {
-    tokio::time::sleep(CHECK_EVERY).await;
+fn is_missing(app: &Path) -> bool {
     matches!(app.try_exists(), Ok(false))
 }
 
 pub async fn stays_missing(app: &Path) -> bool {
     for _ in 0..CHECKS_IN_A_MINUTE {
-        if !is_missing_at_the_next_check(app).await {
+        if !is_missing(app) {
             return false;
         }
+
+        tokio::time::sleep(CHECK_EVERY).await;
     }
 
-    true
+    is_missing(app)
 }
 
 pub async fn removed(program: &Path) {
@@ -46,7 +47,9 @@ pub async fn removed(program: &Path) {
         return std::future::pending().await;
     };
 
-    while !(is_missing_at_the_next_check(app).await && stays_missing(app).await) {}
+    while !stays_missing(app).await {
+        tokio::time::sleep(CHECK_EVERY).await;
+    }
 }
 
 pub fn is_sealed(app: &Path) -> bool {

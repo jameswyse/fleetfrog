@@ -24,6 +24,8 @@ const MEASURE_WHILE_CLOSED: Duration = Duration::from_secs(60);
 const FIRST_RESTART_DELAY: Duration = Duration::from_secs(1);
 const LONGEST_RESTART_DELAY: Duration = Duration::from_secs(10 * 60);
 const HEALTHY: Duration = Duration::from_secs(60);
+const BIND_AGAIN_AFTER: Duration = Duration::from_secs(60);
+const ROOM_TO_RECONNECT: Duration = Duration::from_secs(2);
 
 pub async fn supervise(menu_bar: MenuBar, installed: Option<PathBuf>, stopping: Cancel) {
     let read_name = async {
@@ -40,35 +42,29 @@ pub async fn supervise(menu_bar: MenuBar, installed: Option<PathBuf>, stopping: 
             menu_bar.reload_settings();
         }
     };
+    let keep_shown = async {
+        match running_app(installed.as_deref()) {
+            Some(app) => keep_app_open(&menu_bar, &app, &stopping).await,
+            None => keep_showing(&menu_bar, installed.as_deref(), &stopping).await,
+        }
+    };
 
     tokio::select! {
         () = read_name => {}
         () = follow_settings => {}
-        () = keep_showing(&menu_bar, installed.as_deref(), &stopping) => {}
+        () = keep_shown => {}
     }
 }
 
 async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &Cancel) {
     let mut state = menu_bar.subscribe();
     let mut delay = FIRST_RESTART_DELAY;
-    let socket = match running_app(installed) {
-        None => None,
-        Some(app) => match AgentSocket::bind(&agent_socket::path(), &app).await {
-            Ok(socket) => Some(socket),
-            Err(error) => {
-                log::warning("The menu bar item can't start", error);
-                return stopping.cancelled().await;
-            }
-        },
-    };
 
     loop {
-        if socket.is_none() {
-            let visible = state.wait_for(|state| state.settings.runs());
+        let visible = state.wait_for(|state| state.settings.runs());
 
-            if !matches!(stopping.unless_cancelled(visible).await, Some(Ok(_))) {
-                return;
-            }
+        if !matches!(stopping.unless_cancelled(visible).await, Some(Ok(_))) {
+            return;
         }
 
         let Some(application) = stopping.unless_cancelled(application(installed)).await else {
@@ -76,9 +72,7 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
         };
         let started = Instant::now();
         let shown = match application {
-            Ok(application) => {
-                launch_and_show(menu_bar, &application, socket.as_ref(), stopping).await
-            }
+            Ok(application) => launch_and_show(menu_bar, &application, stopping).await,
             Err(error) => Err(error),
         };
 
@@ -107,40 +101,66 @@ async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &C
 async fn launch_and_show(
     menu_bar: &MenuBar,
     application: &Path,
-    socket: Option<&AgentSocket>,
     stopping: &Cancel,
 ) -> Result<(), String> {
-    let connection = match socket {
-        Some(socket) => stopping
-            .unless_cancelled(socket.connect(menu_bar))
-            .await
-            .transpose()?,
-        None => open(application, stopping).await?,
-    };
-
-    match connection {
-        Some(connection) => show(menu_bar, connection, socket, stopping).await,
+    match open(application, stopping).await? {
+        Some(connection) => show(menu_bar, connection, true, stopping).await,
         None => Ok(()),
+    }
+}
+
+async fn keep_app_open(menu_bar: &MenuBar, app: &Path, stopping: &Cancel) {
+    let socket = loop {
+        match AgentSocket::bind(&agent_socket::path(), app).await {
+            Ok(socket) => break socket,
+            Err(error) => log::warning("The menu bar item can't start yet", error),
+        }
+
+        if stopping
+            .unless_cancelled(tokio::time::sleep(BIND_AGAIN_AFTER))
+            .await
+            .is_none()
+        {
+            return;
+        }
+    };
+    let mut wait = ROOM_TO_RECONNECT;
+
+    while let Some(connected) = stopping
+        .unless_cancelled(socket.connect(menu_bar, wait))
+        .await
+    {
+        let started = Instant::now();
+        let shown = match connected {
+            Ok(connection) => tokio::select! {
+                shown = show(menu_bar, connection, false, stopping) => shown,
+                never = socket.turn_others_away() => match never {},
+            },
+            Err(error) => Err(error),
+        };
+
+        menu_bar.open_menu(None);
+        wait = if shown.is_ok() || started.elapsed() >= HEALTHY {
+            ROOM_TO_RECONNECT
+        } else {
+            (wait * 4).min(LONGEST_RESTART_DELAY)
+        };
+
+        if let Err(error) = shown {
+            log::warning("The menu bar item stopped", error);
+        }
     }
 }
 
 async fn show(
     menu_bar: &MenuBar,
     connection: Connection,
-    socket: Option<&AgentSocket>,
+    may_choose_management: bool,
     stopping: &Cancel,
 ) -> Result<(), String> {
-    let turn_others_away = async {
-        match socket {
-            Some(socket) => socket.turn_others_away().await,
-            None => std::future::pending().await,
-        }
-    };
-
     tokio::select! {
         () = keep_current(menu_bar, connection.input) => {}
-        () = follow_events(menu_bar, connection.events, socket.is_none()) => {}
-        () = turn_others_away => {}
+        () = follow_events(menu_bar, connection.events, may_choose_management) => {}
         () = measure(menu_bar) => {}
         () = stopping.cancelled() => return Ok(()),
     }
@@ -153,22 +173,20 @@ async fn show(
 }
 
 fn running_app(installed: Option<&Path>) -> Option<PathBuf> {
-    let current = std::env::current_exe().ok();
-    let program = current.as_deref().filter(|path| path.exists());
+    let program = running_program(installed)?;
 
-    installed_app::around(program.or(installed)?).map(Path::to_path_buf)
+    installed_app::around(&program).map(Path::to_path_buf)
+}
+
+fn running_program(installed: Option<&Path>) -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .filter(|path| path.exists())
+        .or_else(|| installed.map(Path::to_path_buf))
 }
 
 async fn application(installed: Option<&Path>) -> Result<PathBuf, String> {
-    let current = std::env::current_exe().ok().filter(|path| path.exists());
-
-    prepare(
-        current
-            .as_deref()
-            .or(installed)
-            .ok_or("The agent's own program is missing")?,
-    )
-    .await
+    prepare(&running_program(installed).ok_or("The agent's own program is missing")?).await
 }
 
 async fn keep_current(menu_bar: &MenuBar, mut input: OwnedWriteHalf) {
@@ -327,7 +345,7 @@ mod tests {
             while snapshots.next_line().await.unwrap().is_some() {}
         };
         let (shown, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(show(&menu_bar, connection, None, &stopping), opened)
+            tokio::join!(show(&menu_bar, connection, true, &stopping), opened)
         })
         .await
         .unwrap();
@@ -351,7 +369,7 @@ mod tests {
                 menu.read_u8().await.unwrap();
                 drop(menu);
             };
-            let (ended, ()) = tokio::join!(show(&menu_bar, connection, None, &stopping), closes);
+            let (ended, ()) = tokio::join!(show(&menu_bar, connection, true, &stopping), closes);
 
             assert_eq!(ended, shown);
         }

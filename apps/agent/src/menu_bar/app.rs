@@ -2,8 +2,8 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use block2::{DynBlock, RcBlock};
@@ -59,6 +59,7 @@ fn mark_as_alert(item: &NSMenuItem) {
 }
 
 static AGENT: Mutex<Option<UnixStream>> = Mutex::new(None);
+static OPENED: OnceLock<Instant> = OnceLock::new();
 static LEAVES_ONCE_CLICKED: AtomicBool = AtomicBool::new(false);
 const LONGEST_WAIT_FOR_CLICK: Duration = Duration::from_secs(10);
 const LONGEST_WITHOUT_AGENT: Duration = Duration::from_secs(10);
@@ -422,7 +423,18 @@ impl Controller {
             .is_some_and(|snapshot| !snapshot.notifies_about.is_empty());
 
         if state.items.borrow().is_none() && state.settings.borrow().is_none() && !notifies {
-            std::process::exit(0);
+            let left = left_to_wait_for_click();
+
+            if left.is_zero() {
+                std::process::exit(0);
+            }
+
+            std::thread::spawn(move || {
+                std::thread::sleep(left);
+                DispatchQueue::main().exec_async(|| {
+                    autoreleasepool(|_| with_controller(Controller::leave_when_unused));
+                });
+            });
         }
     }
 
@@ -714,6 +726,7 @@ fn stay_with_agent(build: &Build) {
         std::thread::sleep(RECONNECT_EVERY);
     }
 
+    std::thread::sleep(left_to_wait_for_click());
     std::process::exit(0);
 }
 
@@ -732,6 +745,12 @@ fn window_shortcuts(mtm: MainThreadMarker) -> Retained<NSMenu> {
     holder.setSubmenu(Some(&shortcuts));
     main.addItem(&holder);
     main
+}
+
+fn left_to_wait_for_click() -> Duration {
+    OPENED.get().map_or(Duration::ZERO, |opened| {
+        LONGEST_WAIT_FOR_CLICK.saturating_sub(opened.elapsed())
+    })
 }
 
 fn leave_after(delay: Duration) {
@@ -770,6 +789,7 @@ pub fn open() -> ExitCode {
     if application::is_installed_app() {
         let build = running_build();
 
+        OPENED.get_or_init(Instant::now);
         return start(|| {
             std::thread::spawn(move || stay_with_agent(&build));
         });
