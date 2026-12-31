@@ -13,7 +13,7 @@ import { LibraryRefused, SaveToLibrary } from "@fleetfrog/protocol/library/libra
 import { libraryUploadsPath, LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
 
 import { AuditLog } from "../activity/auditLog.ts";
-import { libraryTree } from "../persistence/migrations/0173_libraryTree.ts";
+import { libraryTree } from "../persistence/migrations/0174_libraryTree.ts";
 import { migrations } from "../persistence/migrations/migrations.ts";
 import { upgradedTestDatabase } from "../persistence/migrations/testDatabaseUpgrade.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -87,9 +87,9 @@ export const treeLibrary = Layer.mergeAll(
   Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
 ).pipe(
   Layer.provideMerge(
-    upgradedTestDatabase("0173_libraryTree", seed, {
+    upgradedTestDatabase("0174_libraryTree", seed, {
       ...migrations,
-      "0173_libraryTree": libraryTree,
+      "0174_libraryTree": libraryTree,
     }),
   ),
 );
