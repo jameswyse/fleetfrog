@@ -28,9 +28,11 @@ export function libraryCall(
   body: Statement.Fragment,
 ) {
   const tool = action === "save" ? librarySavePattern : commentPattern;
-  const invocation = String.raw`${tool}["'\\\] ]*\(|fleetfrog[ ]+library[ ]+${action}([ ]|$)`;
+  const invocation = String.raw`${tool}["'\\\] ]*\(|fleetfrog[ ]+library[ ]+${action}([ ]|$)|executor[ ]+call[ ]+(tools\.)?fleetfrog\.${tool}([ ]|$)`;
+  const argument = String.raw`"operation"\s*:\s*"${tool}"|"path"\s*:\s*"(tools\.)?fleetfrog\.${tool}"`;
 
-  return sql`(${name} ~* ${`(^|[._ -])${tool}$`} or ${body} ~* ${invocation})`;
+  return sql`(${name} ~* ${`(^|[._ -])${tool}$`} or ${body} ~* ${invocation}
+    or (${name} ~* '(^|[._-])executor([._-]|$)' and replace(${body},chr(92),'') ~* ${argument}))`;
 }
 
 const savesByClients = (sql: Sql) => sql`(

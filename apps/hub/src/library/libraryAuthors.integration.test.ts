@@ -301,3 +301,43 @@ test(
     }),
   ),
 );
+
+for (const format of ["operation", "path", "command"] as const) {
+  test(
+    "Executor receipts identify the app and model when the tool is named by " + format,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { read, comments, start, upload, saved, commented, settle } = yield* setup;
+
+        const invoke = (name: string) => {
+          const tool = "library-" + name;
+
+          const [runner, input] =
+            format === "command"
+              ? (["Bash", { command: "executor call fleetfrog." + tool + " '{}'" }] as const)
+              : format === "path"
+                ? ([
+                    "mcp__executor__call",
+                    { calls: { path: "tools.fleetfrog." + tool, args: {} } },
+                  ] as const)
+                : (["mcp__executor__fleetfrog", { operation: tool, input: {} }] as const);
+
+          return line({
+            ...common,
+            kind: "call",
+            call: name,
+            name: runner,
+            model: "heron",
+            body: JSON.stringify(input),
+          });
+        };
+
+        const session = yield* upload([start, invoke("save"), saved, invoke("comment"), commented]);
+        yield* settle;
+        const source = { session, model: "heron" };
+        assert.match(yield* read, { source });
+        assert.match(yield* comments, [{ by: { source } }]);
+      }),
+    ),
+  );
+}
