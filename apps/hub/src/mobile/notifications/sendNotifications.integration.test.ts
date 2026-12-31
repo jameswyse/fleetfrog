@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, DateTime, Effect, Layer } from "effect";
+import { Clock, DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -10,7 +10,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { OpenReviews } from "../../approvals/openReviews.ts";
 import { recordResets } from "../../limits/limitResets.ts";
-import { TestDatabase } from "../../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../../persistence/testDatabase.ts";
 import { sendNotifications } from "./sendNotifications.ts";
 
 import type { Notification } from "./applePush.ts";
@@ -333,6 +333,78 @@ test(
       yield* ask();
       yield* run;
       assert.equal(messages.length, 1);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "disconnecting after a claim prevents the hub from starting delivery",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, ask, run, messages } = yield* setup;
+      yield* ask();
+      yield* sql`create function disconnect_phone() returns trigger language plpgsql as $$
+        begin
+          delete from dashboard_sessions where device_id = new.device_id;
+          return null;
+        end
+      $$`;
+      yield* sql`create trigger disconnect_phone after update of sent on mobile_notifications
+        for each row execute function disconnect_phone()`;
+      yield* run;
+      assert.deepEqual(yield* sql`select device_id from mobile_notifications`, []);
+      assert.deepEqual(messages, []);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "the claim is durable and the registration stays locked while handing off to Apple",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, ask } = yield* setup;
+      yield* ask();
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<"accepted">();
+
+      const sending = yield* sendNotifications(() =>
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(finish))),
+      ).pipe(Effect.forkScoped);
+
+      yield* Deferred.await(started).pipe(Effect.timeout("5 seconds"));
+      assert.equal(
+        (yield* sql`select 1 from mobile_notifications where sent is not null`).length,
+        1,
+      );
+      assert.deepEqual(yield* sql`select 1 from mobile_notifications for update skip locked`, []);
+      yield* Deferred.succeed(finish, "accepted");
+      yield* Fiber.join(sending);
+      assert.equal(
+        (yield* sql`select 1 from mobile_notifications for update skip locked`).length,
+        1,
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "a sign-in that expires while a claim waits for a lock cannot start a send",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, ask, run, messages } = yield* setup;
+      const clock = yield* TestClock.make();
+      const start = yield* Clock.currentTimeMillis;
+      yield* clock.setTime(start);
+      yield* ask();
+      yield* sql`update dashboard_sessions set expires_at=${DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 }))}`;
+
+      yield* overlapWrites(
+        sql`update mobile_notifications set revision=revision`,
+        run.pipe(Effect.provideService(Clock.Clock, clock)),
+        clock.setTime(start + 120_000),
+      );
+
+      assert.deepEqual(messages, []);
     }).pipe(Effect.provide(services)),
   ),
 );

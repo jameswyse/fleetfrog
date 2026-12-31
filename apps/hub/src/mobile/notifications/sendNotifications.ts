@@ -130,7 +130,23 @@ const deliver = Effect.fnUntraced(function* (
     }
 
     revision = next;
-    const result = yield* send(device.destination, message, { expiration, collapseId });
+
+    const result = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const current =
+          yield* sql`select 1 from mobile_notifications where device_id=${id} and revision=${next} for share`;
+
+        if (!current.length || expiration * 1000 <= (yield* DateTime.now).epochMilliseconds) {
+          return null;
+        }
+
+        return yield* send(device.destination, message, { expiration, collapseId });
+      }),
+    );
+
+    if (result === null) {
+      return false;
+    }
 
     if (result === "gone") {
       yield* sql`delete from mobile_notifications where device_id=${id} and revision=${revision}`;
