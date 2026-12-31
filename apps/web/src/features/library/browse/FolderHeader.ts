@@ -53,7 +53,10 @@ export const FolderHeader = Html.component({
       h.div.class("flex min-w-0 items-center gap-2").children(
         h.a
           .attrs({ href: parentPage, "aria-label": "Back to folders" })
-          .class(link, "w-11 shrink-0 justify-center rounded-md hover:bg-fill-hover")
+          .class(
+            link,
+            "-ms-[14px] w-[44px] shrink-0 justify-center rounded-md hover:bg-fill-hover max-xs:ms-0 max-xs:justify-start",
+          )
           .children(Icon(h, ArrowLeft)),
         h.nav
           .attr("aria-label", "Folder path")
