@@ -46,3 +46,7 @@ export const MobileLibraryItemV1 = Schema.Struct({
     }),
   ),
 });
+
+export const MobileLibraryItemUnavailableV1 = Schema.Struct({
+  reason: Schema.Literal("LibraryItemUnavailable"),
+});

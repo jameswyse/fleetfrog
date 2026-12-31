@@ -12,6 +12,7 @@ import {
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { eraseFromLibrary } from "../library/eraseItems.ts";
 import { libraryReader } from "../library/libraryAccess.ts";
 import { commentOnLibrary } from "../library/libraryComments.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
@@ -85,6 +86,15 @@ const readJson = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
 
 const page = readJson(MobileLibraryPageV1);
 const item = readJson(MobileLibraryItemV1);
+
+const assertUnavailable = Effect.fnUntraced(function* (response: Response) {
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(
+    yield* Effect.promise(() => response.text()),
+    '{"reason":"LibraryItemUnavailable"}',
+  );
+});
 
 interface SearchInput {
   readonly q?: string;
@@ -353,14 +363,27 @@ test(
       const archivedContent = yield* request(archivedUrl);
       assert.equal(archivedContent.status, 200);
       assert.equal(yield* Effect.promise(() => archivedContent.text()), "survey");
-      assert.equal((yield* request(itemDetails(trashed.id))).status, 404);
+      yield* assertUnavailable(yield* request(itemDetails(trashed.id)));
       assert.equal(
         (yield* request(trashedUrl, {
           headers: { "if-none-match": `"${activeItem.files[0]?.sha256}"` },
         })).status,
         404,
       );
-      assert.equal((yield* request(itemDetails(randomUUID()))).status, 404);
+      yield* eraseFromLibrary({ item: trashed.id, version: null });
+      yield* assertUnavailable(yield* request(itemDetails(trashed.id)));
+      const nonexistent = itemDetails(randomUUID());
+      yield* assertUnavailable(yield* request(nonexistent));
+      const signedOut = yield* request(nonexistent, undefined, null);
+      assert.equal(signedOut.status, 401);
+      assert.equal(yield* Effect.promise(() => signedOut.text()), "");
+
+      const malformed = yield* request(itemDetails("not-a-uuid"));
+      assert.equal(malformed.status, 404);
+      assert.equal(yield* Effect.promise(() => malformed.text()), "");
+      const notARoute = yield* request(`${itemDetails(active.id)}/unsupported`);
+      assert.equal(notARoute.status, 404);
+      assert.equal(yield* Effect.promise(() => notARoute.text()), "");
 
       const member = UserId.make(randomUUID());
       const sql = yield* SqlClient.SqlClient;
@@ -372,13 +395,12 @@ test(
         { rows: [], next: null },
       );
 
-      for (const path of [
-        itemDetails(active.id),
-        activeUrl,
-        folderPage(folder),
-        projectRecent(orchard),
-      ]) {
-        assert.equal((yield* request(path, undefined, limited.secret)).status, 404);
+      yield* assertUnavailable(yield* request(itemDetails(active.id), undefined, limited.secret));
+
+      for (const path of [activeUrl, folderPage(folder), projectRecent(orchard)]) {
+        const hidden = yield* request(path, undefined, limited.secret);
+        assert.equal(hidden.status, 404);
+        assert.equal(yield* Effect.promise(() => hidden.text()), "");
       }
 
       yield* disconnectDevice(owner, signedIn.id);
@@ -506,6 +528,10 @@ test(
       const fetched = yield* request(file.url);
       const unknown = yield* request(file.url.replace("masthead.pdf", "unknown.pdf"));
       assert.equal(missing.status, 404);
+      assert.equal(yield* Effect.promise(() => missing.text()), "");
+      const stillListed = yield* item(yield* request(itemDetails(saved.id)));
+      assert.equal(stillListed.entry.id, saved.id);
+      assert.equal(stillListed.version, saved.version);
       assert.equal(beyond.status, 404);
       assert.equal(fetched.status, 404);
       assert.equal(unknown.status, 404);

@@ -3,6 +3,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
+  MobileLibraryItemUnavailableV1,
   MobileLibraryItemV1,
   MobileLibraryPageV1,
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
@@ -52,6 +53,11 @@ const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(EntryCurso
 
 const encodePage = HttpServerResponse.schemaJson(MobileLibraryPageV1);
 const encodeItem = HttpServerResponse.schemaJson(MobileLibraryItemV1);
+
+const itemUnavailable = HttpServerResponse.schemaJson(MobileLibraryItemUnavailableV1)(
+  { reason: "LibraryItemUnavailable" },
+  { status: 404, headers },
+);
 
 type Scope = readonly unknown[];
 
@@ -213,7 +219,7 @@ const item = Effect.gen(function* () {
             : `${versionUrl(entry.id, shown.version)}/contents/${file.path.split("/").map(encodeURIComponent).join("/")}`,
       })) ?? [],
   });
-});
+}).pipe(Effect.catchTag("LibraryItemMissing", () => itemUnavailable));
 
 const contents = Effect.gen(function* () {
   const address = yield* versionPath.pipe(Effect.option);

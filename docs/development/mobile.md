@@ -51,3 +51,5 @@ Choose **Connect to local demo** in a debug build. The iOS simulator reaches the
 ## Mobile Library
 
 A hub advertises `library` in `GET /mobile/v1` when it serves the read-only Library routes. Recent, Folders, Search and project recent pages return an opaque cursor. For a saved website, fetch its manifest and listed files in the signed-in native client. Display the files in a separate sandbox that only serves that manifest's local paths, with scripts, network access and app storage disabled. Keep the bearer token and cookies out of the viewer.
+
+Remove an offline item copy only when item details returns HTTP 404 with `{"reason":"LibraryItemUnavailable"}`. Keep the copy on other item detail errors. If a download or preview returns 404, check item details again.
