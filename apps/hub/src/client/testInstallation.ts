@@ -29,6 +29,7 @@ import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
+import { AgentRoutes } from "../agents/agentServer.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { Alerts } from "../alerts/alerts.ts";
@@ -316,8 +317,22 @@ function* serveInstallation(
     return yield* alerts.current({ role: "admin", signedIn: true });
   }, Effect.provideContext(context));
 
+  const serveAgents = Layer.build(
+    Layer.fresh(
+      HttpRouter.serve(AgentRoutes, { disableLogger: true }).pipe(
+        Layer.provideMerge(NodeHttpServer.layerTest),
+      ),
+    ),
+  ).pipe(
+    Effect.map((server) =>
+      HttpServer.formatAddress(Context.get(server, HttpServer.HttpServer).address),
+    ),
+    Effect.provideContext(Context.omit(HttpServer.HttpServer)(context)),
+  );
+
   return {
     url,
+    serveAgents,
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
@@ -371,21 +386,28 @@ export const openInstallation = installationWithStore(configuredStore, "none");
 export const machineInstallation = Effect.fnUntraced(function* (store: typeof configuredStore) {
   const hub = yield* installationWithStore(store);
   const { machines, checkouts } = hub;
-  const machineId = MachineId.make(randomUUID());
-  const { token, tokenHash } = issueAgentToken();
   const now = yield* DateTime.now;
   const [machine] = demoMachines;
   assert(machine);
-  yield* machines.create({
-    owner: null,
-    purpose: null,
-    features: { repositories: true, sessions: true },
-    id: machineId,
-    tokenHash,
-    info: machineInfo(machine, now, "1.0.0"),
-    pairedAt: now,
-    discoveryRoots: [],
+
+  const addMachine = Effect.gen(function* () {
+    const id = MachineId.make(randomUUID());
+    const { token, tokenHash } = issueAgentToken();
+    yield* machines.create({
+      owner: null,
+      purpose: null,
+      features: { repositories: true, sessions: true },
+      id,
+      tokenHash,
+      info: machineInfo(machine, now, "1.0.0"),
+      pairedAt: now,
+      discoveryRoots: [],
+    });
+
+    return { machineId: id, token };
   });
+
+  const { machineId, token } = yield* addMachine;
 
   const scan = (
     repository: string,
@@ -418,7 +440,9 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
     ...hub,
     scan,
     now,
+    addMachine,
     machineId,
+    token,
     asMachine: { headers: { authorization: `Bearer ${token}` } },
   };
 });

@@ -179,7 +179,10 @@ fn start(id: String, replace: bool) -> Result<Reply, String> {
     }
     let job = transfers.pending.remove(&id).ok_or(EXPIRED)?;
     if job.identity.machine != config.machine_id {
-        return Err("This machine was paired again. Run fleetfrog agent files --join to join the group again.".into());
+        return Err(
+            "This machine was paired again. Run fleetfrog agent files --join to link it again."
+                .into(),
+        );
     }
     if job.created.elapsed() >= Duration::from_secs(600) {
         return Err(EXPIRED.into());
