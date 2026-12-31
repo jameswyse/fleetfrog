@@ -106,6 +106,7 @@ pub struct State {
     pub usage_reports: Vec<Value>,
     pub advertised: Vec<Value>,
     pub t3_threads: VecDeque<Value>,
+    pub t3_projects: Vec<Value>,
     pub received: Vec<String>,
 }
 
@@ -324,6 +325,10 @@ impl State {
                     Some(thread) => thread,
                     None => json!({"_tag": "Wait", "seconds": 600}),
                 })
+            }
+            "ReportT3Projects" => {
+                self.t3_projects.push(payload["reply"].clone());
+                Answer::Reply(Value::Null)
             }
             "ReportCodingAgents" => {
                 self.coding_agents.push(payload.clone());

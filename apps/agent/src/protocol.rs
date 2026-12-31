@@ -22,10 +22,12 @@ pub enum Tier {
     Send,
     Receive,
     Management,
+    #[serde(rename = "t3-projects")]
+    T3Projects,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 11] = [
+    pub const ALL: [Tier; 12] = [
         Tier::Repositories,
         Tier::Git,
         Tier::Cleanup,
@@ -37,6 +39,7 @@ impl Tier {
         Tier::Send,
         Tier::Receive,
         Tier::Management,
+        Tier::T3Projects,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -52,6 +55,7 @@ impl Tier {
             Tier::Send => "send",
             Tier::Receive => "receive",
             Tier::Management => "management",
+            Tier::T3Projects => "t3-projects",
         }
     }
 
@@ -68,6 +72,7 @@ impl Tier {
             Tier::Send => "Send files",
             Tier::Receive => "Receive files",
             Tier::Management => "Manage permissions from the dashboard",
+            Tier::T3Projects => "Sync projects to T3 Code",
         }
     }
 
@@ -82,7 +87,8 @@ impl Tier {
             | Tier::ContainerCleanup
             | Tier::Send
             | Tier::Receive
-            | Tier::Management => false,
+            | Tier::Management
+            | Tier::T3Projects => false,
         }
     }
 
@@ -400,6 +406,8 @@ pub enum ActionUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct ReportedPermissions {
     pub repositories: bool,
+    #[serde(rename = "t3-projects")]
+    pub t3_projects: bool,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -1135,6 +1143,10 @@ pub enum HubCommand {
         request_id: String,
         path: String,
     },
+    T3Projects {
+        request_id: String,
+        request: crate::t3_code::projects::Request,
+    },
     Inspect {
         request_id: String,
         path: String,
@@ -1675,6 +1687,10 @@ pub enum AgentRequest {
     ReportFolder {
         request_id: String,
         outcome: FolderOutcome,
+    },
+    ReportT3Projects {
+        request_id: String,
+        reply: crate::t3_code::projects::Reply,
     },
     ReportContainerLogs {
         request_id: String,

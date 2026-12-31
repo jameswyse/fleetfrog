@@ -5,7 +5,7 @@ use crate::instance;
 
 const PROGRAM: &str = "Contents/MacOS/FleetFrog";
 const CHECK_EVERY: Duration = Duration::from_secs(15);
-const MISSING_CHECKS: u32 = 4;
+const CHECKS_IN_A_MINUTE: u32 = 4;
 
 pub fn identifier() -> String {
     instance::named("net.fleetfrog.app")
@@ -26,16 +26,20 @@ pub fn program_in(app: &Path) -> PathBuf {
     app.join(PROGRAM)
 }
 
-pub async fn stays_missing(app: &Path) -> bool {
-    for _ in 0..MISSING_CHECKS {
-        tokio::time::sleep(CHECK_EVERY).await;
+fn is_missing(app: &Path) -> bool {
+    matches!(app.try_exists(), Ok(false))
+}
 
-        if !matches!(app.try_exists(), Ok(false)) {
+pub async fn stays_missing(app: &Path) -> bool {
+    for _ in 0..CHECKS_IN_A_MINUTE {
+        if !is_missing(app) {
             return false;
         }
+
+        tokio::time::sleep(CHECK_EVERY).await;
     }
 
-    true
+    is_missing(app)
 }
 
 pub async fn removed(program: &Path) {
@@ -43,7 +47,9 @@ pub async fn removed(program: &Path) {
         return std::future::pending().await;
     };
 
-    while !stays_missing(app).await {}
+    while !stays_missing(app).await {
+        tokio::time::sleep(CHECK_EVERY).await;
+    }
 }
 
 pub fn is_sealed(app: &Path) -> bool {
@@ -110,14 +116,14 @@ mod tests {
 
         std::fs::create_dir(&app).unwrap();
         tokio::join!(removed(&program), async {
-            tokio::time::sleep(Duration::from_secs(20)).await;
+            tokio::time::sleep(Duration::from_secs(14)).await;
             std::fs::remove_dir(&app).unwrap();
-            tokio::time::sleep(Duration::from_secs(20)).await;
+            tokio::time::sleep(Duration::from_secs(59)).await;
             std::fs::create_dir(&app).unwrap();
             tokio::time::sleep(Duration::from_secs(20)).await;
             std::fs::remove_dir(&app).unwrap();
         });
 
-        assert_eq!(start.elapsed(), Duration::from_secs(120));
+        assert_eq!(start.elapsed(), Duration::from_secs(165));
     }
 }

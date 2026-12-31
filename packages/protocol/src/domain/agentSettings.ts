@@ -5,6 +5,7 @@ import { type AgentCapabilities, Tier } from "./action.ts";
 export const AgentPermission = Schema.Literals([
   "repositories",
   ...Tier.literals.filter((tier) => tier !== "management"),
+  "t3-projects",
 ]);
 export type AgentPermission = typeof AgentPermission.Type;
 
@@ -42,6 +43,7 @@ export const permissionNames = {
   "container-cleanup": "Clean up containers",
   send: "Send files",
   receive: "Receive files",
+  "t3-projects": "Sync projects to T3 Code",
 } satisfies Record<AgentPermission, string>;
 
 export const tierNames = {
@@ -67,6 +69,8 @@ export const consequences = {
     "Delete stopped containers and unused images, networks and volumes when you or an agent asks. They don't go to the Trash, so a deleted volume's data is gone for good.",
   send: "Send files from the folders you choose to your other linked machines.",
   receive: "Let your other linked machines write or replace files in the folders you choose.",
+  "t3-projects":
+    "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them.",
 } satisfies Record<AgentPermission, string>;
 
 export function quotedPermission(tier: AgentPermission) {
@@ -85,8 +89,12 @@ export function changeSummary(change: AgentSetting) {
 }
 
 export function allowsPermission(caps: AgentCapabilities, permission: AgentPermission): boolean {
-  return permission === "repositories"
-    ? caps.permissions?.repositories !== false
+  if (permission === "repositories") {
+    return caps.permissions?.repositories !== false;
+  }
+
+  return permission === "t3-projects"
+    ? caps.permissions?.["t3-projects"] === true
     : caps.allowedTiers.includes(permission);
 }
 
@@ -121,7 +129,10 @@ export function settingProblem(
 
   const { tier, allow } = op;
 
-  if (tier === "repositories" && caps.permissions?.repositories === undefined) {
+  if (
+    (tier === "repositories" || tier === "t3-projects") &&
+    caps.permissions?.[tier] === undefined
+  ) {
     return "Update the agent first.";
   }
 

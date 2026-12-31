@@ -43,6 +43,7 @@ const permissionFeatures = {
   "container-cleanup": "containers",
   send: "files",
   receive: "files",
+  "t3-projects": "repositories",
 } as const satisfies Record<AgentPermission, AgentFeature>;
 
 export function supportsPermission(

@@ -116,7 +116,7 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             Text(if (history.isEmpty()) "Couldn't load history" else "Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             TextButton({ retry++ }) { Text("Try again") }
         }
-        if (!live && waiting) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (!live && waiting) LoadingBar(Modifier.fillMaxWidth())
         if (current == null) {
             if (!failed && (live || !waiting)) Text(if (live) "No recent readings" else "No readings in this period", Modifier.padding(16.dp))
             if (live) LiveControl(updates)

@@ -74,6 +74,13 @@ class FleetTest {
         assertNull(partial.find("sandbox/boat/fern"))
     }
 
+    @Test fun onlyFlyCostsAreEstimates() {
+        fun label(id: String) = SandboxProvider(JSONObject("""{"provider":"$id","name":"Example","sandboxes":[]}""")).costLabel
+        assertEquals("Estimated cost", label("fly"))
+        assertEquals("Cost", label("boat"))
+        assertEquals("Cost", label("exeDev"))
+    }
+
     @Test fun sandboxRatesPreserveFractionalCentsAcrossLocales() {
         val usd = java.util.Currency.getInstance("USD")
         for (locale in listOf(java.util.Locale.US, java.util.Locale.JAPAN)) {

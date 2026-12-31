@@ -248,7 +248,7 @@ export const MachinePage = Html.component({
     return h.div
       .key(machineId)
       .class(
-        "machine-page details-page @container mx-auto max-w-7xl space-y-5 max-md:space-y-3",
+        "machine-page details-page @container mx-auto max-w-repositories space-y-5 max-md:space-y-3",
         clearsAppHeader,
       )
       .children(

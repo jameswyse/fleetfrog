@@ -3,7 +3,7 @@ import { expect } from "e2e";
 import { owner } from "../../tools/e2e/environment.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
-import { mainNavigation, openPage, settingsNavigation } from "./testFleet.ts";
+import { actionConfirmation, mainNavigation, openPage, settingsNavigation } from "./testFleet.ts";
 import { button, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
@@ -77,7 +77,7 @@ testOwner(
     await expect(dialog).toBeHidden();
     await screen.getByRole("button", { name: "Actions for E2E managed user", exact: true }).click();
     await screen.getByRole("button", { name: "Edit…", exact: true }).click();
-    dialog = screen.getByRole("dialog", { name: "Edit E2E managed user", exact: true });
+    dialog = await actionConfirmation(screen, "Edit E2E managed user");
     await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("E2E renamed user");
     await dialog
       .getByRole("combobox", { name: "Role", exact: true })
@@ -88,7 +88,7 @@ testOwner(
     ).toContainText("Admin");
     await screen.getByRole("button", { name: "Actions for E2E renamed user", exact: true }).click();
     await screen.getByRole("button", { name: "Set a new password…", exact: true }).click();
-    dialog = screen.getByRole("dialog");
+    dialog = await actionConfirmation(screen, "Set E2E renamed user's password");
     const resetPassword = crypto.randomUUID();
     await dialog.getByLabel("New password", { exact: true }).fill(resetPassword);
     await dialog.getByRole("button", { name: "Set password", exact: true }).click();
@@ -106,7 +106,7 @@ testOwner(
     await browser.goto(`${fleet.url}/settings/authentication/users`);
     await screen.getByRole("button", { name: "Actions for E2E renamed user", exact: true }).click();
     await screen.getByRole("button", { name: "Delete…", exact: true }).click();
-    const confirmation = screen.getByRole("dialog");
+    const confirmation = await actionConfirmation(screen, "Delete E2E renamed user?");
     const warning = confirmation.getByText(/permanently delete.*imported history.*backups/i);
     const remove = confirmation.getByRole("button", { name: "Delete user", exact: true });
     await expect(warning).toBeVisible();

@@ -8,6 +8,7 @@ import {
   Layer,
   Logger,
   Option,
+  Queue,
   Schedule,
   Scope,
   Stream,
@@ -30,6 +31,7 @@ import { AgentSessions } from "./agentSessions.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
 
+import type { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
@@ -72,6 +74,54 @@ const connectStudio = pairStudio.pipe(Effect.andThen(connectPairedStudio));
 const onlineSession = AgentSessions.use(({ online }) =>
   online.pipe(Effect.map((agents) => agents.get(studio)?.sessionId)),
 );
+
+const checkRequests = <A>(
+  watch: Stream.Stream<unknown>,
+  setting: (command: Extract<HubCommand, { _tag: "Configure" }>) => A,
+) =>
+  Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities>, expected: A[]) {
+    const sessions = yield* AgentSessions;
+
+    const commands = yield* sessions.connect({
+      machineId: studio,
+      capabilities: {
+        allowedTiers: [],
+        policyReadable: true,
+        updatesItself: false,
+        ...capabilities,
+      },
+    });
+
+    const sent = yield* Stream.toQueue(commands, { capacity: "unbounded" });
+    const received = [yield* Queue.take(sent)];
+    const changes = expected.length > 1;
+
+    yield* Effect.gen(function* () {
+      const next = yield* Stream.toPull(watch);
+      yield* next;
+
+      if (changes) {
+        received.push(yield* Queue.take(sent));
+      } else {
+        yield* sessions.reconfigure(studio);
+      }
+    }).pipe(Effect.scoped);
+
+    yield* TestClock.adjust("10 seconds");
+
+    if (changes) {
+      received.push(yield* Queue.take(sent));
+    }
+
+    yield* sessions.disconnect(studio);
+
+    received.push(...(yield* Stream.runCollect(Stream.fromQueue(sent))));
+
+    assert.deepEqual(
+      received.map((command) => (command._tag === "Configure" ? setting(command) : command)),
+      expected,
+    );
+  });
 
 describe("AgentSessions", () => {
   test(
@@ -145,34 +195,12 @@ describe("AgentSessions", () => {
     "asks an agent for live usage only while a page shows it, and only when it can report it",
     testEffect(() =>
       Effect.gen(function* () {
-        const sessions = yield* AgentSessions;
         const live = yield* LiveUsage;
         yield* pairStudio;
 
-        const askedOf = Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities>) {
-          const commands = yield* sessions.connect({
-            machineId: studio,
-            capabilities: {
-              allowedTiers: [],
-              policyReadable: true,
-              updatesItself: false,
-              ...capabilities,
-            },
-          });
-
-          const page = yield* Effect.forkChild(Stream.runDrain(live.watch));
-          yield* TestClock.adjust("1 second");
-          yield* Fiber.interrupt(page);
-          yield* TestClock.adjust("1 minute");
-          yield* sessions.disconnect(studio);
-
-          return (yield* Stream.runCollect(commands)).map((command) =>
-            command._tag === "Configure" ? command.schedule.liveUsageSeconds : command,
-          );
-        });
-
-        assert.deepEqual(yield* askedOf({ reportsLiveUsage: true }), [undefined, 2, undefined]);
-        assert.deepEqual(yield* askedOf({}), [undefined]);
+        const check = checkRequests(live.watch, (command) => command.schedule.liveUsageSeconds);
+        yield* check({ reportsLiveUsage: true }, [undefined, 2, undefined]);
+        yield* check({}, [undefined]);
       }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
     ),
   );
@@ -181,38 +209,17 @@ describe("AgentSessions", () => {
     "asks an agent for frequent Docker readings only while a page shows it, and only when it can report it",
     testEffect(() =>
       Effect.gen(function* () {
-        const sessions = yield* AgentSessions;
         const live = (yield* DashboardPresence).containers;
         yield* pairStudio;
 
-        const askedOf = Effect.fnUntraced(function* (capabilities: Partial<AgentCapabilities>) {
-          const commands = yield* sessions.connect({
-            machineId: studio,
-            capabilities: {
-              allowedTiers: [],
-              policyReadable: true,
-              updatesItself: false,
-              ...capabilities,
-            },
-          });
-
-          const page = yield* Effect.forkChild(Stream.runDrain(live.watch));
-          yield* TestClock.adjust("1 second");
-          yield* Fiber.interrupt(page);
-          yield* TestClock.adjust("1 minute");
-          yield* sessions.disconnect(studio);
-
-          return (yield* Stream.runCollect(commands)).map((command) =>
-            command._tag === "Configure" ? command.watchingContainers : command,
-          );
-        });
-
-        assert.deepEqual(
-          yield* askedOf({ reportsContainers: true, allowedTiers: ["containers"] }),
-          [false, true, false],
-        );
-        assert.deepEqual(yield* askedOf({ reportsContainers: true }), [undefined]);
-        assert.deepEqual(yield* askedOf({}), [undefined]);
+        const check = checkRequests(live.watch, (command) => command.watchingContainers);
+        yield* check({ reportsContainers: true, allowedTiers: ["containers"] }, [
+          false,
+          true,
+          false,
+        ]);
+        yield* check({ reportsContainers: true }, [undefined]);
+        yield* check({}, [undefined]);
       }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
     ),
   );
