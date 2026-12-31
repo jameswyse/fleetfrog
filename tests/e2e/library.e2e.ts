@@ -56,16 +56,25 @@ async function addItem(
   });
 
   await browser.goto(`${fleet.url}/library`);
-  await button(screen, "Save item").first().click();
-  const dialog = screen.getByRole("dialog", { name: "Save item" });
+  await button(screen, "Add").click();
+  await screen.getByRole("button", { name: "Upload files" }).click();
+  const dialog = screen.getByRole("dialog", { name: "Upload files" });
   await dialog.getByLabel("Choose files").setInputFiles(files);
-  await dialog.getByRole("textbox", { name: "Title" }).fill(title);
 
-  if (project !== undefined) {
-    await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: project });
+  if (files.length > 1) {
+    await dialog.getByRole("switch", { name: "Keep together in a new folder" }).click();
+    await dialog.getByRole("combobox", { name: "Opens to" }).selectOption({ index: 1 });
   }
 
-  await dialog.getByRole("button", { name: "Save item", exact: true }).click();
+  await dialog
+    .getByRole("textbox", { name: files.length > 1 ? "Folder name" : "Name" })
+    .fill(title);
+
+  if (project !== undefined) {
+    await dialog.getByRole("combobox", { name: "Location" }).selectOption({ label: project });
+  }
+
+  await dialog.getByRole("button", { name: "Upload files", exact: true }).click();
   await expect(screen.getByRole("heading", { name: title })).toBeVisible();
 }
 
@@ -138,11 +147,19 @@ testOwner(
     await expect(link(screen, "Back to the Library")).toBeHidden();
     await expect(screen.getByRole("region", { name: "Preview" })).toBeVisible();
     await button(screen, "Leave full screen").click();
-    await link(screen, "Next item").click();
-    await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
+    await expect(link(screen, "Next item")).toBeHidden();
+    await expect(link(screen, "Download")).toBeVisible();
+    await link(screen, "Recent").click();
+    await expect(lid).toBeVisible();
+    await browser.evaluate(`(() => {
+      scrollTo(0,100);
+      addEventListener("click", () => { window.leftAt = scrollY; }, { capture: true, once: true });
+    })()`);
+    await link(screen, "Pump notes").click();
+    const returnTo = Number(await browser.evaluate("leftAt"));
     await link(screen, "Back to the Library").click();
     await expect(lid).toBeVisible();
-    await expect.poll(() => browser.evaluate("scrollY")).toBe(leftAt);
+    await expect.poll(() => browser.evaluate("scrollY")).toBe(returnTo);
   },
 );
 
@@ -192,28 +209,72 @@ testOwner(
     await addItem({ fleet, browser, screen }, "Pump plan", { "plan.md": "Lift." }, "Garden");
     await browser.goto(`${fleet.url}/library`);
 
-    const project = (name: string) =>
-      screen.getByRole("region", { name: new RegExp(`^${RegExp.escape(name)}`) });
-
-    const item = (within: string, title: string) =>
-      project(within).getByRole("link", { name: new RegExp(`^${RegExp.escape(title)}`) });
-
-    await project("Garden")
-      .getByRole("button", { name: /^Garden/ })
-      .click();
-    await item("Garden", "Pump plan").dragTo(
-      project("Orchard").getByRole("button", { name: /^Orchard/ }),
-    );
-    await expect(item("Orchard", "Pump plan")).toBeVisible();
-    await expect(project("Garden")).toBeHidden();
-
-    const items = project("Orchard").getByRole("link", { name: /^Pump / });
+    await chooseLayout(screen, "Regular");
+    await link(screen, "Folders").click();
+    const garden = button(screen, "Garden");
+    const orchard = button(screen, "Orchard");
+    await garden.click();
+    await orchard.click();
+    const plan = link(screen, "Pump plan");
+    await plan.dragTo(orchard);
+    await expect(button(screen, "Undo")).toBeVisible();
+    await expect(garden).toBeHidden();
+    await expect(plan).toBeVisible();
+    await button(screen, "Undo").click();
+    await expect(garden).toBeVisible();
+    await button(screen, "Actions for Pump plan").click();
+    await screen.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    const edit = screen.getByRole("dialog", { name: "Edit file" });
+    await edit.getByRole("combobox", { name: "Location" }).selectOption({ label: "Orchard" });
+    await edit.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(garden).toBeHidden();
+    const items = screen.getByRole("link", { name: /^Pump / });
+    await expect(items).toHaveCount(2);
     const next = await items.nth(1).getAttribute("href");
     await items.first().press("Shift+F10");
-    await screen.getByRole("menuitem", { name: "Move item to the trash" }).click();
+    await screen.getByRole("menuitem", { name: "Move to Trash" }).click();
     await expect(items).toHaveCount(1);
     await expect(items.first()).toHaveAttribute("href", String(next));
     await expect(items.first()).toBeFocused();
+  },
+);
+
+testOwner(
+  "[deterministic] an ordinary Library folder can be restored from Archive and Trash",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library`);
+    await chooseLayout(screen, "Regular");
+    await link(screen, "Folders").click();
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Shipping notes");
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    const folder = button(screen, "Shipping notes");
+
+    const action = async (name: string) => {
+      await button(screen, "Actions for Shipping notes").click();
+      await screen.getByRole("menuitem", { name, exact: true }).click();
+    };
+
+    await expect(folder).toBeVisible();
+    await action("Archive");
+    await dialog.getByRole("button", { name: "Archive item" }).click();
+    await expect(folder).toBeHidden();
+    await link(screen, "Archive").click();
+    await expect(link(screen, "Shipping notes")).toBeVisible();
+    await action("Restore");
+    await expect(link(screen, "Shipping notes")).toBeHidden();
+    await link(screen, "Folders").click();
+    await expect(folder).toBeVisible();
+    await action("Move to Trash");
+    await expect(folder).toBeHidden();
+    await link(screen, "Trash").click();
+    await button(screen, "Restore Shipping notes").click();
+    await expect(button(screen, "Restore Shipping notes")).toBeHidden();
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Folders").click();
+    await expect(folder).toBeVisible();
   },
 );
 
@@ -633,7 +694,7 @@ testOwner(
         ...lines.slice(40),
       ].join("\n\n");
 
-    const file = "guide.md";
+    const file = "Pump guide.md";
     await addItem({ fleet, browser, screen }, "Pump guide", {
       [file]: guide("Start here.", "Lift by hand."),
     });
@@ -677,7 +738,7 @@ testOwner(
 testOwner(
   "[deterministic] a document is ticked and edited on its page, and nothing typed is lost",
   async ({ fleet, browser, screen }) => {
-    const file = "chores.md";
+    const file = "Pump chores.md";
     await addItem({ fleet, browser, screen }, "Pump chores", {
       [file]: "# Chores\n\n- [ ] Prime the pump\n- [ ] Order a hose\n",
     });
@@ -810,7 +871,7 @@ testOwner(
     await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
     await button(screen, "Edit").click();
 
-    const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+    const editor = screen.getByRole("textbox", { name: "Text of Garden.md" });
     await editor.fill("Plant in spring");
     await fillStorage(browser);
 
@@ -845,7 +906,7 @@ testOwner(
     await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
     await button(screen, "Edit").click();
 
-    const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+    const editor = screen.getByRole("textbox", { name: "Text of Garden.md" });
     await editor.fill("Plant in spring");
     await fillStorage(browser);
     await browser.reload();
@@ -879,7 +940,7 @@ for (const choice of ["Discard and sign out", "Keep and sign out", "no stored dr
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
 
-      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      const editor = screen.getByRole("textbox", { name: "Text of Garden.md" });
       const latest = "Plant in autumn, when the ground is cool.";
       await expect(editor).toBeVisible();
 
@@ -915,7 +976,7 @@ for (const scenario of ["new typing", "an undo before autosave", "a delayed hand
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
-      await expect(screen.getByRole("textbox", { name: "Text of garden.md" })).toBeVisible();
+      await expect(screen.getByRole("textbox", { name: "Text of Garden.md" })).toBeVisible();
       const later = scenario === "new typing";
       const handover = scenario === "a delayed handover";
 
@@ -967,7 +1028,7 @@ for (const action of ["save", "discard original first", "discard original last",
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
-      await expect(screen.getByRole("textbox", { name: "Text of garden.md" })).toBeVisible();
+      await expect(screen.getByRole("textbox", { name: "Text of Garden.md" })).toBeVisible();
 
       const remaining = await browser.evaluate<string[]>(`new Promise(resolve => {
         const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
@@ -1019,7 +1080,7 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
     await button(screen, "Edit").click();
-    await expect(screen.getByRole("textbox", { name: "Text of garden.md" })).toBeVisible();
+    await expect(screen.getByRole("textbox", { name: "Text of Garden.md" })).toBeVisible();
     await browser.setNetwork("offline");
     await browser.evaluate(`(() => {
       const field = document.querySelector("textarea");
@@ -1050,7 +1111,7 @@ for (const scenario of [
     `[deterministic] resuming with full storage supports ${scenario}`,
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
-      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      const editor = screen.getByRole("textbox", { name: "Text of Garden.md" });
       const original = "Plant in autumn";
       const changed = "Plant in spring instead";
       await button(screen, "Edit").click();
@@ -1117,7 +1178,7 @@ for (const saving of [false, true]) {
     async ({ fleet, browser, screen }) => {
       await addItem({ fleet, browser, screen }, "Garden", { "garden.md": "Seedlings" });
       await button(screen, "Edit").click();
-      const editor = screen.getByRole("textbox", { name: "Text of garden.md" });
+      const editor = screen.getByRole("textbox", { name: "Text of Garden.md" });
       await expect(editor).toBeVisible();
       await browser.evaluate(`(() => {
         const other = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
@@ -1184,11 +1245,11 @@ for (const full of [false, true]) {
         const first = await context.newPage();
         const second = await context.newPage();
         const press = (name: string) => second.getByRole("button", { name, exact: true }).click();
-        const editor = second.getByRole("textbox", { name: "Text of garden.md" });
+        const editor = second.getByRole("textbox", { name: "Text of Garden.md" });
         const debuggerSession = await context.newCDPSession(first);
         await first.goto(address);
         await first.getByRole("button", { name: "Edit", exact: true }).click();
-        await first.getByRole("textbox", { name: "Text of garden.md" }).fill("First notes");
+        await first.getByRole("textbox", { name: "Text of Garden.md" }).fill("First notes");
         await first.evaluate(`addEventListener("storage", ({ key }) => {
         if (key === "done") localStorage.setItem("processed", "true");
       })`);
@@ -1253,7 +1314,7 @@ for (const full of [false, true]) {
 testOwner(
   "[deterministic] signing out keeps unsaved drafts or discards them, even one open in another tab",
   async ({ fleet, browser, screen }) => {
-    const file = "chores.md";
+    const file = "Pump chores.md";
     const saved = "# Chores\n\nPrime the pump.\n";
     const draft = "# Chores\n\nPrime the pump on Friday.\n";
     await addItem({ fleet, browser, screen }, "Pump chores", { [file]: saved });
@@ -1347,7 +1408,7 @@ testOwner(
         : `Reading ${index + 1}`,
     );
 
-    const file = "readings.txt";
+    const file = "Pump readings.txt";
     await addItem({ fleet, browser, screen }, "Pump readings", { [file]: lines.join("\n") });
     const item = await itemIdFromAddress(browser);
     await expect(screen.getByText("Reading 100", { exact: false }).first()).toBeVisible();
@@ -1500,7 +1561,7 @@ testOwner(
         </script>`,
     });
     await button(screen, "Enable scripts").click();
-    const frame = "iframe[title='Pump checks: index.html']";
+    const frame = "iframe[title='Pump checks: Pump checks.html']";
     const checklist = browser.frameLocator(frame);
     await expect(checklist.getByRole("status")).toHaveText("Ready");
 
@@ -1711,7 +1772,7 @@ testOwner(
 testOwner(
   "[deterministic] choosing versions to compare keeps your place in the page",
   async ({ fleet, browser, screen }) => {
-    const file = "guide.md";
+    const file = "Priming notes.md";
     await addItem({ fleet, browser, screen }, "Priming notes", { [file]: "Use clean water.\n" });
     const item = await itemIdFromAddress(browser);
     await saveVersion(browser, item, { file, text: "Use cold water.\n", after: 1 });

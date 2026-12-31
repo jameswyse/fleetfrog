@@ -626,13 +626,14 @@ testOwner(
         '<h1>Off</h1><script>document.querySelector("h1").textContent = "On";</script>',
       );
       await browser.goto(fleet.url + "/library");
-      await button(screen, "Save item").first().click();
-      const dialog = screen.getByRole("dialog", { name: "Save item" });
+      await button(screen, "Add").click();
+      await screen.getByRole("button", { name: "Upload files" }).click();
+      const dialog = screen.getByRole("dialog", { name: "Upload files" });
       await dialog.getByLabel("Choose files").setInputFiles([file]);
-      await dialog.getByRole("textbox", { name: "Title" }).fill("Script check");
-      await dialog.getByRole("button", { name: "Save item", exact: true }).click();
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Script check");
+      await dialog.getByRole("button", { name: "Upload files", exact: true }).click();
       await button(screen, "Enable scripts").click();
-      const frame = browser.frameLocator("iframe[title='Script check: index.html']");
+      const frame = browser.frameLocator("iframe[title='Script check: Script check.html']");
       await expect(frame.getByRole("heading")).toHaveText("On");
 
       const { revision } = Schema.decodeUnknownSync(Page)(

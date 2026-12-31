@@ -219,3 +219,16 @@ export function dropDraft({ draftKey, resumed }: DraftKeys, savedText?: string) 
     // oxlint-disable-next-line eslint/no-empty -- A browser that blocks site data never kept a draft.
   } catch {}
 }
+
+export function folderDraft(owner: string, item: string, files: readonly { path: string }[]) {
+  const prefix = `fleetfrog.draft.${JSON.stringify([owner, item]).slice(0, -1)},`;
+  const entries = entriesStartingWith(prefix).filter(({ value }) => Option.isSome(decode(value)));
+
+  if (!entries.length) {
+    return undefined;
+  }
+
+  return files.find(({ path }) =>
+    entries.some(({ key }) => key.startsWith(startOf({ owner, item, path }))),
+  )?.path;
+}

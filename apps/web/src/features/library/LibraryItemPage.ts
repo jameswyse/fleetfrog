@@ -16,6 +16,7 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   libraryFileAddress,
+  libraryFolderAddress,
   LibraryPreview,
   LibraryTarget,
   type LibraryItem,
@@ -33,8 +34,9 @@ import { AddItem, Saving } from "./adding/AddItem.ts";
 import { ArchiveItem } from "./archive/ArchiveItem.ts";
 import { archiveNotice } from "./archive/archiveNotice.ts";
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
+import { Entry, nameOf } from "./browse/entry.ts";
+import { EntryActions } from "./browse/EntryActions.ts";
 import { CopyLink } from "./CopyLink.ts";
-import { PlaceItem } from "./folders/PlaceItem.ts";
 import {
   comparedVersions,
   downloadAddress,
@@ -203,6 +205,8 @@ export const LibraryItemPage = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     route: ItemRoute,
+    inFolder: Schema.optionalKey(Schema.Boolean),
+    entry: Schema.optionalKey(Entry),
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
   }),
@@ -237,6 +241,12 @@ export const LibraryItemPage = Html.component({
       query: ReadNeighbours,
       dropPrevious: true,
       args: ({ props, queries }) => {
+        const { directory, browse, pinned, authors } = props.overview.search;
+
+        if (props.inFolder || directory || browse || pinned || authors?.length) {
+          return undefined;
+        }
+
         const { item } = props.route.params;
         const opened = { ...props, project: props.route.search.project ?? null };
         const listing = listArgs(opened, queries);
@@ -390,7 +400,9 @@ export const LibraryItemPage = Html.component({
 
       const download =
         item !== null && available && !missing
-          ? downloadAddress(item.item, item.shown.version, path)
+          ? h.props.entry?.folder?.keepTogether
+            ? libraryFolderAddress(item.item, item.shown.version)
+            : downloadAddress(item.item, item.shown.version, path)
           : undefined;
 
       const position =
@@ -398,101 +410,107 @@ export const LibraryItemPage = Html.component({
           ? null
           : `${around.position.toLocaleString()} of ${around.total.toLocaleString()}`;
 
-      const header = h.header
-        .key("header")
-        .class("border-b border-line bg-surface")
-        .children(
-          h.div
-            .class(
-              "mx-auto flex w-full max-w-repositories flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 text-sm sm:px-8",
-            )
+      const header = h.props.inFolder
+        ? h.h1.ref(heading).class("sr-only").attrs({ tabindex: "-1" }).children("Preview")
+        : h.header
+            .key("header")
+            .class("border-b border-line bg-surface")
             .children(
               h.div
                 .class(
-                  "flex min-w-0 flex-1 basis-72 items-center gap-2 max-xs:flex-col max-xs:items-start",
+                  "mx-auto flex w-full max-w-repositories flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 text-sm sm:px-8",
                 )
                 .children(
-                  h.a
-                    .attrs({
-                      href: back.href,
-                      "aria-label": back.label,
-                      title: back.label,
-                    })
-                    .class(iconButton + " -ms-2")
-                    .onMount(backToList())
-                    .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-                  h.div.class("max-w-full min-w-0").children(
-                    h.h1
-                      .ref(heading)
-                      .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
-                      .class(
-                        "text-lg leading-snug font-semibold max-lg:wrap-anywhere max-xs:wrap-break-word lg:truncate",
-                      )
-                      .children(
-                        item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
-                      ),
-                    h.p
-                      .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
-                      .children(
-                        item === null || shown === undefined
-                          ? "\u00a0"
-                          : versionLine(h, item, { shown, search }),
-                      ),
-                  ),
-                ),
-              h.div.class("flex flex-wrap items-center gap-2 max-sm:w-full").children(
-                h.nav
-                  .attr("aria-label", "Items in your list")
-                  .class("flex items-center max-sm:-ms-2 max-sm:me-auto")
-                  .children(
-                    step(h, {
-                      label: "Previous item",
-                      item: around?.previous ?? null,
-                      search,
-                      forward: false,
-                    }),
-                    h.span
-                      .class(
-                        "w-24 text-center max-xs:w-auto text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
-                      )
-                      .children(position),
-                    step(h, {
-                      label: "Next item",
-                      item: around?.next ?? null,
-                      search,
-                      forward: true,
-                    }),
-                  ),
-                failure === undefined && [
-                  CopyLink(h, {
-                    key: AppRoute.printPath(route),
-                    props: {
-                      item: route.params.item,
-                      version: item?.shown.version ?? null,
-                      file: path === item?.shown.lead.path ? null : (file?.path ?? null),
-                    },
-                  }),
-                  h.a
-                    .key("download")
-                    .attrs({
-                      href: download,
-                      rel: "external",
-                      download: "",
-                      role: "link",
-                      "aria-disabled": download === undefined ? "true" : undefined,
-                      title: path || undefined,
-                    })
+                  h.div
                     .class(
-                      "inline-flex min-h-9 items-center gap-2 rounded-md bg-accent px-3 font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover aria-disabled:pointer-events-none aria-disabled:opacity-60",
+                      "flex min-w-0 flex-1 basis-72 items-center gap-2 max-xs:flex-col max-xs:items-start",
                     )
                     .children(
-                      Icon(h, Download),
-                      h.span.class("max-sm:sr-only").children("Download"),
+                      h.a
+                        .attrs({
+                          href: back.href,
+                          "aria-label": back.label,
+                          title: back.label,
+                        })
+                        .class(iconButton + " -ms-2")
+                        .onMount(backToList())
+                        .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+                      h.div.class("max-w-full min-w-0").children(
+                        h.h1
+                          .ref(heading)
+                          .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
+                          .class(
+                            "text-lg leading-snug font-semibold max-lg:wrap-anywhere max-xs:wrap-break-word lg:truncate",
+                          )
+                          .children(
+                            (h.props.entry ? nameOf(h.props.entry) : item?.title) ?? [
+                              h.span.class("sr-only").children("Library item"),
+                              "\u00a0",
+                            ],
+                          ),
+                        h.p
+                          .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
+                          .children(
+                            item === null || shown === undefined
+                              ? "\u00a0"
+                              : versionLine(h, item, { shown, search }),
+                          ),
+                      ),
                     ),
-                ],
-              ),
-            ),
-        );
+                  h.div.class("flex flex-wrap items-center gap-2 max-sm:w-full").children(
+                    around &&
+                      h.nav
+                        .attr("aria-label", "Items in your list")
+                        .class("flex items-center max-sm:-ms-2 max-sm:me-auto")
+                        .children(
+                          step(h, {
+                            label: "Previous item",
+                            item: around.previous ?? null,
+                            search,
+                            forward: false,
+                          }),
+                          h.span
+                            .class(
+                              "w-24 text-center max-xs:w-auto text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
+                            )
+                            .children(position),
+                          step(h, {
+                            label: "Next item",
+                            item: around.next ?? null,
+                            search,
+                            forward: true,
+                          }),
+                        ),
+                    failure === undefined && [
+                      CopyLink(h, {
+                        key: AppRoute.printPath(route),
+                        props: {
+                          item: route.params.item,
+                          version: item?.shown.version ?? null,
+                          file: path === item?.shown.lead.path ? null : (file?.path ?? null),
+                        },
+                      }),
+                      h.a
+                        .key("download")
+                        .attrs({
+                          href: download,
+                          rel: "external",
+                          download: "",
+                          role: "link",
+                          "aria-disabled": download === undefined ? "true" : undefined,
+                          title: path || undefined,
+                        })
+                        .class(
+                          "inline-flex min-h-9 items-center gap-2 rounded-md bg-accent px-3 font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover aria-disabled:pointer-events-none aria-disabled:opacity-60",
+                        )
+                        .children(
+                          Icon(h, Download),
+                          h.span.class("max-sm:sr-only").children("Download"),
+                        ),
+                    ],
+                  ),
+                ),
+            );
 
       const status = h.p
         .key("status")
@@ -718,17 +736,15 @@ export const LibraryItemPage = Html.component({
                     .class("flex flex-wrap items-start gap-1")
                     .children(
                       current &&
-                        PlaceItem(h, {
-                          key: "place",
+                        h.props.entry &&
+                        EntryActions(h, {
+                          key: item.item,
                           props: {
                             owner,
-                            item: item.item,
-                            project: item.project,
-                            folder: item.folder,
-                            pinned: item.pinned,
-                            projects:
-                              places &&
-                              [...places.projects].map(([id, { name }]) => ({ id, name })),
+                            entry: h.props.entry,
+                            projects: places
+                              ? [...places.projects].map(([id, { name }]) => ({ id, name }))
+                              : [],
                           },
                         }),
                       current &&

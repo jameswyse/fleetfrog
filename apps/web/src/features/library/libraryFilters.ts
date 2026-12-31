@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { LibraryMaker } from "@fleetfrog/protocol/library/libraryEntries";
 import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
 import {
@@ -13,16 +14,14 @@ import {
 } from "../overview/filters/pageFilters.ts";
 import { SessionPeriod } from "../sessions/sessionDates.ts";
 import { projectOf } from "../sessions/sessionsView.ts";
-import { outsideFolders } from "./groups/libraryGroups.ts";
 import { LibraryType, typeNames } from "./libraryTypes.ts";
-import { madeOn } from "./libraryView.ts";
-
-import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
-import type { LibraryCounted, LibrarySearch } from "./libraryView.ts";
+import type { LibrarySearch } from "./libraryView.ts";
 
 export const LibraryPatch = Schema.Struct({
+  authors: Schema.optional(Schema.Array(LibraryMaker)),
+  pinned: Schema.optional(Schema.Literal(true)),
   type: Schema.optional(LibraryType),
   projects: Schema.optional(Schema.Array(Schema.NullOr(ProjectId))),
   folders: Schema.optional(Schema.Array(Schema.NullOr(LibraryFolder))),
@@ -35,6 +34,8 @@ export const LibraryPatch = Schema.Struct({
 export type LibraryPatch = typeof LibraryPatch.Type;
 
 export const noFilters = {
+  authors: undefined,
+  pinned: undefined,
   type: undefined,
   projects: undefined,
   folders: undefined,
@@ -43,57 +44,75 @@ export const noFilters = {
   from: undefined,
   to: undefined,
   archived: undefined,
-} satisfies Record<keyof LibrarySearch, undefined>;
+} satisfies Record<Exclude<keyof LibrarySearch, "browse" | "directory">, undefined>;
 
-export function libraryFilters<M>(options: {
+export function libraryFilters<M>({
+  search,
+  authors,
+  places,
+  project,
+  onChange,
+}: {
   readonly search: LibrarySearch;
-  readonly counts: LibraryCounted;
-  readonly archived: number | null;
+  readonly authors: readonly LibraryMaker[];
   readonly places: SessionPlaces;
-  readonly icons: readonly PicturedMachine[];
-  readonly project: typeof ProjectId.Type | null;
+  readonly project: string | null;
   readonly onChange: (patch: LibraryPatch) => M;
 }) {
-  const { search, counts, archived, places, project, onChange } = options;
+  const key = (maker: LibraryMaker) => JSON.stringify(maker);
+
+  const makers = new Map(
+    [...authors, ...(search.authors ?? [])].map((maker) => [key(maker), maker]),
+  );
+
+  const label = (id: string) => {
+    const maker = makers.get(id);
+
+    return !maker || maker.kind === "person"
+      ? "You"
+      : maker.kind === "client"
+        ? maker.label
+        : [maker.app, maker.model, !maker.confirmed && "(reported)"].filter(Boolean).join(" ");
+  };
 
   return [
+    choiceFilter({
+      id: "author",
+      options: [...makers.keys()].map((value) => ({ value, label: label(value), count: null })),
+      active: search.authors?.map(key),
+      label,
+      onChange: (ids) => onChange({ authors: ids?.flatMap((id) => makers.get(id) ?? []) }),
+    }),
     singleFilter({
       id: "type",
-      options: counts.types,
+      options: LibraryType.literals.map((value) => ({
+        value,
+        label: typeNames[value],
+        count: null,
+      })),
       active: search.type,
       label: (type) => typeNames[type],
       onChange: (type) => onChange({ type }),
+    }),
+    switchFilter({
+      id: "pinned",
+      on: Boolean(search.pinned),
+      count: null,
+      onChange: (on) => onChange({ pinned: on || undefined }),
     }),
     project === null &&
       choiceFilter({
         id: "project",
         picture: (id) => (id === null ? undefined : places.projects.get(id)?.icon),
-        options: counts.projects,
+        options: [null, ...places.projects.keys()].map((value) => ({
+          value,
+          label: projectOf(places, value).name,
+          count: null,
+        })),
         active: search.projects,
         label: (id) => projectOf(places, id).name,
-        onChange: (projects) => onChange({ projects, folders: undefined }),
+        onChange: (projects) => onChange({ projects }),
       }),
-    choiceFilter({
-      id: "folder",
-      options: counts.folders,
-      active: search.folders,
-      label: (folder) => folder ?? outsideFolders,
-      onChange: (folders) => onChange({ folders }),
-    }),
-    choiceFilter({
-      id: "machine",
-      picture: (id) => options.icons.find((machine) => machine.id === id),
-      options: counts.machines,
-      active: search.machines,
-      label: (id) => madeOn(places, id),
-      onChange: (machines) => onChange({ machines }),
-    }),
     dateFilter({ id: "saved", periods: SessionPeriod.literals, dates: search, onChange }),
-    switchFilter({
-      id: "archived",
-      on: search.archived === true,
-      count: archived,
-      onChange: (on) => onChange({ archived: on || undefined }),
-    }),
   ];
 }

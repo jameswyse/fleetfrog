@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Latch, Layer, Ref } from "effect";
 
-import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { LibraryRpcs, LibraryTreeRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
@@ -21,6 +21,7 @@ import {
 
 import {
   makeTestHub,
+  noTreeHandlers,
   noLibrary,
   orchard,
   pumpSession,
@@ -28,6 +29,8 @@ import {
   workshop,
 } from "../sessions/testSessions.ts";
 import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpload.ts";
+
+import type { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
 
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
@@ -133,6 +136,59 @@ export function listing({ versions, files, earlierFiles: _, ...item }: TestItem)
     preview: false,
   };
 }
+
+export const testEntry = (row: LibraryListing): LibraryEntry => {
+  const {
+    item,
+    title,
+    project,
+    folder,
+    pinned,
+    savedAt,
+    version,
+    kind,
+    size,
+    files,
+    filesMissing,
+    source,
+    savedBy,
+    reportedOrigin,
+    lead,
+    excerpt,
+    preview,
+    archived,
+  } = row;
+
+  return {
+    id: item,
+    name: title,
+    project,
+    parent: itemId(999),
+    pinned,
+    description: null,
+    folder: null,
+    path: [...(project === orchard ? ["Orchard"] : []), ...(folder ? [folder] : [])],
+    changedAt: savedAt,
+    opened: null,
+    ...(archived && { archived }),
+    contents: {
+      version,
+      kind,
+      size,
+      files,
+      missing: filesMissing,
+      saved: {
+        change: item,
+        at: savedAt,
+        note: null,
+        by: { client: savedBy, source, ...(reportedOrigin && { reportedOrigin }) },
+      },
+      lead,
+      excerpt,
+      preview,
+    },
+  };
+};
 
 export const orchardItems: ReadonlyArray<TestItem> = [
   savedItem(1, {
@@ -615,7 +671,148 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
   });
 
-  const hub = yield* makeTestHub(handlers);
+  const newest = { by: "saved", descending: true } as const;
+
+  const tree = LibraryTreeRpcs.toLayer({
+    ...noTreeHandlers,
+    OrganizeLibrary: ({ change, preview = false, steps }) =>
+      Effect.gen(function* () {
+        for (const step of steps) {
+          if (step._tag !== "Restore") {
+            return yield* Effect.die(new Error("Expected a restore"));
+          }
+
+          if (!preview) {
+            yield* Ref.update(trashed, (targets) =>
+              targets.filter(
+                (target) => target.item !== step.id || target.version !== (step.version ?? null),
+              ),
+            );
+          }
+        }
+
+        return { change, preview, results: [] };
+      }),
+    LibraryAuthors: () => Effect.succeed([]),
+    MarkLibraryOpened: () => Effect.void,
+    LibraryFolders: () =>
+      Effect.succeed([
+        {
+          id: itemId(999),
+          parent: null,
+          project: null,
+          name: "Unsorted",
+          description: null,
+          archived: false,
+          pinned: false,
+          keepTogether: false,
+          opensTo: null,
+          files: 0,
+        },
+      ]),
+    OpenFromLibrary: ({ id }) =>
+      Effect.gen(function* () {
+        yield* answering.await;
+        const item = (yield* Ref.get(items)).find((candidate) => candidate.item === id);
+
+        if (!item) {
+          return yield* new LibraryItemMissing();
+        }
+
+        const row = listing(item);
+
+        return {
+          entry: testEntry(row),
+          shown: null,
+          versions: [],
+          createdAt: row.savedAt,
+          trashedAt: null,
+        };
+      }),
+    RecentInLibrary: () =>
+      Effect.gen(function* () {
+        yield* answering.await;
+        requests.push({ sort: newest });
+
+        if (yield* Ref.get(interrupted)) {
+          return yield* new StorageUnavailable();
+        }
+
+        return (yield* matching({ sort: newest })).slice(0, 100).map((row) => ({
+          at: row.savedAt,
+          why: "saved" as const,
+          entries: [testEntry(row)] as const,
+        }));
+      }),
+    LibraryFolder: ({ in: place, archived }) =>
+      Effect.gen(function* () {
+        if (!place) {
+          return { folder: null, entries: [], archived: 0, next: null };
+        }
+
+        const rows = yield* matching({
+          sort: newest,
+          ...(archived && { archived }),
+          ...("project" in place && { projects: [place.project] }),
+        });
+
+        return { folder: null, entries: rows.map(testEntry), archived: 0, next: null };
+      }),
+    SearchLibrary: (input) =>
+      Effect.gen(function* () {
+        yield* answering.await;
+        const { after: _, ...options } = input;
+
+        const filter = {
+          ...options,
+          sort: newest,
+          ...(input.in && "project" in input.in && { projects: [input.in.project] as const }),
+        };
+
+        requests.push(filter);
+        const rows = yield* matching(filter);
+
+        const entries = rows
+          .filter((row) => !input.pinned || row.pinned)
+          .map((row) => ({ ...testEntry(row), ...(row.match && { match: row.match }) }));
+
+        return {
+          entries,
+          archived: (yield* matching({ ...filter, archived: true })).length,
+          next: null,
+        };
+      }),
+    SaveToLibrary: ({ save, into, files }) =>
+      Effect.sync(() => {
+        const created = into && "create" in into ? into.create : null;
+        const title = created?.name ?? files[0].path.replace(/\.[^.]+$/u, "");
+
+        if (finished.has(save)) {
+          return {
+            _tag: "Saved" as const,
+            save,
+            folder: created ? { id: addedItem, version: 1 } : null,
+            files: [{ id: addedItem, name: title, version: 1 }],
+          };
+        }
+
+        saves.push({
+          save,
+          to: { _tag: "New", title, project: into && "project" in into ? into.project : null },
+          files,
+        });
+
+        return {
+          _tag: "Uploading" as const,
+          save,
+          address: "/uploads/" + save,
+          expiresAt: "2026-09-02T06:00:00.000Z",
+          waiting: files.filter((file) => !received.get(save)?.has(file.path)).map((f) => f.path),
+        };
+      }),
+  });
+
+  const hub = yield* makeTestHub(handlers, undefined, tree);
 
   return {
     ...hub,

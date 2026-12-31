@@ -6,11 +6,11 @@ Your Library is private. Other people on the same hub can't see it.
 
 ## Save something
 
-Choose **Save item** to add files or a folder yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
+Choose **Add** to add files or make a folder yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
 
 If the connection drops, leave the page open. The dashboard keeps trying until it reconnects, you cancel or the save expires. For files of 8 MiB or more, the hub keeps the part it received for up to 24 hours after the last attempt. The dashboard checks that part against your file before continuing. If the bytes differ, it sends the file again from the beginning.
 
-An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
+The Library holds files and folders. A website, a wiki or a model with several parts is a folder. Saving several files at once is one save, so they all appear together or not at all. A single file doesn't need a folder of its own. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
 
 ## Who saved a file or wrote a comment
 
@@ -24,43 +24,68 @@ A comment stays with its file or folder when you move it. If you comment on a ve
 
 You and agents with edit access can resolve and reopen comments. Only the author can change the text. You can delete any comment in your Library. An agent needs your approval to delete someone else's comment. Deleted comments skip the Trash.
 
-## Find and open items
+## Find and open files and folders
 
-Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open.
+The Library opens on **Recent**, which shows the newest 100 rows across every project, grouped by date. Files saved in the same session fold into one row, and each file appears once however often it changes. Recent includes what changed and what was opened in the dashboard or an app, or shown to you in a chat. An agent reading a file for its own work doesn't count.
 
-Switch between a list and a grid in the toolbar. You can also change the order and group items by folder or date. In the list, you can choose which columns to show and drag them into another order. On a wide screen it can also show a **Project panel** beside the list, for moving between projects and folders quickly. Right-click a project in the panel to open the project itself, or hold it on a touchscreen.
+Search and filters cover the whole Library from Recent and the top level of Folders. Choose **Folders** to browse everything. Use **View options** to change the layout, sort order and list columns. In lists, choose which columns to show and drag them into another order. Changes to the layout and columns apply on all your devices.
 
-On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch. Changes to the layout and columns apply on all your devices.
+On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch.
 
-Right-click an item to copy its link, download its main file, pin it, move it, archive it or move it to the trash. On a touchscreen, hold it instead. You can also drag an item to another project or folder.
+Right-click a file or folder for its actions, or hold it on a touchscreen. Drag a file or folder to another folder to move it, and drop files onto a folder to add them.
 
-Filter by type, project, folder, machine or date, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
+Filter by type, pins, project, date or who saved the file, or search names, descriptions, the text inside common text files and save notes. A search lists the best matches first. Filtering inside a folder shows everything below it, with each file's path.
 
-If FleetFrog can't link a session to a save, the app supplies its own name and the machine filter uses the machine the CLI identified at sign-in, when known.
+If FleetFrog can't link a session to a save, the app supplies its own name and uses the machine the CLI identified at sign-in, when known.
 
-Open an item to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
+Open a file to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open. A folder with **Keep together** on downloads as one zip.
 
-A Markdown document shows pictures saved with it. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
+A Markdown document shows pictures saved with it when it's in a folder with **Keep together** on. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
 
 For maths, put TeX between single dollar signs for an inline expression such as `$x^2$`, or double dollar signs for a separate line. Write `\$` for a dollar sign inside an expression. Use a fenced code block labelled `math` for formulas with vertical bars, backticks or several lines. If a formula can't be drawn, you can still read the source.
 
-A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its files and what you tick or type to other sites. You can turn scripts off again in **Settings › Profile**.
+In a folder with **Keep together** on, a web page can load styles, images and other files in the folder, but nothing from other sites. Everywhere else, a page can use only itself. A page that runs scripts can read every file in a folder with **Keep together** on. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its files and what you tick or type to other sites. You can turn scripts off again in **Settings › Profile**.
 
-A page that uses `localStorage` can remember things like ticked boxes. FleetFrog saves them with the item across devices and versions. If you change the page on another device, reload it here before making more changes. Agents that can read the item can read these values too. Downloaded pages use your browser's own storage.
+A page that uses `localStorage` can remember things like ticked boxes. FleetFrog saves them with the file across devices and versions. If you change the page on another device, reload it here before making more changes. Agents that can read the file can read these values too. Downloaded pages use your browser's own storage.
 
 ## Folders and pins
 
-When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. Choose **Rename folder** beside a folder heading or on an item to rename it for the whole project. Links and pins stay the same. A folder disappears when its last item leaves.
+**Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear while you're dragging or choosing where to upload.
 
-Pin the items you open most. They come first in their project.
+Folders you make stay, even when empty, and can go inside each other. Anything inside a project's folder belongs to that project. Moving a file or folder into or out of a project's folder changes its project. Dropping files at the top level asks which folder to use.
 
-Agents with edit access to all projects can move and pin items and rename folders, including those with items in the Trash. To rename a folder from the command line, use `fleetfrog library edit --project <project> --folder Reports --rename-folder Results`.
+Pin files and folders to keep them at the top of the folder they're in. Choose **Pinned** to see every pin, grouped by folder.
+
+## Names and descriptions
+
+Choose **Edit** in a file or folder's menu to change its name, description or location. For folders, **Edit** also has **Opens to** and **Keep together**. Changing a name or description doesn't add a version.
+
+The extension is part of the name but hidden, so `Backup diagram.png` and `Backup diagram.pdf` can sit together. Two files or folders in the same folder can't share a name, capitals don't count as a difference, and names can't contain slashes.
+
+Descriptions are optional, and work the same for files and folders: one or two lines about the file or what belongs in the folder. They show in lists where there's room, and search covers them.
+
+## Folder settings
+
+Any folder can have either, both or neither. Both are off for a new folder, and you can change them at any time. A project's folder can't be kept together.
+
+**Opens to** picks a file to show when the folder is opened, instead of its list of files. You can always switch to the files, or turn it off so the folder works like any other. If that file is renamed or moved within the folder, the setting follows it. If it's archived or deleted, the folder goes back to its list.
+
+**Keep together** treats the folder as one thing.
+
+- Recent, search and type filters show the folder, not each file in it. A search that matches a file inside finds the folder and says which file.
+- A folder inside it belongs to it and doesn't have the setting itself.
+- A web page inside can load the other files in the folder. Everywhere else, a page can use only itself.
+- It downloads as one zip.
+
+## Move and undo
+
+Drag a file or folder to another folder to move it, or change its location in **Edit**. Moving into or out of a project's folder changes its project. Renaming or moving keeps links and pins. You can undo a move if you change your mind.
 
 ## Versions
 
-Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add** beside **Versions**.
+Each file has its own versions. Saving a change to a file adds a new version and leaves earlier ones in place. To add one yourself, open the file and choose **Add** beside **Versions**.
 
-An open item follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
+An open file follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
 
 To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back.
 
@@ -72,7 +97,7 @@ If another version arrives while you edit, **Save** combines changes to differen
 
 Your browser keeps unsaved text on this device. If it warns you when you reload or close the tab, stay on the page and save your work. Your latest edit may not have fit in the browser's storage.
 
-If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. If the browser couldn’t keep your latest edit, choose **Keep editing** and save it before signing out. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
+If you have unsaved drafts when you sign out, choose whether to keep or discard them. If another tab adds or changes a draft before you confirm, FleetFrog asks again before discarding it. If the browser couldn't keep your latest edit, choose **Keep editing** and save it before signing out. On a shared device, discard your drafts. To pick up a draft you kept, sign back in with the same account and choose **Continue editing**. Drafts also stay if your session ends by itself.
 
 **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
@@ -80,21 +105,21 @@ If you have unsaved drafts when you sign out, choose whether to keep or discard 
 
 Ask your agent to show an item, such as "Show me the lid that fitted". In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), it appears in the conversation. Other clients give you a link. [Connect your agents](mcp.md#items-in-a-chat) has the details.
 
-## Archive an item
+## Archive a file or folder
 
-Archive an item that's been replaced or turned out to be wrong, so people and agents stop finding it. Open it, choose **Archive item**, and pick its replacement if it has one. Agents can archive and restore items too.
+Archive a file or folder that's been replaced or turned out to be wrong, so people and agents stop finding it. Choose **Archive**, and pick its replacement if it has one. Archiving moves it out of the folder it was in and frees its name. Agents can archive and restore files and folders too.
 
-Archived items are kept until you restore or delete them, and their links still work. To see them, open the Library's **Filters** and choose **Archived**.
+Archived files and folders are kept until you restore or delete them, and their links still work. To see them, open **Archive** at the bottom of **Folders**. It lists where each one came from and what replaced it. To restore one, choose **Restore**. If its name has been taken, it gets a new name such as **Backlog 2**.
 
-## Delete an item
+## Delete a file or folder
 
-Deleted items and versions go to the trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of the Library.
+Deleted files, folders and versions go to the Trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of **Folders**.
 
-Agents with editing access can move items and versions to the Trash and restore them. To skip the Trash or erase something from it early, they need [your approval](mcp.md#approve-a-request).
+Agents with editing access can move files, folders and versions to the Trash and restore them. To skip the Trash or erase something from it early, they need [your approval](mcp.md#approve-a-request).
 
 ## Storage
 
-Check **Settings › Library** for your storage use and allowance. Every version of a file counts, including archived items and anything in the trash. Uploads reserve space until they finish, are cancelled or FleetFrog clears them after expiry. If a save won't fit, save fewer files, permanently delete items you no longer need or ask an admin to raise your allowance.
+Check **Settings › Library** for your storage use and allowance. Every version of a file counts, including archived files and anything in the trash. Uploads reserve space until they finish, are cancelled or FleetFrog clears them after expiry. If a save won't fit, save fewer files, permanently delete files or folders you no longer need or ask an admin to raise your allowance.
 
 Admins can set an allowance in **Settings › Users**. Leave it blank for unlimited storage, the default. Lowering it below current use stops new saves but keeps existing files.
 

@@ -21,6 +21,8 @@ import {
   type LibraryTrash as TrashedItems,
 } from "@fleetfrog/protocol/library/libraryItem";
 
+import { Organize, Change, RestoreTarget } from "../library/browse/organize.ts";
+import { RestoreLocation } from "../library/browse/RestoreLocation.ts";
 import { describeFailure } from "../library/libraryFailure.ts";
 import { ReadTrash, refreshTrash } from "../library/libraryQueries.ts";
 import { kinds } from "../library/libraryTypes.ts";
@@ -36,6 +38,8 @@ const Erasure = Schema.Struct({ target: LibraryTarget, name: Schema.String });
 const Message = UiSchema.TaggedEnum({
   Requested: { change: ItemChange, target: LibraryTarget, name: Schema.String },
   AskedToErase: Erasure.fields,
+  RestoreEntry: Erasure.fields,
+  Elsewhere: { target: RestoreTarget },
   Cancelled: {},
   Finished: { name: Schema.String, outcome: ChangeOutcome },
   Retried: {},
@@ -72,13 +76,17 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
             .class("font-medium hover:text-accent-text hover:underline")
             .children(title),
           version !== null && ` · Version ${version}`,
+          entry.path.length > 0 &&
+            h.span.class("ms-2 text-sm text-ink-muted").children(entry.path.join(" / ")),
         ),
         h.p
           .class("text-[0.8125rem] text-ink-muted")
           .children(
             version === null && versions > 1
               ? `${kinds[kind].name}, ${versions.toLocaleString()} versions`
-              : kinds[kind].name,
+              : entry.folder
+                ? "Folder"
+                : kinds[kind].name,
             ` · ${formatBytes(size)}`,
             deleted !== null && [" · deleted ", RelativeTime(h, { key, props: { at: deleted } })],
             ` · kept until ${dateOnly.format(new Date(erasedAfter))}`,
@@ -88,7 +96,10 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
         Button(h, {
           disabled: busy,
           focusableWhenDisabled: true,
-          onPress: Message.Requested({ change: "RestoreToLibrary", target, name }),
+          onPress:
+            version === null
+              ? Message.RestoreEntry({ target, name })
+              : Message.Requested({ change: "RestoreToLibrary", target, name }),
         })
           .attr("aria-label", `Restore ${name}`)
           .children("Restore"),
@@ -109,14 +120,39 @@ const trashChange = notice("library-trash");
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
   props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
-  model: Schema.Struct({ erasing: Schema.NullOr(Erasure) }),
+  model: Schema.Struct({ erasing: Schema.NullOr(Erasure), restore: Schema.NullOr(RestoreTarget) }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { trash: { query: ReadTrash, args: ({ props }) => ({ owner: props.owner }) } },
 })
   .make({
-    init: () => ({ erasing: null }),
+    init: () => ({ erasing: null, restore: null }),
     update: {
+      Elsewhere: ($, { target }) => $.evolve({ restore: target }),
+      RestoreEntry: ($, { target, name }) =>
+        $.send(ToastProvider, trashChange.cleared).run(
+          Command.map(
+            Organize.make({
+              owner: $.props.owner,
+              action: Change.Apply({ steps: [{ _tag: "Restore", id: target.item }] }),
+            }),
+            (outcome) => {
+              if (outcome._tag === "Failed" && outcome.restore) {
+                return Message.Elsewhere({ target: outcome.restore });
+              }
+
+              return Message.Finished({
+                name,
+                outcome:
+                  outcome._tag === "Changed"
+                    ? ChangeOutcome.Changed({ target, change: "RestoreToLibrary" })
+                    : ChangeOutcome.Refused({
+                        message: outcome._tag === "Failed" ? outcome.problem : outcome.message,
+                      }),
+              });
+            },
+          ),
+        ),
       Requested: ($, { change, target, name }) =>
         $.send(ToastProvider, trashChange.cleared).run(
           Command.map(ChangeItem.make({ owner: $.props.owner, change, target }), (outcome) =>
@@ -124,7 +160,7 @@ export const LibraryTrash = Html.component({
           ),
         ),
       AskedToErase: ($, erasing) => $.evolve({ erasing }).send(ToastProvider, trashChange.cleared),
-      Cancelled: ($) => $.evolve({ erasing: null }),
+      Cancelled: ($) => $.evolve({ erasing: null, restore: null }),
       Finished: ($, { name, outcome }) =>
         ChangeOutcome.match(outcome, {
           Changed: ({ change }) =>
@@ -143,11 +179,11 @@ export const LibraryTrash = Html.component({
         }),
       Retried: ($) => $.run(refreshTrash.make({})),
     },
-    view: (h, { erasing }) => {
+    view: (h, { erasing, restore }) => {
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
       const failure = failureOf(trash);
-      const busy = h.isRunning(ChangeItem);
+      const busy = h.isRunning(ChangeItem) || h.isRunning(Organize);
 
       if (h.props.holdsPage && failure === undefined && entries === null) {
         return LoadingTrash(h, { key: "loading", props: { reason: "Hub" } });
@@ -184,6 +220,12 @@ export const LibraryTrash = Html.component({
                   .attr("aria-label", "Deleted items and versions")
                   .class(trashList)
                   .children(entries.map((entry) => trashedRow(h, entry, busy)))),
+          restore &&
+            RestoreLocation(h, {
+              key: "restore",
+              props: { owner: h.props.owner, target: restore },
+              onEmit: () => Message.Cancelled(),
+            }),
           erasing !== null &&
             Dialog(h, {
               key: "erase",
@@ -217,4 +259,4 @@ export const LibraryTrash = Html.component({
       });
     },
   })
-  .pipe(Component.provide([ReadTrash.layer, ChangeItem.layer]));
+  .pipe(Component.provide([ReadTrash.layer, ChangeItem.layer, Organize.layer]));

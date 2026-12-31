@@ -1,56 +1,29 @@
-import { Equal, Redacted, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { Array as Arr, Equal, Redacted, Schema } from "effect";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Sortable, ToastProvider } from "effect/ui/kit";
-import { Archive, ChevronDown, Grid2x2, Grid3x3, LibraryBig, Plus, Trash2 } from "lucide";
+import { ToastProvider } from "effect/ui/kit";
+import { Archive, Grid2x2, Grid3x3, Plus, Trash2, FolderPlus, Upload } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
-import { MachineIcons } from "#/rpc/Hub.ts";
-import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
-import {
-  changedMenu,
-  ContextMenuChange,
-  OpenContextMenu,
-  type MenuArea,
-} from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { keepRowFocus } from "#/ui/keepRowFocus.ts";
-import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
-import { plural } from "#/ui/plural.ts";
-import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { Menu } from "#/ui/Menu.ts";
+import { MenuItem } from "#/ui/MenuItem.ts";
+import { notice } from "#/ui/notice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
-import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
-import { Switch } from "#/ui/TextField.ts";
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import {
-  defaultLibraryView,
-  LibraryView,
-  type LibraryColumn,
-} from "@fleetfrog/protocol/domain/preferences";
-import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
+import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { longestTitle, LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
-import {
-  afterDrag,
-  DragEvent,
-  GroupDrag,
-  holdsLiftedRow,
-  TrackGroupDrag,
-} from "../groups/groupDrag.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
 import { LayoutButtons, rowHeights } from "../overview/LayoutButtons.ts";
-import { LoadFailed } from "../overview/LoadFailed.ts";
-import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import {
   addButtonClass,
   menuChoice,
-  menuRow,
   sortControl,
-  toggled,
   DisplayOptions,
 } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
@@ -61,59 +34,27 @@ import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { failureOf } from "../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText, settled } from "../sessions/sessionList.ts";
 import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
-import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
-import { ChangeArchive } from "./archive/ChangeArchive.ts";
-import { EditItem } from "./folders/EditItem.ts";
-import { renamedFolders } from "./folders/renamedFolders.ts";
-import { groupBand } from "./groups/groupBand.ts";
-import { itemSections, waitingItems } from "./groups/itemSections.ts";
-import { LibraryGroup } from "./groups/LibraryGroup.ts";
-import {
-  countItems,
-  expectedSections,
-  foldOlder,
-  groupKey,
-  outsideFolders,
-  projectGroups,
-  sectionItems,
-  shownSections,
-  unlistedProjects,
-} from "./groups/libraryGroups.ts";
-import { ProjectMenu, type ProjectArea } from "./groups/projectMenu.ts";
-import { projectPanel } from "./groups/projectPanel.ts";
-import { itemDialog } from "./itemDialog.ts";
-import { ItemMenu, ItemRequest } from "./itemMenu.ts";
-import {
-  announceResult,
-  answerRequest,
-  clearedResult,
-  editItem,
-  ItemResult,
-} from "./itemRequests.ts";
-import { canLeaveFolder, droppedAt } from "./libraryDrag.ts";
-import { describeFailure } from "./libraryFailure.ts";
+import { Choice } from "./adding/chosenFiles.ts";
+import { ArchiveItemDialog } from "./archive/ArchiveItemDialog.ts";
+import { Collection, Scope } from "./browse/Collection.ts";
+import { Drop, trackDrops } from "./browse/drag.ts";
+import { EditEntry } from "./browse/EditEntry.ts";
+import { Entry, Request } from "./browse/entry.ts";
+import { columns, sorts } from "./browse/entryRow.ts";
+import { FolderHeader } from "./browse/FolderHeader.ts";
+import { Destination, folderAt, keptAncestor } from "./browse/location.ts";
+import { RestoreTarget, Change, Organize, Outcome, Confirmation } from "./browse/organize.ts";
+import { RestoreLocation } from "./browse/RestoreLocation.ts";
+import { Authors, OpenEntry, FolderPage, Folders, Found, Recent } from "./browse/treeQueries.ts";
+import { copyItemLink, announceResult, ItemResult } from "./itemRequests.ts";
 import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
-import {
-  countArgs,
-  isGrouped,
-  itemsToShow,
-  listArgs,
-  newestFirst,
-  typedArgs,
-} from "./libraryListing.ts";
-import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
-import { libraryHeader, libraryTableColumns, sortable } from "./libraryRow.ts";
-import { typeNames } from "./libraryTypes.ts";
-import { describeCounts, foundRows, onlyProject } from "./libraryView.ts";
-import { ChangeItem } from "./trash/ChangeItem.ts";
+import { typedArgs } from "./libraryListing.ts";
+import { ReadStatus, typedText } from "./libraryQueries.ts";
+import { libraryFilter } from "./libraryView.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
-
-import type { Day } from "../sessions/sessionQueries.ts";
-import type { ProjectGroup } from "./groups/libraryGroups.ts";
 
 const LibraryRoute = AppRoute.subset(["Library"]);
 
@@ -122,33 +63,36 @@ const Events = UiSchema.TaggedEnum({
   Narrowed: { search: LibraryPatch },
 });
 
+const feedback = notice("library-change");
+const Edit = Schema.Struct({ entry: Schema.NullOr(Entry), place: Destination });
+const Uploading = Schema.Struct({ place: Destination, choice: Schema.NullOr(Choice) });
+
 const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
   Resized: PhoneView.fields,
+  Toggled: { id: Schema.String },
   RequestedSearch: {},
+  FocusSearch: {},
   ClearedSearch: {},
   Filtered: { patch: LibraryPatch },
   ShowedAll: {},
   ToggledView: { draft: viewDraft(LibraryView) },
-  ChangedActions: { change: ContextMenuChange },
+
   ChangedView: { view: LibraryView },
-  ToggledGroup: { opened: Schema.Array(Schema.NullOr(ProjectId)), older: Schema.Boolean },
-  ToggledOlder: { older: Schema.Boolean },
   FinishedSave: { state: SaveState },
-  RequestedMore: {},
-  Read: { refused: Schema.Boolean },
-  Refined: {},
-  Retried: {},
+  Requested: { request: Request },
+  Menu: { open: Schema.Boolean },
+  Create: {},
   OpenedAdd: {},
   ClosedAdd: {},
+  Dropped: { drop: Drop },
+  Copied: ItemResult.fields,
+  Finished: { result: Outcome, moved: Schema.Boolean },
+  Edited: { undo: Schema.NullOr(Schema.String) },
+  Undo: {},
+  Confirm: {},
+  Dismissed: {},
   Added: { item: LibraryTarget.fields.item },
-  ChangedItemActions: { change: ContextMenuChange },
-  Requested: { request: ItemRequest },
-  ClosedDialog: {},
-  Finished: ItemResult.fields,
-  FinishedDialog: ItemResult.fields,
-  Dragged: { event: DragEvent },
-  Dropped: { id: Schema.String, list: Schema.String },
 });
 type Message = typeof Message.Type;
 
@@ -156,12 +100,6 @@ const searchRef = Html.ref("Library search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
 
 const narrowTo = (search: LibraryPatch) => Events.Narrowed({ search });
-
-const sectionings = [
-  { value: "folder", label: "Folder" },
-  { value: "date", label: "Date" },
-  { value: "none", label: "None" },
-] as const;
 
 const layouts = [
   ...rowHeights,
@@ -203,100 +141,77 @@ function listingView(
   return { simple, view: simple ? withLayout(withOrder(saved, view), "compact") : view };
 }
 
+function locationOf(
+  { overview: { search }, project }: { overview: typeof LibraryRoute.Type; project: string | null },
+  places: ReturnType<typeof loadedPlaces>,
+) {
+  const selected = project ?? (search.projects?.length === 1 ? search.projects[0] : null);
+
+  return search.directory
+    ? { folder: search.directory }
+    : selected && (!places || places.projects.has(selected))
+      ? { project: selected }
+      : null;
+}
+
 export const LibraryOverview = Html.component({
   name: "LibraryOverview",
   props: Schema.Struct({
     owner: Schema.String,
     overview: LibraryRoute,
     shown: Schema.Boolean,
+    openItem: Schema.optionalKey(Schema.String),
+    preview: Schema.optionalKey(Schema.Boolean),
+    file: Schema.optionalKey(Schema.String),
+    download: Schema.optionalKey(Schema.NullOr(Schema.String)),
     text: SearchText,
     project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
     ...PhoneView.fields,
     viewing: viewDraft(LibraryView),
-    actions: Schema.NullOr(OpenContextMenu),
-    refused: Schema.Boolean,
-    refined: Schema.Boolean,
-    adding: Schema.Boolean,
-    older: Schema.NullOr(Schema.Boolean),
-    itemActions: Schema.NullOr(OpenContextMenu),
-    dialog: Schema.NullOr(ItemRequest),
-    drag: Schema.NullOr(GroupDrag),
+
+    adding: Schema.NullOr(Uploading),
+    edit: Schema.NullOr(Edit),
+    archiving: Schema.NullOr(Entry),
+    restore: Schema.NullOr(RestoreTarget),
+    menu: Schema.Boolean,
+    drag: Schema.NullOr(Entry),
+    dragging: Schema.Boolean,
+    expanded: Schema.Array(Schema.String),
+    confirmation: Schema.NullOr(Confirmation),
+    undo: Schema.NullOr(Schema.String),
   }),
   message: Message,
   events: Events,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
+    directory: {
+      query: OpenEntry,
+      dropPrevious: true,
+      args: ({
+        props: {
+          owner,
+          overview: { search },
+        },
+      }) => (search.directory ? { owner, id: search.directory } : undefined),
+    },
+    ancestors: {
+      query: Folders,
+      args: ({
+        props: {
+          owner,
+          overview: { search },
+        },
+      }) => (search.directory || search.folders?.length ? { owner } : undefined),
+    },
+    authors: { query: Authors, args: ({ props }) => ({ owner: props.owner }) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
-    icons: { query: MachineIcons, args: () => ({}) },
+
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
     typed: { query: TypedText, debounce: "250 millis", args: ({ props }) => typedArgs(props) },
-    counts: {
-      query: CountItems,
-      args: ({ props, queries }) => countArgs(settled(props, queries.typed), queries),
-    },
-    archived: {
-      query: CountItems,
-      args: ({ props, queries }) => {
-        const listed = settled(props, queries.typed);
-        const counted = countArgs(listed, queries);
-
-        return counted && isGrouped(listed) && !props.overview.search.archived
-          ? { ...counted, archived: true }
-          : undefined;
-      },
-    },
-    items: {
-      query: ListItems,
-      args: ({ props, queries, model }) => {
-        const listed = settled(props, queries.typed);
-
-        return isGrouped(listed) ? undefined : listArgs(listed, queries, preview(model.viewing));
-      },
-      onChange: (result) =>
-        AsyncResult.isSuccess(result) && !result.waiting
-          ? Message.Read({ refused: isNextRefused(result.value) })
-          : undefined,
-    },
-  },
-  children: ({ props, queries, model }) => {
-    const { owner, overview, project } = props;
-    const preferences = loadedValue(queries.preferences);
-    const opened = preferences?.openLibraryProjects ?? [];
-    const display = listingView(preferences?.library ?? defaultLibraryView, model);
-
-    const groups = projectGroups(
-      foundRows(
-        isGrouped(settled(props, queries.typed)) ? loadedValue(queries.counts) : null,
-        overview.search,
-        project,
-      ),
-    );
-
-    const open = new Map(
-      groups
-        .filter((group) => groups.length === 1 || opened.some((id) => id === group.project))
-        .map((group) => [group.key, group]),
-    );
-
-    return {
-      groups: Component.childMany(LibraryGroup, {
-        keys: [...open.keys()],
-        props: (key) => ({
-          owner,
-          overview,
-          project: open.get(key)?.project ?? null,
-          count: open.get(key)?.items ?? 0,
-          folders: open.get(key)?.folders ?? [],
-          drag: model.drag,
-          ...display,
-        }),
-        onEmit: ({ request }) => Message.Requested({ request }),
-      }),
-    };
   },
 })
   .make({
@@ -304,31 +219,32 @@ export const LibraryOverview = Html.component({
       phone: false,
       details: false,
       viewing: null,
-      actions: null,
-      refused: false,
-      refined: false,
-      adding: false,
-      older: null,
-      itemActions: null,
-      dialog: null,
+      adding: null,
+      edit: null,
+      archiving: null,
+      restore: null,
+      menu: false,
       drag: null,
+      dragging: false,
+      expanded: [],
+      confirmation: null,
+      undo: null,
     }),
-    onPropsChange: ({ shown, overview, text }, previous) => {
-      if (!previous.shown) {
-        return undefined;
-      }
-
-      if (!shown) {
-        return Message.ClosedAdd();
-      }
-
-      return Equal.equals([overview, text], [previous.overview, previous.text])
-        ? undefined
-        : Message.Refined();
-    },
+    onPropsChange: (props, previous) =>
+      props.shown &&
+      props.overview.search.directory &&
+      previous.openItem === props.overview.search.directory &&
+      Redacted.value(props.text) !== ""
+        ? Message.FocusSearch()
+        : undefined,
     update: {
+      FocusSearch: ($) => $.run(focusSearch),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
+      Toggled: ($, { id }) =>
+        $.evolve({
+          expanded: (ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]),
+        }),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
@@ -354,68 +270,167 @@ export const LibraryOverview = Html.component({
               ),
             );
       },
-      ToggledGroup: ($, { opened, older }) =>
-        $.evolve({ older: (current) => older || current }).run(
-          Command.map(SavePreference.make({ patch: { openLibraryProjects: opened } }), (state) =>
-            Message.FinishedSave({ state }),
-          ),
-        ),
-      ToggledOlder: ($, { older }) => $.evolve({ older }),
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("library", state)),
-      RequestedMore: ($) => $.loadMore("items"),
-      Read: ($, { refused }) => $.evolve({ refused }),
-      Refined: ($) => $.evolve({ refined: true }),
-      Retried: ($) => $.run(refreshLibrary.make({})),
-      OpenedAdd: ($) => $.evolve({ adding: true, viewing: null }),
-      ChangedActions: ($, { change }) => $.evolve({ actions: changedMenu(change) }),
-      ClosedAdd: ($) => $.evolve({ adding: false }),
+
+      Requested: ($, { request: { action, entry } }) => {
+        const { id, parent } = entry;
+        const place = parent ? { folder: parent } : null;
+
+        switch (action) {
+          case "Lift":
+            return $.evolve({ drag: entry });
+          case "Copy":
+            return $.run(
+              Command.map(
+                copyItemLink.make({ href: AppRoute.LibraryItem.href({ params: { item: id } }) }),
+                (result) => Message.Copied(result),
+              ),
+            );
+          case "Edit":
+            return $.evolve({ edit: { entry, place } });
+          case "Create":
+            return $.evolve({ edit: { entry: null, place: { folder: id } } });
+          case "Upload":
+            return $.evolve({ adding: { place: { folder: id }, choice: null } });
+          case "Archive":
+            return $.evolve({ archiving: entry });
+          case "Pin":
+          case "Restore":
+          case "Trash":
+            break;
+        }
+
+        return $.run(
+          Command.map(
+            Organize.make({
+              owner: $.props.owner,
+              action: Change.Apply({
+                steps: [
+                  action === "Pin"
+                    ? { _tag: "Pin", id, pinned: !entry.pinned }
+                    : action === "Trash"
+                      ? { _tag: "Trash", id }
+                      : { _tag: "Unarchive", id },
+                ],
+              }),
+            }),
+            (result) => Message.Finished({ result, moved: false }),
+          ),
+        );
+      },
+      Dropped: ($, { drop }) => {
+        const entry = $.model.drag;
+
+        switch (drop._tag) {
+          case "Started":
+            return $.evolve({ dragging: true });
+          case "Ended":
+            return $.evolve({ drag: null, dragging: false });
+          case "Unreadable":
+            return $.send(
+              ToastProvider,
+              feedback.failed("Couldn't read the files. Choose them again."),
+            );
+          case "Uploaded":
+            return $.evolve({
+              adding: {
+                choice: drop.choice,
+                place: drop.to ?? locationOf($.props, loadedPlaces($.queries.projects)),
+              },
+            });
+
+          case "Moved":
+            break;
+        }
+
+        if (!entry) {
+          return $.model;
+        }
+
+        const to = drop.to ?? locationOf($.props, loadedPlaces($.queries.projects));
+
+        if (!to && !entry.folder) {
+          return $.evolve({
+            edit: { entry, place: entry.parent ? { folder: entry.parent } : null },
+          });
+        }
+
+        return $.run(
+          Command.map(
+            Organize.make({
+              owner: $.props.owner,
+              action: Change.Apply({ moving: entry, steps: [{ _tag: "Move", id: entry.id, to }] }),
+            }),
+            (result) => Message.Finished({ result, moved: true }),
+          ),
+        );
+      },
+      Copied: ($, result) => $.send(ToastProvider, announceResult(result)),
+      Finished: ($, { result, moved }) => {
+        if (result._tag === "Confirm") {
+          return $.evolve({ confirmation: result });
+        }
+
+        if (result._tag === "Failed") {
+          if (result.restore) {
+            return $.evolve({ restore: result.restore });
+          }
+
+          return $.send(ToastProvider, feedback.failed(result.problem));
+        }
+
+        return moved ? $.evolve({ undo: result.change }) : $.model;
+      },
+      Edited: ($, { undo }) => $.evolve({ edit: null, undo }),
+      Confirm: ($) => {
+        const approval = $.model.confirmation;
+
+        if (!approval) {
+          return $.model;
+        }
+
+        const { action, readers } = approval;
+
+        return $.evolve({ confirmation: null }).run(
+          Command.map(
+            Organize.make({ owner: $.props.owner, action, accepted: readers }),
+            (result) => Message.Finished({ result, moved: action._tag === "Apply" }),
+          ),
+        );
+      },
+      Dismissed: ($) => $.evolve({ undo: null, confirmation: null }),
+      Undo: ($) =>
+        !$.model.undo
+          ? $.model
+          : $.evolve({ undo: null }).run(
+              Command.map(
+                Organize.make({
+                  owner: $.props.owner,
+                  action: Change.Undo({ undo: $.model.undo }),
+                }),
+                (result) => Message.Finished({ result, moved: false }),
+              ),
+            ),
+      Menu: ($, { open }) => $.evolve({ menu: open }),
+      Create: ($) =>
+        $.evolve({
+          menu: false,
+          edit: { entry: null, place: locationOf($.props, loadedPlaces($.queries.projects)) },
+        }),
+      OpenedAdd: ($) =>
+        $.evolve({
+          adding: { place: locationOf($.props, loadedPlaces($.queries.projects)), choice: null },
+          menu: false,
+          viewing: null,
+        }),
+      ClosedAdd: ($) => $.evolve({ adding: null, edit: null, archiving: null, restore: null }),
       Added: ($, { item }) =>
-        $.evolve({ adding: false }).run(
+        $.evolve({ adding: null }).run(
           Router.push(
             AppRoute,
             AppRoute.LibraryItem({ params: { item }, search: openedFrom($.props.project) }),
           ).pipe(Command.asNoop),
         ),
-      ChangedItemActions: ($, { change }) => $.evolve({ itemActions: changedMenu(change) }),
-      Requested: ($, { request }) => {
-        const answer = answerRequest($.props.owner, request);
-        const cleared = $.send(ToastProvider, clearedResult);
-
-        return answer === null
-          ? cleared.evolve({ dialog: request })
-          : cleared.run(Command.map(answer, (result) => Message.Finished(result)));
-      },
-      ClosedDialog: ($) => $.evolve({ dialog: null }),
-      Finished: ($, result) => $.send(ToastProvider, announceResult(result)),
-      FinishedDialog: ($, result) =>
-        $.evolve({ dialog: null }).send(ToastProvider, announceResult(result)),
-      Dragged: ($, { event }) => $.evolve({ drag: afterDrag(event) }),
-      Dropped: ($, { id, list }) => {
-        const next = $.evolve({ drag: null });
-        const move = droppedAt(id, list);
-
-        if (move === null) {
-          return next;
-        }
-
-        const { item, project, folder } = move;
-        const places = loadedPlaces($.queries.projects) ?? noPlaces;
-        const { name } = projectOf(places, project);
-        const to = project === item.project ? (folder ?? outsideFolders) : name;
-
-        return next
-          .send(ToastProvider, clearedResult)
-          .run(
-            Command.map(
-              editItem(
-                $.props.owner,
-                { item: item.item, project, folder },
-                `Moved ${item.title} to ${to}`,
-              ),
-              (result) => Message.Finished(result),
-            ),
-          );
-      },
     },
     subscriptions: ({ props }) => [
       watchPhoneView("library", Message.Resized),
@@ -423,353 +438,137 @@ export const LibraryOverview = Html.component({
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { viewing, actions, refused, refined, adding, older, ...rest }) => {
-      const { itemActions, dialog, drag, phone, details } = rest;
-      const { overview, text, project } = h.props;
-      const { search } = overview;
-      const { preferences, projects, status: checked } = h.queries;
-      const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
-      const loadedProjects = loadedPlaces(projects);
-      const places = loadedProjects ?? noPlaces;
+
+    view: (
+      h,
+      {
+        viewing,
+        phone,
+        details,
+        adding,
+        edit: editingEntry,
+        archiving,
+        restore,
+        menu,
+        dragging,
+        expanded,
+        undo,
+        confirmation,
+      },
+    ) => {
+      const {
+        overview: { search },
+        owner,
+        project,
+        text,
+      } = h.props;
+
+      const { projects, preferences } = h.queries;
+      const places = loadedPlaces(projects) ?? noPlaces;
       const saved = loadedValue(preferences)?.library ?? defaultLibraryView;
-      const { view, simple } = listingView(saved, { phone, details, viewing });
-      const heading = project === null ? "h2" : "h3";
-      const typed = typedText(text);
-      const grouped = isGrouped(settled(h.props, h.queries.typed));
-      const showsProjects = !grouped && onlyProject(search, project) === undefined;
+      const { view } = listingView(saved, { viewing, phone, details });
       const editing = viewing?.view ?? saved;
       const showLayout = !phone || (viewing?.details ?? details);
-
       const edit = (next: LibraryView) => Message.ToggledView({ draft: editView(viewing, next) });
 
-      const offers = (column: LibraryColumn) => showsProjects || column !== "project";
+      const changeView = (next: LibraryView) =>
+        Message.ChangedView({ view: showLayout ? next : withOrder(saved, next) });
 
-      const shownView = showsProjects
-        ? view
-        : { ...view, hiddenColumns: [...view.hiddenColumns, "project" as const] };
-
-      const page = h.div.class(
-        project === null
-          ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
-          : "space-y-4",
-        clearsAppHeader,
-        holdsLiftedRow(drag),
-      );
-
-      const listing = grouped ? h.queries.counts : items;
-      const failure = refused ? new Denied() : failureOf(listing);
-
-      const failed =
-        failure !== undefined &&
-        LoadFailed(h, {
-          key: "failure",
-          props: {
-            message: describeFailure(failure, "load the Library"),
-            waiting: listing.waiting,
-          },
-          onEmit: () => Message.Retried(),
-        });
-
-      if (failure?._tag === "Denied") {
-        return page.children(failed);
-      }
-
-      const counts = loadedValue(h.queries.counts);
       const day = loadedValue(h.queries.day);
-      const counted = describeCounts(counts, search, places, project);
-      const list = AsyncResult.isSuccess(items) ? items.value : null;
-
-      const shownList =
-        list === null || counted.found === null
-          ? list
-          : itemsToShow(list, search, Math.min(counted.found, itemsPerPage));
-
-      const loaded = grouped ? counts !== null && loadedValue(preferences) !== null : list !== null;
-
-      const empty =
-        loaded && (grouped ? counted.groups.length === 0 : shownList?.items.length === 0);
-
-      const archivedRows = loadedValue(h.queries.archived);
-
-      const archived = grouped
-        ? archivedRows && countItems(foundRows(archivedRows, search, project))
-        : (list?.pages[0]?.archived ?? null);
+      const status = loadedValue(h.queries.status);
+      const unavailable = status?.unavailable ?? null;
 
       const filters = libraryFilters({
-        icons: loadedValue(h.queries.icons) ?? [],
         search,
-        counts: counted,
-        archived,
+        authors: loadedValue(h.queries.authors) ?? [],
         places,
         project,
         onChange: (patch) => Message.Filtered({ patch }),
       });
 
-      const narrowed = typed !== "" || isFiltered(filters);
+      const typed = settled(h.props, h.queries.typed).text;
+      const searching = h.queries.typed.waiting;
+      const ancestors = loadedValue(h.queries.ancestors);
 
-      const more = shownList?.more ?? { _tag: "End" as const };
-      const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
-      const within = search.type === undefined ? "" : ` in ${typeNames[search.type]}`;
+      const directoryId =
+        search.directory ??
+        (search.folders?.length === 1 && search.projects?.length === 1
+          ? folderAt(ancestors ?? [], search.projects[0] ?? null, search.folders[0] ?? "")
+          : undefined);
 
-      const found = counted.found === null || searching ? null : plural(counted.found, "item");
+      const insideKept = keptAncestor(ancestors ?? [], directoryId) !== null;
+      const place = directoryId ? { folder: directoryId } : project ? { project } : null;
+      const filtered = typedText(typed) !== "" || isFiltered(filters) || search.archived;
 
-      const status = loadedValue(checked);
-      const unavailable = status?.unavailable ?? null;
-      const available = unavailable === null;
+      const base = place
+        ? Scope.Folder({ place, archived: false })
+        : search.browse
+          ? Scope.Root({ projects: search.browse === "projects" })
+          : Scope.Recent();
 
-      const visibleOptions = (next: LibraryView) =>
-        !showLayout ? withOrder(saved, next) : phone ? { ...next, sidebar: saved.sidebar } : next;
-
-      const changeView = (next: LibraryView) => Message.ChangedView({ view: visibleOptions(next) });
-
-      const addButton = h.button
-        .attr("type", "button")
-        .disabled(!available)
-        .class(addButtonClass)
-        .on("click", Message.OpenedAdd());
-
-      const showsPanel = view.sidebar && project === null;
-
-      const projectChoices =
-        loadedProjects && [...places.projects].map(([id, { name }]) => ({ id, name }));
-
-      const frame = {
-        id: "library-section",
-        simple,
-        heading: project === null ? "h3" : "h4",
-      } as const;
-
-      const waitingFor = {
-        folders: counted.groups.flatMap(({ folders }) => folders),
-        items: counted.found ?? 0,
-      };
-
-      const listed = (area: MenuArea<Message>) =>
-        list !== null &&
-        day !== null &&
-        (shownList === null
-          ? waitingItems(
-              h,
-              expectedSections(
-                waitingFor,
-                typed === "" ? view : { ...view, sections: "none" },
-                itemsPerPage,
-              ),
-              { ...frame, view },
-            )
-          : itemSections(
-              h,
-              typed === ""
-                ? sectionItems(shownList.items, {
-                    view,
-                    day,
-                    hasFolders: counted.hasFolders,
-                    offersNoFolder: canLeaveFolder(onlyProject(search, project), drag),
-                  })
-                : [{ key: "items", title: null, items: shownList.items }],
-              {
-                ...frame,
-                places,
-                icons: loadedValue(h.queries.icons) ?? [],
-                view: shownView,
-                available,
-                project,
-                typed,
-                menu: { area, drag },
-                owner: h.props.owner,
-                folderOf: onlyProject(search, project),
-                ...(search.folders?.length && {
-                  renamed: (folder, name) =>
-                    Message.Filtered({
-                      patch: {
-                        folders: renamedFolders(search.folders, folder, name),
-                      },
-                    }),
-                }),
+      const scope =
+        filtered && day
+          ? Scope.Search({
+              text: typed,
+              filter: {
+                ...libraryFilter(search, day),
+                ...(search.authors &&
+                  Arr.isReadonlyArrayNonEmpty(search.authors) && { authors: search.authors }),
+                ...(place && { in: place }),
+                ...(search.pinned && { pinned: true }),
               },
-            ));
+            })
+          : base;
 
-      const opened = loadedValue(preferences)?.openLibraryProjects ?? [];
+      const opened = loadedValue(h.queries.directory);
+      const directory = opened?.entry;
 
-      const groupList = (today: Day, headingArea: ProjectArea<Message>) => {
-        const folds = foldOlder(counted.groups, today);
-
-        const showsOlder =
-          drag !== null ||
-          (older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key)));
-
-        const band = (group: ProjectGroup) => {
-          const alone = counted.groups.length === 1;
-          const body = h.children.groups(group.key);
-          const known = opened.find((id) => groupKey(id) === group.key);
-
-          return groupBand(h, group, {
-            place:
-              alone && group.project === null
-                ? { ...projectOf(places, null), name: "Items" }
-                : projectOf(places, group.project),
-            body,
-            onToggle: alone
-              ? null
-              : Message.ToggledGroup({
-                  opened: toggled(opened, known ?? group.project, known === undefined),
-                  older: showsOlder,
-                }),
-            drag,
-            area: headingArea(group.project),
-          });
-        };
-
-        return h.div
-          .key("groups")
-          .attr("aria-busy", h.queries.counts.waiting ? "true" : undefined)
-          .class("space-y-3")
-          .children(
-            folds.recent.map(band),
-            folds.older.length > 0 &&
-              h.button
-                .key("older")
-                .attrs({ type: "button", "aria-expanded": showsOlder ? "true" : "false" })
-                .on("click", Message.ToggledOlder({ older: !showsOlder }))
-                .class(
-                  "flex min-h-10.5 max-md:min-h-11 w-full items-center gap-2.5 rounded-xl border border-dashed border-line px-4 text-start text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
-                )
-                .children(
-                  Icon(h, ChevronDown, "size-4 " + (showsOlder ? "" : "-rotate-90 rtl:rotate-90")),
-                  plural(folds.older.length, "older project"),
-                ),
-            showsOlder && folds.older.map(band),
-          );
-      };
-
-      const only = onlyProject(search, project);
-
-      const otherProjects = (headingArea: ProjectArea<Message>) =>
-        unlistedProjects(
-          grouped ? counted.groups.map((group) => group.project) : only === undefined ? [] : [only],
-          places,
-        ).map((other) =>
-          groupBand(
-            h,
-            { key: groupKey(other), project: other, items: 0, latest: null, folders: [] },
-            {
-              place: projectOf(places, other),
-              body: null,
-              onToggle: null,
-              drag,
-              area: headingArea(other),
-            },
-          ),
+      const page = h.div
+        .onMount(trackDrops({}).pipe(Mount.map((drop) => Message.Dropped({ drop }))))
+        .class(
+          project === null
+            ? "mx-auto w-full max-w-repositories space-y-3 px-4 pt-4 sm:px-8"
+            : "space-y-3",
+          h.props.preview ? "pb-3" : "flex-1 pb-16",
+          clearsAppHeader,
         );
 
-      const results = (area: MenuArea<Message>, headingArea: ProjectArea<Message>) => [
-        failed,
-        failure === undefined &&
-          !loaded &&
-          (refined
-            ? !searching && PanelLoading(h, "Loading the Library…")
-            : project === null
-              ? pageLoadingMark(h, "Hub")
-              : paneLoadingMark(h, "Hub")),
-        grouped && loaded && day !== null && groupList(day, headingArea),
-        !grouped &&
-          list !== null &&
-          !empty &&
-          (view.layout === "grid"
-            ? h.div
-                .key("grid")
-                .attr("aria-busy", items.waiting ? "true" : undefined)
-                .class("@container space-y-5")
-                .children(listed(area))
-            : h.section
-                .key("list")
-                .attrs({
-                  "aria-labelledby": "library-items",
-                  "aria-busy": items.waiting ? "true" : undefined,
-                })
-                .class("@container")
-                .children(
-                  libraryHeader(h, {
-                    view: shownView,
-                    heading,
-                    defaultSort: defaultLibraryView.sort,
-                    onSort: typed === "" ? (sort) => changeView({ ...saved, sort }) : null,
-                  }),
-                  h.div.class(drag === null ? sectionBody : unclippedBody).children(listed(area)),
-                )),
-        drag !== null &&
-          h.div.key("other-projects").class("space-y-3").children(otherProjects(headingArea)),
-        empty &&
-          (narrowed
-            ? h.div
-                .key("none")
-                .class(emptyPanel)
-                .children(
-                  h.p
-                    .attr("dir", "auto")
-                    .children(
-                      typed === ""
-                        ? `No items match${within}.`
-                        : `No items match "${typed}"${within}.`,
-                    ),
-                  Button(h, {
-                    className: "max-md:min-h-11",
-                    onPress: Message.ShowedAll(),
-                  }).children("Show all items"),
-                )
-            : h.div
-                .key("empty")
-                .class(emptyPanel)
-                .children(
-                  Icon(h, LibraryBig, "size-8"),
-                  h[heading].class("text-lg font-semibold text-ink").children("No items yet"),
-                  addButton.children(Icon(h, Plus), "Save item"),
-                )),
-        archived !== null &&
-          archived > 0 &&
-          (narrowed || empty) &&
-          h.div
-            .key("archived")
-            .class("text-center")
-            .children(
-              Button(h, {
-                tone: "quiet",
-                className: "max-md:min-h-11",
-                onPress: Message.Filtered({ patch: { archived: true } }),
-              }).children(Icon(h, Archive), `Show ${plural(archived, "archived item")}`),
-            ),
-        showMore(h, {
-          more,
-          label: "Show more items",
-          describe: (error) => describeFailure(error, "load more items"),
-          onPress: Message.RequestedMore(),
-        }),
-        loaded &&
-          project === null &&
-          h.p
-            .key("trash")
-            .class("text-center")
-            .children(
-              h.a
-                .attr("href", libraryTrashHref)
-                .class(
-                  "inline-flex min-h-9 max-md:min-h-11 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
-                )
-                .children(Icon(h, Trash2), "Trash"),
-            ),
-      ];
+      const navigation = h.nav
+        .attr("aria-label", "Library")
+        .class("flex rounded-md bg-fill-hover p-0.5")
+        .children(
+          ["Recent", "Folders"].map((name, index) => {
+            const active =
+              Number(Boolean(search.browse || search.directory || search.archived)) === index;
+
+            return h.a
+              .key(name)
+              .attrs({
+                href: AppRoute.Library.href({ search: index ? { browse: "folders" } : {} }),
+                "aria-current": active ? "page" : undefined,
+              })
+              .class(
+                "inline-flex min-h-8 items-center rounded border border-transparent px-3 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-[current]:border-line aria-[current]:bg-surface aria-[current]:text-ink aria-[current]:shadow-xs pointer-coarse:min-h-11",
+              )
+              .children(name);
+          }),
+        );
+
+      const projectChoices = [...places.projects].map(([id, { name }]) => ({ id, name }));
 
       return page.children(
         FilterBar(h, {
           key: "filters",
           shown: h.props.shown,
-          status: { text: found, hint: null, note: null, searching },
+          status: { text: null, hint: null, note: null, searching },
           filters,
+          ...(!project && { navigation }),
           onClear: Message.Filtered({ patch: noFilters }),
           search: overviewSearch(h, {
             shortcut: project === null,
             inputRef: searchRef,
-            label: "Search the Library",
+            label: search.directory ? "Search this folder" : "Search the Library",
+            ...(search.directory && { placeholder: "Search this folder" }),
             value: Redacted.value(text),
             maxLength: longestTitle,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
@@ -785,10 +584,10 @@ export const LibraryOverview = Html.component({
             DisplayOptions(h, {
               view: saved,
               ...(phone && { phoneDetails: details }),
-              defaultView: visibleOptions(defaultLibraryView),
-              columns: libraryTableColumns,
+              defaultView: defaultLibraryView,
+              columns,
               columnTitle: "List columns",
-              offers,
+
               layout:
                 showLayout &&
                 menuChoice(h, {
@@ -799,120 +598,138 @@ export const LibraryOverview = Html.component({
                   onChange: (layout) => edit(withLayout(editing, layout)),
                 }),
               order: [
-                typed === "" &&
+                !filtered &&
                   sortControl(h, {
-                    sorts: sortable,
+                    sorts,
                     sort: editing.sort,
                     startsAscending: "title",
                     onChange: (sort) => edit({ ...editing, sort: sort ?? defaultLibraryView.sort }),
                   }),
               ],
-              grouping: [
-                typed === "" &&
-                  menuChoice(h, {
-                    legend: "Group by",
-                    choices: sectionings.filter(
-                      ({ value }) => value !== "folder" || counted.hasFolders,
-                    ),
-                    value: shownSections(editing, counted.hasFolders),
-                    onChange: (sections) =>
-                      edit({
-                        ...editing,
-                        sections,
-                        sort:
-                          sections === "date" && editing.sort.by !== "saved"
-                            ? newestFirst
-                            : editing.sort,
-                      }),
-                  }),
-                typed === "" &&
-                  h.p
-                    .key("date-order")
-                    .class("pb-1 text-xs text-ink-muted")
-                    .children("Date groups need items sorted by Saved."),
-                project === null &&
-                  h.div.class(menuRow + " max-lg:hidden").children(
-                    h.span.attr("aria-hidden", "true").children("Project panel"),
-                    Switch(h, {
-                      label: "Project panel",
-                      checked: editing.sidebar,
-                      onToggle: (sidebar) => edit({ ...editing, sidebar }),
-                    }),
-                  ),
-              ],
               draft: viewing,
               onDraft: (draft) => Message.ToggledView({ draft }),
               onApply: changeView,
             }),
-            addButton
-              .key("add")
-              .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Save item")),
+            Menu(h, {
+              key: "add",
+              label: "Add",
+              open: menu,
+              onOpenChange: (open) => Message.Menu({ open }),
+              triggerClass: addButtonClass,
+              trigger: [Icon(h, Plus), h.span.class("max-md:sr-only").children("Add")],
+              content: [
+                MenuItem(h, Upload, "Upload files", Message.OpenedAdd()),
+                MenuItem(h, FolderPlus, "New folder", Message.Create()),
+              ],
+            }),
           ],
         }),
         unavailable !== null && unavailableNotice(h, unavailable),
-        RefreshNotice(h, {
-          subject: "the Library",
-          results: [h.queries.items, h.queries.counts],
-          onRetry: Message.Retried(),
-        }),
-        h.div.key("panels").children(
-          ProjectMenu(h, {
-            search,
-            projects: places.projects,
-            open: actions,
-            onChange: (change) => Message.ChangedActions({ change }),
-            view: (areas) =>
-              h.div
-                .onMount(
-                  TrackGroupDrag({ disabled: h.isRunning(EditItem), holdsPage: false }).pipe(
-                    Mount.map((event) =>
-                      event._tag === "Dropped"
-                        ? Message.Dropped({ id: event.id, list: event.to.list })
-                        : Message.Dragged({ event }),
-                    ),
-                  ),
-                )
-                .class(
-                  "isolate",
-                  showsPanel &&
-                    "lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6",
-                )
-                .children(
-                  showsPanel &&
-                    projectPanel(h, {
-                      search,
-                      counted,
-                      places,
-                      area: areas.panel,
-                      drag,
-                    }),
-                  ItemMenu(h, {
-                    key: "items",
-                    items: shownList?.items ?? [],
-                    project,
-                    available,
-                    movable: loadedProjects !== null,
-                    open: itemActions,
-                    onChange: (change) => Message.ChangedItemActions({ change }),
-                    send: (request) => Message.Requested({ request }),
-                    view: (area) =>
-                      h.div
-                        .attr(Sortable.list, "results")
-                        .class("space-y-4")
-                        .onMount(keepRowFocus())
-                        .children(results(area, areas.heading)),
-                  }),
-                ),
+
+        opened?.trashedAt &&
+          h.p
+            .attr("role", "status")
+            .class("text-sm")
+            .children(
+              "This folder is in the Trash. ",
+              h.a
+                .attr("href", libraryTrashHref)
+                .class("text-accent-text underline")
+                .children("Open Trash"),
+            ),
+        directory?.folder &&
+          FolderHeader(h, {
+            key: directory.id,
+            props: {
+              entry: directory,
+              preview: Boolean(h.props.preview),
+              trashed: Boolean(opened?.trashedAt),
+              file: h.props.file ?? null,
+              draft: opened?.draft ?? null,
+              download: h.props.download ?? null,
+            },
+            onEmit: (event) => event,
           }),
-        ),
-        dialog !== null &&
-          itemDialog(h, {
-            owner: h.props.owner,
-            request: dialog,
-            projects: projectChoices,
-            onClose: Message.ClosedDialog(),
-            onFinish: (result) => Message.FinishedDialog(result),
+        confirmation &&
+          h.div
+            .class(
+              "sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded-md bg-surface px-4 py-2 text-sm shadow-sm",
+            )
+            .children(
+              h.span.attr("role", "status").children(confirmation.message),
+              Button(h, { onPress: Message.Confirm() }).children("Move and share"),
+              Button(h, { tone: "quiet", onPress: Message.Dismissed() }).children("Cancel"),
+            ),
+        undo &&
+          h.div
+            .class(
+              "sticky top-16 z-10 flex items-center gap-3 rounded-md bg-surface px-4 py-2 text-sm shadow-sm",
+            )
+            .children(
+              h.span.attr("role", "status").children("Moved"),
+              Button(h, { onPress: Message.Undo() }).children("Undo"),
+              Button(h, { tone: "quiet", onPress: Message.Dismissed() }).children("Dismiss"),
+            ),
+        editingEntry &&
+          EditEntry(h, {
+            key: "edit",
+            props: { owner, ...editingEntry, projects: projectChoices },
+            onEmit: {
+              Closed: () => Message.ClosedAdd(),
+              Saved: (savedEdit) => Message.Edited({ undo: savedEdit.undo }),
+            },
           }),
+        restore &&
+          RestoreLocation(h, {
+            key: "restore",
+            props: { owner, target: restore },
+            onEmit: () => Message.ClosedAdd(),
+          }),
+        archiving &&
+          ArchiveItemDialog(h, {
+            key: "archive",
+            props: {
+              owner,
+              item: archiving.id,
+              subject: archiving.name,
+              folder: Boolean(archiving.folder),
+            },
+            onEmit: () => Message.ClosedAdd(),
+          }),
+        !h.props.preview &&
+          Collection(h, {
+            key: JSON.stringify([base, view.sort]),
+            props: {
+              owner,
+              scope,
+              base,
+              project,
+              view,
+              after: null,
+              depth: 0,
+              dragging,
+              expanded,
+              fullName: insideKept,
+            },
+            onEmit: {
+              Toggled: ({ id }) => Message.Toggled({ id }),
+              Archived: () => Message.Filtered({ patch: { archived: true } }),
+              Cleared: () => Message.ShowedAll(),
+              Requested: ({ request }) => Message.Requested({ request }),
+            },
+          }),
+        !project &&
+          !h.props.preview &&
+          h.div.class("flex justify-center gap-5 text-sm text-ink-muted").children(
+            h.a
+              .attr("href", AppRoute.Library.href({ search: { archived: true } }))
+              .class("inline-flex min-h-11 items-center gap-2 hover:text-ink")
+              .children(Icon(h, Archive), "Archive"),
+            h.a
+              .attr("href", libraryTrashHref)
+              .class("inline-flex min-h-11 items-center gap-2 hover:text-ink")
+              .children(Icon(h, Trash2), "Trash"),
+          ),
         adding &&
           AddItem(h, {
             key: "add-item",
@@ -920,7 +737,7 @@ export const LibraryOverview = Html.component({
               owner: h.props.owner,
               largest: status?.maximumFileBytes ?? null,
               saving: Saving.New({
-                project: onlyProject(search, project) ?? null,
+                ...adding,
                 projects: projectChoices,
               }),
             },
@@ -938,11 +755,14 @@ export const LibraryOverview = Html.component({
       LiveProjects.layer,
       Today.layer,
       TypedText.layer,
-      ListItems.layer,
-      CountItems.layer,
+
+      Organize.layer,
+      OpenEntry.layer,
+      Authors.layer,
       ReadStatus.layer,
-      EditItem.layer,
-      ChangeArchive.layer,
-      ChangeItem.layer,
+      Recent.layer,
+      FolderPage.layer,
+      Folders.layer,
+      Found.layer,
     ]),
   );
