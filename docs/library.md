@@ -30,6 +30,8 @@ The Library opens on **Recent**, which shows the newest 100 rows across every pr
 
 Search and filters cover the whole Library from Recent and the top level of Folders. Choose **Folders** to browse everything. Use **View options** to change the layout, sort order and list columns. In lists, choose which columns to show and drag them into another order. Changes to the layout and columns apply on all your devices.
 
+In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
+
 On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch.
 
 Right-click a file or folder for its actions, or hold it on a touchscreen. Drag a file or folder to another folder to move it, and drop files onto a folder to add them.
@@ -39,6 +41,8 @@ Filter by type, pins, project, date or who saved the file, or search names, desc
 If FleetFrog can't link a session to a save, the app supplies its own name and uses the machine the CLI identified at sign-in, when known.
 
 Open a file to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open.
+
+Use **Open in new tab** to give a file or a folder with **Keep together** on the whole tab. Web pages use the same scripts and saved page data as they do in the dashboard.
 
 Choose **Download** from a folder's menu to save it as a zip. This works for project folders and nested folders too. The zip keeps the folder structure and includes the latest files you can read. Folders with **Keep together** on contribute their latest saved set. The download may adjust names so they can be extracted on Windows.
 
@@ -53,6 +57,8 @@ A page that uses `localStorage` can remember things like ticked boxes. FleetFrog
 ## Folders and pins
 
 **Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear while you're dragging or choosing where to upload.
+
+Choose **Open project** from a project folder's menu to go to the project.
 
 You can put folders inside other folders. Older clients show nested folders within a project as paths, such as `Photos/2026`. Folders you make stay even when empty.
 
