@@ -52,7 +52,7 @@ A page that uses `localStorage` can remember things like ticked boxes. FleetFrog
 
 **Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear while you're dragging or choosing where to upload.
 
-You can put folders inside other folders. Older clients show nested folders as paths, such as `Photos/2026`. Folders you make stay even when empty.
+You can put folders inside other folders. Older clients show nested folders within a project as paths, such as `Photos/2026`. Folders you make stay even when empty.
 
 Anything inside a project's folder belongs to that project. Moving a file or folder into or out of a project's folder changes its project. Dropping files at the top level asks which folder to use.
 
@@ -117,9 +117,9 @@ Archived files and folders are kept until you restore or delete them, and their 
 
 ## Delete a file or folder
 
-Deleted files, folders and versions go to the Trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of **Folders**. If restoring a version gives an agent access to it again, you can check who will gain access before confirming.
+Deleted files, folders and versions stay in the Trash for 30 days. To restore one, open **Trash** at the bottom of **Folders**. If restoring a version gives an agent access to it again, you can check who will gain access before confirming.
 
-Deleting a file for good also removes it from earlier versions of websites and folders that included it, even if you've since moved the file.
+When a file expires from the Trash, earlier versions of websites and folders that included it can still open it. To remove the file from those versions too, choose **Delete permanently** before it expires. Its name stays in the list of files. The audit log shows what FleetFrog deleted automatically.
 
 Agents with editing access can move files, folders and versions to the Trash and restore them. To skip the Trash or erase something from it early, they need [your approval](mcp.md#approve-a-request).
 

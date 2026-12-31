@@ -330,12 +330,16 @@ testOwner(
     await button(screen, "Restore Irrigation").click();
     await expect(button(screen, "Restore Irrigation")).toBeHidden();
 
-    await browser.goto(`${fleet.url}/library`);
-    await link(screen, "Folders").click();
-    await button(screen, "Irrigation").click();
-    await expect(link(screen, "Pump")).toBeVisible();
-    await link(screen, "Valve").click();
-    await expect(screen.getByText("Turn left.")).toBeVisible();
+    for (const [file, text] of [
+      ["Pump", "Check the lid."],
+      ["Valve", "Turn left."],
+    ] as const) {
+      await browser.goto(`${fleet.url}/library`);
+      await link(screen, "Folders").click();
+      await button(screen, "Irrigation").click();
+      await link(screen, file).click();
+      await expect(screen.getByText(text)).toBeVisible();
+    }
   },
 );
 
