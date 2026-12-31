@@ -1,150 +1,241 @@
-import SwiftUI
 import Charts
+import SwiftUI
 
 struct Performance: View {
-    struct Sample: Decodable {
-        let at: String
-        let cpu, memory, gpu, temperature: Double?
-    }
     struct Report: Decodable {
         let until: String
-        let readings: [Sample]
+        let readings: [MachineSample]
     }
+
     struct Point: Identifiable {
         let id: Date
         let value: Double
         let segment: Int
     }
+
     enum Period: String, CaseIterable {
-        case hour, day, week
-        var length: TimeInterval {
-            switch self { case .hour: 3600; case .day: 86400; case .week: 604800 }
+        case live, hour, day, week
+
+        var title: String {
+            switch self { case .live: "Live"; case .hour: "1 h"; case .day: "24 h"; case .week: "7 d" }
         }
+
+        var length: TimeInterval {
+            switch self { case .live: 60; case .hour: 3600; case .day: 86400; case .week: 604800 }
+        }
+
         var gap: TimeInterval {
-            switch self { case .hour: 150; case .day: 1500; case .week: 9000 }
+            switch self { case .live: 30; case .hour: 150; case .day: 1500; case .week: 9000 }
         }
     }
+
+    enum Metric: String, CaseIterable {
+        case cpu = "CPU", ram = "Memory", gpu = "GPU", temperature = "Temperature"
+        case download = "Received", upload = "Sent"
+
+        var key: KeyPath<MachineSample, Double?> {
+            switch self {
+            case .cpu: \.cpu
+            case .ram: \.memory
+            case .gpu: \.gpu
+            case .temperature: \.temperature
+            case .download: \.receivedBytesPerSecond
+            case .upload: \.sentBytesPerSecond
+            }
+        }
+
+        func display(_ value: Double?) -> String {
+            guard let value else { return "–" }
+            switch self {
+            case .temperature: return value.formatted(.number.precision(.fractionLength(0))) + " °C"
+            case .upload, .download:
+                guard let bytes = Int64(exactly: value.rounded()) else { return "–" }
+                return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) + "/s"
+            default: return value.formatted(.percent.precision(.fractionLength(0)))
+            }
+        }
+    }
+
     let hub: Hub
     let machine: Fleet.Machine
+    let live: [MachineSample]?
+    let connecting: Bool
     let refresh: Int
     @Environment(\.scenePhase) private var phase
-    @State private var period = Period.day
-    @State private var samples = [Sample]()
-    @State private var until = Date()
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var choice: Period?
+    @State private var metric = Metric.cpu
+    @State private var history: Report?
+    @State private var frozen: [MachineSample]?
     @State private var focus: Date?
-    private var cursor: Date? {
-        guard let focus else { return nil }
-        let nearest = samples.compactMap { instant($0.at) }.min { abs($0.timeIntervalSince(focus)) < abs($1.timeIntervalSince(focus)) }
-        guard let nearest, abs(nearest.timeIntervalSince(focus)) <= period.gap / 2 else { return nil }
-        return nearest
-    }
     @State private var failed = false
-    @State private var waiting = true
     @State private var retry = 0
+
+    private var period: Period { choice ?? (live != nil && machine.online ? .live : .day) }
+    private var samples: [MachineSample] { period == .live ? frozen ?? live ?? [] : history?.readings ?? [] }
+
+    private var baseline: MachineSample? {
+        guard let at = machine.sampledAt else { return nil }
+        let ram = machine.memory.flatMap { total in total > 0 ? machine.usedMemory.map { $0 / total } : nil }
+        return MachineSample(at: at, cpu: machine.cpu, memory: ram, gpu: machine.gpu, temperature: machine.temperature,
+                             receivedBytesPerSecond: nil, sentBytesPerSecond: nil)
+    }
+
+    private var snapshot: MachineSample? {
+        live == nil || samples.isEmpty ? baseline : nil
+    }
+
+    private var loadingHistory: Bool { period != .live && history == nil && !failed }
 
     var body: some View {
         Section {
-            Picker("History", selection: $period) {
-                ForEach(Period.allCases, id: \.self) { Text($0.rawValue.capitalized) }
-            }.pickerStyle(.segmented)
+            Picker("Performance", selection: Binding(get: { period }, set: { choice = $0 })) {
+                ForEach(Period.allCases, id: \.self) { item in
+                    if item != .live || live != nil { Text(item.title).tag(item) }
+                }
+            }.pickerStyle(.segmented).accessibilityIdentifier("Performance")
             if failed {
                 Text("Couldn't load history").foregroundStyle(.secondary)
                 Button("Try again") { retry += 1 }
             }
-            series("CPU", \.cpu, machine.cpu, .linkBlue)
-            series("Memory", \.memory, memory, .group("green"))
-            series("Graphics", \.gpu, machine.gpu, .group("violet"))
-            series("Temperature", \.temperature, machine.temperature, .warning)
-        } header: {
-            HStack {
-                Text("Performance")
-                Spacer()
-                if let focus = cursor ?? focus {
-                    Text(focus, format: .dateTime.weekday().hour().minute())
-                }
-            }.textCase(nil).font(.headline).foregroundStyle(Color.ink)
+            if (period == .live && connecting && frozen == nil) || (loadingHistory && snapshot == nil) {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if !samples.isEmpty || baseline != nil {
+                readings
+            } else if !failed {
+                Text(period == .live ? "No live readings" : "No readings in this period").foregroundStyle(.secondary)
+            }
         }
         .task(id: "\(machine.id)/\(period.rawValue)/\(phase == .active)/\(refresh)/\(retry)") {
-            guard phase == .active else { return }
-            guard UUID(uuidString: machine.id) != nil else { waiting = false; failed = true; return }
-            let range = period
+            guard phase == .active, period != .live else { return }
+            guard UUID(uuidString: machine.id) != nil else { failed = true; return }
+            let network = live == nil ? "" : "?network=1"
+            let path = "/machines/\(machine.id)/\(period.rawValue)\(network)"
             while !Task.isCancelled {
                 do {
-                    let result = try await hub.read("/machines/\(machine.id)/\(range.rawValue)", as: Report.self)
+                    let result = try await hub.read(path, as: Report.self)
                     guard !Task.isCancelled else { return }
-                    until = instant(result.until) ?? .now
-                    samples = result.readings
+                    history = result
                     failed = false
                 } catch { if !Task.isCancelled { failed = true } }
-                if !Task.isCancelled { waiting = false }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        .onChange(of: period) { samples = []; focus = nil; failed = false; waiting = true }
+        .onChange(of: period) { history = nil; focus = nil; frozen = nil; failed = false }
     }
 
-    private var memory: Double? {
-        if let total = machine.memory, total > 0, let used = machine.usedMemory { return used / total }
-        return nil
-    }
-
-    @ViewBuilder
-    private func series(_ name: String, _ key: KeyPath<Sample, Double?>, _ latest: Double?, _ color: Color) -> some View {
-        let points = points(key)
-        let temperature = key == \Sample.temperature
-        let selected = cursor.flatMap { date in points.first { $0.id == date } }
-        if latest != nil || !points.isEmpty {
-            let current = focus == nil ? latest ?? points.last?.value : selected?.value
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(name).font(.headline)
-                    Spacer()
-                    Text(current.map { value in
-                        temperature ? value.formatted(.number.precision(.fractionLength(0))) + " °C"
-                            : value.formatted(.percent.precision(.fractionLength(0)))
-                    } ?? "–")
-                        .font(.title3.bold()).monospacedDigit().foregroundStyle(color)
+    private var readings: some View {
+        let readout = MachineReadout(samples: samples, snapshot: snapshot, focus: focus, gap: period.gap)
+        let metrics = Metric.allCases.filter { item in
+            (period == .live && (item == .download || item == .upload)) ||
+                snapshot?[keyPath: item.key] != nil || samples.contains { $0[keyPath: item.key] != nil }
+        }
+        let active = metrics.contains(metric) ? metric : metrics.first ?? .cpu
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(active.rawValue).font(.subheadline).foregroundStyle(.secondary)
+                    Text(active.display(readout.value(active.key))).font(.title.bold()).monospacedDigit()
                 }
-                if points.count > 1 {
-                    Chart {
-                        ForEach(points) { point in
-                            AreaMark(x: .value("Time", point.id), y: .value(name, point.value), series: .value("Series", point.segment))
-                                .foregroundStyle(LinearGradient(colors: [color.opacity(0.25), color.opacity(0.015)], startPoint: .top, endPoint: .bottom))
-                            LineMark(x: .value("Time", point.id), y: .value(name, point.value), series: .value("Series", point.segment))
-                                .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                        }
-                        if let selected {
-                            RuleMark(x: .value("Time", selected.id)).foregroundStyle(.secondary)
-                            PointMark(x: .value("Time", selected.id), y: .value(name, selected.value)).foregroundStyle(color)
-                        }
-                    }
-                    .chartXScale(domain: until.addingTimeInterval(-period.length)...until)
-                    .chartYScale(domain: temperature ? 0...max(100, points.map(\.value).max() ?? 0) : 0...1)
-                    .chartYAxis(.hidden)
-                    .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 4)) {
-                            AxisGridLine()
-                            AxisValueLabel(format: period == .week ? .dateTime.weekday() : .dateTime.hour().minute())
-                        }
-                    }
-                    .chartXSelection(value: $focus)
-                    .frame(height: 94)
-                    .accessibilityLabel(name + " history")
-                } else if waiting {
-                    Color.clear.frame(height: 94)
+                Spacer()
+                if period == .live && (!samples.isEmpty || frozen != nil) {
+                    Button(frozen == nil ? "Pause" : "Resume", systemImage: frozen == nil ? "pause.fill" : "play.fill") {
+                        frozen = frozen == nil ? samples : nil
+                        focus = nil
+                    }.buttonStyle(.borderless)
                 }
             }
-            .padding(.vertical, 6)
-            .sensoryFeedback(.selection, trigger: name == "CPU" ? selected?.id : nil)
-        }
+            if let snapshot = readout.snapshot, snapshot[keyPath: active.key] != nil, let date = instant(snapshot.at),
+               samples.isEmpty || date.timeIntervalSinceNow < -180 {
+                Text("Last reading \(date, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
+            } else if let at = instant(readout.sample?.at), focus != nil || frozen != nil {
+                Text(at, format: .dateTime.weekday().hour().minute().second()).font(.footnote)
+            }
+            if loadingHistory {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if samples.contains(where: { $0[keyPath: active.key] != nil }) {
+                graph(active, sample: readout.sample)
+            } else if !failed && period != .live {
+                Text("No readings in this period").foregroundStyle(.secondary)
+            }
+            let columns = size.isAccessibilitySize ? 1 : 2
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 0, to: metrics.count, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(metrics[start...].prefix(columns), id: \.self) { item in
+                            tile(item, active: active, value: readout.value(item.key))
+                        }
+                    }
+                }
+            }
+        }.padding(.vertical, 6)
     }
 
-    private func points(_ key: KeyPath<Sample,Double?>) -> [Point] {
+    private func tile(_ item: Metric, active: Metric, value: Double?) -> some View {
+        Button { metric = item } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.rawValue).font(.footnote).foregroundStyle(.secondary)
+                Text(item.display(value)).font(.headline).monospacedDigit()
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(item == active ? Color.pond(0xdaf2d8, 0x264831) : Color.shore, in: .rect(cornerRadius: 14))
+            .overlay { if item == active { RoundedRectangle(cornerRadius: 14).stroke(Color.group("green"), lineWidth: 2) } }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(item == active ? .isSelected : [])
+    }
+
+    private func graph(_ metric: Metric, sample: MachineSample?) -> some View {
+        let points = points(metric.key)
+        let until = instant(period == .live ? samples.last?.at : history?.until) ?? .now
+        let color = Color.group("green")
+        let maximum = max(metric == .temperature ? 100 : 1, points.map(\.value).max() ?? 0)
+        let marker = focus == nil ? points.last : points.first { $0.id == instant(sample?.at) }
+        return Chart {
+            ForEach(points) { point in
+                AreaMark(x: .value("Time", point.id), y: .value(metric.rawValue, point.value), series: .value("Series", point.segment))
+                    .foregroundStyle(LinearGradient(colors: [color.opacity(0.25), color.opacity(0.015)], startPoint: .top, endPoint: .bottom))
+                LineMark(x: .value("Time", point.id), y: .value(metric.rawValue, point.value), series: .value("Series", point.segment))
+                    .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+            }
+            if let marker {
+                if focus != nil { RuleMark(x: .value("Time", marker.id)).foregroundStyle(.secondary) }
+                PointMark(x: .value("Time", marker.id), y: .value(metric.rawValue, marker.value)).foregroundStyle(color)
+            }
+        }
+        .chartXScale(domain: until.addingTimeInterval(-period.length)...until)
+        .chartYScale(domain: 0...maximum)
+        .chartYAxis(.hidden)
+        .chartXAxis {
+            if period != .live {
+                AxisMarks(values: .automatic(desiredCount: 4)) {
+                    AxisGridLine()
+                    AxisValueLabel(format: period == .week ? .dateTime.weekday() : .dateTime.hour().minute())
+                }
+            }
+        }
+        .chartXSelection(value: $focus)
+        .frame(height: 150)
+        .safeAreaInset(edge: .bottom, spacing: 6) {
+            if period == .live {
+                HStack {
+                    Text("60s")
+                    Spacer()
+                    Text("30s")
+                    Spacer()
+                    Text(frozen == nil ? "Now" : "Paused")
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel(metric.rawValue + " history")
+    }
+
+    private func points(_ key: KeyPath<MachineSample, Double?>) -> [Point] {
         var result = [Point]()
         var segment = 0
         for sample in samples {
-            guard let value = sample[keyPath: key], let date = instant(sample.at) else { continue }
-            if let previous = result.last, date.timeIntervalSince(previous.id) > period.gap { segment += 1 }
+            guard let value = sample[keyPath: key], let date = instant(sample.at) else { segment += 1; continue }
+            if period != .live, let previous = result.last, date.timeIntervalSince(previous.id) > period.gap { segment += 1 }
             result.append(Point(id: date, value: value, segment: segment))
         }
         return result

@@ -7,6 +7,7 @@ import { expect } from "e2e";
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import {
+  actionConfirmation,
   cleanupEntry,
   fleetSnapshot,
   openCheckout,
@@ -42,7 +43,7 @@ async function trashCheckout(app: App, screen: Screen, name: string) {
   await openCheckout(app, screen, name);
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Move to the trash…", exact: true }).click();
-  const dialog = screen.getByRole("dialog", { name: /^Move .+ to the trash\?$/u });
+  const dialog = await actionConfirmation(screen, /^Move .+ to the trash\?$/u);
   await dialog.getByRole("button", { name: "Move to the trash", exact: true }).click();
   await expect(dialog).toBeHidden();
   await app.open("/trash");
@@ -91,7 +92,7 @@ test("[deterministic] discard changes moves them to the trash and restores them 
   await openCheckout(app, screen, "discard-project");
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Discard changes…", exact: true }).click();
-  const dialog = screen.getByRole("dialog", { name: "Discard changes in discard-project?" });
+  const dialog = await actionConfirmation(screen, "Discard changes in discard-project?");
   await expect(dialog).toContainText("1 changed file and 1 untracked file");
   await expect(dialog).toContainText("go to the Trash");
   await dialog.getByRole("button", { name: "Discard 2 files", exact: true }).click();
@@ -188,7 +189,7 @@ test("[deterministic] direct permanent deletion skips the trash", async ({ app, 
   await openCheckout(app, screen, "delete-project");
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Move to the trash…", exact: true }).click();
-  const dialog = screen.getByRole("dialog");
+  const dialog = await actionConfirmation(screen, /delete-project on E2E machine/);
   await dialog.getByRole("checkbox", { name: /Skip the trash/ }).press("Space");
   await expect(dialog).toContainText("lost for good");
   await dialog.getByRole("button", { name: "Delete permanently", exact: true }).click();
@@ -243,7 +244,7 @@ test("[deterministic] worktree removal stashes changes and preserves its branch"
   }
 
   await remove.click();
-  const dialog = screen.getByRole("dialog", { name: "Remove this worktree?", exact: true });
+  const dialog = await actionConfirmation(screen, "Remove this worktree?");
   await expect(dialog).toContainText("ignored.txt");
   await expect(dialog.getByRole("radio", { name: /Stash them/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Remove worktree", exact: true }).click();
@@ -266,13 +267,14 @@ test("[deterministic] an archived checkout can be trashed, restored and unarchiv
   await openCheckout(app, screen, "archive-trash-project");
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
-  let dialog = screen.getByRole("dialog");
+  let dialog = await actionConfirmation(screen, /^Archive archive-trash-project /);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(existsSync(fixtures.archiveTrash)).toBe(true);
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
-  await screen.getByRole("button", { name: "Use a local folder instead" }).click();
-  await screen.getByRole("dialog").getByRole("button", { name: "Archive", exact: true }).click();
+  dialog = await actionConfirmation(screen, /^Archive archive-trash-project /);
+  await dialog.getByRole("button", { name: "Use a local folder instead" }).click();
+  await dialog.getByRole("button", { name: "Archive", exact: true }).click();
   await app.open("/repos/archive");
   const archivedEntry = cleanupEntry(screen, "archive-trash-project");
   await archivedEntry.getByRole("button", { name: "Move to the trash…", exact: true }).click();
