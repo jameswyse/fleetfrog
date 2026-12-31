@@ -175,7 +175,7 @@ export const CloneForm = Html.component({
       return h.form
         .attr("novalidate", "")
         .on("submit", Message.Submitted())
-        .class("space-y-3 text-sm")
+        .class("max-w-3xl space-y-3 text-sm")
         .children(
           h.div.children(
             h.p.class("text-ink-muted").children("From"),

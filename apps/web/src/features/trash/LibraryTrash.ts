@@ -13,6 +13,7 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
+import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
@@ -56,10 +57,10 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
 
   return h.li
     .key(key)
-    .class("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3")
+    .class(recoveryRow)
     .children(
       Icon(h, kinds[kind].icon, "text-ink-muted"),
-      h.div.class("min-w-0 flex-1 max-sm:basis-48").children(
+      h.div.class(recoveryDetails).children(
         h.p.class("wrap-anywhere").children(
           h.a
             .attrs({
@@ -84,7 +85,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
             ` · kept until ${dateOnly.format(new Date(erasedAfter))}`,
           ),
       ),
-      h.div.class("flex flex-wrap gap-2").children(
+      h.div.class(recoveryActions).children(
         Button(h, {
           disabled: busy,
           focusableWhenDisabled: true,
