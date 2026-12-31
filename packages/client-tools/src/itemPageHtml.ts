@@ -32,10 +32,12 @@ const script = `
       const loading = document.querySelector(".loading");
       const notice = document.querySelector(".notice");
       const button = document.querySelector("button");
+      const retryDelays = () => [1000, 3000, 10000];
       let attempts = 0;
       let state = "waiting";
-      let delays = [];
+      let delays = retryDelays();
       let retryTimer;
+      let partialDownload = false;
 
       const stopRetries = () => {
         clearTimeout(retryTimer);
@@ -45,22 +47,29 @@ const script = `
       const showNotice = () => {
         loading.hidden = true;
         notice.hidden = false;
+        button.textContent = "Try again";
       };
 
-      const open = async () => {
-        if (state !== "ready") return;
+      const open = async (manual = false) => {
+        if (state !== "ready" && state !== "stalled") return;
         clearTimeout(retryTimer);
         state = "opening";
         attempts += 1;
-        const url = viewer + "?attempt=" + attempts;
+        const attempt = attempts;
+        const url = viewer + "?attempt=" + attempt;
+        const feedback = manual ? new Promise((resolve) => setTimeout(resolve, 600)) : undefined;
         const timeout = setTimeout(() => {
+          if (state === "opened") return;
           state = "stalled";
           showNotice();
         }, 8000);
         try {
           await import(url);
           state = "opened";
+          stopRetries();
         } catch {
+          await feedback;
+          if (state === "opened" || attempt !== attempts) return;
           state = "ready";
           showNotice();
           const delay = delays.shift();
@@ -72,27 +81,25 @@ const script = `
         }
       };
 
-      const reload = () => {
-        stopRetries();
-        state = "reloading";
-        location.reload();
-      };
-
       const openAgain = () => {
         if (document.visibilityState !== "visible") return;
-        if (state === "stalled") return reload();
         if (state === "opening" && delays.length === 0) delays = [0];
         open();
       };
 
+      addEventListener("fleetfrog:viewer-download-failed", () => {
+        partialDownload = true;
+      });
       button.addEventListener("click", () => {
+        stopRetries();
         button.textContent = "Trying…";
-        reload();
+        if (partialDownload) location.reload();
+        else open(true);
       });
       addEventListener("offline", stopRetries);
       addEventListener("online", () => {
         stopRetries();
-        delays = [1000, 3000, 10000];
+        delays = retryDelays();
         openAgain();
       });
       document.addEventListener("visibilitychange", openAgain);

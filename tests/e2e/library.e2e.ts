@@ -371,10 +371,15 @@ testOwner(
           async (routes: string[]) => {
             const reads = await Promise.allSettled(routes.map((resource) => fetch(resource)));
 
-            return routes.filter((_, index) => reads[index]?.status === "fulfilled");
+            return reads.flatMap((read) =>
+              read.status === "fulfilled"
+                ? [[read.value.url, read.value.headers.get("cache-control")]]
+                : [],
+            );
           },
           [
             "/chat/viewer.js",
+            "/chat/start.js",
             "/",
             "/client",
             "/auth/session",
@@ -383,7 +388,10 @@ testOwner(
           ].map((resource) => `${fleet.url}${resource}`),
         );
 
-        assert.deepEqual(readable, [`${fleet.url}/chat/viewer.js`]);
+        assert.deepEqual(readable, [
+          [`${fleet.url}/chat/viewer.js`, "no-cache"],
+          [`${fleet.url}/chat/start.js`, "no-cache"],
+        ]);
       } finally {
         await chat.close();
       }
@@ -437,14 +445,21 @@ testOwner(
       await expect.poll(chatHeight).toBe(480);
 
       let failuresLeft = 2;
-      let release = Promise.resolve();
+      let pending: Promise<void> | undefined;
       await browser.route(viewer, async (route) => {
+        if (pending !== undefined) {
+          const stalled = pending;
+          pending = undefined;
+          await stalled;
+
+          return route.continue();
+        }
+
         if (failuresLeft === 0) {
           return route.continue();
         }
 
         failuresLeft -= 1;
-        await release;
 
         return route.abort();
       });
@@ -463,25 +478,57 @@ testOwner(
 
       await browser.clock.install();
       await browser.addInitScript(`
+        if (location.href === "about:srcdoc") {
+          addEventListener("pagehide", () => {
+            parent.postMessage({ jsonrpc: "2.0", method: "pagehide" }, "*");
+          });
+        }
         addEventListener("message", ({ data }) => {
           if (data === "visibilitychange") document.dispatchEvent(new Event(data));
           if (data === "online") window.dispatchEvent(new Event(data));
         });
       `);
 
-      for (const event of ["visibilitychange", "online"]) {
+      const messages = screen.getByLabel("Messages");
+      failuresLeft = 2;
+      await browser.goto(shortChat.url);
+      await expect(again).toBeVisible();
+      await again.click();
+      await expect(shown.getByRole("button", { name: "Trying…" })).toBeVisible();
+      await expect(again).toBeVisible();
+      await again.click();
+      await expect(shown.getByText("The spare pump.")).toBeVisible();
+      await expect(messages).not.toContainText("pagehide");
+
+      for (const event of ["visibilitychange", "online", "Try again"]) {
         const stalled = Promise.withResolvers<void>();
-        failuresLeft = 1;
-        release = stalled.promise;
+        pending = stalled.promise;
+        failuresLeft = event === "online" ? 1 : 0;
 
         try {
           await browser.goto(shortChat.url);
           await browser.clock.runFor(8_100);
           await expect(again).toBeVisible();
-          await browser.evaluate(
-            `document.querySelector("iframe").contentWindow.postMessage("${event}", "*")`,
-          );
+
+          if (event === "Try again") {
+            await again.click();
+          } else {
+            await browser.evaluate(
+              `document.querySelector("iframe").contentWindow.postMessage("${event}", "*")`,
+            );
+          }
+
           await expect(shown.getByText("The spare pump.")).toBeVisible();
+          const late = browser.waitForResponse(viewer);
+          stalled.resolve();
+          await late;
+          await expect(messages).not.toContainText("pagehide");
+          assert.equal(
+            await browser.evaluate(
+              "document.querySelector('#heard').textContent.split('ui/initialize ').length - 1",
+            ),
+            1,
+          );
         } finally {
           stalled.resolve();
         }
