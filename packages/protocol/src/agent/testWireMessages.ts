@@ -202,7 +202,7 @@ const capabilities = {
   settings: { revision: "one", hasSend: true, hasReceive: true },
   historyTools,
   allowedTiers: tiers,
-  permissions: { repositories: true },
+  permissions: { repositories: true, "t3-projects": true },
   policyReadable: true,
   updatesItself: true,
   refreshesLimits: true,
@@ -229,7 +229,7 @@ const capabilities = {
 const unreadablePolicy = {
   ...capabilities,
   allowedTiers: [],
-  permissions: { repositories: false },
+  permissions: { repositories: false, "t3-projects": false },
   policyReadable: false,
 };
 
@@ -246,6 +246,36 @@ const cleanup = {
   branch,
   commit: sha,
 };
+
+const t3Changes = [
+  {
+    id,
+    project: tag("New", { id, title: "Orchard", folder: { path, repository: true } }),
+    title: null,
+    icon: tag("Lucide", { name: "apple", color: "green" }),
+    folders: [{ path: worktree, repository: false }],
+    restore: false,
+    archive: [secondId],
+  },
+  {
+    id: secondId,
+    project: tag("Existing", { id: secondId, folder: path }),
+    title: "Orchard",
+    icon: tag("Picture", { png: "iVBORw0KGgo=" }),
+    folders: [],
+    restore: true,
+    archive: [],
+  },
+  {
+    id,
+    project: tag("Existing", { id, folder: path }),
+    title: null,
+    icon: null,
+    folders: [],
+    restore: false,
+    archive: [secondId],
+  },
+];
 
 const stream = [
   tag("Configure", { ...configuration, archiveFolder: null }),
@@ -416,7 +446,7 @@ const stream = [
   ].map((request) => tag("Transfer", { requestId, request })),
   ...[
     tag("Folders", {}),
-    ...["repositories", ...tiers.filter((t) => t !== "management")].map((tier) =>
+    ...["repositories", "t3-projects", ...tiers.filter((t) => t !== "management")].map((tier) =>
       tag("Permission", { tier, allow: true }),
     ),
     tag("Exclude", { path }),
@@ -426,6 +456,11 @@ const stream = [
     tag("AgentSettings", { requestId, revision: "one", actor: "admin", operation }),
   ),
   tag("CreateFolder", { requestId, path }),
+  ...[
+    tag("Read", { folders: [path] }),
+    ...t3Changes.map((change) => tag("Change", { changes: [change] })),
+    tag("Change", { changes: t3Changes }),
+  ].map((request) => tag("T3Projects", { requestId, request })),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
@@ -913,6 +948,76 @@ export const wireMessages = {
       requestId,
       outcome,
     })),
+  ),
+  ReportT3Projects: rpc(
+    [
+      tag("Projects", {
+        projects: [
+          {
+            icon: tag("Lucide", { name: "apple", color: "green" }),
+            ownSettings: {
+              scripts: ["Prune"],
+              defaultModel: true,
+              newThreads: false,
+              others: 1,
+            },
+          },
+          { icon: tag("Picture", { hash: "a".repeat(64) }), ownSettings: null },
+          { icon: tag("Other", { description: "/fixture/icon.png" }), ownSettings: null },
+          { icon: null, ownSettings: null },
+          {
+            folder: { path, requestedPath: null },
+            addedFolders: [{ path: worktree, requestedPath: worktree }],
+            archived: true,
+            unfinished: false,
+            icon: null,
+            ownSettings: null,
+          },
+        ].map((project) => ({
+          id,
+          title: "Orchard",
+          folder: { path, requestedPath: path },
+          addedFolders: [{ path: worktree, requestedPath: null }],
+          archived: false,
+          unfinished: true,
+          ...project,
+        })),
+      }),
+      tag("Changed", {
+        results: [
+          {
+            id,
+            problem: null,
+            leftovers: ["Archived", "Unfinished", "ProjectChanged", "Refused"].map((outcome) => ({
+              id: secondId,
+              outcome,
+            })),
+          },
+          ...[
+            tag("ProjectChanged"),
+            tag("FolderUnavailable", { path }),
+            tag("InvalidPicture"),
+            tag("PictureNotSaved"),
+            tag("Refused", { detail: message }),
+            tag("Refused", { detail: null }),
+          ].map((problem) => ({ id, problem, leftovers: [] })),
+        ],
+        stopped: null,
+      }),
+      ...[
+        "NotAllowed",
+        "NotInstalled",
+        "NotRunning",
+        "NoLocalAddress",
+        "Unrecognised",
+        "TooLarge",
+        "TooSlow",
+        "Failed",
+      ].flatMap((reason) => [
+        tag("Changed", { results: [], stopped: reason }),
+        tag("Unavailable", { reason }),
+      ]),
+    ].map((reply) => ({ requestId, reply })),
   ),
   ReportUsage: rpc([
     {

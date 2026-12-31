@@ -133,7 +133,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   let revision = randomUUID();
   let menuBarVisible = true;
-  const permissions = { repositories: true };
+  const permissions = { repositories: true, "t3-projects": false };
 
   const advertised = (): AgentCapabilities => ({
     ...capabilities,
@@ -522,8 +522,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
           switch (operation._tag) {
             case "Permission":
-              if (operation.tier === "repositories") {
-                permissions.repositories = operation.allow;
+              if (operation.tier === "repositories" || operation.tier === "t3-projects") {
+                permissions[operation.tier] = operation.allow;
               } else if (operation.allow) {
                 tiers.add(operation.tier);
               } else {
@@ -569,6 +569,13 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
+      T3Projects: ({ requestId }) =>
+        send(
+          client.ReportT3Projects({
+            requestId,
+            reply: { _tag: "Unavailable", reason: "NotInstalled" },
+          }),
+        ),
       Inspect: ({ requestId, path, worktree, sharedArchive }) =>
         send(
           client.ReportInspection({

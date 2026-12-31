@@ -264,7 +264,7 @@ Anyone with the code, including someone controlling a linked machine, can impers
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. The three container permissions and both file transfer permissions are off by default.
+You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions and syncing projects to T3 Code are off by default.
 
 | Permission                                | In commands         | What it allows                                                                                                                                                                     |
 | ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -278,6 +278,7 @@ You decide what the hub can ask each computer's agent to do. The three container
 | **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                              |
 | **Send files**                            | `send`              | Send files from the folders you choose to your other linked machines                                                                                                               |
 | **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                    |
+| **Sync projects to T3 Code**              | `t3-projects`       | Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask                                                                                               |
 | **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                               |
 
 Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
@@ -298,6 +299,14 @@ The hub can never send its own commands. It can only ask for the actions above, 
 
 - Linux: `$XDG_STATE_HOME/fleetfrog/actions.log`, usually `~/.local/state/fleetfrog/actions.log`
 - macOS: `~/Library/Logs/FleetFrog/actions.log`
+
+### How the agent reaches T3 Code
+
+With **Sync projects to T3 Code** on, the agent signs in to the T3 Code server on the same machine through T3's own `t3` command. The sign-in lasts five minutes at most, and the agent ends it when it finishes. It never deletes projects, threads or files.
+
+T3 Code's coding agents can read and change every folder in a project. The agent adds repos it has found itself, but the hub names any other folder. Leave this off if you don't trust the hub with that choice.
+
+With T3 Connect on, `t3` gives only the server's public address. The agent then reads the local address from `server-runtime.json` in T3 Code's data folder, and checks that both addresses reach the same server before it signs in.
 
 ### Limit where the agent can clone
 
