@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @available(macOS 14, *)
-private struct PermissionToggle: View {
+struct PermissionToggle: View {
     let model: SettingsModel
     let shown: Shown
     let tier: Tier
@@ -28,7 +28,7 @@ private struct PermissionToggle: View {
 }
 
 @available(macOS 14, *)
-private struct Unreadable: View {
+struct Unreadable: View {
     let what: String
     let effect: String
     let path: String?
@@ -47,7 +47,7 @@ private struct Unreadable: View {
 }
 
 @available(macOS 14, *)
-private struct UnreadablePermissions: View {
+struct UnreadablePermissions: View {
     let shown: Shown
 
     var body: some View {
@@ -145,6 +145,51 @@ struct ReposSection: View {
 }
 
 @available(macOS 14, *)
+struct FolderRow: View {
+    let folder: String
+    let remove: () -> Void
+
+    var body: some View {
+        LabeledContent {
+            Button("Remove", action: remove).accessibilityLabel("Remove \(folder)")
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text((folder as NSString).lastPathComponent)
+                    Text((folder as NSString).abbreviatingWithTildeInPath)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            } icon: {
+                Image(systemName: "folder.fill").foregroundStyle(.blue)
+            }
+        }
+    }
+}
+
+@available(macOS 14, *)
+struct AddFolder: View {
+    let prompt: String
+    let add: (String) -> Void
+
+    var body: some View {
+        Button("Add folder…", systemImage: "plus") {
+            guard let window = NSApp.keyWindow else { return }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = true
+            panel.prompt = prompt
+            panel.beginSheetModal(for: window) { response in
+                guard response == .OK else { return }
+                for folder in panel.urls { add(folder.path(percentEncoded: false).withoutTrailingSlash) }
+            }
+        }
+    }
+}
+
+@available(macOS 14, *)
 struct SessionsSection: View {
     @Bindable var model: SettingsModel
     let shown: Shown
@@ -161,26 +206,11 @@ struct SessionsSection: View {
                 path: shown.unreadableLeftOut
             )
             ForEach(shown.leftOut, id: \.self) { folder in
-                LabeledContent {
-                    Button("Remove") { model.askToShare(folder) }
-                        .accessibilityLabel("Remove \(folder)")
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text((folder as NSString).lastPathComponent)
-                            Text((folder as NSString).abbreviatingWithTildeInPath)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    } icon: {
-                        Image(systemName: "folder.fill").foregroundStyle(.blue)
-                    }
-                }
+                FolderRow(folder: folder) { model.askToShare(folder) }
             }
             HStack {
                 Spacer()
-                Button("Add folder…", systemImage: "plus", action: chooseFolders)
+                AddFolder(prompt: "Leave out") { model.choose(.leaveOut($0)) }
                     .disabled(shown.unreadableLeftOut != nil)
             }
             .alert("Share sessions from “\((model.folderToShare as NSString).lastPathComponent)”?", isPresented: $model.isAskingAboutFolder) {
@@ -193,19 +223,6 @@ struct SessionsSection: View {
             Text("Folders to leave out")
         } footer: {
             Text("Sessions from these folders aren't sent to the hub, but any already collected stay there.")
-        }
-    }
-
-    private func chooseFolders() {
-        guard let window = NSApp.keyWindow else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Leave out"
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK else { return }
-            for folder in panel.urls { model.choose(.leaveOut(folder.path(percentEncoded: false).withoutTrailingSlash)) }
         }
     }
 }

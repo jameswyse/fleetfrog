@@ -16,6 +16,15 @@ struct CheckMessages {
             .notifications(.alerts, false),
             .notifications(.resets, true),
             .limit("codex", true),
+            .showLinks(!shown.files.linked),
+            .showCode,
+            .createCode,
+            .link("a code"),
+            .linkAgain,
+            .unlink,
+            .addFolder(.send, "/Users/kermit/Builds"),
+            .addInbox,
+            .removeFolder(.receive, "/Users/kermit/FleetFrog Inbox"),
             .start,
         ]
 

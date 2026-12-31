@@ -324,6 +324,7 @@ export const MobileRepositoriesV1 = Schema.Struct({
     Schema.Struct({
       repository: Schema.String,
       label: Schema.String,
+      purpose: Schema.optionalKey(Schema.String),
       url: text,
       defaultBranch: text,
       copies: Schema.Array(

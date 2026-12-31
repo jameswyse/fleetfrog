@@ -218,9 +218,6 @@ test(
       const { play, rows } = yield* open({ ...boatReading, awake, ended: [compost, ...ended] });
       assert.equal(rows().length, 12);
       assert(play.root.query(Locator.text("101 ended in the last 24 hours")));
-      assert(
-        play.root.query(Locator.text("$25.20 of Boat machine time in December, at list price")),
-      );
       const toggle = HtmlLocator.role("button", { name: /^101 inactive/ });
       assert.equal(play.root.get(toggle).attrs?.["aria-expanded"], "false");
       yield* play.click(toggle);
@@ -251,15 +248,29 @@ test(
 );
 
 test(
-  "inactive rows say how many ended, and the footer names the month of the cost",
+  "a provider the hub hasn't read yet says so below another provider's sandboxes",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, linkTo } = yield* open({ ...boatReading, ended: [compost] });
+      const { play, rows } = yield* openAll([boat, { ...exeDev, reading: null }]);
+      assert.equal(rows().length, 1);
+      assert(play.root.query(Locator.text("Reading exe.dev…")));
+    }),
+  ),
+);
+
+test(
+  "providers that answer add no notes, costs or links below their sandboxes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openAll([
+        { ...boat, reading: { ...boatReading, awake: [], ended: [compost] } },
+        { ...exeDev, reading: { ...boatReading, awake: [], ended: [], thisMonth: null } },
+      ]);
+
       assert(play.root.query(Locator.text("1 ended in the last 24 hours")));
-      assert(
-        play.root.query(Locator.text("$25.20 of Boat machine time in December, at list price")),
-      );
-      assert.equal(linkTo(/Open Boat/), "https://boat.dev/dashboard?tab=sandboxes");
+      assert.deepEqual(play.root.all(HtmlLocator.role("paragraph")), []);
+      assert.deepEqual(play.root.all(HtmlLocator.role("link")), []);
+      assert.equal(play.root.query(Locator.text("$")), undefined);
     }),
   ),
 );
@@ -308,7 +319,7 @@ test(
   "an exe.dev VM shows its readings, and leaves out the uptime, stop and cost nobody reported",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, rows, linkTo } = yield* openAll([exeDev]);
+      const { play, rows } = yield* openAll([exeDev]);
       assert.equal(rows().length, 1);
       assert.equal(play.root.query(ciFold), undefined);
       yield* play.click(inactiveFold);
@@ -322,8 +333,6 @@ test(
       }
 
       assert(play.root.query(Locator.text("1 paused")));
-      assert.equal(play.root.query(Locator.text("machine time")), undefined);
-      assert.equal(linkTo(/Open exe\.dev/), "https://exe.dev/vms");
     }),
   ),
 );
@@ -408,7 +417,6 @@ test(
       contains(rows()[0], ["greenhouse on Boat"]);
       assert(play.root.query(Locator.text("The hub couldn't read exe.dev.")));
       assert.equal(linkTo("Check the connection to exe.dev"), "/settings/exe-dev");
-      assert(linkTo(/Open Boat/));
       assert.equal(play.root.query(HtmlLocator.role("link", { name: /to Boat/ })), undefined);
     }),
   ),
@@ -611,11 +619,11 @@ test(
 );
 
 test(
-  "Fly shows each Sprite's cost and labels the month's total as an estimate",
+  "Fly labels each Sprite's cost as an estimate",
   testEffect(() =>
     Effect.gen(function* () {
       for (const failure of [null, expired]) {
-        const { play, rows } = yield* openAll(
+        const { rows } = yield* openAll(
           [
             {
               provider: "fly",
@@ -642,9 +650,6 @@ test(
 
         contains(rows()[0], ["trellis", "$1.25", "Estimated"]);
         contains(rows()[1], ["nursery", "$0.75", "Estimated"]);
-        assert(
-          play.root.query(Locator.text("$2.00 estimated for listed Fly.io Sprites in December")),
-        );
       }
     }),
   ),

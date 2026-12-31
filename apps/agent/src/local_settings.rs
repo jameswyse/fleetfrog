@@ -72,6 +72,8 @@ impl Change {
             }
             Self::Include { path } => private_folders::remove_exclusion_locked(&path),
             Self::RemoveTransferFolder { path, tier } => {
+                policy::load_policy().map_err(|e| e.message)?;
+
                 let mut settings = access::read()?;
                 if !settings.roots(tier).iter().any(|root| root.path == path) {
                     return Err(STALE.into());

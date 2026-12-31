@@ -96,7 +96,8 @@ test(
       assert.deepEqual(yield* latest(fleetFor(user)), notFound);
 
       const { tokenHash } = issueAgentToken();
-      yield* machines.pairAgain({ machineId, tokenHash, pairedAt: now });
+      const { info } = yield* machines.find(machineId);
+      yield* machines.pairAgain({ machineId, tokenHash, info, pairedAt: now });
       yield* feed.invalidate;
       yield* becomes(fleetFor(admin), notFound);
       yield* becomes(lists, { unpaired: ["greenhouse", machine.hostname], ignored: [] });

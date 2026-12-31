@@ -41,6 +41,8 @@ pub enum Menu {
 pub struct State {
     pub settings: Settings,
     pub open_menu: Option<Menu>,
+    pub shows_links: bool,
+    pub linked_machines: Option<Vec<String>>,
     pub wants_refresh: bool,
     pub machine: Machine,
     pub limits: Vec<MenuBarAccount>,
@@ -60,6 +62,10 @@ impl State {
             .as_ref()
             .filter(|dashboard| dashboard.hub == host_of(&self.hub_address))
             .map(|dashboard| dashboard.address.as_str())
+    }
+
+    pub fn wants_reading(&self) -> bool {
+        self.settings.runs() || self.shows_links
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -114,6 +120,7 @@ impl State {
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
             agent_process: std::process::id(),
+            linked_machines: self.linked_machines.clone(),
         }
     }
 
@@ -287,6 +294,18 @@ impl MenuBar {
         self.see_alerts();
     }
 
+    pub fn show_links(&self, shows: bool) {
+        self.update(|state| state.shows_links = shows);
+
+        if shows {
+            self.0.outdated.notify_one();
+        }
+    }
+
+    pub fn show_linked_machines(&self, machines: Option<Vec<String>>) {
+        self.update(|state| state.linked_machines = machines);
+    }
+
     pub fn refresh_limits(&self) {
         self.update(|state| state.wants_refresh = true);
     }
@@ -411,6 +430,7 @@ impl MenuBar {
     pub fn forget_readings(&self) {
         self.update(|state| {
             state.limits.clear();
+            state.linked_machines = None;
             state.alerts = None;
             state.resets = None;
         });

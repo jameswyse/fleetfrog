@@ -15,6 +15,7 @@ export const PairingRequest = Schema.Struct({
   challenge: nonce,
   state: nonce,
   expires: Schema.Int,
+  platform: Schema.optionalKey(Schema.String),
 });
 export type PairingRequest = typeof PairingRequest.Type;
 

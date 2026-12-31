@@ -7,6 +7,7 @@ enum Pane: String, CaseIterable, Identifiable {
     case repos = "Repos"
     case sessions = "AI coding sessions"
     case containers = "Containers"
+    case files = "Files"
     case menuBar = "Menu bar"
 
     var id: Self { self }
@@ -16,6 +17,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .repos: "folder"
         case .sessions: "bubble.left.and.bubble.right"
         case .containers: "shippingbox"
+        case .files: "arrow.left.arrow.right"
         case .menuBar: "menubar.rectangle"
         }
     }
@@ -25,6 +27,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .repos: .blue
         case .sessions: .purple
         case .containers: .teal
+        case .files: .cyan
         }
     }
 }
@@ -58,6 +61,7 @@ private struct SettingsView: View {
                     case .repos: ReposSection(model: model, shown: shown)
                     case .sessions: SessionsSection(model: model, shown: shown)
                     case .containers: ContainersSection(model: model, shown: shown)
+                    case .files: FilesSection(model: model, shown: shown)
                     case .menuBar: MenuBarSection(model: model, shown: shown)
                     }
                 }
@@ -72,6 +76,13 @@ private struct SettingsView: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+        .onChange(of: pane == .files) { _, showsFiles in model.choose(.showLinks(showsFiles)) }
+        .sheet(isPresented: Binding(get: { model.code != nil }, set: { if !$0 { model.code = nil } })) {
+            if let code = model.code {
+                LinkingCode(code: code) { model.code = nil }
+            }
+        }
+        .sheet(isPresented: $model.isEnteringCode) { EnterLinkingCode(model: model) }
         .alert("Couldn't make that change", isPresented: $model.hasProblem) {
             Button("OK") {}
         } message: {

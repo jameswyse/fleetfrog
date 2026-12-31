@@ -86,6 +86,7 @@ export const T3Unavailable = Schema.Literals([
   "NotRunning",
   "NoLocalAddress",
   "Unrecognised",
+  "VersionMismatch",
   "TooLarge",
   "TooSlow",
   "Failed",

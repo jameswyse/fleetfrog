@@ -7,14 +7,14 @@ import { SqlClient } from "effect/sql";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { T3ProjectsReply, T3ProjectsRequest } from "@fleetfrog/protocol/domain/t3Projects";
 
-import { AuditLog, requesterOf } from "../activity/auditLog.ts";
+import { AuditLog, type Requester } from "../activity/auditLog.ts";
 import { T3ProjectRequests } from "../agents/t3ProjectRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { readDirectory } from "../projects/projectDirectory.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { planT3Projects } from "./planT3Projects.ts";
 
-import type { CurrentCaller, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import type { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type {
   ChosenT3Changes,
   T3ChangeNotMade,
@@ -35,7 +35,11 @@ import type { MachineWithT3, ProjectForT3 } from "./matchT3Projects.ts";
 import type { PlannedUpdate } from "./planT3Projects.ts";
 
 type Failure = StorageError | ProjectsUnavailable;
-type Caller = CurrentCaller["Service"];
+
+interface Caller {
+  readonly owner: UserId;
+  readonly by: Requester;
+}
 
 interface ChosenUpdate {
   readonly update: PlannedUpdate;
@@ -351,7 +355,7 @@ export class T3ProjectUpdates extends Context.Service<
 
         yield* audit.recordForOwner({
           owner: caller.owner,
-          by: requesterOf(caller),
+          by: caller.by,
           event: {
             _tag: "ProjectMirrored",
             machineId,

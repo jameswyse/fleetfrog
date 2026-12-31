@@ -70,7 +70,7 @@ An old project stays while one of its threads is unfinished. One with its own sc
 
 FleetFrog never deletes a T3 Code project, thread or file. It leaves pins, default models and scripts alone, along with projects that match nothing in FleetFrog. The audit log keeps the old names and icons.
 
-You need to be signed in as an admin. [How the agent reaches T3 Code](fleet.md#how-the-agent-reaches-t3-code) explains what it reads.
+You need to be signed in as an admin. An agent can also ask for a sync [through MCP](mcp.md) or [the CLI](cli.md), and you approve its list of changes first. [How the agent reaches T3 Code](fleet.md#how-the-agent-reaches-t3-code) explains what it reads.
 
 ## How agents use projects
 

@@ -1,6 +1,7 @@
 import { Array, DateTime, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { isOldReading, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -8,6 +9,7 @@ import { Alerts } from "../alerts/alerts.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAddresses } from "../dashboard/dashboardAddresses.ts";
 import { sharesSessions } from "../machines/machineFeatures.ts";
+import { MachineStore } from "../machines/machineStore.ts";
 import { readLatestResets } from "./limitResets.ts";
 import { askForLimits, readMenuAccounts } from "./machineLimits.ts";
 
@@ -52,8 +54,15 @@ export const readMenuBar = Effect.fnUntraced(
     const addresses = yield* DashboardAddresses;
     const dashboard = yield* addresses.lastUsedBy(found?.owner ?? null);
 
+    const linked = yield* (yield* MachineStore).linkedTo(machine);
+
+    const linkedMachines = linked.map(machineLabel).toSorted((a, b) => a.localeCompare(b));
+
     if (!found?.sharesSessions) {
-      return { asked: [], reading: { dashboard, alerts: [], resets: [], limits: [] } };
+      return {
+        asked: [],
+        reading: { dashboard, alerts: [], resets: [], limits: [], linkedMachines },
+      };
     }
 
     const { owner, role } = found;
@@ -84,7 +93,7 @@ export const readMenuBar = Effect.fnUntraced(
       }),
     );
 
-    return { asked, reading: { dashboard, alerts, resets, limits } };
+    return { asked, reading: { dashboard, alerts, resets, limits, linkedMachines } };
   },
   (reading) => SqlClient.SqlClient.use((sql) => sql.withTransaction(reading)),
 );

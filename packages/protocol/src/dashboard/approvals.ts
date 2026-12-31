@@ -11,6 +11,7 @@ import { SessionId } from "../domain/history.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachinePurpose } from "../domain/machineFeature.ts";
+import { CacheReport, PackageCache } from "../domain/packageCaches.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { ServiceChange } from "../domain/serviceUpdate.ts";
 import { RemoteCheck } from "../domain/trash.ts";
@@ -20,6 +21,7 @@ import { PairingDetails } from "./adminSettings.ts";
 import { Changes } from "./changeTopic.ts";
 import { ClientAuthentication } from "./clientRpcs.ts";
 import { ApprovalInput, SettingReview } from "./settingApproval.ts";
+import { T3SyncReview } from "./t3ProjectUpdate.ts";
 
 export const approvalPath = <const Id extends string>(id: Id) => `/approve/${id}` as const;
 
@@ -123,6 +125,8 @@ export const ApprovalFindings = Schema.TaggedUnion({
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
   UpdateService: ServiceChange.fields,
+  CleanPackageCache: { cache: PackageCache },
+  SyncToT3Code: T3SyncReview.fields,
   CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   DeleteArchive: {
     machine: Schema.String,
@@ -265,6 +269,7 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    cache: Schema.optionalKey(CacheReport),
     cleanup: Schema.optionalKey(
       Schema.Struct({
         kind: CleanupItem.fields.kind,

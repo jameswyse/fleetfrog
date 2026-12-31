@@ -22,6 +22,7 @@ struct WorkScreen: View {
     @State private var page: WorkPage?
     @State private var selection: String?
     @FocusState private var focusedRow: String?
+    @State private var tappedRow: String?
     @State private var problem: String?
     @State private var pullQuery = PullQuery()
     @State private var loadedQuery = PullQuery()
@@ -30,7 +31,6 @@ struct WorkScreen: View {
     @State private var generation = 0
     @State private var recentSessions = PageLoad<Recent>()
 
-    private func matches(_ value: String) -> Bool { search.isEmpty || value.localizedCaseInsensitiveContains(search) }
     @State private var cost = false
     @State private var day: String?
 
@@ -50,7 +50,10 @@ struct WorkScreen: View {
                         if problem == HubError.expired.rawValue {
                             Button("Sign in again", action: reconnect)
                         } else {
-                            Button("Try again") { Task { await load() } }
+                            Button("Try again") {
+                                self.problem = nil
+                                Task { await load() }
+                            }
                         }
                     }.listRowBackground(Color.card)
                 }
@@ -61,6 +64,15 @@ struct WorkScreen: View {
                 }
             }
             .id(loadedQuery)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if detailedPulls {
+                    Color.shore.frame(height: 20).overlay {
+                        if page != nil, loadedQuery != pullQuery, problem == nil {
+                            SearchProgress().id(pullQuery)
+                        }
+                    }
+                }
+            }
             .modifier(WorkSearch(query: $search, enabled: work != .usage))
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
@@ -70,7 +82,7 @@ struct WorkScreen: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar(removing: .sidebarToggle)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
-            .navigationLinkIndicatorVisibility(work == .pulls || width == .regular ? .hidden : .automatic)
+            .navigationLinkIndicatorVisibility(work != .usage || width == .regular ? .hidden : .automatic)
             .refreshable { await load() }
             .navigationSplitViewColumnWidth(360)
         } detail: {
@@ -87,6 +99,13 @@ struct WorkScreen: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: focusedRow) { _, row in
+            if row != tappedRow { tappedRow = nil }
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow, .tab]) { _ in
+            tappedRow = nil
+            return .ignored
+        }
         .onChange(of: tabReturn) { _, _ in
             if width == .compact { selection = nil }
         }
@@ -96,7 +115,7 @@ struct WorkScreen: View {
         .onChange(of: search) { _, term in
             if detailedPulls {
                 changeQuery(PullQuery(search: term, filter: pullQuery.filter))
-            } else if case .pulls = page, let page {
+            } else if work != .usage, let page {
                 updateSelection(page)
             }
         }
@@ -180,20 +199,19 @@ struct WorkScreen: View {
     @ViewBuilder private func row<Label: View>(_ id: String, @ViewBuilder label: () -> Label) -> some View {
         if width == .regular {
             let chosen = (selection ?? page?.firstID) == id
-            Button {
-                selection = id
-            } label: {
+            Button { selection = id } label: {
                 label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .hoverEffect(.highlight)
             .accessibilityAddTraits(chosen ? .isSelected : [])
+            .simultaneousGesture(TapGesture().onEnded { tappedRow = id })
             .focused($focusedRow, equals: id)
             .focusEffectDisabled()
             .listRowBackground(
                 SelectionBackground(selected: chosen)
                     .overlay {
-                        if focusedRow == id {
+                        if focusedRow == id && tappedRow != id {
                             RoundedRectangle(cornerRadius: 14).strokeBorder(Color.linkBlue, lineWidth: 2).padding(3)
                         }
                     }
@@ -212,14 +230,17 @@ struct WorkScreen: View {
     }
 
     private func updateSelection(_ result: WorkPage) {
-        if case .pulls(let pulls) = result {
-            let rows = visiblePulls(pulls)
-            if let selection, rows.contains(where: { $0.id == selection }) { return }
-            selection = width == .regular ? rows.first?.id : nil
-        } else {
+        let visible: [String]
+        switch result {
+        case .pulls(let pulls): visible = visiblePulls(pulls).map(\.id)
+        case .projects(let projects): visible = projects.sections(matching: search).flatMap { $0.rows.map(\.id) }
+        case .usage:
             if let selection, !result.contains(selection) { self.selection = nil }
             if width == .regular && selection == nil { selection = result.firstID }
+            return
         }
+        if let selection, visible.contains(selection) { return }
+        selection = width == .regular ? visible.first : nil
     }
 
     @ViewBuilder private func rows(_ page: WorkPage) -> some View {
@@ -249,32 +270,20 @@ struct WorkScreen: View {
                 }
             }
         case .projects(let work):
+            let sections = work.sections(matching: search)
             if work.projects.isEmpty { Text("No projects") }
-            let ids = (work.groups ?? []).map { Optional($0.id) } + [nil]
-            ForEach(ids, id: \.self) { id in
-                let group = work.groups?.first { $0.id == id }
-                let rows = work.projects.filter {
-                    ($0.groupId == id || (id == nil && !ids.contains($0.groupId))) && matches($0.name)
-                }
-                if !rows.isEmpty {
-                    Section {
-                        ForEach(rows) { project in
-                            row(project.id) {
-                                HStack(spacing: 12) {
-                                    ProjectGlyph(icon: project.icon, color: .group(group?.color))
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(project.name)
-                                        if project.problems > 0 {
-                                            Text(project.problems == 1 ? "1 open problem" : "\(project.problems) open problems")
-                                                .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } header: {
-                        Text(group?.name ?? "Other").foregroundStyle(Color.group(group?.color))
+            else if sections.isEmpty { ContentUnavailableView.search(text: search) }
+            ForEach(sections) { section in
+                let color = Color.group(section.group?.color)
+                Section {
+                    ForEach(section.rows) { project in
+                        row(project.id) { ProjectRow(project: project, color: color) }
                     }
+                } header: {
+                    HStack {
+                        if let icon = section.group?.icon { ProjectGlyph(icon: icon, color: color) }
+                        Text(section.group?.name ?? "Other").font(.headline)
+                    }.foregroundStyle(color).textCase(nil)
                 }
             }
         case .pulls(let pulls):
@@ -370,8 +379,11 @@ struct WorkScreen: View {
                     .navigationTitle(accountName(plan, usage)).refreshable { await load() }
             }
         case .projects(let work):
-            if let item = selected(work.projects) {
-                ProjectScreen(hub: hub, project: item).id(item.id)
+            let visible = work.sections(matching: search).flatMap(\.rows)
+            if let item = selected(visible) {
+                ProjectScreen(hub: hub, project: item, group: work.groups?.first { $0.id == item.groupId }).id(item.id)
+            } else if width == .regular && !search.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
         case .pulls(let pulls):
             let rows = visiblePulls(pulls)
@@ -386,6 +398,23 @@ struct WorkScreen: View {
                 }
             }
         }
+    }
+}
+
+private struct SearchProgress: View {
+    @State private var visible = false
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .accessibilityLabel("Searching pull requests")
+            .opacity(visible ? 1 : 0)
+            .accessibilityHidden(!visible)
+            .allowsHitTesting(false)
+            .task {
+                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                visible = true
+            }
     }
 }
 

@@ -111,6 +111,43 @@ test(
 );
 
 test(
+  "a machine reads the names of the machines linked with it, online or not, until it's unlinked",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { machineId, asMachine, laptop, stranger, read, machines } = yield* twoMacs;
+
+      const link = (id: MachineId, linkGroup?: string) =>
+        machines.recordPermissions(id, {
+          allowedTiers: [],
+          policyReadable: true,
+          ...(linkGroup && { linkGroup }),
+        });
+
+      const linked = (options: typeof asMachine) =>
+        read(options).pipe(Effect.map(({ linkedMachines }) => linkedMachines));
+
+      yield* machines.rename({ machineId, customName: "Orchard" });
+      yield* machines.rename({ machineId: laptop.id, customName: "Laptop" });
+      yield* machines.rename({ machineId: stranger.id, customName: "Pond" });
+      assert.deepEqual(yield* linked(asMachine), []);
+
+      yield* link(machineId, "one");
+      yield* link(laptop.id, "one");
+      yield* link(stranger.id, "two");
+      assert.deepEqual(yield* linked(asMachine), ["Laptop"]);
+      assert.deepEqual(yield* linked(stranger.options), []);
+
+      yield* link(stranger.id, "one");
+      assert.deepEqual(yield* linked(asMachine), ["Laptop", "Pond"]);
+
+      yield* link(machineId);
+      assert.deepEqual(yield* linked(asMachine), []);
+      assert.deepEqual(yield* linked(laptop.options), ["Pond"]);
+    }),
+  ),
+);
+
+test(
   "a Mac's menu lists the fleet's alerts only while its owner is an admin and shares sessions there",
   liveEffect(() =>
     Effect.gen(function* () {
