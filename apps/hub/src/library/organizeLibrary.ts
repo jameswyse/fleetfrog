@@ -29,7 +29,7 @@ import {
   restoreFolder,
   setFolder,
 } from "./treeEdits.ts";
-import { undoChange } from "./undoChange.ts";
+import { requireAgreement, undoChange } from "./undoChange.ts";
 import { writeChange, type LibraryChange } from "./writeChange.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -227,13 +227,7 @@ const restoreVersion = Effect.fnUntraced(function* (
       : item;
 
   if (item.isFolder) {
-    return yield* restoreFolder(tree, placed, found, (files) =>
-      Effect.sync(() => {
-        for (const file of files) {
-          tree.change(file, { trashed: true });
-        }
-      }),
-    );
+    return yield* restoreFolder(tree, placed, found);
   }
 
   if (placed.versionId !== found.id) {
@@ -377,7 +371,7 @@ export const organizeLibrary = Effect.fn("Library.organize")(function* (input: O
 });
 
 export const undoInLibrary = Effect.fn("Library.undo")(function* (input: UndoInLibrary) {
-  const { change, undo, note, preview = false } = input;
+  const { change, undo, note, preview = false, agreed = false } = input;
   const request = hash(yield* encodeUndo(input));
 
   return yield* transaction(
@@ -386,6 +380,10 @@ export const undoInLibrary = Effect.fn("Library.undo")(function* (input: UndoInL
       const tree = yield* openTree(caller.owner);
       const done = yield* alreadyDone(caller, change, request);
       const ids = yield* undoChange(tree, undo, { apply: !done });
+
+      if (!agreed && caller._tag !== "Owner") {
+        yield* requireAgreement(tree);
+      }
 
       if (!done) {
         yield* finish(

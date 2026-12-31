@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { libraryUploadsPath } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { receiveFile, saveToLibrary } from "./libraryUploads.ts";
+import { describe } from "./testLibrary.ts";
 import {
   asAgent,
   barn,
@@ -183,6 +186,97 @@ test(
 );
 
 test(
+  "a save can only remove or update files inside the folder it names",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const other = yield* newFolder("Other");
+      const { files } = yield* save({ "x.md": "X" }, { into: { folder: other } });
+      const [elsewhere] = files;
+      assert(elsewhere);
+      yield* save({ "a.md": "A" }, { into: { folder: site } });
+      const into = { folder: site, version: 1 };
+
+      const refused = yield* Effect.all([
+        refusalOf(save({ "a.md": "A2" }, { into, remove: [other] })),
+        refusalOf(save({ "a.md": "A2" }, { into, remove: [elsewhere.id] })),
+        refusalOf(save({ "a.md": "A2" }, { remove: [elsewhere.id] })),
+        refusalOf(
+          save(
+            { "x.md": "X2" },
+            { into, details: { "x.md": { replaces: { id: elsewhere.id, version: 1 } } } },
+          ),
+        ),
+      ]);
+
+      const missing = { _tag: "NotFound", id: elsewhere.id } as const;
+      assert.deepEqual(refused, [{ ...missing, id: other }, missing, missing, missing]);
+      assert.deepEqual(yield* readTree, ["Other/", "Other/x.md v1", "Site/ v1", "Site/a.md v1"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "a save answers with every file it was sent, even one whose contents didn't change",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.md": "A" }, { into: { folder: site } });
+      const [a] = files;
+      assert(a);
+      const id = randomUUID();
+
+      const described = {
+        id,
+        details: { "a.md": { replaces: { id: a.id, version: 1 }, description: "Notes" } },
+      };
+
+      const saved = yield* save({ "a.md": "A" }, described);
+      assert.deepEqual(saved, { _tag: "Saved", save: id, folder: null, files: [a] });
+      yield* save(
+        { "a.md": "A2" },
+        { details: { "a.md": { replaces: { id: a.id, version: 1 } } } },
+      );
+      assert.deepEqual(yield* save({ "a.md": "A" }, described), saved);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "an upload that finishes after Keep together was turned off doesn't turn it back on",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+
+      const [file] = describe({ "a.md": "A" });
+      assert(file);
+
+      const started = yield* saveToLibrary({
+        save: randomUUID(),
+        into: { folder: site },
+        keepTogether: true,
+        files: [file],
+      }).pipe(asAgent);
+
+      assert(started._tag === "Uploading");
+      yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
+
+      const refused = yield* receiveFile(
+        {
+          token: started.address.slice(libraryUploadsPath.length + 1),
+          path: "a.md",
+          offset: 0,
+        },
+        Stream.make(Buffer.from("A")),
+      ).pipe(refusalOf);
+
+      assert.deepEqual(refused, { _tag: "NeedsAgreement", to: "keep a folder together" });
+      assert.deepEqual(yield* readTree, ["Site/"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
   "a 1.6 save makes a file or a folder kept together, in the project's folder it names",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -210,7 +304,7 @@ test(
 );
 
 test(
-  "a 1.6 version replaces the whole set, keeps files it left out for old saves, and must be current",
+  "a 1.6 version replaces the whole set, puts files it left out in the Trash, and must be current",
   liveEffect(() =>
     Effect.gen(function* () {
       const { item } = yield* saveItem(website, {
@@ -233,10 +327,10 @@ test(
 
       const sql = yield* SqlClient.SqlClient;
 
-      const [logo] =
-        yield* sql`select released,trashed_at from library_items where name='logo.svg'`;
+      const [logo] = yield* sql`select released,trashed_at is not null as trashed
+          from library_items where name='logo.svg'`;
 
-      assert.deepEqual(logo, { released: true, trashed_at: null });
+      assert.deepEqual(logo, { released: false, trashed: true });
 
       const same = yield* saveItem(
         { "assets/app.js": "Two", "index.html": "Home", "b.txt": "x" },
