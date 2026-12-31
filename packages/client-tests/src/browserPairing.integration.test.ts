@@ -98,7 +98,7 @@ test(
       assert.match(yield* failure("https://user:private@hub.example"), /Give the address/u);
       assert.match(
         yield* failure("http://hub.example"),
-        /isn't encrypted.*https address.*create a pairing code.*--insecure/su,
+        /isn't encrypted.*https address.*pairing code.*--insecure/u,
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

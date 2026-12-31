@@ -46,7 +46,7 @@ fleetfrog agent pair https://hub.example.com
 fleetfrog agent install
 ```
 
-Your browser opens the hub. Sign in as an admin, check the computer's name and choose **Add**. To give the computer the name, settings and history of a machine that's already in Fleet, choose **Reconnect a machine** first. Its coding sessions then belong to the person who added that machine. Approve a request within 10 minutes, and only if you started it yourself on that computer.
+Your browser opens the hub. Sign in as an admin, check the computer's name and choose **Add**. To give the computer the name, settings and history of a machine that's already in Fleet, choose **Reconnect a machine** first. Its coding sessions then go to the account that already gets that machine's sessions, which may not be yours. Approve a request within 10 minutes, and only if you started it yourself on that computer.
 
 Over SSH or on a computer with no browser, use a pairing code instead.
 

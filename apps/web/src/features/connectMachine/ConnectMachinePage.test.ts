@@ -210,6 +210,7 @@ test("machines with the same name can be told apart in the list and on the butto
     },
   });
 
+  const twoDaysAgo = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-2, "day");
   const recent = offline("studio", 2);
   const old = offline("studio", 40);
   const moved = offline("workshop", 2);
@@ -230,11 +231,11 @@ test("machines with the same name can be told apart in the list and on the butto
   assert.equal(reconnectButton([recent, laptop], recent.id), "Reconnect studio");
   assert.equal(
     reconnectButton([recent, old, moved], recent.id),
-    "Reconnect studio (last seen 2 days ago)",
+    `Reconnect studio (last seen ${twoDaysAgo})`,
   );
   assert.equal(
     reconnectButton([recent, old, moved], moved.id),
-    "Reconnect studio (workshop, last seen 2 days ago)",
+    `Reconnect studio (workshop, last seen ${twoDaysAgo})`,
   );
   assert.notEqual(
     reconnectButton([recent, twin], recent.id),
@@ -268,7 +269,7 @@ test("replacing a machine that sends sessions says the new one will too", () => 
   for (const { id } of [sending, limited]) {
     scene.change(replaced, { value: id });
     assert(scene.query(warning));
-    assert(scene.query(Locator.text("They belong to the person who added")));
+    assert(scene.query(Locator.text("which may not be yours")));
   }
 });
 

@@ -299,6 +299,33 @@ mod tests {
     }
 
     #[test]
+    fn only_loopback_addresses_stay_on_this_computer() {
+        let stays = |address: &str| stays_on_this_computer(&Url::parse(address).unwrap());
+
+        for address in [
+            "http://localhost:7420",
+            "http://LOCALHOST",
+            "http://127.0.0.1:7420",
+            "http://127.1",
+            "http://[::1]:7420",
+        ] {
+            assert!(stays(address), "{address}");
+        }
+        for address in [
+            "http://192.168.1.20:7420",
+            "http://100.64.0.1",
+            "http://0.0.0.0",
+            "http://[::]",
+            "http://[::ffff:192.168.1.20]",
+            "http://localhost@hub.example",
+            "http://localhost.hub.example",
+            "http://127.0.0.1.hub.example",
+        ] {
+            assert!(!stays(address), "{address}");
+        }
+    }
+
+    #[test]
     fn decodes_pairing_strings() {
         let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(r#"{"agentUrl":"wss://192.168.1.10:7421","code":"c0de","certificateFingerprint":"AB:CD:EF"}"#);

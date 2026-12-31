@@ -45,7 +45,7 @@ impl ApprovalError {
         match self {
             ApprovalError::InvalidAddress => "Give the address you open FleetFrog at, such as https://hub.example.com, or a pairing string from the dashboard.".into(),
             ApprovalError::NoBrowser => format!("There's no browser here to approve this machine in. {ADD_MACHINE}"),
-            ApprovalError::NotEncrypted => format!("The connection to {address} isn't encrypted, so someone on the network could take over this machine. Use the hub's https address, or a pairing code if it doesn't have one. {ADD_MACHINE}\nPass --insecure only if something else encrypts the connection, such as Tailscale."),
+            ApprovalError::NotEncrypted => format!("{address} isn't encrypted, so another computer could pose as your hub. Use its https address or a pairing code, or add --insecure if something else encrypts the connection, such as Tailscale."),
             ApprovalError::Unreachable(message) => {
                 let hint = if suggest_local_network_access(message) {
                     format!("\n{LOCAL_NETWORK_HELP}")
@@ -133,11 +133,10 @@ impl Hub {
         let port = listener.local_addr().map_err(unavailable)?.port();
         let (verifier, state) = (nonce(), nonce());
         let expires = Utc::now().millis() + LIFETIME.as_millis() as i64;
-        let name = machine::read_pretty_name()
-            .await
-            .map(|name| request_name(&name))
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| request_name(&machine::hostname()));
+        let name = request_name([
+            machine::read_pretty_name().await.unwrap_or_default(),
+            machine::hostname(),
+        ]);
         let mut link = self.url.clone();
 
         link.set_path("/fleet/connect");
@@ -279,7 +278,15 @@ fn has_browser() -> bool {
         && (cfg!(target_os = "macos") || set("DISPLAY") || set("WAYLAND_DISPLAY"))
 }
 
-fn request_name(name: &str) -> String {
+fn request_name(names: [String; 2]) -> String {
+    names
+        .iter()
+        .map(|name| plain_name(name))
+        .find(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "This machine".into())
+}
+
+fn plain_name(name: &str) -> String {
     let mut length = 0;
     let shown = name.chars().filter(|&character| {
         !character.is_control()
@@ -357,10 +364,15 @@ mod tests {
 
     #[test]
     fn a_request_names_the_machine_in_text_the_hub_accepts() {
-        assert_eq!(request_name("Ada's studio 🐸"), "Ada's studio 🐸");
-        assert_eq!(request_name("lap\u{202e}top\n\u{2066}"), "laptop");
-        assert_eq!(request_name(&"a".repeat(65)), "a".repeat(64));
-        assert_eq!(request_name(&"🐸".repeat(40)), "🐸".repeat(32));
+        assert_eq!(plain_name("Ada's studio 🐸"), "Ada's studio 🐸");
+        assert_eq!(plain_name("lap\u{202e}top\n\u{2066}"), "laptop");
+        assert_eq!(plain_name(&"a".repeat(65)), "a".repeat(64));
+        assert_eq!(plain_name(&"🐸".repeat(40)), "🐸".repeat(32));
+        assert_eq!(
+            request_name(["\u{202e} ".into(), "laptop".into()]),
+            "laptop"
+        );
+        assert_eq!(request_name([String::new(), String::new()]), "This machine");
     }
 
     #[test]

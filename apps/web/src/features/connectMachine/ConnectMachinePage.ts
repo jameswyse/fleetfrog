@@ -224,7 +224,7 @@ function approvalForm(
             chosen !== undefined &&
               (chosen.features.sessions || !supports(chosen, "sessions")) &&
               h.p.children(
-                `${name} sends this hub its past and future coding sessions, unless you turn that off there first. They belong to the person who added ${nameAmong(chosen, fleet.machines, now)} to Fleet. `,
+                `${name} sends this hub its past and future coding sessions, unless you turn that off there first. They go to the account that already gets sessions from ${nameAmong(chosen, fleet.machines, now)}, which may not be yours. `,
                 guideLink(
                   h,
                   "Keep sessions on the machine",
