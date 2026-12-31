@@ -230,6 +230,7 @@ export const LibraryItemPage = Html.component({
     editing: Schema.NullOr(
       Schema.Struct({
         path: Schema.String,
+        fileId: Schema.optionalKey(Schema.String),
         saved: Schema.NullOr(Schema.Int),
       }),
     ),
@@ -319,7 +320,13 @@ export const LibraryItemPage = Html.component({
         $.run(
           Command.map(readPosition.make({}), (position) => Message.Located({ path, position })),
         ),
-      Located: ($, { path, position }) => $.evolve({ position, editing: { path, saved: null } }),
+      Located: ($, { path, position }) => {
+        const fileId = loadedValue($.queries.item)?.shown.files.find(
+          (file) => file.path === path,
+        )?.id;
+
+        return $.evolve({ position, editing: { path, ...(fileId && { fileId }), saved: null } });
+      },
       SavedText: ($, { version }) =>
         $.evolve({ editing: (editing) => editing && { ...editing, saved: version } }).run(
           refreshItem.make({}),
@@ -602,7 +609,12 @@ export const LibraryItemPage = Html.component({
       const editorFile = addressIn(item.item, item.shown.version, new Map());
 
       const editedFile =
-        item.shown.files.find((other) => other.path === editedPath && !other.missing) ?? null;
+        item.shown.files.find(
+          (other) =>
+            other.path === editedPath &&
+            !other.missing &&
+            (!editing?.fileId || other.id === editing.fileId),
+        ) ?? null;
 
       return h.div(
         header,
@@ -641,7 +653,12 @@ export const LibraryItemPage = Html.component({
               ? LazyTextEditor(h, {
                   key: "editor",
                   props: {
-                    place: { owner, item: item.item, path: editedPath },
+                    place: {
+                      owner,
+                      item: item.item,
+                      path: editedPath,
+                      ...(editing.fileId && { fileId: editing.fileId }),
+                    },
                     position: reading,
                     latest: editedFile && {
                       version: item.shown.version,

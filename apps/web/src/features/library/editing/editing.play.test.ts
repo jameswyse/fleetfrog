@@ -9,7 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { archivedByAgent, itemId, savedFile, savedItem, withVersion } from "../testLibrary.ts";
 import { openPage } from "../testLibraryPage.ts";
-import { findDraft, keepDraft, newDraftKey } from "./drafts.ts";
+import { findDraft, folderDraft, keepDraft, newDraftKey } from "./drafts.ts";
 import { rememberDrafts } from "./testDrafts.ts";
 
 const item = itemId(1);
@@ -560,6 +560,59 @@ test(
       yield* discard(play);
       yield* play.expect(editor).toHaveValue("Lift by hand.\n");
       assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file with an ID can resume a draft saved by its path",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* rememberDrafts;
+      const place = { owner: "tester", item, path: "report.md" };
+      const form = { marked: false, newline: "\n" };
+      keepDraft(newDraftKey(place), { text: "First draft", sha256: "0", form });
+      const file = { ...savedFile(place.path), id: itemId(7) };
+      assert.equal(folderDraft("tester", item, [file]), place.path);
+      assert.equal(findDraft({ ...place, fileId: file.id })?.text, "First draft");
+    }),
+  ),
+);
+
+test(
+  "a kept folder finds a draft after renaming the file, even if another file reuses the old path",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* rememberDrafts;
+      const original = { ...savedFile("report.md"), id: itemId(7) };
+      const renamed = { ...original, path: "planting.md" };
+      const replacement = { ...original, id: itemId(8) };
+
+      const { play, hub, visit, change } = yield* openPage(latest, {
+        items: [{ ...report, files: [original] }],
+        text: "First",
+      });
+
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Plant in March");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(unreachable)).toExist();
+      yield* visit("/library");
+      const files = [replacement, renamed] as const;
+      yield* change([withVersion(report, files)]);
+      assert.equal(folderDraft("tester", item, files), "planting.md");
+      yield* visit(
+        AppRoute.LibraryItem.href({ params: { item }, search: { file: "planting.md" } }),
+      );
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play
+        .expect(Locator.attr("aria-label", "Text of planting.md"))
+        .toHaveValue("Plant in March");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

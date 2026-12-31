@@ -189,7 +189,12 @@ export const LibraryItem = Schema.Struct({
     version: Version,
     lead: LibraryFile,
     files: Schema.NonEmptyArray(
-      Schema.Struct({ ...LibraryFile.fields, sha256: Schema.String, missing: Schema.Boolean }),
+      Schema.Struct({
+        ...LibraryFile.fields,
+        id: Schema.optionalKey(Id),
+        sha256: Schema.String,
+        missing: Schema.Boolean,
+      }),
     ),
     preview: Schema.Boolean,
   }),

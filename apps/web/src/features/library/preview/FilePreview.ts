@@ -165,7 +165,9 @@ type Props = typeof Props.Type;
 const placeWhere = (allows: typeof isText, { owner, item, editable, files, path }: Props) => {
   const file = files.find((other) => other.path === path);
 
-  return editable && file && allows(file) ? { owner, item, path } : undefined;
+  return editable && file && allows(file)
+    ? { owner, item, path, ...(file.id && { fileId: file.id }) }
+    : undefined;
 };
 
 export const FilePreview = Html.component({

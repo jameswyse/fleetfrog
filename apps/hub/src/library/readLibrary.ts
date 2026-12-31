@@ -470,6 +470,7 @@ const decodeFiles = Schema.decodeUnknownEffect(
       sha256: Schema.String,
       missing: Schema.Boolean,
       isLead: Schema.Boolean,
+      file: Schema.NullOr(Schema.String),
     }),
   ),
 );
@@ -520,7 +521,7 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
   }
 
   const listed = yield* sql`${readable}
-    select path,size,sha256,missing,position=${shown.lead} as "isLead"
+    select file,path,size,sha256,missing,position=${shown.lead} as "isLead"
     from ${filesIn(sql, reader, sql`${shown.id}::uuid`)} f order by position`.pipe(
     Effect.flatMap(decodeFiles),
   );
@@ -550,8 +551,9 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     shown: {
       version: shown.version,
       lead: { path: lead.path, size: lead.size, mediaType: mediaTypeOf(lead.path) },
-      files: Array.map(listed, ({ isLead: _, ...file }) => ({
+      files: Array.map(listed, ({ isLead: _, file: id, ...file }) => ({
         ...file,
+        ...(reader.trash && id && { id }),
         mediaType: mediaTypeOf(file.path),
       })),
       preview: preview !== undefined,

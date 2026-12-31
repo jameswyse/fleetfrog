@@ -26,8 +26,14 @@ const json = Schema.fromJsonString(Draft);
 const decode = Schema.decodeUnknownOption(json);
 const encode = Schema.encodeSync(json);
 
-const startOf = ({ owner, item, path }: TextPlace) =>
-  `fleetfrog.draft.${JSON.stringify([owner, item, path])}.`;
+const startOf = ({ owner, item, path, fileId }: TextPlace) =>
+  `fleetfrog.draft.${JSON.stringify([owner, item, fileId ? { fileId } : path])}.`;
+
+const startsOf = (place: TextPlace) => {
+  const { owner, item, path } = place;
+
+  return place.fileId ? [startOf(place), startOf({ owner, item, path })] : [startOf(place)];
+};
 
 const startOfAccount = (owner: string) =>
   `fleetfrog.draft.${JSON.stringify([owner]).slice(0, -1)},`;
@@ -47,7 +53,11 @@ export const draftEditors = new Map<
 
 export function newDraftKey(place: TextPlace, resumed?: typeof DraftEntry.Type) {
   const start = startOf(place);
-  const draft = resumed?.key.slice(start.length).split(".")[0] ?? SecureRandom.uuidV4Unsafe();
+  const prefix = resumed && startsOf(place).find((part) => resumed.key.startsWith(part));
+
+  const draft =
+    (prefix ? resumed.key.slice(prefix.length).split(".")[0] : undefined) ??
+    SecureRandom.uuidV4Unsafe();
 
   return start + draft + "." + SecureRandom.uuidV4Unsafe();
 }
@@ -69,7 +79,8 @@ function entriesStartingWith(start: string) {
 
 export function findDraft(place: TextPlace) {
   return (
-    entriesStartingWith(startOf(place))
+    startsOf(place)
+      .flatMap(entriesStartingWith)
       .flatMap((entry) => Option.toArray(decode(entry.value)).map((draft) => ({ ...draft, entry })))
       .toSorted((left, right) => right.keptAt - left.keptAt)[0] ?? null
   );
@@ -220,7 +231,11 @@ export function dropDraft({ draftKey, resumed }: DraftKeys, savedText?: string) 
   } catch {}
 }
 
-export function folderDraft(owner: string, item: string, files: readonly { path: string }[]) {
+export function folderDraft(
+  owner: string,
+  item: string,
+  files: readonly { path: string; id?: string | null }[],
+) {
   const prefix = `fleetfrog.draft.${JSON.stringify([owner, item]).slice(0, -1)},`;
   const entries = entriesStartingWith(prefix).filter(({ value }) => Option.isSome(decode(value)));
 
@@ -228,7 +243,9 @@ export function folderDraft(owner: string, item: string, files: readonly { path:
     return undefined;
   }
 
-  return files.find(({ path }) =>
-    entries.some(({ key }) => key.startsWith(startOf({ owner, item, path }))),
+  return files.find(({ path, id }) =>
+    startsOf({ owner, item, path, ...(id && { fileId: id }) }).some((start) =>
+      entries.some(({ key }) => key.startsWith(start)),
+    ),
   )?.path;
 }
