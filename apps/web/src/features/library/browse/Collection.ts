@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { Archive, ArrowDownWideNarrow, ArrowUpNarrowWide, Folder, FolderOpen } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import {
@@ -97,7 +98,7 @@ type Message = typeof Message.Type;
 
 type Content = View.Content<
   Message,
-  FolderPage | Folders | Found | LiveProjects | Recent | Today | PrepareFolder
+  FolderPage | Folders | Found | LiveProjects | Recent | Today | PrepareFolder | MachineIcons
 >;
 
 export const folderSort = ({ sort }: LibraryView) => ({
@@ -135,6 +136,7 @@ export const Collection = Html.component({
     toasts: { provider: ToastProvider, optional: true },
   },
   queries: {
+    machineIcons: { query: MachineIcons, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     recent: {
@@ -261,6 +263,7 @@ export const Collection = Html.component({
 
     const hint = view.compact ? "library-tight min-h-9 text-sm" : "min-h-12 text-[0.9375rem]";
     const places = loadedPlaces(h.queries.projects) ?? noPlaces;
+    const machines = loadedValue(h.queries.machineIcons) ?? [];
     const day = loadedValue(h.queries.day);
     const found = requested._tag === "Search" ? loadedValue(h.queries.found) : null;
     const scope = found ? requested : (base ?? requested);
@@ -485,6 +488,7 @@ export const Collection = Html.component({
           project,
           area,
           places,
+          machines,
           paths,
           fullName,
           open,
@@ -719,6 +723,7 @@ export const Collection = Html.component({
                     area,
                     project,
                     places,
+                    machines,
                     paths: false,
                     open: show,
                     toggle: grid ? null : toggle("projects"),

@@ -11,7 +11,7 @@ import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { phoneWidth } from "../overview/phoneDetails.ts";
-import { orchard, studio, workshop } from "../sessions/testSessions.ts";
+import { orchard, studio, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
@@ -180,6 +180,7 @@ test(
       yield* play.expect(link("Valve sizes")).toHaveText(/Workshop PC/u);
 
       yield* play.expect(link("Valve plan")).toHaveText(/Studio/u);
+      assert(play.root.query(studioPicture.pipe(Locator.inside(link("Valve plan")))));
       assert.equal(Locator.textOf(play.root.get(link("Valve notes"))).split("Executor").length, 2);
       yield* follow(link("Valve plan"));
       yield* play.expect(Locator.text("FleetFrog CLI on Studio")).toExist();

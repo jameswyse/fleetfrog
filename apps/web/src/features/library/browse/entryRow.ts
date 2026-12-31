@@ -1,8 +1,20 @@
-import { Ellipsis, Folder, FolderOpen, Layers, Pin, LoaderCircle } from "lucide";
+import {
+  Ellipsis,
+  Eye,
+  FilePenLine,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  Layers,
+  LoaderCircle,
+  MessageSquare,
+  Pin,
+} from "lucide";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -99,6 +111,7 @@ export function entryRow<M>(
     loading?: boolean;
     warm?: M | null;
     places: SessionPlaces;
+    machines: readonly PicturedMachine[];
     project: string | null;
     area: MenuArea<M>;
     open: boolean;
@@ -179,14 +192,42 @@ export function entryRow<M>(
       .class("group-mark inline-flex shrink-0 align-text-bottom")
       .children(PickedIcon(h, { key: id, icon, fallback: "project", className }));
 
+  const machine = data?.source?.machine ?? data?.reportedOrigin?.machine ?? null;
+
+  const machineName = data?.source
+    ? places.machines.get(data.source.machine)
+    : data?.reportedOrigin && reportedMachine(data.reportedOrigin, places.machines);
+
+  const activityIcon = recent
+    ? {
+        opened: Eye,
+        shown: MessageSquare,
+        saved: contents && contents.version > 1 ? FilePenLine : FilePlus2,
+      }[recent.why]
+    : contents && kinds[contents.kind].icon;
+
+  const withIcon = (mark: ReturnType<typeof Icon<M>> | ReturnType<typeof picked>, text: string) =>
+    h.span
+      .class("flex min-w-0 items-center gap-1.5")
+      .children(mark, h.span.class("truncate").children(text));
+
   const cells = {
-    project: location && [entry.project && picked("project-" + key, "size-4 me-2"), location],
-    version: tree ? summary : activity(entry, recent),
-    machine: data?.source
-      ? places.machines.get(data.source.machine)
-      : data?.reportedOrigin
-        ? reportedMachine(data.reportedOrigin, places.machines)
-        : null,
+    project: withIcon(
+      entry.project && !isProject ? picked("project-" + key, "size-4") : Icon(h, Folder, "size-4"),
+      location || (entry.project ? projectOf(places, entry.project).name : "Unsorted"),
+    ),
+    version: tree
+      ? summary
+      : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activity(entry, recent)),
+    machine:
+      machineName &&
+      MachineLabel(h, {
+        key,
+        id: machine,
+        name: machineName,
+        machines: options.machines,
+        layout: "cell",
+      }),
     files: folder ? amount : null,
     size: contents && formatBytes(contents.size),
     saved: time("time-"),
