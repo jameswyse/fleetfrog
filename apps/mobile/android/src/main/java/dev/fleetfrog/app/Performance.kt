@@ -1,6 +1,9 @@
 package dev.fleetfrog.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -22,7 +25,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import org.json.JSONObject
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -31,18 +33,28 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private class Sample(json: JSONObject) {
-    val time = Instant.parse(json.getString("at")).toEpochMilli()
-    val cpu = json.number("cpu")
-    val memory = json.number("memory")
-    val gpu = json.number("gpu")
-    val temperature = json.number("temperature")
+@Composable
+fun LiveControl(updates: FleetUpdates) {
+    TextButton(updates::pause, enabled = !updates.disconnected || updates.paused) {
+        Text(when {
+            updates.paused -> "Resume"
+            updates.disconnected -> "Reconnecting…"
+            else -> "Pause live"
+        }, color = sectionColor("green"))
+    }
 }
 
 @Composable
-fun Performance(hub: Hub, machine: Machine) {
-    val ranges = listOf("Hour", "Day", "Week")
-    var range by rememberSaveable { mutableStateOf("Day") }
+fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
+    val offersLive = machine.online && updates.live
+    val ranges = listOfNotNull(if (offersLive) "Live" else null, "1 h", "24 h", "7 d")
+    var chosen by rememberSaveable(machine.id) { mutableStateOf<String?>(null) }
+    val range = chosen?.takeIf { it in ranges } ?: if (offersLive) "Live" else "24 h"
+    val live = range == "Live"
+    if (live) DisposableEffect(updates) {
+        updates.visibleCharts++
+        onDispose { updates.visibleCharts-- }
+    }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var until by remember(machine.id, range) { mutableLongStateOf(System.currentTimeMillis()) }
     var failed by remember(machine.id, range) { mutableStateOf(false) }
@@ -50,20 +62,23 @@ fun Performance(hub: Hub, machine: Machine) {
     var history by remember(machine.id, range) { mutableStateOf(emptyList<Sample>()) }
     var selected by remember(machine.id, range) { mutableStateOf<Int?>(null) }
     val haptic = LocalHapticFeedback.current
+    var held by remember(machine.id, range) { mutableStateOf<LiveReadings?>(null) }
     val select: (Int?) -> Unit = { index ->
+        if (live) held = if (index == null) null else held ?: updates.readings
         if (index != null && index >= 0 && index != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         selected = index
     }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(machine, range, lifecycle, retry) {
-        if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
+        if (live || lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         while (true) {
             try {
                 if (selected != null) { delay(1000); continue }
-                val path = "/machines/" + UUID.fromString(machine.id) + "/" + range.lowercase()
+                val period = when (range) { "1 h" -> "hour"; "24 h" -> "day"; else -> "week" }
+                val path = "/machines/" + UUID.fromString(machine.id) + "/" + period
                 val report = hub.request(path)
                 if (selected != null) continue
-                history = report.items("readings", ::Sample)
+                history = report.items("readings") { Sample(it) }
                 until = Instant.parse(report.getString("until")).toEpochMilli()
                 failed = false
             } catch (error: CancellationException) { throw error }
@@ -72,47 +87,107 @@ fun Performance(hub: Hub, machine: Machine) {
             delay(60000)
         }
     }
-    SectionTitle("Performance")
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-            ranges.forEachIndexed { index, period ->
-                SegmentedButton(range == period, { range = period },
-                    shape = SegmentedButtonDefaults.itemShape(index, ranges.size)) { Text(period) }
-            }
+    val readings = held ?: updates.readings
+    val samples = if (live) readings.history[machine.id].orEmpty() else history
+    val end = if (live && readings.at > 0) readings.at else until
+    val span = when (range) { "Live" -> 60000L; "1 h" -> 3600000L; "24 h" -> 86400000L; else -> 604800000L }
+    val gap = when (range) { "Live" -> 20000L; "1 h" -> 150000L; "24 h" -> 1500000L; else -> 9000000L }
+    val last = readings.current[machine.id]?.takeUnless { updates.disconnected }
+    val fallback = live && last == null || !live && samples.isEmpty() && !waiting
+    val snapshot = Sample(0, machine.cpu, machine.memoryShare, machine.gpu, machine.temperature, null, null)
+    val metrics = listOf(
+        Metric("CPU", Sample::cpu), Metric("Memory", Sample::memory),
+        Metric("GPU", Sample::gpu), Metric("Temperature", Sample::temperature),
+        Metric("Received", Sample::received), Metric("Sent", Sample::sent)
+    ).filter { metric -> samples.any { metric.value(it) != null } || (fallback || !offersLive) && metric.value(snapshot) != null }
+    var metricName by rememberSaveable { mutableStateOf("CPU") }
+    val current = metrics.firstOrNull { it.name == metricName } ?: metrics.firstOrNull()
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        ranges.forEachIndexed { index, period ->
+            SegmentedButton(range == period, { chosen = period }, icon = {},
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = sectionColor("green").copy(alpha = 0.15f),
+                    activeContentColor = sectionColor("green")),
+                shape = SegmentedButtonDefaults.itemShape(index, ranges.size)) { Text(period) }
         }
+    }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         if (failed) {
             Text(if (history.isEmpty()) "Couldn't load history" else "Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             TextButton({ retry++ }) { Text("Try again") }
         }
-        val span = when (range) { "Hour" -> 3600000L; "Day" -> 86400000L; else -> 604800000L }
-        val memory = machine.memory?.takeIf { it > 0 }?.let { machine.usedMemory?.div(it) }
-        val gap = when (range) { "Hour" -> 150000L; "Day" -> 1500000L; else -> 9000000L }
-        val metrics = listOf(
-            Metric("CPU", sectionColor("blue"), machine.cpu, Sample::cpu),
-            Metric("Memory", sectionColor("green"), memory, Sample::memory),
-            Metric("Graphics", sectionColor("violet"), machine.gpu, Sample::gpu),
-            Metric("Temperature", sectionColor("amber"), machine.temperature, Sample::temperature)
-        )
-        metrics.forEach { metric ->
-            ReadingChart(metric, history, gap, selected, select, waiting, until - span, span)
+        if (current == null) {
+            if (!live && waiting) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (!failed) Text(if (live) "No recent readings" else "No readings in this period", Modifier.padding(16.dp))
+            if (live) LiveControl(updates)
+            return@Card
+        }
+        val values = samples.mapNotNull(current.value)
+        val active = selected?.let(samples::getOrNull)
+        fun value(metric: Metric) = when {
+            selected != null -> active?.let(metric.value)
+            fallback -> metric.value(snapshot)
+            live -> last?.let(metric.value)
+            else -> samples.mapNotNull(metric.value).takeIf { it.isNotEmpty() }?.average()
+        }
+        val green = sectionColor("green")
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (selected != null) current.name else if (fallback) "Last " + current.name else if (live) current.name else "Average " + current.name, style = MaterialTheme.typography.labelLarge)
+                Text(current.format(value(current)), style = MaterialTheme.typography.headlineMedium)
+            }
+            if (live) LiveControl(updates)
+            else if (!fallback) Column(horizontalAlignment = Alignment.End) {
+                if (!offersLive) current.value(snapshot)?.let {
+                    Text("Last " + current.format(it), style = MaterialTheme.typography.bodyMedium)
+                }
+                values.maxOrNull()?.let { Text("Peak " + current.format(it), style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
+        if (values.isNotEmpty()) ReadingChart(current, samples, gap, selected, select, end - span, span, green)
+        FlowRow(Modifier.fillMaxWidth().padding(12.dp), maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            metrics.forEach { metric ->
+                val number = value(metric)
+                val on = metric == current
+                Surface(Modifier.weight(1f).widthIn(min = 124.dp), shape = RoundedCornerShape(12.dp),
+                    color = if (on) green.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surface,
+                    contentColor = if (on) green else MaterialTheme.colorScheme.onSurface) {
+                    Column(Modifier.selectable(on, role = Role.RadioButton) { metricName = metric.name }.padding(12.dp)) {
+                        Text(metric.name, style = MaterialTheme.typography.labelMedium)
+                        Text(metric.format(number), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
         }
     }
 }
 
-private data class Metric(val name: String, val color: Color, val latest: Double?, val value: (Sample) -> Double?)
+internal fun clockPattern(twentyFourHour: Boolean, seconds: Boolean) = when {
+    twentyFourHour -> if (seconds) "HH:mm:ss" else "HH:mm"
+    else -> if (seconds) "h:mm:ss a" else "h:mm a"
+}
+
+private class Metric(val name: String, val value: (Sample) -> Double?) {
+    val rate = name == "Received" || name == "Sent"
+
+    fun format(number: Double?) = when {
+        number == null -> "–"
+        name == "Temperature" -> number.roundToInt().toString() + " °C"
+        rate && number < 1000 -> number.roundToInt().toString() + " B/s"
+        rate && number < 1000000 -> (number / 1000).roundToInt().toString() + " kB/s"
+        rate -> bytes(number) + "/s"
+        else -> percent(number)
+    }
+}
 
 @Composable
-private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selected: Int?, select: (Int?) -> Unit, waiting: Boolean, start: Long, span: Long) {
-    val active = selected?.let(samples::getOrNull)
-    val temperature = metric.name == "Temperature"
-    val value = if (selected != null) active?.let(metric.value) else metric.latest ?: samples.lastOrNull()?.let(metric.value)
-    if (value == null && samples.none { metric.value(it) != null }) return
-    val display = if (value == null) "–" else if (temperature) value.roundToInt().toString() + " °C"
-        else NumberFormat.getPercentInstance().format(value)
+private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selected: Int?, select: (Int?) -> Unit, start: Long, span: Long, color: Color) {
+    val display = metric.format(samples.getOrNull(selected ?: samples.lastIndex)?.let(metric.value))
     val context = LocalContext.current
-    val time = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+    val time = clockPattern(android.text.format.DateFormat.is24HourFormat(context), span == 60000L)
     val date = DateTimeFormatter.ofPattern(if (gap > 1000000L) "EEE $time" else time).withZone(ZoneId.systemDefault())
-    fun label(index: Int) = if (index < 0) "–" else date.format(Instant.ofEpochMilli(samples[index].time))
+    fun label(index: Int) = if (index !in samples.indices) "–" else date.format(Instant.ofEpochMilli(samples[index].time))
     val available = samples.size > 1 && samples.any { metric.value(it) != null }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).semantics(mergeDescendants = true) {
         if (available) {
@@ -124,19 +199,15 @@ private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selec
             )
         }
     }) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(metric.name, style = MaterialTheme.typography.titleMedium)
-            if (selected != null) Text(label(selected), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(display, color = metric.color, style = MaterialTheme.typography.titleMedium)
+        if (selected != null) Text(label(selected), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val upper = when {
+            metric.rate -> maxOf(1.0, samples.maxOf { metric.value(it) ?: 0.0 })
+            metric.name == "Temperature" -> maxOf(100.0, samples.maxOf { metric.value(it) ?: 0.0 })
+            else -> 1.0
         }
-        if (!available) {
-            if (waiting) Spacer(Modifier.height(101.dp))
-            return@Column
-        }
-        val upper = if (temperature) maxOf(100.0, samples.maxOf { metric.value(it) ?: 0.0 }) else 1.0
         val grid = MaterialTheme.colorScheme.outlineVariant
         val currentSelect by rememberUpdatedState(select)
-        Canvas(Modifier.fillMaxWidth().height(85.dp).padding(vertical = 6.dp)
+        Canvas(Modifier.fillMaxWidth().height(128.dp).padding(vertical = 6.dp)
             .pointerInput(samples, start) {
                 fun pick(x: Float) {
                     val at = start + span * (x / size.width).coerceIn(0f, 1f).toDouble()
@@ -152,7 +223,7 @@ private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selec
             }
             var previous: Offset? = null
             var previousTime = 0L
-            val fill = Brush.verticalGradient(listOf(metric.color.copy(alpha = 0.24f), Color.Transparent))
+            val fill = Brush.verticalGradient(listOf(color.copy(alpha = 0.24f), Color.Transparent))
             samples.forEachIndexed { index, sample ->
                 val y = metric.value(sample)
                 if (y != null) {
@@ -167,15 +238,16 @@ private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selec
                             lineTo(point.x, size.height)
                             close()
                         }, fill)
-                        drawLine(metric.color, last, point, 2.dp.toPx())
+                        drawLine(color, last, point, 2.dp.toPx())
                     }
+                    if (index == samples.lastIndex) drawCircle(color, 3.dp.toPx(), point)
                     if (index == selected) {
-                        drawLine(metric.color, Offset(point.x, 0f), Offset(point.x, size.height))
-                        drawCircle(metric.color, 4.dp.toPx(), point)
+                        drawLine(color, Offset(point.x, 0f), Offset(point.x, size.height))
+                        drawCircle(color, 4.dp.toPx(), point)
                     }
                     previousTime = sample.time
                     previous = point
-                }
+                } else previous = null
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

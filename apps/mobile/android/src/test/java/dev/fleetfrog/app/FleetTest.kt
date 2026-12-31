@@ -1,0 +1,76 @@
+package dev.fleetfrog.app
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class FleetTest {
+    private val machines = listOf(Machine(JSONObject("""{
+        "id":"fern","name":"Fern","hostname":"fern","os":"Linux","agent":"1",
+        "online":true,"outdated":false,"memory":1000,"disks":[]
+    }""")))
+
+    private fun batch(at: String, rows: String) =
+        JSONObject("""{"at":"2026-12-31T10:$at.000Z","changed":[$rows]}""")
+
+    private val reading = """{"machineId":"fern","stopped":false,"cpu":0.35,"usedMemory":800,"sentBytesPerSecond":15}"""
+
+    @Test fun opensLastAvailableTab() {
+        assertEquals(Screen.Fleet, Screen.last(null))
+        assertEquals(Screen.Fleet, Screen.last("Sessions"))
+        assertEquals(Screen.Fleet, Screen.last("Library"))
+        Screen.entries.forEach { assertEquals(it, Screen.last(it.name)) }
+    }
+
+    @Test fun changedReadingsReplaceMissingValuesAndIgnoreOtherMachines() {
+        val start = LiveReadings().append(batch("00:00", reading), machines)
+        val current = start.current.getValue("fern")
+        assertEquals(0.8, current.memory!!, 0.001)
+        assertEquals(15.0, current.sent!!, 0.001)
+        assertNull(current.received)
+        val next = start.append(batch("00:02", """{"machineId":"fern","stopped":false,"cpu":null},{"machineId":"away"}"""), machines)
+        assertNull(next.current.getValue("fern").cpu)
+        assertNull(next.current.getValue("fern").memory)
+        assertFalse("away" in next.current)
+        assertEquals(2, next.history.getValue("fern").size)
+    }
+
+    @Test fun stopsUsingStaleValuesButKeepsTheLastMinute() {
+        val start = LiveReadings().append(batch("00:00", reading), machines).append(batch("00:02", reading), machines)
+        val stopped = start.append(batch("00:12", """{"machineId":"fern","stopped":true}"""), machines)
+        assertNull(stopped.current["fern"])
+        assertEquals(2, stopped.history.getValue("fern").size)
+        val pruned = stopped.append(batch("01:01", ""), machines)
+        assertEquals(1, pruned.history.getValue("fern").size)
+        assertTrue(pruned.append(batch("01:02", reading), emptyList()).history.isEmpty())
+    }
+
+    @Test fun heartbeatExtendsAnUnchangedLineUntilTheStreamRestarts() {
+        var series = LiveReadings().append(batch("00:00", reading), machines)
+        for (time in listOf("00:15", "00:30", "00:45", "01:00", "01:15")) {
+            series = series.append(batch(time, ""), machines)
+        }
+        val points = series.history.getValue("fern")
+        assertEquals(5, points.size)
+        assertTrue(points.all { it.cpu == 0.35 })
+        val next = series.reconnect().append(batch("01:16", ""), machines)
+        assertNull(next.current["fern"])
+        assertEquals(points.drop(1), next.history.getValue("fern"))
+    }
+
+    @Test fun liveAndHistoricalTimesUseTheSameClock() {
+        assertEquals("h:mm:ss a", clockPattern(false, true))
+        assertEquals("h:mm a", clockPattern(false, false))
+        assertEquals("HH:mm:ss", clockPattern(true, true))
+        assertEquals("HH:mm", clockPattern(true, false))
+    }
+
+    @Test fun noProviderReadingIsNotAnEmptyFleet() {
+        assertEquals(0, Sandboxes(JSONObject("""{"count":0,"providers":[]}""")).count)
+        val partial = Sandboxes(JSONObject("""{"count":null,"providers":[{"provider":"fly","name":"Fly.io","failure":"offline",
+            "readAt":null,"sandboxes":[{"id":"fern","name":"Fern","state":"stopped","awake":false}]}]}"""))
+        assertNull(partial.count)
+        assertNull(partial.find("sandbox/fly/fern")!!.monthly)
+        assertNull(partial.find("sandbox/boat/fern"))
+    }
+}
