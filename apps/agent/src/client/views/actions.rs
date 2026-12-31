@@ -871,6 +871,22 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
+    struct CacheReport {
+        before_bytes: f64,
+        result: CacheResult,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct CacheResult {
+        #[serde(rename = "_tag")]
+        tag: String,
+        now_bytes: Option<f64>,
+        message: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Request {
         request_id: String,
         action: String,
@@ -882,6 +898,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
         expires_at: Option<Utc>,
         batch_id: Option<String>,
         cleanup: Option<Cleanup>,
+        cache: Option<CacheReport>,
         problem: Option<String>,
     }
     let requests: Vec<Request> = read(current)?;
@@ -891,6 +908,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
     }
     for request in &requests {
         let action = match request.action.as_str() {
+            "CleanPackageCache" => "Clean up the",
             "CleanContainers" => "Delete",
             "UpdateService" => "Change service",
             "Discard" => "Discard changes in",
@@ -919,11 +937,16 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
                 "Waiting for you. Nothing has changed yet.".into(),
                 Tone::Warning,
             ),
+            "Failed" if request.cache.as_ref().is_some_and(|report| report.result.tag == "Skipped") => ("Skipped".into(), Tone::Warning),
             "Failed" if request.action == "SyncToT3Code" => {
                 ("Approved, with changes to check".into(), Tone::Warning)
             }
             "Failed" => ("Approved, but it failed".into(), Tone::Bad),
             "Partial" => ("Some items were deleted".into(), Tone::Warning),
+            "Unknown" if request.action == "CleanPackageCache" => (
+                "Cleanup unconfirmed. Check the cache before trying again.".into(),
+                Tone::Warning,
+            ),
             "Unknown" => ("Deletion unconfirmed".into(), Tone::Warning),
             "Running" => ("Approved, running".into(), Tone::Warning),
             "Done" => ("Approved and done".into(), Tone::Plain),
@@ -934,6 +957,21 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             format!("{action} {}{on}", request.name).trim_start(),
         ));
         page.prose(2, tone, &state, None);
+        if let Some(cache) = &request.cache {
+            let mut sizes = format!("Before {}", bytes(cache.before_bytes));
+            if let Some(now) = cache.result.now_bytes {
+                let value = if now == 0.0 {
+                    "0 bytes".into()
+                } else {
+                    bytes(now)
+                };
+                sizes.push_str(&format!("  Now {value}"));
+            }
+            page.prose(2, Tone::Plain, &sizes, None);
+            if let Some(message) = &cache.result.message {
+                page.prose(2, Tone::Warning, &one_line(message), None);
+            }
+        }
         if let Some(problem) = &request.problem {
             page.prose(2, Tone::Warning, problem, None);
         }

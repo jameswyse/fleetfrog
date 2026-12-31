@@ -542,8 +542,10 @@ impl Session {
                     let result = stop
                         .unless_cancelled(package_caches::scan(&scanner, &stop))
                         .await
-                        .unwrap_or_else(|| package_caches::Outcome::Skipped {
-                            message: "The scan stopped. Scan again to check the caches.".into(),
+                        .unwrap_or_else(|| {
+                            package_caches::skipped(
+                                "The scan stopped. Scan again to check the caches.",
+                            )
                         });
                     let _ = client
                         .call(AgentRequest::ReportPackageCaches { request_id, result })

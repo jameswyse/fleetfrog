@@ -2279,6 +2279,49 @@ fn choosing_a_library_version_lists_versions_and_asks_about_that_version() {
 }
 
 #[test]
+fn cache_measurements_offer_cleanup_only_for_available_tools() {
+    let answer = json!({"_tag":"Measured", "caches":[
+        {"tool":"pnpm","path":"/store/v11","otherPaths":["/cache/pnpm"],"bytes":13000000000_u64,"stamp":"first","blocked":"Reconnect the drive."},
+        {"tool":"go","path":"/go","otherPaths":[],"bytes":3200000000_u64,"stamp":"second"}
+    ]});
+    let shown = at(180, "caches-list", &answer, json!({"machine":"basket"}));
+    for part in [
+        "pnpm store",
+        "13 GB",
+        "/cache/pnpm",
+        "Reconnect the drive.",
+        "Go build cache",
+        "fleetfrog caches cleanup --machine basket --tool go --stamp second",
+    ] {
+        assert!(shown.contains(part), "{part} missing from {shown}");
+    }
+    assert!(!shown.contains("--tool pnpm"), "{shown}");
+}
+
+#[test]
+fn package_cache_requests_include_the_outcome_and_measured_sizes() {
+    let answer = json!({"current":[
+        {"requestId":"r-1","action":"CleanPackageCache","name":"pnpm store","state":"Failed",
+         "cache":{"beforeBytes":13000000000_u64,"result":{"_tag":"Skipped","nowBytes":13000000000_u64,"message":"Finish installing first."}}},
+        {"requestId":"r-2","action":"CleanPackageCache","name":"Go build cache","state":"Done",
+         "cache":{"beforeBytes":3200000000_u64,"result":{"_tag":"Cleaned","nowBytes":0}}}
+    ]});
+    let shown = at(100, "actions-list", &answer, json!({"area":"requests"}));
+    for part in [
+        "Clean up the pnpm store",
+        "Skipped",
+        "Finish installing first.",
+        "Before 13 GB",
+        "Now 13 GB",
+        "Before 3.2 GB",
+        "Now 0 bytes",
+    ] {
+        assert!(shown.contains(part), "{part} missing from {shown}");
+    }
+    assert!(!shown.contains("failed"), "{shown}");
+}
+
+#[test]
 fn finished_requests_distinguish_confirmed_and_unconfirmed_changes() {
     let answer = json!({"current":[
         {"requestId":"r-1","action":"CleanContainers","name":"2 containers","state":"Partial",

@@ -288,6 +288,7 @@ impl Account {
                 "actions-run"
                     | "containers-control"
                     | "containers-cleanup"
+                    | "caches-cleanup"
                     | "containers-update"
                     | "library-save"
                     | "library-archive"

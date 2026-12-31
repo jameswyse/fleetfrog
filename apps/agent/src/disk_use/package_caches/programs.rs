@@ -10,7 +10,7 @@ use crate::cancel::Cancel;
 use crate::installed_programs::{PATIENCE, run};
 use crate::paths;
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Program {
     pub tool: Tool,
     pub binary: PathBuf,
@@ -18,6 +18,7 @@ pub(super) struct Program {
     pub home: PathBuf,
     pub root: PathBuf,
     pub others: Vec<PathBuf>,
+    pub global_dir: Option<PathBuf>,
     pub(super) identity: (u64, u64),
 }
 
@@ -88,6 +89,7 @@ fn command(binary: &Path, home: &Path) -> Command {
         "PNPM_HOME",
         "PNPM_CONFIG_STORE_DIR",
         "PNPM_CONFIG_CACHE_DIR",
+        "PNPM_CONFIG_GLOBAL_DIR",
         "PNPM_CONFIG_FROZEN_STORE",
         "GOCACHE",
         "GOCACHEPROG",
@@ -118,6 +120,17 @@ async fn query(binary: &Path, home: &Path, args: &[&str], stop: &Cancel) -> Opti
 
 fn location(key: &str, fallback: PathBuf) -> PathBuf {
     paths::env(key).map_or(fallback, PathBuf::from)
+}
+
+fn global_dir(pnpm: &Path, configured: &str) -> Option<PathBuf> {
+    let global = match configured {
+        "undefined" => pnpm.join("global"),
+        path => PathBuf::from(path),
+    };
+    if !global.is_absolute() || global.file_name().is_none() {
+        return None;
+    }
+    Some(global)
 }
 
 pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
@@ -152,7 +165,7 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
     }
     let identity = native(&binary)?;
     let get = async |args: &[&str]| query(&binary, &home, args, stop).await;
-    let (version, root, others) = match tool {
+    let (version, root, others, global_dir) = match tool {
         Tool::Pnpm => {
             let version = get(&["--version"]).await?;
             if !matches!(
@@ -178,11 +191,9 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
             if !cache.ends_with("pnpm") || !pnpm.ends_with("pnpm") {
                 return None;
             }
-            (
-                version,
-                store,
-                vec![cache, pnpm.join("package-manager-store")],
-            )
+            let global = global_dir(&pnpm, &get(&["config", "get", "globalDir"]).await?)?;
+            let managers = global.with_file_name("package-manager-store");
+            (version, store, vec![cache, managers], Some(global))
         }
         Tool::Go => {
             #[derive(serde::Deserialize)]
@@ -217,7 +228,7 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
             {
                 return None;
             }
-            (settings.goversion, cache, vec![])
+            (settings.goversion, cache, vec![], None)
         }
     };
     if !std::iter::once(&root)
@@ -234,6 +245,7 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
         version,
         root,
         others,
+        global_dir,
     })
 }
 
@@ -259,10 +271,13 @@ impl Program {
         let mut cmd = command(&self.binary, &self.home);
         match self.tool {
             Tool::Pnpm => {
-                cmd.env("PNPM_HOME", self.others[1].parent().unwrap())
-                    .env("PNPM_CONFIG_CACHE_DIR", &self.others[0])
-                    .args(["store", "prune", "--store-dir"])
-                    .arg(self.root.parent().unwrap());
+                cmd.env(
+                    "PNPM_CONFIG_GLOBAL_DIR",
+                    self.global_dir.as_ref().expect("pnpm global directory"),
+                )
+                .env("PNPM_CONFIG_CACHE_DIR", &self.others[0])
+                .args(["store", "prune", "--store-dir"])
+                .arg(self.root.parent().unwrap());
             }
             Tool::Go => {
                 cmd.env("GOENV", "off")
@@ -381,6 +396,17 @@ pub(super) async fn processes() -> String {
 mod tests {
     use super::*;
     use crate::test_support::Sandbox;
+
+    #[test]
+    fn pnpm_uses_the_configured_global_directory_or_defaults_to_its_home() {
+        let home = Path::new("/home/maple/pnpm");
+        assert_eq!(global_dir(home, "undefined").unwrap(), home.join("global"));
+        assert_eq!(
+            global_dir(home, "/home/maple/alt/custom").unwrap(),
+            Path::new("/home/maple/alt/custom")
+        );
+        assert!(global_dir(home, "relative").is_none());
+    }
 
     #[test]
     fn detects_installers_and_compilers_without_matching_other_arguments() {

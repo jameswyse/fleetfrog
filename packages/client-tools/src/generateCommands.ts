@@ -46,6 +46,8 @@ const usage = {
   "repos-local": ["Find uncommitted or unpushed work", []],
   "containers-logs": ["Read recent container logs", []],
   "containers-update": ["Ask to update or restore one Compose service", []],
+  "caches-list": ["Measure package caches on one machine", []],
+  "caches-cleanup": ["Ask to prune a pnpm store or clear the Go build cache", []],
   "containers-cleanup": ["Ask to delete stopped containers or unused Docker resources", []],
   "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
   "containers-check-updates": ["Check Docker images for updates", ["machine"]],
