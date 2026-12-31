@@ -105,7 +105,10 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
   yield* sql`update library_items i
     set last_folder=${folderBefore(sql)},parent_id=null,released=true,trashed_at=null
     from library_versions erased join library_folder_files f on f.version_id=erased.id
-    where erased.id=${version} and i.id=f.file_id and i.trashed_at=erased.trashed_at
+    where erased.id=${version} and i.id=f.file_id and (i.trashed_at=erased.trashed_at
+        or i.trashed_at<erased.trashed_at and 'save'=(
+          select c.kind from library_change_steps s join library_changes c on c.id=s.change_id
+          where s.item_id=i.id and s.after->>'trashed'='true' order by c.sequence desc limit 1))
       and not exists (select 1 from library_versions v where v.item_id=i.id
         and not exists (select 1 from library_folder_files where file_version_id=v.id))`;
   yield* sql`with recursive erased as (

@@ -151,6 +151,7 @@ export const LibraryFolders = Schema.Array(
     opensTo: Schema.NullOr(Id),
     archived: Schema.Boolean,
     files: Count,
+    changedAt: Schema.String,
   }),
 );
 export type LibraryFolders = typeof LibraryFolders.Type;
