@@ -121,7 +121,7 @@ test(
 
       const first = yield* organize(
         { _tag: "Rename", id: a.id, name: "one.md" },
-        { _tag: "Move", id: plans, to: { project: orchard } },
+        { _tag: "Rename", id: plans, name: "Drawings" },
       );
 
       const middle = yield* readTree;
@@ -140,12 +140,12 @@ test(
 
       yield* undo(putBack.change);
       const back = yield* undo(first.change);
-      assert.deepEqual(yield* readTree, [...start, "Project/"]);
+      assert.deepEqual(yield* readTree, start);
 
       yield* undo(back.change);
       assert.deepEqual(yield* readTree, middle);
       yield* undo(first.change);
-      assert.deepEqual(yield* readTree, [...start, "Project/"]);
+      assert.deepEqual(yield* readTree, start);
     }),
   ),
 );

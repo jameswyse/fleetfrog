@@ -15,13 +15,18 @@ const standsAfter = (sql: Sql, sequence: Fragment) => sql`later.sequence>${seque
     where undone.id=later.undoes and undone.sequence>${sequence})
   and not ${isUndone(sql, sql`later.id`)}`;
 
-export const laterSteps = (sql: Sql, sequence: Fragment, items: Fragment) =>
+export type Counting = "every" | "standing";
+
+const counts = (sql: Sql, sequence: Fragment, counting: Counting) =>
+  counting === "every" ? sql`later.sequence>${sequence}` : standsAfter(sql, sequence);
+
+export const laterSteps = (sql: Sql, sequence: Fragment, items: Fragment, counting: Counting) =>
   sql`select s.item_id as id from library_change_steps s join library_changes later
     on later.id=s.change_id
     where s.item_id in (${items}) and s.after not in ('{"pinned":true}','{"pinned":false}')
-      and ${standsAfter(sql, sequence)}`;
+      and ${counts(sql, sequence, counting)}`;
 
-export const laterVersions = (sql: Sql, sequence: Fragment, items: Fragment) =>
+export const laterVersions = (sql: Sql, sequence: Fragment, items: Fragment, counting: Counting) =>
   sql`select v.item_id as id from library_versions v join library_changes later
     on later.id=v.change_id
-    where v.item_id in (${items}) and ${standsAfter(sql, sequence)}`;
+    where v.item_id in (${items}) and ${counts(sql, sequence, counting)}`;
