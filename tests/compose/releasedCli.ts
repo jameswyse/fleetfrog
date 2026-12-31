@@ -127,7 +127,7 @@ export async function useLibraryFromCli(
   assert.deepEqual([again.receipt.item, again.version], [item, 2]);
 
   assert.deepEqual(decodeShown(run("show", item)), {
-    title: "Harvest notes",
+    title: "Harvest notes.md",
     project: projectId,
     folder: "Notes",
     latestVersion: 2,

@@ -39,12 +39,12 @@ export const renewCliMachine = Effect.fnUntraced(function* (
   const origin = sql`coalesce(reported_origin,'{"app":"FleetFrog CLI"}'::jsonb)
     || jsonb_build_object('machine',g.cli_machine)`;
 
-  yield* sql`update library_versions v set reported_origin=${origin}
-    from project_grants g,library_items i where ${grant} and i.owner=g.owner and v.item_id=i.id
-      and v.saved_by=g.id and v.started_at>=g.signed_in_at and v.reported_origin->>'machine' is null`;
+  yield* sql`update library_changes c set reported_origin=${origin}
+    from project_grants g where ${grant} and c.owner=g.owner and c.saved_by=g.id
+      and c.started_at>=g.signed_in_at and c.reported_origin->>'machine' is null`;
   yield* sql`update library_archives a set reported_origin=${origin}
     from project_grants g,library_items i where ${grant} and i.owner=g.owner and a.item_id=i.id
-      and a.archived_by=g.id and a.archived_at>=g.signed_in_at and a.reported_origin->>'machine' is null`;
+      and a.archived_by=g.id and i.archived_at>=g.signed_in_at and a.reported_origin->>'machine' is null`;
   yield* sql`update project_records r set reported_origin=${origin}
     from project_grants g where ${grant} and r.owner=g.owner and r.recorded_by::text=g.id
       and r.recorded_at>=g.signed_in_at and r.reported_origin->>'machine' is null`;

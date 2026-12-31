@@ -99,7 +99,10 @@ test(
       assert.equal((yield* page.approve(requestId, next.revision))._tag, "Finished");
       assert.equal((yield* page.approve(requestId, next.revision))._tag, "Finished");
       assert.deepEqual(yield* sql`select 1 from projects where project_id=${projectId}`, []);
-      assert.match(yield* dashboard("LibraryItem", { item }), { title: "Layout", project: null });
+      assert.match(yield* dashboard("LibraryItem", { item }), {
+        title: "Layout.md",
+        project: null,
+      });
       assert.equal(
         (yield* recordedEntries(sql)).filter((r) => r.event._tag === "ActionApproved").length,
         1,

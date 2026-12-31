@@ -50,7 +50,9 @@ export const startDownload = Effect.fn("Library.startDownload")(function* (
 
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql`select 1 from ${openVersion(sql, reader, { item, version })}`;
+
+  const [found] = yield* sql`${openVersion(sql, reader, { item, version })}
+    select 1 from opened`;
 
   if (!found) {
     return yield* new LibraryVersionMissing();

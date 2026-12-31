@@ -94,6 +94,7 @@ export const readings = Effect.gen(function* () {
 
 const actions = {
   Discard: "Discard changes",
+  DeleteLibraryComment: "Delete comment",
   DeleteLibraryItem: "Delete Library item",
   DeleteProject: "Delete project",
   DeleteRecord: "Delete problem",

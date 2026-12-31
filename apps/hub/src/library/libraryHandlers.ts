@@ -3,24 +3,19 @@ import { Effect } from "effect";
 import { CurrentCaller, Denied, LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { archiveItem, unarchiveItem } from "./archivedItems.ts";
+import { eraseFromLibrary } from "./eraseItems.ts";
+import { archiveItem, editItem, renameFolder, restore, trash, unarchiveItem } from "./itemEdits.ts";
 import { wholeLibrary } from "./libraryAccess.ts";
 import { libraryStorageByUser, readStatus, readUsage } from "./libraryBytes.ts";
 import { startDownload } from "./libraryDownloads.ts";
 import { findMissingFiles, LibraryUpkeep } from "./libraryUpkeep.ts";
-import {
-  editItem,
-  renameFolder,
-  erase,
-  readMissingFiles,
-  readTrash,
-  restore,
-  savePreview,
-  trash,
-} from "./manageLibrary.ts";
+import { cancelSave, startItemSave } from "./libraryUploads.ts";
+import { readMissingFiles } from "./missingFiles.ts";
+import { recordOpened } from "./openEntry.ts";
 import { readCounts, readItem, readItems, readNeighbours } from "./readLibrary.ts";
+import { readTrash } from "./readTrash.ts";
 import { savePageStorage } from "./savePageStorage.ts";
-import { cancelSave, startSave } from "./saveToLibrary.ts";
+import { savePreview } from "./savePreview.ts";
 import { readContent } from "./versionFiles.ts";
 
 const sweepSoon = LibraryUpkeep.use((upkeep) => upkeep.sweepSoon);
@@ -32,7 +27,8 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   SavePageStorage: savePageStorage,
   ReadLibraryFile: (input) => readContent(input).pipe(rpcStorage),
   DownloadFromLibrary: (version) => startDownload(version, "1 hour"),
-  ShowFromLibrary: (version) => startDownload(version, "1 day"),
+  ShowFromLibrary: (version) =>
+    startDownload(version, "1 day").pipe(Effect.tap(recordOpened(version.item, "chat"))),
   LibraryNeighbours: readNeighbours,
   LibraryStatus: () => readStatus.pipe(rpcStorage),
   LibrarySpace: ({ all }) =>
@@ -61,7 +57,7 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
 
       return { ...usage, ...(yield* readStatus) };
     }).pipe(rpcStorage),
-  StartLibrarySave: (input) => startSave(input).pipe(rpcStorage),
+  StartLibrarySave: (input) => startItemSave(input).pipe(rpcStorage),
   CancelLibrarySave: (input) => cancelSave(input).pipe(Effect.andThen(sweepSoon)),
   EditLibraryItem: editItem,
   RenameLibraryFolder: renameFolder,
@@ -71,7 +67,7 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   LibraryTrash: readTrash,
   TrashFromLibrary: trash,
   RestoreToLibrary: restore,
-  EraseFromLibrary: (input) => erase(input).pipe(Effect.andThen(sweepSoon)),
+  EraseFromLibrary: (input) => eraseFromLibrary(input).pipe(Effect.andThen(sweepSoon)),
   MissingLibraryFiles: () =>
     Effect.gen(function* () {
       const owner = yield* wholeLibrary;

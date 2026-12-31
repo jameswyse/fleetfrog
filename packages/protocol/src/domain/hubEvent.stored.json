@@ -1,5 +1,8 @@
 {
   "events": [
+    { "_tag": "ActionRequested", "action": "DeleteLibraryComment" },
+    { "_tag": "ActionApproved", "action": "DeleteLibraryComment" },
+    { "_tag": "ActionDeclined", "action": "DeleteLibraryComment" },
     { "_tag": "ActionRequested", "action": "CleanPackageCache" },
     { "_tag": "ActionApproved", "action": "CleanPackageCache" },
     { "_tag": "ActionDeclined", "action": "CleanPackageCache" },
@@ -773,6 +776,7 @@
       "previousName": "Lid",
       "projectsChanged": true
     },
+    { "name": "Shed plan", "others": 3 },
     {
       "name": "Lid drawing",
       "folder": "Drawings",

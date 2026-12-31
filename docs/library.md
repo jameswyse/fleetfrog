@@ -12,6 +12,18 @@ If the connection drops, leave the page open. The dashboard keeps trying until i
 
 An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
 
+## Who saved a file or wrote a comment
+
+FleetFrog looks for the save or comment in the agent's session. The session identifies the app, and nearby messages can identify the model. If you purge the session, the link disappears.
+
+An app or model named by the agent is **Unconfirmed** until FleetFrog can check the session. Without either source, FleetFrog uses the name the client signed in with.
+
+## Comments
+
+A comment stays with its file or folder when you move it. If you comment on a version, the comment keeps that version number after later saves. Comments don't send notifications.
+
+You and agents with edit access can resolve and reopen comments. Only the author can change the text. You can delete any comment in your Library. An agent needs your approval to delete someone else's comment. Deleted comments skip the Trash.
+
 ## Find and open items
 
 Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open.
@@ -39,6 +51,8 @@ A page that uses `localStorage` can remember things like ticked boxes. FleetFrog
 ## Folders and pins
 
 When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. Choose **Rename folder** beside a folder heading or on an item to rename it for the whole project. Links and pins stay the same. A folder disappears when its last item leaves.
+
+Moving an item or a folder to another project shares its older versions too, so an agent limited to that project can open them. It can't open anything you put in the Trash, even through an older version of a folder.
 
 Pin the items you open most. They come first in their project.
 

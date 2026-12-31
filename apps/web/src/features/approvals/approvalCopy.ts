@@ -90,6 +90,10 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     return phase === "Waiting" ? asked.name + "?" : `Approved "${asked.name}"`;
   }
 
+  if (asked.action === "DeleteLibraryComment") {
+    return `${deletes} the comment on “${asked.name}”${end}`;
+  }
+
   if (asked.action === "DeleteSession") {
     const title = findings?._tag === "DeleteSession" ? findings.title : null;
 
@@ -240,6 +244,10 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
       ],
       phase,
     );
+  }
+
+  if (findings._tag === "DeleteLibraryComment") {
+    return `The comment ${verbs[phase].one} lost for good`;
   }
 
   if (findings._tag === "DeleteLibraryVersion") {
@@ -469,6 +477,7 @@ const nothingTitles = {
   CleanPackageCache: "Cleanup did not start",
   CleanContainers: "Nothing was deleted",
   Discard: "Nothing was discarded",
+  DeleteLibraryComment: "Nothing was deleted",
   DeleteLibraryItem: "Nothing was deleted",
   DeleteProject: "Nothing was deleted",
   DeleteRecord: "Nothing was deleted",
@@ -491,6 +500,7 @@ const mayBePartDone = {
   CleanPackageCache: "Check the cache before trying again.",
   CleanContainers: "Some items may already be gone.",
   Discard: "Some changes may already be in the Trash.",
+  DeleteLibraryComment: "Check whether the comment was deleted.",
   DeleteLibraryItem: "Some versions may already be gone.",
   DeleteProject: "Check whether it was deleted.",
   DeleteRecord: "Check whether it was deleted.",
@@ -567,6 +577,10 @@ function describeSaved(action: Asked["action"]) {
 
   if (action === "DeleteRecord") {
     return "Your sessions and Library files stay.";
+  }
+
+  if (action === "DeleteLibraryComment") {
+    return "The file or folder and its other comments are still in the Library.";
   }
 
   if (action === "DeleteLibraryVersion") {
@@ -756,6 +770,7 @@ const untouched = {
   DeleteSession: () => "This request didn't delete the session",
   DeleteLibraryVersion: () => "This request didn't delete the version",
   Discard: (asked) => `Nothing changed in ${asked.name}${onMachine(asked)}`,
+  DeleteLibraryComment: () => "This request didn't delete the comment",
   DeleteLibraryItem: () => "This request didn't delete the item",
   ClearRebuildable: () => "No build files were cleared",
   Trash: () => "This request didn't move the copy or delete its caches",

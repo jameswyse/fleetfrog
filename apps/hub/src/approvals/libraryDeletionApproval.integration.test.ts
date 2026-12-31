@@ -47,7 +47,7 @@ test(
       ]);
       const shown = waiting(yield* page.show(requestId));
       assert.match(shown, {
-        name: "Lid drawing",
+        name: "Lid drawing.md",
         machine: null,
         problem: null,
         findings: {
@@ -81,7 +81,7 @@ test(
         "ActionApproved",
       ]);
       assert.match((yield* editor.client("Actions", { area: "requests" })).current, [
-        { requestId, state: "Done", name: "Lid drawing" },
+        { requestId, state: "Done", name: "Lid drawing.md" },
       ]);
     }),
   ),
@@ -141,7 +141,7 @@ test(
       yield* editor.client("ArchiveLibraryItem", { item });
       assert((yield* refusal)?.includes("archived"));
       assert.equal((yield* Effect.flip(review))._tag, "InvalidAction");
-      assert.equal((yield* dashboard("LibraryItem", { item })).title, "Lid drawing");
+      assert.equal((yield* dashboard("LibraryItem", { item })).title, "Lid drawing.md");
     }),
   ),
 );
@@ -155,18 +155,18 @@ test(
       const before = waiting(yield* page.show(requestId));
       yield* dashboard("EditLibraryItem", { item, title: "Signed contract" });
       const refused = waiting(yield* page.approve(requestId, before.revision));
-      assert.equal(refused.name, "Signed contract");
+      assert.equal(refused.name, "Signed contract.md");
       assert.match(yield* page.approve(requestId, refused.revision), {
         _tag: "Finished",
-        name: "Signed contract",
+        name: "Signed contract.md",
         revision: refused.revision,
       });
       assert.match((yield* recordedEntries(sql, ["Clients"])).at(-1), {
         event: { _tag: "ActionApproved" },
-        detail: { name: "Signed contract" },
+        detail: { name: "Signed contract.md" },
       });
       assert.match((yield* editor.client("Actions", { area: "requests" })).current, [
-        { name: "Signed contract" },
+        { name: "Signed contract.md" },
       ]);
     }),
   ),

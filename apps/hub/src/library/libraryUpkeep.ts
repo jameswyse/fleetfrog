@@ -3,47 +3,41 @@ import { SqlClient } from "effect/sql";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { traceDatabase } from "../hubTracing.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
-import { redirectArchives } from "./archivedItems.ts";
+import { eraseExpired } from "./eraseItems.ts";
 import { readInstalled, requireLibrary } from "./installedLibrary.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
-import { keptInTrash } from "./manageLibrary.ts";
 
 import type { LibraryUnavailable } from "@fleetfrog/protocol/library/libraryItem";
 
+import type { AuditLog } from "../activity/auditLog.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const filesPerCheck = 500;
 const checksAtOnce = 4;
 
 const decodeRemovals = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ item: Schema.String, folder: Schema.String })),
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      item: Schema.String,
+      folder: Schema.String,
+      path: Schema.NullOr(Schema.String),
+      used: Schema.Boolean,
+    }),
+  ),
 );
 
 const decodeFiles = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
-      save: Schema.String,
-      position: Schema.Int,
-      item: Schema.String,
-      folder: Schema.String,
-      path: Schema.String,
+      version: Schema.String,
       size: Schema.Finite,
-    }),
-  ),
-);
-
-const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
-
-const decodeErased = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      owner: UserId,
-      name: Schema.String,
-      version: Schema.NullOr(Schema.Int),
+      copies: Schema.Array(
+        Schema.Struct({ item: Schema.String, folder: Schema.String, path: Schema.String }),
+      ),
     }),
   ),
 );
@@ -61,61 +55,27 @@ const tellOwners = Effect.fnUntraced(function* (changed: ReadonlyArray<unknown>)
   );
 });
 
-const eraseExpired = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const expired = sql`trashed_at<clock_timestamp()-${keptInTrash}::interval`;
-
-  const due = yield* sql`select id from library_items where ${expired} order by id for update`.pipe(
-    Effect.flatMap(decodeDue),
-    Effect.map((items) => items.map(({ id }) => id)),
-  );
-
-  yield* redirectArchives(due);
-
-  const items = yield* sql`delete from library_items where id=any(${due}::uuid[])
-    returning owner,title as name,null as version`;
-
-  const versions = yield* sql`with expired as (
-      delete from library_versions where ${expired} returning item_id,number
-    )
-    select i.owner,i.title as name,expired.number as version from library_items i join expired on expired.item_id=i.id`;
-
-  const audit = yield* AuditLog;
-  const erased = yield* decodeErased([...items, ...versions]);
-
-  for (const { owner, name, version } of erased) {
-    yield* audit.recordForOwner({
-      owner,
-      by: null,
-      event: { _tag: "LibraryExpired" },
-      detail: { name, ...(version !== null && { version }) },
-    });
-  }
-
-  yield* sql`with abandoned as (
-      delete from library_versions where number is null and expires_at<clock_timestamp()
-      returning item_id
-    )
-    delete from library_items i using abandoned a where i.id=a.item_id and i.last_version=0`;
-
-  return erased;
-});
-
-const removeErased = Effect.gen(function* () {
+export const removeErased = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const storage = yield* LibraryStorage;
 
-  const removals = yield* sql`select item_id as item,folder from library_removals`.pipe(
-    Effect.flatMap(decodeRemovals),
-  );
+  const removals = yield* sql`select id::text as id,item_id as item,folder,path,
+      exists (select 1 from library_stored_files s
+        where s.folder=r.folder and (r.path is null or s.path=r.path)) as used
+    from library_removals r order by r.id`.pipe(Effect.flatMap(decodeRemovals));
 
-  for (const removal of removals) {
-    yield* requireLibrary;
-    yield* storage.remove(removal);
-    yield* sql`delete from library_removals where folder=${removal.folder}`;
+  for (const { id, item, folder, path, used } of removals) {
+    if (!used) {
+      yield* requireLibrary;
+      yield* storage.remove({ item, folder, ...(path !== null && { path }) });
+    }
+
+    yield* sql`delete from library_removals where id=${id}`;
   }
 
-  yield* storage.clearAbandoned(new Set(removals.map(({ folder }) => folder)));
+  yield* storage.clearAbandoned(
+    new Set(removals.flatMap(({ path, folder }) => (path === null ? folder : []))),
+  );
 });
 
 const sweep = Effect.gen(function* () {
@@ -124,7 +84,7 @@ const sweep = Effect.gen(function* () {
   }
 
   yield* requireLibrary;
-  yield* tellOwners(yield* SqlClient.SqlClient.use((sql) => sql.withTransaction(eraseExpired)));
+  yield* eraseExpired;
   yield* removeErased;
 });
 
@@ -134,41 +94,50 @@ const checkFiles = Effect.fnUntraced(function* (files: readonly FileToCheck[]) {
   const sql = yield* SqlClient.SqlClient;
   const storage = yield* LibraryStorage;
 
+  const isStored = ({ size, copies }: FileToCheck) =>
+    Effect.gen(function* () {
+      for (const copy of copies) {
+        if ((yield* storage.size(copy)) === size) {
+          return true;
+        }
+      }
+
+      return false;
+    });
+
   const checked = yield* Effect.forEach(
     files,
-    ({ save, position, size, ...file }) =>
-      storage
-        .size(file)
-        .pipe(Effect.map((actual) => ({ save, position, missing: actual !== size }))),
+    (file) =>
+      isStored(file).pipe(Effect.map((stored) => ({ version: file.version, missing: !stored }))),
     { concurrency: checksAtOnce },
   );
 
   yield* requireLibrary;
 
   yield* tellOwners(
-    yield* sql`update library_files f set missing=c.missing
-      from jsonb_to_recordset(${JSON.stringify(checked)}::jsonb)
-          as c(save uuid,position integer,missing boolean)
-        join library_versions v on v.save_id=c.save
-        join library_items i on i.id=v.item_id
-      where f.save_id=c.save and f.position=c.position and f.missing<>c.missing
+    yield* sql`update library_versions v set missing=c.missing
+      from jsonb_to_recordset(${JSON.stringify(checked)}::jsonb) as c(version uuid,missing boolean)
+        ,library_items i
+      where v.id=c.version and i.id=v.item_id and v.missing<>c.missing
       returning i.owner`,
   );
 });
 
-const filesToCheck = Effect.fnUntraced(function* (
-  after: Pick<FileToCheck, "save" | "position"> | null,
-  owner: string | null,
-) {
+const filesToCheck = Effect.fnUntraced(function* (after: string | null, owner: string | null) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select f.save_id as save,f.position,v.item_id as item,v.folder,f.path,
-      f.size::float8 as size
-    from library_files f join library_versions v using(save_id)
-      join library_items i on i.id=v.item_id
-    where v.number is not null ${owner === null ? sql`` : sql`and i.owner=${owner} and f.missing`}
-      ${after ? sql`and (f.save_id,f.position)>(${after.save}::uuid,${after.position})` : sql``}
-    order by f.save_id,f.position limit ${filesPerCheck}`.pipe(Effect.flatMap(decodeFiles));
+  return yield* sql`select v.id as version,v.size::float8 as size,array(
+        select json_build_object('item',item_id,'folder',folder,'path',path)
+        from library_stored_files where version_id=v.id) as copies
+    from library_versions v
+    where v.path is not null ${
+      owner === null
+        ? sql``
+        : sql`and v.missing and v.item_id in (
+        select id from library_items where owner=${owner})`
+    }
+      ${after === null ? sql`` : sql`and v.id>${after}::uuid`}
+    order by v.id limit ${filesPerCheck}`.pipe(Effect.flatMap(decodeFiles));
 });
 
 export const findMissingFiles = Effect.fn("Library.findMissingFiles")(function* (
@@ -183,7 +152,7 @@ export const findMissingFiles = Effect.fn("Library.findMissingFiles")(function* 
 
   while (files.length > 0) {
     yield* checkFiles(files);
-    files = yield* filesToCheck(files.at(-1) ?? null, owner);
+    files = yield* filesToCheck(files.at(-1)?.version ?? null, owner);
   }
 });
 
@@ -196,10 +165,8 @@ const checkEveryFile = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const [{ files, missing }] = yield* sql`select count(*)::integer as files,
-      (count(*) filter (where f.missing))::integer as missing
-    from library_files f join library_versions v using(save_id) where v.number is not null`.pipe(
-    Effect.flatMap(decodeTotals),
-  );
+      (count(*) filter (where missing))::integer as missing
+    from library_versions where path is not null`.pipe(Effect.flatMap(decodeTotals));
 
   if (missing > 0) {
     yield* Effect.logWarning(`${missing} of the Library's ${files} files are missing.`);

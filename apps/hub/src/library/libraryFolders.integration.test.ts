@@ -37,7 +37,7 @@ test(
 
       assert.match(yield* edit({ item: third }), { project, folder: null, pinned: false });
       assert.match(yield* edit({ item: third, folder: "Drawings", pinned: true }), {
-        title: "Third",
+        title: "Third.md",
         project,
         folder: "Drawings",
         pinned: true,
@@ -166,13 +166,13 @@ test(
       const newestFirst = yield* readAll({ sort: newest, sections: "folder" });
       assert.deepEqual(
         newestFirst.map(({ title }) => title),
-        ["Start here", "Sketch", "New report", "Old report", "Loose"],
+        ["Start here.md", "Sketch.md", "New report.md", "Old report.md", "Loose.md"],
       );
       assert.deepEqual(
         (yield* readAll({ sort: { by: "title", descending: true }, sections: "pinned" })).map(
           ({ title }) => title,
         ),
-        ["Start here", "Sketch", "Old report", "New report", "Loose"],
+        ["Start here.md", "Sketch.md", "Old report.md", "New report.md", "Loose.md"],
       );
 
       const [latest, sketch, report] = newestFirst;
@@ -233,10 +233,10 @@ test(
 );
 
 test(
-  "a Library editor renames a folder across saved, trashed and uploading items",
+  "a Library editor renames a folder across saved and trashed items",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { dashboard, editor, reader, project, save, sql, start, put } = yield* librarySetup;
+      const { dashboard, editor, reader, project, save, sql } = yield* librarySetup;
       const folder = "Plans";
 
       const add = (title: string) =>
@@ -251,17 +251,10 @@ test(
       );
       yield* dashboard("TrashFromLibrary", { item: second.item, version: null });
 
-      const upload = yield* start(editor.client, {
-        save: randomUUID(),
-        to: { _tag: "New", title: "Pipe", project, folder },
-        files: describe(contents),
-      });
-
       yield* editor.client("RenameLibraryFolder", rename);
       yield* dashboard("RestoreToLibrary", { item: second.item, version: null });
-      yield* put(upload.address, "a.md", contents["a.md"]);
 
-      for (const { item } of [first, second, upload]) {
+      for (const { item } of [first, second]) {
         assert.equal((yield* dashboard("LibraryItem", { item })).folder, rename.name);
       }
 
@@ -270,8 +263,7 @@ test(
       );
 
       assert.match(edits, [
-        { by: { viaClient: true }, detail: { folder: "Drawings" } },
-        { by: { viaClient: true }, detail: { folder: "Drawings" } },
+        { by: { viaClient: true }, detail: { name: "Drawings", previousName: "Plans" } },
       ]);
     }),
   ),

@@ -217,6 +217,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     subagents: Count,
     events: Count,
   },
+  DeleteLibraryComment: { item: Id, version: Schema.NullOr(Count), text: Schema.String },
   DeleteLibraryVersion: {
     item: Id,
     version: Count,

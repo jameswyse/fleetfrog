@@ -51,6 +51,8 @@ import { lockHistory } from "../history/lockHistory.ts";
 import { matchSessions, undoMovesInto } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic, traceJob } from "../hubTracing.ts";
+import { keepProjectFolder } from "../library/keepProjectFolder.ts";
+import { lockLibrary } from "../library/libraryTree.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import {
   isStorageError,
@@ -182,6 +184,11 @@ const Pending = Schema.Struct({
 );
 type Pending = typeof Pending.Type;
 const decodePending = Schema.decodeUnknownEffect(Pending);
+
+const decodeEnding = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ name: Schema.NullOr(Schema.String) })),
+);
+
 const encodeRequester = Schema.encodeSync(JsonColumn(Requester));
 
 const unavailable = new ProjectsUnavailable();
@@ -379,6 +386,7 @@ export const domainStore = Layer.effect(ProjectStore)(
     ) {
       if (!saved) {
         yield* sql`lock table users in row exclusive mode`;
+        yield* lockLibrary(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       }
 
       yield* sql`select id from users where id=${owner} for no key update`;
@@ -414,6 +422,17 @@ export const domainStore = Layer.effect(ProjectStore)(
       yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
       and exists (select 1 from project_appearance a join projects p using(owner,project_id)
         where a.owner=${owner} and a.project_id=${projectId} and p.attempt=${attempt})`;
+
+      const [ending] = yield* sql`select saved::json->>'name' as name from projects
+        where owner=${owner} and project_id=${projectId} and attempt=${attempt} for update`.pipe(
+        Effect.flatMap(decodeEnding),
+      );
+
+      if (ending) {
+        yield* keepProjectFolder(owner, projectId, ending.name ?? "").pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+      }
 
       yield* sql`delete from projects
         where owner=${owner} and project_id=${projectId} and attempt=${attempt} returning 1`.pipe(

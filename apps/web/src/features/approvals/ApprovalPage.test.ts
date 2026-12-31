@@ -998,7 +998,7 @@ test("a refused project deletion tells the owner the project remains", () => {
   assert(!seen(scene, "Check the folder"));
 });
 
-test("the four personal deletion requests distinguish what goes from what stays", () => {
+test("personal deletion requests distinguish what goes from what stays", () => {
   const recordedAt = "2026-05-04T04:00:00.000Z";
 
   const review = (name: string, findings: ApprovalFindings) =>
@@ -1054,6 +1054,19 @@ test("the four personal deletion requests distinguish what goes from what stays"
       "The session, 1 other copy, 2 subagents and their token counts will be lost for good",
     ),
   );
+
+  const comment = review("Drawing", {
+    _tag: "DeleteLibraryComment",
+    item: id,
+    text: "Check the valve",
+    version: 2,
+  });
+
+  comment.get(title("Permanently delete the comment on “Drawing”?"));
+  assert(comment.query(dangerButton("Delete comment")));
+  assert(seen(comment, "Check the valve"));
+  assert(seen(comment, "On version 2"));
+  assert(seen(comment, "The comment will be lost for good"));
 
   const version = review("Drawing · version 2", {
     _tag: "DeleteLibraryVersion",

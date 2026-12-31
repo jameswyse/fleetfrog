@@ -49,6 +49,29 @@ import { ServiceQuery } from "../domain/serviceUpdate.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
+  LibraryChanged,
+  LibraryRefused,
+  LibrarySaving,
+  OrganizeLibrary,
+  SaveToLibrary,
+  UndoInLibrary,
+} from "../library/libraryChanges.ts";
+import {
+  CommentOnLibrary,
+  LibraryComment,
+  LibraryCommentResult,
+} from "../library/libraryComments.ts";
+import {
+  LibraryFolderPage,
+  LibraryMaker,
+  LibraryFolders,
+  LibraryFound,
+  LibraryHistory,
+  LibraryOpened,
+  LibraryRecent,
+  LibraryTreeRead,
+} from "../library/libraryEntries.ts";
+import {
   LibraryArchiveReceipt,
   LibraryArchiving,
   LibraryChecksumNeeded,
@@ -596,6 +619,7 @@ export const LibraryRpcs = RpcGroup.make(
       LibraryAllowanceExceeded,
       LibraryFull,
       LibraryItemMissing,
+      LibraryRefused,
       LibraryUnavailable,
       LibraryVersionOutOfDate,
       ProjectsUnavailable,
@@ -637,6 +661,71 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
 ).middleware(ClientAuthentication);
 
+const saveRefused = [
+  Conflict,
+  LibraryAllowanceExceeded,
+  LibraryChecksumNeeded,
+  LibraryFileTooLarge,
+  LibraryFull,
+  LibraryRefused,
+  LibraryUnavailable,
+  ProjectsUnavailable,
+] as const;
+
+const changeRefused = Schema.Union([Conflict, LibraryRefused, ProjectsUnavailable]);
+
+export const LibraryTreeRpcs = RpcGroup.make(
+  Rpc.make("LibraryAuthors", { payload: {}, success: Schema.Array(LibraryMaker) }),
+  Rpc.make("LibraryComments", {
+    payload: { id: LibraryTreeRead.Entry.fields.id },
+    success: Schema.Array(LibraryComment),
+    error: LibraryItemMissing,
+  }),
+  Rpc.make("CommentOnLibrary", {
+    payload: CommentOnLibrary,
+    success: LibraryCommentResult,
+    error: Schema.Union([LibraryItemMissing, LibraryVersionMissing, InvalidAction]),
+  }),
+  Rpc.make("LibraryFolders", { payload: {}, success: LibraryFolders }),
+  Rpc.make("LibraryFolder", {
+    payload: LibraryTreeRead.Folder,
+    success: LibraryFolderPage,
+    error: LibraryItemMissing,
+  }),
+  Rpc.make("RecentInLibrary", { payload: {}, success: LibraryRecent }),
+  Rpc.make("SearchLibrary", {
+    payload: LibraryTreeRead.Search,
+    success: LibraryFound,
+    error: Schema.Union([LibraryItemMissing, SearchTimeout]),
+  }),
+  Rpc.make("OpenFromLibrary", {
+    payload: LibraryTreeRead.Entry,
+    success: LibraryOpened,
+    error: missing,
+  }),
+  Rpc.make("MarkLibraryOpened", { payload: { id: LibraryTreeRead.Entry.fields.id } }),
+  Rpc.make("LibraryHistory", {
+    payload: LibraryTreeRead.History,
+    success: LibraryHistory,
+    error: LibraryItemMissing,
+  }),
+  Rpc.make("SaveToLibrary", {
+    payload: SaveToLibrary,
+    success: LibrarySaving,
+    error: Schema.Union(saveRefused),
+  }),
+  Rpc.make("OrganizeLibrary", {
+    payload: OrganizeLibrary,
+    success: LibraryChanged,
+    error: changeRefused,
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("UndoInLibrary", {
+    payload: UndoInLibrary,
+    success: LibraryChanged,
+    error: changeRefused,
+  }).annotate(Changes, ["saves"]),
+).middleware(ClientAuthentication);
+
 export const NameRpcs = RpcGroup.make(
   Rpc.make("FindNames", { payload: NamesRead.Find, success: FoundNames }),
   Rpc.make("ReadNames", { payload: NamesRead.Known, success: FoundNames }),
@@ -658,4 +747,10 @@ export const ActionRpcs = RpcGroup.make(
   }),
 ).middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs, ActionRpcs);
+export const ClientRpcs = ProjectRpcs.merge(
+  HistoryRpcs,
+  LibraryRpcs,
+  LibraryTreeRpcs,
+  NameRpcs,
+  ActionRpcs,
+);

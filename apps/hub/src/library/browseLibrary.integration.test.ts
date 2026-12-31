@@ -40,12 +40,14 @@ test(
         insert into history_events(owner,session,ordinal,kind,details,record_receipts)
         select owner,session,n,'context','{}',case when n=0 then array['written:'||session] end
         from sessions,generate_series(0,1199) n`;
-      yield* sql`update history_events set record_receipts=array[${"written:" + id}::text]
+      yield* sql`update history_events set kind='call',record_receipts=array[${"written:" + id}::text]
         where ordinal=0 and session=(select session from history_sessions limit 1)`;
       yield* sql`analyze history_events`;
       yield* sql`analyze history_sessions`;
 
       yield* Effect.gen(function* () {
+        yield* sql`set transaction isolation level repeatable read`;
+
         const eventsRead = sql`select (seq_tup_read+idx_tup_fetch)::integer as read
           from pg_stat_xact_user_tables where relid='history_events'::regclass`.pipe(
           Effect.map(([events]) => Number(events?.read)),
@@ -84,19 +86,27 @@ test(
       const { dashboard, save, sql } = yield* librarySetup;
       const { item: template } = yield* save({ "a.txt": "a" }, { client: dashboard });
 
-      yield* sql`with items as (
-          insert into library_items(owner,title,last_version)
-          select i.owner,case n%5 when 0 then 'ÉCLAIR' else 'Item '||n%20 end,1
+      yield* sql`with made as (
+          insert into library_changes(id,owner,kind,request,at)
+          select gen_random_uuid(),i.owner,'save','',timestamptz '2026-12-01'+n*interval '1 second'
+          from library_items i,generate_series(0,6) n where i.id=${template} returning id,at
+        ), folders as (
+          insert into library_items(owner,parent_id,is_folder,keep_together,name,name_key)
+          select i.owner,i.parent_id,true,true,
+            case n%5 when 0 then 'ÉCLAIR ' else 'Item ' end||n%20||repeat(' ',n/20),n::text
           from library_items i,generate_series(1,70) n where i.id=${template} returning id
-        ), numbered as (select id,row_number() over (order by id) as n from items), versions as (
-          insert into library_versions(save_id,item_id,number,expected,request,kind,lead,saved_at)
-          select gen_random_uuid(),id,1,0,'',case when n%2=0 then 'image' else 'document' end,0,
-            timestamptz '2026-12-01'+(n%7)*interval '1 second' from numbered returning save_id
+        ), numbered as (select id,row_number() over (order by id) as n from folders), versions as (
+          insert into library_versions(item_id,change_id,number,kind,lead)
+          select n.id,m.id,1,case when n%2=0 then 'image' else 'document' end,0
+          from numbered n join made m on m.at=timestamptz '2026-12-01'+(n%7)*interval '1 second'
+          returning id
+        ), files as (
+          select id as folder,1+row_number() over (order by id)%3 as files from versions
         )
-        insert into library_files(save_id,position,path,size,sha256,received)
-        select save_id,position,position||'.txt',10,'0',true from (
-          select save_id,1+row_number() over (order by save_id)%3 as files from versions
-        ) v,generate_series(0,v.files-1) position`;
+        insert into library_folder_files(version_id,position,path,file_version_id)
+        select f.folder,position,position||'.txt',v.id
+        from files f cross join generate_series(0,f.files-1) position
+          join library_versions v on v.item_id=${template}`;
 
       const sorts = (["saved", "title", "size", "files"] as const).flatMap((by) => [
         { by, descending: true },
@@ -369,7 +379,7 @@ test(
 
       yield* put(address, "report.md", contents["report.md"]);
 
-      yield* sql`update library_versions set reported_origin=jsonb_build_object('app','Editor','machine',gen_random_uuid()) where save_id=${save}`;
+      yield* sql`update library_changes set reported_origin=jsonb_build_object('app','Editor','machine',gen_random_uuid()) where id=${save}`;
 
       const pieces = [
         header,
@@ -378,6 +388,13 @@ test(
           kind: "result",
           call: "one",
           body: JSON.stringify({ item, save, status: "SavingToLibrary", files: 1 }),
+        }),
+        line({
+          ...common,
+          kind: "call",
+          call: "two",
+          name: "library-save",
+          body: "{}",
         }),
         line({
           ...common,
@@ -396,10 +413,10 @@ test(
       const batch = { ...key, position, target: 2, pieces: pieces.slice(0, 2) };
       yield* history.append(machineId, { ...batch, session: randomUUID() });
       assert.match(yield* dashboard("LibraryItems", list), { items: [{ source: null }] });
-      yield* history.append(machineId, { ...batch, target: 3, pieces });
+      yield* history.append(machineId, { ...batch, target: 4, pieces });
 
       const linked = {
-        source: { session: key.session, tool: "codex", machine: machineId, from: 2 },
+        source: { session: key.session, tool: "codex", machine: machineId, from: 3 },
       } as const;
 
       assert.match(yield* reader.client("LibraryItems", { ...list, machines: [machineId] }), {
@@ -438,9 +455,13 @@ test(
         { to: { _tag: "New", title: "Report", project } },
       );
 
+      yield* dashboard("CommentOnLibrary", { id: item, action: "add", text: "Check the pump" });
       const deletion = { _tag: "Delete", projectId: project, commandId: randomUUID(), revision: 2 };
       assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
-      assert.match(yield* dashboard("LibraryItem", { item }), { project: null, title: "Report" });
+      assert.match(yield* dashboard("LibraryItem", { item }), {
+        project: null,
+        title: "Report.md",
+      });
 
       const [account] = yield* sql`select id from users`.pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ id: UserId })]))),
@@ -455,9 +476,11 @@ test(
       yield* request(`${address}/recording.bin`, { method: "PUT", body: "partial" });
 
       yield* signIn("other");
+      assert.match(yield* dashboard("LibraryComments", { id: item }), [{ text: "Check the pump" }]);
       yield* users.remove(account.id, sessions.endForUser(account.id));
+      assert.deepEqual(yield* sql`select 1 from library_comments`, []);
       yield* libraryUpkeep.sweep;
-      assert.deepEqual(yield* sql`select 1 from library_files`, []);
+      assert.deepEqual(yield* sql`select 1 from library_versions`, []);
       assert.deepEqual(
         yield* Effect.promise(() => fs.readdir(path.join(libraryDirectory, "incoming"))),
         [],

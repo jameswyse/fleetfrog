@@ -13,8 +13,9 @@ import {
 import { hasImageSignature } from "../images/isSupportedImage.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { requireLibrary } from "./installedLibrary.ts";
-import { libraryReader, openItems, type LibraryReader } from "./libraryAccess.ts";
+import { libraryReader, type LibraryReader } from "./libraryAccess.ts";
 import { LibraryStorage, type FileRange } from "./libraryStorage.ts";
+import { filesIn, hasVersions, openLibrary } from "./openLibrary.ts";
 import { readableText } from "./saveContents.ts";
 
 const textPageBytes = 32 * 1024;
@@ -31,11 +32,12 @@ export const VersionAddress = Schema.Struct({
 });
 
 export const VersionFile = Schema.Struct({
-  item: Schema.String,
-  folder: Schema.String,
   path: Schema.String,
   size: Schema.Finite,
   sha256: Schema.String,
+  copies: Schema.Array(
+    Schema.Struct({ item: Schema.String, folder: Schema.String, path: Schema.String }),
+  ),
 });
 export type VersionFile = typeof VersionFile.Type;
 
@@ -45,9 +47,19 @@ export const openVersion = (
   sql: SqlClient.SqlClient,
   reader: LibraryReader,
   { item, version }: LibraryVersion,
-) => sql`library_versions v join library_items i on i.id=v.item_id
-  and ${openItems(sql, reader)} ${reader.trash ? sql`` : sql`and i.trashed_at is null and v.trashed_at is null`}
-  and i.id=${item} and v.number=${version}`;
+) => sql`with ${openLibrary(sql, reader)}, opened as (
+    select v.id,v.change_id,i.title,i.is_folder,coalesce(v.lead,0) as lead
+    from items i join library_versions v on v.item_id=i.id
+    where i.id=${item} and v.number=${version} and ${hasVersions(sql)}
+      ${reader.trash ? sql`` : sql`and not i.in_trash and v.trashed_at is null and not v.released`}
+  )`;
+
+export const openedFiles = (sql: SqlClient.SqlClient, reader: LibraryReader) =>
+  sql`opened o cross join lateral ${filesIn(sql, reader, sql`o.id`)} f`;
+
+export const copiesOf = (sql: SqlClient.SqlClient) => sql`array(
+  select json_build_object('item',item_id,'folder',folder,'path',path)
+  from library_stored_files where version_id=f.id order by folder,path)`;
 
 export const findFile = Effect.fnUntraced(function* (
   reader: LibraryReader,
@@ -56,26 +68,40 @@ export const findFile = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [file] = yield* sql`select v.item_id as item,v.folder,f.path,f.size::float8 as size,f.sha256
-    from ${openVersion(sql, reader, version)}
-    join library_files f on f.save_id=v.save_id and f.path=${path}`.pipe(
+  const [file] = yield* sql`${openVersion(sql, reader, version)}
+    select f.path,f.size,f.sha256,${copiesOf(sql)} as copies
+    from ${openedFiles(sql, reader)} where not o.is_folder or f.path=${path}`.pipe(
     Effect.flatMap(decodeFile),
   );
 
   return file;
 });
 
-export const readBytes = Effect.fnUntraced(function* (file: VersionFile, range: FileRange) {
+export const readStored = Effect.fnUntraced(function* (
+  { copies, size }: VersionFile,
+  range: FileRange,
+) {
   const storage = yield* LibraryStorage;
-  const content = yield* storage.read(file, range);
 
-  if (content === null) {
-    yield* requireLibrary;
+  for (const copy of copies) {
+    const content = yield* storage.read({ ...copy, size }, range);
 
-    return yield* new LibraryFileMissing();
+    if (content !== null) {
+      return content;
+    }
   }
 
-  return Buffer.concat(yield* Stream.runCollect(content));
+  yield* requireLibrary;
+
+  return null;
+});
+
+export const readBytes = Effect.fnUntraced(function* (file: VersionFile, range: FileRange) {
+  const content = yield* readStored(file, range);
+
+  return content === null
+    ? yield* new LibraryFileMissing()
+    : Buffer.concat(yield* Stream.runCollect(content));
 }, Effect.scoped);
 
 const isInsideCharacter = (byte: number | undefined) =>
@@ -121,7 +147,7 @@ export const readContent = Effect.fn("Library.readContent")(function* ({
     transaction,
   );
 
-  if (!file) {
+  if (file?.path !== path) {
     return yield* new LibraryFileMissing();
   }
 

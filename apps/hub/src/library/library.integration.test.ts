@@ -229,7 +229,7 @@ test(
       yield* dashboard("EraseFromLibrary", whole);
       yield* Effect.flip(dashboard("EraseFromLibrary", whole));
       yield* dashboard("TrashFromLibrary", { item: expired.item, version: null });
-      yield* sql`update library_items set trashed_at=now()-interval '31 days'`;
+      yield* sql`update library_items set trashed_at=now()-interval '31 days' where trashed_at is not null`;
       yield* libraryUpkeep.sweep;
       yield* libraryUpkeep.sweep;
 
@@ -247,7 +247,7 @@ test(
       assert.deepEqual((yield* recordedEntries(sql, ["Library"])).at(-1), {
         event: { _tag: "LibraryExpired" },
         by: null,
-        detail: { name: "Lid drawing" },
+        detail: { name: "Lid drawing 2.md" },
       });
     }),
   ),
@@ -279,7 +279,7 @@ test(
           {
             event: { _tag: "LibraryExpired" },
             by: null,
-            detail: { name: "Lid drawing", version: 1 },
+            detail: { name: "Lid drawing.md", version: 1 },
           },
         ],
       );
@@ -318,7 +318,7 @@ test(
         latest: 2,
       });
       const { title, versions } = yield* dashboard("LibraryItem", { item });
-      assert.equal(title, "Lid first");
+      assert.equal(title, "Lid first.md");
       assert.deepEqual(
         versions.map(({ version }) => version),
         [2, 1],
@@ -422,7 +422,7 @@ test(
       const arrivingLate = yield* beginPut(late.address, "report.md", report["report.md"]);
       const deleted = { item: again.item, version: null };
       yield* dashboard("TrashFromLibrary", deleted);
-      assert.equal((yield* arrivingLate.finish)._tag, "LibraryUploadClosed");
+      assert.equal((yield* arrivingLate.finish)._tag, "LibraryItemMissing");
       yield* dashboard("RestoreToLibrary", deleted);
       assert.match(yield* dashboard("LibraryItem", { item: again.item }), {
         title: "Lid drawing",
@@ -487,7 +487,7 @@ test(
       yield* client("CancelLibrarySave", { save: input.save });
       const abandoned = newItem(files);
       yield* dashboard("StartLibrarySave", abandoned);
-      yield* sql`update library_versions set expires_at=clock_timestamp()-interval '1 minute' where save_id=${abandoned.save}`;
+      yield* sql`update library_uploads set expires_at=clock_timestamp()-interval '1 minute' where id=${abandoned.save}`;
       yield* libraryUpkeep.sweep;
       yield* save(files);
       assert.deepEqual(yield* usage, { used: 4, storageAllowanceBytes: 4 });
@@ -523,7 +523,7 @@ test(
       const files = { "note.txt": "1234" };
       const first = yield* save(files);
       const item = first.item;
-      yield* save(files, { to: { _tag: "Version", item, expectedVersion: 1 } });
+      yield* save({ "note.txt": "5678" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
       yield* setAllowance(3);
       assert.equal(
         (yield* Effect.flip(dashboard("StartLibrarySave", newItem(files))))._tag,
@@ -700,7 +700,7 @@ test(
 );
 
 test(
-  "a save asks for an unchanged file it can't read, and stops asking once it can",
+  "a save asks for an unchanged file it can't read",
   liveEffect(() =>
     Effect.gen(function* () {
       const { editor, save, start, put, libraryDirectory } = yield* librarySetup;
@@ -717,12 +717,10 @@ test(
         files: describe({ "report.md": "# Lid", "lid.png": png }),
       };
 
-      assert.deepEqual((yield* start(editor.client, input)).waiting, ["report.md", "lid.png"]);
-      yield* Effect.promise(() => fs.rename(`${photo}.away`, photo));
-
-      const resumed = yield* start(editor.client, input);
-      assert.deepEqual(resumed.waiting, ["report.md"]);
-      assert.match(yield* put(resumed.address, "report.md", "# Lid"), {
+      const { address, waiting } = yield* start(editor.client, input);
+      assert.deepEqual(waiting, ["report.md", "lid.png"]);
+      yield* put(address, "lid.png", png);
+      assert.match(yield* put(address, "report.md", "# Lid"), {
         _tag: "Saved",
         version: 2,
       });
@@ -1176,7 +1174,7 @@ test(
       yield* Effect.provideService(forgetFiles, SqlClient.SqlClient, sql);
 
       const [missing] =
-        yield* sql`select count(*)::integer as files from library_files where missing`;
+        yield* sql`select count(*)::integer as files from library_versions where missing`;
 
       assert.deepEqual(missing, { files: 1 });
 

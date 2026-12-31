@@ -4,6 +4,7 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { upgradedTestDatabase } from "../persistence/migrations/testDatabaseUpgrade.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { describeInstallation } from "./describeInstallation.ts";
 
@@ -34,5 +35,32 @@ test(
         "  Watcher  gardener@example.com, can read 2 projects",
       ]);
     }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a restore of a backup from before the Library had folders counts its items",
+  liveEffect(() =>
+    Effect.void.pipe(
+      Effect.provide(
+        upgradedTestDatabase(
+          "0183_libraryTree",
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`insert into users(id,email,display_name,role,created_at)
+              values('gardener','gardener@example.com','Gardener','admin','2026-01-01T00:00:00.000Z')`;
+            yield* sql`insert into library_items(owner,title,trashed_at)
+              values('gardener','Kept',null),('gardener','Trashed',now())`;
+
+            const described = yield* describeInstallation({
+              takenAt: yield* DateTime.now,
+              migration: 178,
+            });
+
+            assert.match(described, /0 sessions and 1 Library item\./u);
+          }),
+        ),
+      ),
+    ),
   ),
 );

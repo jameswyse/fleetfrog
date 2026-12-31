@@ -5,12 +5,12 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { describeFailure, unavailableReasons } from "../libraryFailure.ts";
 
 import type { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import type { LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
 import type {
   LibraryAllowanceExceeded,
   LibraryChecksumNeeded,
   LibraryFileTooLarge,
   LibrarySave,
-  LibraryUploadError,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { FileUnreadable, UploadInterrupted, UploadRefused } from "./FileUpload.ts";
@@ -47,6 +47,7 @@ export const startSave = Effect.fnUntraced(function* (
         LibraryChecksumNeeded: (refusal) => Effect.succeed(refusal),
         LibraryFileTooLarge: (refusal) => Effect.succeed(refusal),
         LibraryFull: (refusal) => Effect.succeed(refusal),
+        LibraryRefused: (refusal) => Effect.succeed(refusal),
         LibraryUnavailable: (refusal) => Effect.succeed(refusal),
         LibraryVersionOutOfDate: (refusal) => Effect.succeed(refusal),
       }),
@@ -100,6 +101,10 @@ export function describeRefusal(refusal: SaveRefusal) {
 
   if (refusal._tag === "LibraryVersionOutOfDate") {
     return `The latest version is now version ${refusal.latest}. Close this and check it before you add yours.`;
+  }
+
+  if (refusal._tag === "LibraryRefused" && refusal.reason._tag === "OneFileOnly") {
+    return "This item is one file, so a new version can only have one. To keep several files together, add them as a new item.";
   }
 
   if (refusal._tag === "LibraryItemMissing") {

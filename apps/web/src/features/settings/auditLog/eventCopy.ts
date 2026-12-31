@@ -105,6 +105,7 @@ const askedToDo = {
   DeleteSession: (name) => `permanently delete session ${name}`,
   DeleteLibraryVersion: (name) => `permanently delete “${name}”`,
   Discard: (name) => `discard changes in ${name}`,
+  DeleteLibraryComment: (name) => `permanently delete a comment on “${name}”`,
   DeleteLibraryItem: (name) => `permanently delete “${name}”`,
   ClearRebuildable: () => "permanently clear build files",
   Trash: (name) => `move ${name} to the Trash and delete its caches`,

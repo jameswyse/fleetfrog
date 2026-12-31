@@ -44,8 +44,10 @@ import { stillHasFleetAccess } from "../client/clientGrants.ts";
 import { changed, gitInputs, planGit } from "../client/gitActions.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { purgeSession } from "../history/manageHistory.ts";
+import { eraseFromLibrary } from "../library/eraseItems.ts";
+import { trash } from "../library/itemEdits.ts";
+import { lockLibrary } from "../library/libraryTree.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
-import { erase, trash } from "../library/manageLibrary.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
 import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
@@ -75,7 +77,11 @@ import { buildClearance } from "./reviewBuildFiles.ts";
 import { reviewContainerCleanup } from "./reviewContainerCleanup.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
-import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
+import {
+  findLibraryItem,
+  findLibraryVersion,
+  reviewCommentDeletion,
+} from "./reviewLibraryDeletion.ts";
 import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
 import { reviewPackageCache } from "./reviewPackageCache.ts";
 import { findProject, findRecord } from "./reviewProjectDeletion.ts";
@@ -244,7 +250,7 @@ export const approvals = Effect.gen(function* () {
 
   const eraseItem = Effect.fnUntraced(function* (target: Parameters<typeof trash>[0]) {
     yield* trash(target);
-    yield* erase(target);
+    yield* eraseFromLibrary(target);
     yield* sql.afterCommit(upkeep.sweepSoon);
 
     return null;
@@ -306,6 +312,10 @@ export const approvals = Effect.gen(function* () {
         describe: (seen: ReadonlySet<string>) => ({ ...found.describe(seen), login }),
         problem: found.problem ?? (login ? null : "Open this link through Tailscale Serve."),
       };
+    }
+
+    if (request.action === "DeleteLibraryComment") {
+      return yield* reviewCommentDeletion(owner, request.input_json, lock);
     }
 
     if (Object.hasOwn(PersonalDeletion.cases, request.action)) {
@@ -378,7 +388,7 @@ export const approvals = Effect.gen(function* () {
           const { item } = change.input;
 
           if (lock) {
-            yield* sql`select 1 from library_items where owner=${owner} and id=${item} for update`;
+            yield* lockLibrary(owner);
           }
 
           return {
@@ -949,6 +959,7 @@ export const approvals = Effect.gen(function* () {
                   : null;
               }
 
+              case "DeleteLibraryComment":
               case "DeleteLibraryItem":
               case "DeleteLibraryVersion":
               case "DeleteProject":

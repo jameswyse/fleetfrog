@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
+import { nameKey } from "./libraryNames.ts";
 
 export const maximumFiles = 1000;
 const maximumPathBytes = 1000;
@@ -33,22 +34,19 @@ export const Checksum = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "a lowercase SHA-256 checksum" }),
 );
 
-const FileToSave = Schema.Struct({
+export const FileToSave = Schema.Struct({
   path: FilePath.check(
     Schema.makeFilter((path) => !isInGitFolder(path), { expected: "a path outside a .git folder" }),
   ),
   size: Count,
   sha256: Schema.optionalKey(Checksum),
 });
-type FileToSave = typeof FileToSave.Type;
 
-const sameOnEveryDisk = (path: string) => path.normalize("NFC").toLowerCase();
-
-function fitInOneFolder(files: readonly FileToSave[]) {
-  const paths = new Set(files.map(({ path }) => sameOnEveryDisk(path)));
+function fitInOneFolder(files: ReadonlyArray<{ readonly path: string }>) {
+  const paths = new Set(files.map(({ path }) => nameKey(path)));
 
   const folders = files.flatMap(({ path }) => {
-    const names = sameOnEveryDisk(path).split("/");
+    const names = nameKey(path).split("/");
 
     return names.slice(1).map((_, index) => names.slice(0, index + 1).join("/"));
   });
@@ -56,15 +54,18 @@ function fitInOneFolder(files: readonly FileToSave[]) {
   return paths.size === files.length && !folders.some((folder) => paths.has(folder));
 }
 
-export const FilesToSave = Schema.NonEmptyArray(FileToSave).check(
-  Schema.isMaxLength(maximumFiles),
-  Schema.makeFilter(fitInOneFolder, {
-    expected: "different paths that can sit in one folder, ignoring upper and lower case",
-  }),
-);
+export const filesOf = <File extends Schema.Schema<{ readonly path: string }>>(file: File) =>
+  Schema.NonEmptyArray(file).check(
+    Schema.isMaxLength(maximumFiles),
+    Schema.makeFilter(fitInOneFolder, {
+      expected: "different paths that can sit in one folder, ignoring upper and lower case",
+    }),
+  );
+
+export const FilesToSave = filesOf(FileToSave);
 
 export const LibraryFile = Schema.Struct({
-  path: FilePath,
+  path: Schema.String,
   size: Count,
   mediaType: Schema.String,
 });

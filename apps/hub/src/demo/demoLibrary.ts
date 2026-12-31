@@ -1,3 +1,5 @@
+import { nameFromTitle } from "@fleetfrog/protocol/library/libraryNames";
+
 import { uuidFrom } from "./demoWorld.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
@@ -109,7 +111,10 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
     savedOn: "studio",
     project: "Homelab",
     versions: [
-      { hoursAgo: 9 * day, files: [file("lid.stl", "lid-1/lid.stl")] },
+      {
+        hoursAgo: 9 * day,
+        files: [file("lid.stl", "lid-1/lid.stl"), file("base.stl", "lid-2/base.stl")],
+      },
       {
         hoursAgo: 2.7 * day,
         files: [
@@ -148,6 +153,12 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
     versions: [{ hoursAgo: 12 * day, files: [file("checkout-sketch.svg")] }],
   },
 ];
+
+export const libraryItemName = ({ title, versions }: DemoLibraryItem) => {
+  const { files } = versions[0];
+
+  return nameFromTitle(title, files.length === 1 ? files[0].path : null);
+};
 
 export const libraryItemId = ({ title }: DemoLibraryItem) => uuidFrom("library item", title);
 

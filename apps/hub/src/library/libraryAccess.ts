@@ -57,14 +57,6 @@ export const libraryOwner = requireOwner.pipe(
   Effect.map(({ owner }) => owner),
 );
 
-export function openItems(
-  sql: SqlClient.SqlClient,
-  { owner, projects }: Pick<LibraryReader, "owner" | "projects">,
-) {
-  return sql`i.owner=${owner} and i.last_version>0
-    ${projects === "all" ? sql`` : sql`and i.project_id=any(${projects}::text[])`}`;
-}
-
 export const clientLabel = (
   sql: SqlClient.SqlClient,
   caller: CurrentCaller["Service"],

@@ -21,6 +21,7 @@ import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { hubVersion } from "../hubBuild.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
+import { LibraryTreeHandlers } from "../library/libraryTreeHandlers.ts";
 import { NameHandlers } from "../names/nameHandlers.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { ActionHandlers } from "./actionHandlers.ts";
@@ -195,6 +196,7 @@ export const HubMcpServer = Layer.merge(McpRoutes, Unserved).pipe(
     ActionHandlers,
     HistoryHandlers,
     LibraryHandlers,
+    LibraryTreeHandlers,
     NameHandlers,
     McpAuthenticationLive,
   ]),

@@ -67,7 +67,7 @@ test(
 
       const standing = {
         reason: "The rows moved.",
-        replacement: { item: current, title: "Orchard plan 2", archived: false },
+        replacement: { item: current, title: "Orchard plan 2.md", archived: false },
       };
 
       assert.deepEqual(yield* list(), { items: [other, current], archived: 1 });
@@ -163,7 +163,7 @@ test(
       yield* sql`update library_items set trashed_at=now()-interval '31 days'
         where trashed_at is not null`;
       yield* libraryUpkeep.sweep;
-      assert.equal((yield* sql`select 1 from library_items`).length, 2);
+      assert.equal((yield* sql`select 1 from library_items where not is_folder`).length, 2);
       assert.match(yield* replacementOf(first), { item: current, archived: false });
     }),
   ),
@@ -240,9 +240,9 @@ test(
         {
           event: { _tag: "LibraryArchived" },
           by: { viaClient: true },
-          detail: { name: "Old plan" },
+          detail: { name: "Old plan.md" },
         },
-        { event: { _tag: "LibraryUnarchived" }, detail: { name: "Old plan" } },
+        { event: { _tag: "LibraryUnarchived" }, detail: { name: "Old plan.md" } },
         { event: { _tag: "LibraryArchived" } },
       ]);
       assert.equal(entries.length, 5);
@@ -270,7 +270,10 @@ test(
         yield* Effect.flip(editor.client("StartLibrarySave", version())),
         new LibraryItemMissing({ archived: true }),
       );
-      assert.match(yield* put(address, "notes.md", "Second"), { _tag: "LibraryUploadClosed" });
+      assert.match(yield* put(address, "notes.md", "Second"), {
+        _tag: "LibraryItemMissing",
+        archived: true,
+      });
       assert.match(yield* dashboard("LibraryItem", { item }), { versions: [{ version: 1 }] });
 
       yield* editor.client("UnarchiveLibraryItem", { item });
@@ -368,7 +371,7 @@ test(
         }).pipe(Effect.map((progress) => progress.similar));
 
       assert.match(yield* similar("Orchard irrigation plan (revised)"), [
-        { item: plan, title: "Orchard irrigation plan", version: 1 },
+        { item: plan, title: "Orchard irrigation plan.md", version: 1 },
       ]);
       assert.equal((yield* similar("Irrigation plan 2"))?.length, 1);
       assert.equal(yield* similar("Orchard pruning rota"), undefined);

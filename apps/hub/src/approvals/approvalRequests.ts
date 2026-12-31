@@ -135,6 +135,7 @@ const deletions: Partial<Record<ApprovalAction, string>> = {
   DeleteRecord: "the problem, including all its reports and updates",
   DeleteSession: "the session, its copies and their subagents from the hub",
   DeleteLibraryVersion: "the selected Library version and its files",
+  DeleteLibraryComment: "the comment on this Library item",
   DeleteLibraryItem: "the Library item and every version of it",
 };
 
@@ -149,6 +150,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
       | ((CleanupSelection | ServiceSelection | CacheSelection) & { readonly reason?: never })
       | { readonly reason?: string }
       | { readonly change: RequestedSetting; readonly reason?: never }
+      | { readonly item: string; readonly comment: string; readonly reason?: never }
       | { readonly session: string; readonly reason?: never }
       | (T3SyncReview & { readonly reason?: string });
     readonly revision: string;
@@ -176,10 +178,10 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
   const deletion = deletions[action];
 
   const receipt = (id: string, expiresAt: DateTime.Utc) => ({
-    applied: "ApprovalRequested",
+    applied: "ApprovalRequested" as const,
     result: {
       requestId: id,
-      state: "Waiting",
+      state: "Waiting" as const,
       link: origin + approvalPath(id),
       expiresAt: DateTime.formatIso(expiresAt),
     },
@@ -358,6 +360,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteProject' then g.access='edit'
         when 'DeleteRecord' then g.access='edit'
         when 'DeleteLibraryVersion' then g.access='edit'
+        when 'DeleteLibraryComment' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
         when 'UpdateService' then g.containers_read and g.container_control and u.role='admin'
         when 'CleanPackageCache' then g.fleet_actions and u.role='admin'

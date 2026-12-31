@@ -189,6 +189,13 @@ function details<M>(
           "Local files stay on your machines. The hub stops collecting these sessions, even if an agent keeps writing to them. Restoring an older backup can bring them back.",
         ),
       ];
+    case "DeleteLibraryComment":
+      return [
+        scrollingList(h, "Comment to delete", revision, [
+          h.p.children(h.bdi.children(findings.text)),
+        ]),
+        findings.version !== null && h.p.children(`On version ${findings.version}`),
+      ];
     case "DeleteLibraryVersion":
       return [
         scrollingList(h, "Files to erase", revision, [
@@ -403,7 +410,11 @@ export function whereItIs<M>(
     ];
   }
 
-  if (findings._tag === "DeleteLibraryItem" || findings._tag === "DeleteLibraryVersion") {
+  if (
+    findings._tag === "DeleteLibraryComment" ||
+    findings._tag === "DeleteLibraryItem" ||
+    findings._tag === "DeleteLibraryVersion"
+  ) {
     return [
       [
         "Item",

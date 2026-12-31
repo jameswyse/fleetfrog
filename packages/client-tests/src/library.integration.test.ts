@@ -340,12 +340,12 @@ test(
         arguments: { item: report, folder: "drawings", pinned: true },
       });
 
-      assert.match(moved.structuredContent, { title: "Bed report", folder: "Drawings" });
+      assert.match(moved.structuredContent, { title: "Bed report.md", folder: "Drawings" });
 
       assert.match(JSON.parse(yield* cli("projects", "show", projectId)), {
         libraryItems: 2,
         libraryFolders: ["Drawings"],
-        pinnedItems: [{ item: report, title: "Bed report" }],
+        pinnedItems: [{ item: report, title: "Bed report.md" }],
       });
 
       const rename = [
@@ -476,7 +476,7 @@ test(
       const { refusal, fs, folder, saved, sql, env } = yield* lidFolder;
       const { item } = (yield* saved).receipt;
       const copy = path.join(folder, "copy");
-      yield* sql`update library_files set path='.git/config' where path='notes.md'`;
+      yield* sql`update library_folder_files set path='.git/config' where path='notes.md'`;
 
       assert.contains(yield* refusal("library", "download", item, copy), ".git folder");
       assert.equal(yield* fs.exists(copy), false);
@@ -580,7 +580,10 @@ test(
         ],
       };
 
-      for (const connection of [connect(env), connectToHub(env)]) {
+      for (const [connection, title] of [
+        [connect(env), "Lid from above.png"],
+        [connectToHub(env), "Lid from above 2.png"],
+      ] as const) {
         const mcp = yield* connection;
         const tools = yield* mcp.listTools();
 
@@ -613,7 +616,7 @@ test(
 
         const read = yield* call("library-show", { item: receipt.item });
         assert.match(read.structuredContent, {
-          title: "Lid from above",
+          title,
           projectName: "Orchard",
           version: 1,
           latestVersion: 1,
@@ -677,7 +680,7 @@ test(
       const current = (yield* decodeSaved(answer)).receipt;
 
       assert.match(JSON.parse(answer), {
-        similar: { items: [{ item: old.item, title: "Watering plan" }] },
+        similar: { items: [{ item: old.item, title: "Watering plan.md" }] },
       });
 
       const mcp = yield* connect(env);

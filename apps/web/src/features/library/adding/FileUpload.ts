@@ -2,7 +2,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { LibraryUploadError, resumableFileBytes } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
+import { resumableFileBytes } from "@fleetfrog/protocol/library/libraryItem";
 
 export class UploadInterrupted extends Schema.TaggedError<
   UploadInterrupted,

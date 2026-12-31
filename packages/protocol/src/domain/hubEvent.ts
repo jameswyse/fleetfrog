@@ -60,6 +60,7 @@ const credentialReplaced = { replaced: Schema.optionalKey(Schema.Literal(true)) 
 
 export const ApprovalAction = Schema.Literals([
   "Discard",
+  "DeleteLibraryComment",
   "DeleteLibraryItem",
   "DeleteProject",
   "DeleteRecord",
@@ -320,6 +321,7 @@ export const OwnerDetail = Schema.Struct({
   previousName: Schema.optionalKey(Schema.String),
   change: Schema.optionalKey(ProjectChange),
   version: Schema.optionalKey(Schema.Int),
+  others: Schema.optionalKey(Schema.Int),
   projectsChanged: Schema.optionalKey(Schema.Literal(true)),
   folder: Schema.optionalKey(Schema.NullOr(Schema.String)),
   pinned: Schema.optionalKey(Schema.Boolean),

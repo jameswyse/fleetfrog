@@ -5,9 +5,12 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { common, line } from "./testHistory.ts";
 import { recording, title } from "./testSaves.ts";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
+
+const savingCall = line({ ...common, kind: "call", call: "one", name: "library-save", body: "{}" });
 
 const outcomes = Effect.gen(function* () {
   const hub = yield* recording;
@@ -50,7 +53,9 @@ test(
         start,
         shown(-4, problem),
         shown(-3, fix),
+        savingCall,
         shown(-2, drawing),
+        savingCall,
         shown(-1, redrawn),
       ]);
 
@@ -68,10 +73,10 @@ test(
           kind: "library",
           item,
           version: 2,
-          title: "Lid drawing",
+          title: "Lid drawing.md",
           versions: 2,
           replaced: false,
-          source: step(4),
+          source: step(6),
         },
       ]);
     }),
@@ -158,14 +163,14 @@ test(
       const { start, shown, upload, saveVersion, saves } = yield* outcomes;
       const drawing = yield* saveVersion({ "lid.md": "One" });
       const { item } = drawing;
-      const first = yield* upload([start, shown(-3, drawing)]);
+      const first = yield* upload([start, savingCall, shown(-3, drawing)]);
 
       const redrawn = yield* saveVersion(
         { "lid.md": "Two" },
         { _tag: "Version", item, expectedVersion: 1 },
       );
 
-      const second = yield* upload([start, shown(-2, redrawn)]);
+      const second = yield* upload([start, savingCall, shown(-2, redrawn)]);
 
       assert.match(yield* saves(first), [
         { item, version: 1, versions: 1, replaced: true, source: { session: first } },
@@ -195,7 +200,15 @@ test(
       );
 
       const open = yield* report();
-      const session = yield* upload([start, shown(-3, secret), shown(-2, plan), shown(-1, open)]);
+
+      const session = yield* upload([
+        start,
+        shown(-3, secret),
+        savingCall,
+        shown(-2, plan),
+        shown(-1, open),
+      ]);
+
       const limited = yield* hub.grant(hub.owner, "read", [project]);
       yield* hub.setSessionAccess(hub.owner, limited.id, true);
 
@@ -238,6 +251,7 @@ test(
         start,
         shown(-4, cracked),
         shown(-3, warped),
+        savingCall,
         shown(-2, drawing),
       ]);
 

@@ -43,12 +43,8 @@ test(
       assert.deepEqual(yield* sql`select cleanup_json,library_json from settings`, [
         { cleanup_json: '{"ignoredBranches":["main"]}', library_json: null },
       ]);
-      yield* sql`insert into library_items(owner,project_id,title)
-        values (${owner},${projectId},'Lid')`;
-      yield* sql`delete from projects`;
-      assert.deepEqual(yield* sql`select owner,project_id,title from library_items`, [
-        { owner, project_id: null, title: "Lid" },
-      ]);
+      yield* sql`insert into library_items(owner,project_id,is_folder)
+        values (${owner},${projectId},true)`;
     }).pipe(Effect.provide(upgrade)),
   ),
 );

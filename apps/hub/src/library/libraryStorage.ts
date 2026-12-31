@@ -75,7 +75,9 @@ export class LibraryStorage extends Context.Service<
       Scope.Scope
     >;
     readonly size: (file: StoredFile) => Effect.Effect<number | null, LibraryUnavailable>;
-    readonly remove: (version: VersionFolder) => Effect.Effect<void, LibraryUnavailable>;
+    readonly remove: (
+      stored: VersionFolder | StoredFile,
+    ) => Effect.Effect<void, LibraryUnavailable>;
     readonly clearAbandoned: (
       removed: ReadonlySet<string>,
     ) => Effect.Effect<void, LibraryUnavailable>;

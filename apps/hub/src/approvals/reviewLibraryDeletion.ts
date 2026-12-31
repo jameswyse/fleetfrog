@@ -6,10 +6,13 @@ import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
-import { isArchived } from "../library/archivedItems.ts";
+import { lockLibrary } from "../library/libraryTree.ts";
+import { filesIn, hasVersions, openLibrary, totalsOf } from "../library/openLibrary.ts";
 import { showUnseen } from "./untrustedText.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+const everyProject = { projects: "all" } as const;
 
 const isItem = Schema.is(LibraryTarget.fields.item);
 
@@ -38,19 +41,19 @@ export const findLibraryItem = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select i.title,${isoTime(sql, sql`i.trashed_at`)} as "trashedAt",
-      exists(select 1 from library_versions v where v.item_id=i.id and v.number is null
-        and v.expires_at>clock_timestamp()) as uploading,
-      (select json_agg(json_build_object('version',v.number,'kind',v.kind,'file',lead.path,
-          'files',t.files,'size',t.size,'trashedAt',${isoTime(sql, sql`v.trashed_at`)}) order by v.number desc)
-        from library_versions v
-        join library_files lead on lead.save_id=v.save_id and lead.position=v.lead
-        cross join lateral (select count(*)::integer as files,sum(f.size)::float8 as size
-          from library_files f where f.save_id=v.save_id) t
-        where v.item_id=i.id and v.number is not null) as versions
-    from library_items i
-    where i.owner=${owner} and i.id=${item} and i.last_version>0
-      ${scope === "version" ? sql`and i.trashed_at is null` : sql`and (i.trashed_at is not null or not ${isArchived(sql)})`}`.pipe(
+  const [found] = yield* sql`with ${openLibrary(sql, { owner, ...everyProject })}
+    select i.title,${isoTime(sql, sql`i.trashed_at`)} as "trashedAt",
+      exists(select 1 from library_uploads u where u.item_id=i.id
+        and u.expires_at>clock_timestamp()) as uploading,
+      (select coalesce(json_agg(json_build_object('version',v.number,'kind',v.kind,'file',lead.path,
+          'files',t.files,'size',t.size,'trashedAt',${isoTime(sql, sql`v.trashed_at`)}) order by v.number desc),'[]')
+        from library_versions v ${totalsOf(sql, everyProject, sql`v.id`)}
+        cross join lateral (select f.path from ${filesIn(sql, everyProject, sql`v.id`)} f
+          order by f.position<>coalesce(v.lead,0),f.position limit 1) lead
+        where v.item_id=i.id and not v.released) as versions
+    from items i
+    where i.id=${item} and ${hasVersions(sql)} and not i.released
+      ${scope === "version" ? sql`and not i.in_trash` : sql`and (i.trashed_at is not null or (not i.in_trash and not i.in_archive))`}`.pipe(
     Effect.flatMap(decodeItems),
   );
 
@@ -151,19 +154,19 @@ export const findLibraryVersion = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   if (lock) {
-    yield* sql`select 1 from library_items where owner=${owner} and id=${item} for update`;
-    yield* sql`select 1 from library_versions where item_id=${item} and number=${version} for update`;
+    yield* lockLibrary(owner);
   }
 
-  const [found] = yield* sql`select i.title,v.save_id as save,
-    (select json_agg(json_build_object('path',path,'size',size) order by position)
-      from library_files where save_id=v.save_id) as files,
-    array(select number from library_versions where item_id=i.id and number<>${version}
-      and trashed_at is null order by number desc) as remaining
-    from library_items i join library_versions v on v.item_id=i.id
-    where i.owner=${owner} and i.id=${item} and v.number=${version}
+  const [found] = yield* sql`with ${openLibrary(sql, { owner, ...everyProject })}
+    select i.title,v.id as save,
+      (select coalesce(json_agg(json_build_object('path',f.path,'size',f.size) order by f.position),'[]')
+        from ${filesIn(sql, everyProject, sql`v.id`)} f) as files,
+      array(select number from library_versions where item_id=i.id and number<>${version}
+        and trashed_at is null and not released order by number desc) as remaining
+    from items i join library_versions v on v.item_id=i.id
+    where i.id=${item} and v.number=${version} and ${hasVersions(sql)}
       and ${isoTime(sql, sql`v.trashed_at`)} is not distinct from ${trashedAt ?? null}
-      and i.trashed_at is null`.pipe(Effect.flatMap(decodeVersions));
+      and not i.in_trash and not v.released`.pipe(Effect.flatMap(decodeVersions));
 
   return {
     title: found && `${found.title} · version ${version}`,
@@ -184,5 +187,53 @@ export const findLibraryVersion = Effect.fnUntraced(function* (
             remaining: found.remaining,
             files: found.files.map(({ path, size }) => ({ path: showUnseen(path), size })),
           },
+  };
+});
+
+const decodeTarget = Schema.decodeUnknownEffect(
+  Schema.Struct({ item: LibraryTarget.fields.item, comment: LibraryTarget.fields.item }),
+);
+
+const decodeComments = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      title: Schema.String,
+      text: Schema.String,
+      version: Schema.NullOr(Schema.Int),
+    }),
+  ),
+);
+
+export const reviewCommentDeletion = Effect.fnUntraced(function* (
+  owner: UserId,
+  input: unknown,
+  lock?: "forDecision",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { item, comment } = yield* decodeTarget(input);
+
+  if (lock) {
+    yield* lockLibrary(owner);
+  }
+
+  const [found] = yield* sql`with ${openLibrary(sql, { owner, ...everyProject })}
+    select i.title,c.text,c.version from items i join library_comments c on c.item_id=i.id
+    where i.id=${item} and c.id=${comment} and not i.in_trash`.pipe(Effect.flatMap(decodeComments));
+
+  return {
+    title: found?.title,
+    machine: undefined,
+    facts: found ?? null,
+    problem: found ? null : "This comment is no longer available.",
+    describe: (): ApprovalFindings | null =>
+      found
+        ? {
+            _tag: "DeleteLibraryComment",
+            item,
+            version: found.version,
+            text: showUnseen(found.text),
+          }
+        : null,
+    apply: found ? sql`delete from library_comments where id=${comment} and item_id=${item}` : null,
   };
 });

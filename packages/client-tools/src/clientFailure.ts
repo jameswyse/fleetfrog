@@ -7,6 +7,10 @@ import {
   SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
+  LibraryRefused,
+  type LibraryUploadError,
+} from "@fleetfrog/protocol/library/libraryChanges";
+import {
   LibraryChecksumNeeded,
   LibraryFileMissing,
   LibraryFileTooLarge,
@@ -20,7 +24,6 @@ import {
   LibraryOnlyVersion,
   LibraryReplacementRefused,
   LibraryUnavailable,
-  type LibraryUploadError,
   LibraryVersionMissing,
   LibraryVersionOutOfDate,
 } from "@fleetfrog/protocol/library/libraryItem";
@@ -91,6 +94,7 @@ const LibraryRefusal = Schema.Union([
   LibraryItemArchived,
   LibraryItemMissing,
   LibraryOnlyVersion,
+  LibraryRefused,
   LibraryReplacementRefused,
   LibraryUnavailable,
   LibraryVersionMissing,
@@ -185,6 +189,7 @@ const messages = {
   LibraryItemArchived:
     "That item is already archived, with a different reason or replacement. To change them, restore it first.",
   LibraryItemMissing: "That item isn't in the Library, or this token can't see it.",
+  LibraryRefused: "The Library couldn't make this change. Read the item again, then retry.",
   LibraryUnavailable:
     "The hub can't reach the Library's files at the moment. Titles and details still work. Tell the owner if it continues.",
   LibraryUploadClosed:
@@ -322,6 +327,14 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
       reason: "LibraryItemArchived",
       message:
         "That item is archived, so it can't take a new version. Save to its replacement, or restore it first if it's still right.",
+    };
+  }
+
+  if (reason._tag === "LibraryRefused" && reason.reason._tag === "OneFileOnly") {
+    return {
+      reason: reason.reason._tag,
+      message:
+        "That item is one file, so a new version can only have one. Nothing was saved. To keep several files together, save them as a new item.",
     };
   }
 

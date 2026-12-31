@@ -851,10 +851,10 @@ test(
         values(${other},${other},'{"hostname":"another.local"}','[]',now())`;
       yield* sql`insert into projects(owner,project_id,saved)
         select owner,'plans','{}' from project_grants`;
-      yield* sql`insert into library_items(owner,title,last_version)
-        select owner,id,1 from project_grants`;
-      yield* sql`insert into library_versions(save_id,item_id,number,expected,request,kind,lead,saved_at,saved_by)
-        select gen_random_uuid(),id,1,0,'','document',0,now(),${client.id} from library_items`;
+      yield* sql`insert into library_items(owner,name,name_key,is_folder,archived_at)
+        select owner,id,id,true,clock_timestamp() from project_grants`;
+      yield* sql`insert into library_changes(id,owner,item_id,kind,request,saved_by)
+        select gen_random_uuid(),owner,id,'save','',${client.id} from library_items`;
       yield* sql`insert into library_archives(item_id,archived_by,reported_origin)
         select id,${client.id},'{"app":"Codex","machine":null}' from library_items`;
       yield* sql`insert into project_records(owner,project_id,command_id,series,recorded_by,kind,title,recorded_at,reported_origin)
@@ -892,9 +892,9 @@ test(
       assert(retry.body.refresh_token === first.body.refresh_token);
       assert.deepEqual(yield* machines, [{ id: client.id, cli_machine: hub.machineId }]);
 
-      const saves = sql`select v.reported_origin as version,a.reported_origin as archive
-        from library_items i join library_versions v on i.id=v.item_id
-        join library_archives a on i.id=a.item_id order by (i.title=${client.id}) desc`;
+      const saves = sql`select c.reported_origin as version,a.reported_origin as archive
+        from library_items i join library_changes c on i.id=c.item_id
+        join library_archives a on i.id=a.item_id order by (i.name=${client.id}) desc`;
 
       const records = sql`select title,reported_origin from project_records
         where reported_origin is not null order by title`;

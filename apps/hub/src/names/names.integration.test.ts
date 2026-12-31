@@ -77,7 +77,7 @@ test(
       for (const text of ["lantern", "LANT", "lantren"]) {
         assert.match(yield* dashboard("FindNames", { text }), {
           sessions: [{ session: shown, title: "Fix the Lantern pagination", tool: "codex" }],
-          items: [{ item: current.item, title: "Lantern report", kind: "document" }],
+          items: [{ item: current.item, title: "Lantern report.md", kind: "document" }],
           problems: [{ problem: open, title: "The lantern test is flaky", project }],
         });
       }
@@ -158,7 +158,7 @@ test(
       );
       assert.deepEqual(
         found.items.map(({ title }) => title),
-        ["Lantern report"],
+        ["Lantern report.md"],
       );
 
       const stranger = yield* makeClient({ url, headers: { cookie: yield* signIn("other") } });

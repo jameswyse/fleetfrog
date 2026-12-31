@@ -189,6 +189,20 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         Effect.catchTag("FileMissing", () => Effect.void),
       );
 
+    const linkOnTheWayTo = Effect.fnUntraced(function* (target: string) {
+      const names = path.relative(items, target).split(path.sep);
+
+      const steps = names.map((_, index) => path.join(items, ...names.slice(0, index + 1)));
+
+      for (const step of steps) {
+        if ((yield* attempt(() => fs.lstat(step))).isSymbolicLink()) {
+          return step;
+        }
+      }
+
+      return target;
+    });
+
     const abandoned = Effect.fnUntraced(
       function* (name: string, removed: ReadonlySet<string>) {
         const file = path.join(incoming, name);
@@ -428,13 +442,20 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         ),
       ),
 
-      remove: Effect.fn("LibraryStorage.remove")((version) =>
-        remove(folderOf(version)).pipe(
-          Effect.andThen(attemptUnless("ENOTEMPTY", () => fs.rmdir(itemFolder(version)))),
+      remove: Effect.fn("LibraryStorage.remove")(function* (stored) {
+        const target = "path" in stored ? locate(stored) : folderOf(stored);
+
+        yield* linkOnTheWayTo(target).pipe(
+          Effect.flatMap(remove),
           Effect.catchTag("FileMissing", () => Effect.void),
-          unavailable,
-        ),
-      ),
+        );
+
+        for (let folder = path.dirname(target); folder !== items; folder = path.dirname(folder)) {
+          yield* attemptUnless("ENOTEMPTY", () => fs.rmdir(folder)).pipe(
+            Effect.catchTag("FileMissing", () => Effect.void),
+          );
+        }
+      }, unavailable),
 
       clearAbandoned: (removed) =>
         attempt(() => fs.readdir(incoming)).pipe(

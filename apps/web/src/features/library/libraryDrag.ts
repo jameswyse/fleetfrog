@@ -1,12 +1,12 @@
 import { Option, Schema } from "effect";
 
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { dropGroup, type GroupDrag } from "../groups/groupDrag.ts";
 
 const { item, title, project } = LibraryListing.fields;
-const folder = Schema.NullOr(LibraryFolder);
+const folder = Schema.NullOr(LibraryFolderPath);
 
 export const DraggedItem = Schema.Struct({
   item,
