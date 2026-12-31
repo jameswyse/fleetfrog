@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::cancel::Cancel;
 use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
-use crate::pairing::{PairError, decode_pairing_string, redeem};
+use crate::pairing::{PairError, check_invite, decode_pairing_string, redeem};
 use crate::{config, instance, log, report_failure, runtime, usage_error, version};
 
 const HELP: &str = r"The FleetFrog agent for Windows is an experiment. It reports this computer's details and its processor, memory and disk use.
@@ -36,7 +36,11 @@ fn pair(arguments: &[String]) -> ExitCode {
     };
     let agent_url = invite.agent_url.clone();
     let paired = runtime()
-        .block_on(redeem(invite, !options.is_empty(), Vec::new()))
+        .block_on(async {
+            let checked = check_invite(invite, !options.is_empty()).await?;
+
+            redeem(checked, Vec::new()).await
+        })
         .and_then(|paired| {
             config::save_agent_config(&paired).map_err(PairError::ConfigUnavailable)?;
             Ok(paired.machine_id)
