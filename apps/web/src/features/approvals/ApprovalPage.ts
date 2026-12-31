@@ -351,6 +351,7 @@ const approveLabels = {
   ChangeSettings: "Approve",
   EmptyTrashAutomatically: "Set Trash schedule",
   RemoveMachine: "Remove machine",
+  SyncToT3Code: "Approve and sync",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -423,9 +424,10 @@ function decision(
         ? "Restore previous version"
         : approveLabels[shown.action];
 
-  const destructive = setting ? destructiveLabel(setting) : actionLabel;
+  const deletes = shown.action !== "SyncToT3Code";
+  const destructive = setting ? destructiveLabel(setting) : deletes && actionLabel;
 
-  const approveLabel = destructive ?? (signIn ? "Approve and sign in" : actionLabel);
+  const approveLabel = destructive || (signIn ? "Approve and sign in" : actionLabel);
 
   const loss = confirmation(shown);
 
@@ -548,6 +550,7 @@ const activeWords = {
   ChangeSettings: "Saving",
   EmptyTrashAutomatically: "Saving",
   RemoveMachine: "Removing",
+  SyncToT3Code: "Syncing",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function doneWords({ action, findings }: WaitingApproval) {
@@ -599,6 +602,10 @@ function doneWords({ action, findings }: WaitingApproval) {
 
   if (action === "EmptyTrashAutomatically") {
     return { text: "The setting is saved", trash: false };
+  }
+
+  if (action === "SyncToT3Code") {
+    return { text: "Synced to T3 Code", trash: false };
   }
 
   if (action === "RemoveMachine") {
@@ -743,7 +750,9 @@ function review(
     h,
     phaseTitle(shown, phase, findings),
     [
-      ...(findings === null ? [] : whatIsLost(h, findings, shown.revision, phase, askedBy)),
+      ...(findings === null
+        ? []
+        : whatIsLost(h, findings, shown.revision, phase, { askedBy, machines: pictures.machines })),
       shown.checking &&
         findings === null &&
         h.p
@@ -1064,7 +1073,7 @@ export const ApprovalPage = Html.component({
         title,
         [
           cardHeading(h, lead),
-          h.p.children(text),
+          h.p.class("whitespace-pre-line").children(text),
           cleanup && group("Deleted", cleanup.deleted),
           cleanup && group("Unconfirmed", cleanup.unknown),
           cleanup && group("Not deleted", cleanup.notDeleted),

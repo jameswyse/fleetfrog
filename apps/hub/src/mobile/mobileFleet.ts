@@ -104,6 +104,7 @@ const actions = {
   EmptyTrashAutomatically: "Empty the Trash automatically",
   ChangeSettings: "Change settings",
   RemoveMachine: "Remove machine",
+  SyncToT3Code: "Sync to T3 Code",
 } satisfies Record<ApprovalAction, string>;
 
 const decodeRequests = Schema.decodeUnknownEffect(

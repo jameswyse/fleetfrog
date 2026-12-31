@@ -116,6 +116,7 @@ const askedToDo = {
   ChangeSettings: lowercaseFirst,
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
   RemoveMachine: (name) => `remove ${name} from FleetFrog`,
+  SyncToT3Code: (name) => `sync ${name} to T3 Code`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
 
 const revocations = {

@@ -20,6 +20,7 @@ import { PairingDetails } from "./adminSettings.ts";
 import { Changes } from "./changeTopic.ts";
 import { ClientAuthentication } from "./clientRpcs.ts";
 import { ApprovalInput, SettingReview } from "./settingApproval.ts";
+import { T3SyncReview } from "./t3ProjectUpdate.ts";
 
 export const approvalPath = <const Id extends string>(id: Id) => `/approve/${id}` as const;
 
@@ -123,6 +124,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
   UpdateService: ServiceChange.fields,
+  SyncToT3Code: T3SyncReview.fields,
   CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   DeleteArchive: {
     machine: Schema.String,
