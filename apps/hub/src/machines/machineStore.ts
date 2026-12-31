@@ -72,6 +72,7 @@ const MachineRow = Schema.Struct({
   links_json: JsonColumn(MachineLinks),
   has_repositories: Schema.Boolean,
   allows_repositories: Schema.Boolean,
+  allows_t3_projects: Schema.NullOr(Schema.Boolean),
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
   coding_agents_json: Schema.NullOr(CodingAgentsColumn),
@@ -92,6 +93,7 @@ export interface MachineRecord {
   readonly features: MachineFeatures;
   readonly chosenFeatures: MachineFeatures;
   readonly allowsRepositories: boolean;
+  readonly allowsT3Projects: boolean | null;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -349,6 +351,7 @@ export class MachineStore extends Context.Service<
                 ),
                 chosenFeatures,
                 allowsRepositories: row.allows_repositories,
+                allowsT3Projects: row.allows_t3_projects,
                 discoveryRoots: row.discovery_roots_json,
                 archiveFolder: row.archive_folder,
                 rootStatuses: row.root_statuses_json,
@@ -464,6 +467,7 @@ export class MachineStore extends Context.Service<
             permissions?.repositories !== undefined && !allowedTiers.includes("sessions");
 
           yield* sql`update machines set allowed_tiers_json=${JSON.stringify(allowedTiers)},
+              allows_t3_projects=${permissions?.["t3-projects"] ?? null},
               coding_agents_json=case when ${hidesPrograms} then '[]' else coding_agents_json end,
               t3_code_version=case when ${hidesPrograms} then null else t3_code_version end
             where id=${id}`;

@@ -21,3 +21,10 @@ test("the stored entries include every event the audit log can record", () => {
     Object.keys(HubEvent.cases).toSorted(),
   );
 });
+
+test("the database can read every event's tag, which it takes to be letters only", () => {
+  assert.deepEqual(
+    Object.keys(HubEvent.cases).filter((tag) => !/^[A-Za-z]+$/u.test(tag)),
+    [],
+  );
+});

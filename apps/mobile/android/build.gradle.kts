@@ -36,7 +36,8 @@ val dashboardResources = layout.buildDirectory.dir("generated/dashboardArt").get
 val dashboardArt = tasks.register<Exec>("dashboardArt") {
     val web = file("../../web")
     inputs.files(web.resolve("mobileArt.ts"), web.resolve("src/ui/agentNames.ts"),
-        web.resolve("src/ui/iconLibrary.ts"), web.resolve("package.json"))
+        web.resolve("src/ui/iconLibrary.ts"), web.resolve("package.json"),
+        file("../../../packages/protocol/src/domain/agentNames.ts"))
     outputs.dir(dashboardResources)
     workingDir(web)
     commandLine("pnpm", "exec", "node", "mobileArt.ts", dashboardResources)

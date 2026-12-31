@@ -79,6 +79,7 @@ struct Offer {
     code: String,
     endpoint: Endpoint,
     certificate_fingerprint: Option<String>,
+    post_quantum_fingerprint: Option<String>,
 }
 
 struct Reply {
@@ -205,6 +206,7 @@ impl ApprovalRequest {
             agent_url: agent_url(offer.endpoint, &self.hub.url),
             code: offer.code,
             certificate_fingerprint: offer.certificate_fingerprint,
+            post_quantum_fingerprint: offer.post_quantum_fingerprint,
         })
     }
 }
@@ -325,6 +327,31 @@ mod tests {
             hub: hub.map(String::from),
             body: body.into(),
         }
+    }
+
+    #[test]
+    fn reads_both_certificate_fingerprints_from_an_approval() {
+        let fingerprints = |offer: &str| {
+            let offer: Offer = serde_json::from_str(offer).unwrap();
+
+            (
+                offer.certificate_fingerprint,
+                offer.post_quantum_fingerprint,
+            )
+        };
+
+        assert_eq!(
+            fingerprints(
+                r#"{"code":"c0de","endpoint":{"_tag":"Url","url":"wss://hub.example"},"certificateFingerprint":"AB:CD","postQuantumFingerprint":"12:34"}"#
+            ),
+            (Some("AB:CD".into()), Some("12:34".into()))
+        );
+        assert_eq!(
+            fingerprints(
+                r#"{"code":"c0de","endpoint":{"_tag":"Url","url":"wss://hub.example"},"certificateFingerprint":"AB:CD"}"#
+            ),
+            (Some("AB:CD".into()), None)
+        );
     }
 
     #[test]

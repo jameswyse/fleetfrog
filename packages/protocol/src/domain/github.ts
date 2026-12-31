@@ -206,16 +206,19 @@ export const mergedPullNumbers = (
     ),
   );
 
+export function githubReadingsByTime(checkouts: Repository["checkouts"]) {
+  return checkouts
+    .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
+    .toSorted((left, right) => DateTime.Order(left.checkedAt, right.checkedAt));
+}
+
 export function openPullRequests(
   byHub: PullRequestReading | undefined,
   checkouts: Repository["checkouts"],
   matches: PullMatches = () => true,
   unmatchedFor?: string | null,
 ) {
-  const byMachines = checkouts
-    .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
-    .toSorted((left, right) => DateTime.Order(left.checkedAt, right.checkedAt));
-
+  const byMachines = githubReadingsByTime(checkouts);
   const latest = byMachines.at(-1);
   const newer = byMachines.filter((byMachine) => newerThanHub(byMachine, byHub));
   const older = byHub?.onlyOwn ? byMachines.slice(0, byMachines.length - newer.length) : [];

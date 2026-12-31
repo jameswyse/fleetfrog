@@ -85,6 +85,7 @@ import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
 import { GridSession, LocalWorkPage, LocalWorkQuery } from "./localWork.ts";
 import { PullRequestQuery, PullRequestPage } from "./pullRequests.ts";
+import { T3ProjectRpcs } from "./t3ProjectUpdate.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
   defaultValue: () => "admin",
@@ -308,6 +309,7 @@ export const PairingOffer = Schema.Struct({
   code: Schema.String,
   endpoint: PairingDetails.fields.endpoint,
   certificateFingerprint: PairingDetails.fields.certificateFingerprint,
+  postQuantumFingerprint: PairingDetails.fields.postQuantumFingerprint,
   expiresAt: PairingDetails.fields.expiresAt,
 });
 export type PairingOffer = typeof PairingOffer.Type;
@@ -831,4 +833,5 @@ export class DashboardRpcs extends FleetRpcs.merge(
   GithubRpcs,
   SandboxRpcs,
   TailscaleRpcs,
+  T3ProjectRpcs,
 ) {}

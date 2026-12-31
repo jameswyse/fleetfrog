@@ -11,8 +11,8 @@ use url::Url;
 
 use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable};
 use crate::core_protocol::{CoreRequest, PairingFailure, Request};
-use crate::http::open_stream;
-use crate::hub::{hub_endpoint, post_json, tls};
+use crate::http::{OpenError, open_stream};
+use crate::hub::{hub_endpoint, post_json, post_quantum, tls};
 use crate::machine::read_machine_info;
 
 pub const LOCAL_NETWORK_HELP: &str = "On this Mac, open System Settings › Privacy & Security › Local Network and allow fleetfrog. If you're using SSH, check the Mac's screen for a permission request.";
@@ -103,6 +103,7 @@ pub struct PairingInvite {
     pub code: String,
     /// SHA-256 fingerprint of the hub's self-signed certificate, absent behind a public one.
     pub certificate_fingerprint: Option<String>,
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 pub fn decode_pairing_string(value: &str) -> Option<PairingInvite> {
@@ -123,6 +124,7 @@ pub fn decode_pairing_string(value: &str) -> Option<PairingInvite> {
             Value::String(fingerprint) => Some(fingerprint.clone()),
             _ => return None,
         },
+        post_quantum_fingerprint: text("postQuantumFingerprint"),
     })
 }
 
@@ -134,9 +136,10 @@ async fn fetch_pinned_certificate(url: &Url, fingerprint: &str) -> Result<String
     while_macos_asks(async || {
         let connecting = open_stream(url, Some(tls::recording_config(seen.clone())));
 
-        tokio::time::timeout(Duration::from_secs(15), connecting)
-            .await
-            .unwrap_or_else(|_| Err("Timed out connecting to the hub".into()))
+        match tokio::time::timeout(Duration::from_secs(15), connecting).await {
+            Ok(opened) => opened.map_err(String::from),
+            Err(_) => Err("Timed out connecting to the hub".into()),
+        }
     })
     .await
     .map_err(PairError::HubUnreachable)?;
@@ -151,6 +154,14 @@ async fn fetch_pinned_certificate(url: &Url, fingerprint: &str) -> Result<String
         Ok(tls::to_pem(&certificate))
     } else {
         Err(PairError::CertificateMismatch)
+    }
+}
+
+async fn check_post_quantum_certificate(url: &Url, fingerprint: &str) -> Result<(), PairError> {
+    match open_stream(url, Some(tls::post_quantum_config(fingerprint))).await {
+        Ok(_) => Ok(()),
+        Err(OpenError::Handshake(_)) => Err(PairError::CertificateMismatch),
+        Err(OpenError::Unreachable(message)) => Err(PairError::HubUnreachable(message)),
     }
 }
 
@@ -216,7 +227,13 @@ pub async fn check_invite(
 
     let certificate_pem = match &invite.certificate_fingerprint {
         Some(fingerprint) if url.scheme() == "wss" => {
-            Some(fetch_pinned_certificate(&url, fingerprint).await?)
+            let certificate = fetch_pinned_certificate(&url, fingerprint).await?;
+
+            if let Some(post_quantum) = &invite.post_quantum_fingerprint {
+                check_post_quantum_certificate(&url, post_quantum).await?;
+            }
+
+            Some(certificate)
         }
         _ => None,
     };
@@ -246,10 +263,14 @@ pub async fn redeem(
         suggested_roots,
     }
     .message(0);
+    let post_quantum_fingerprint = certificate_pem
+        .as_ref()
+        .and(invite.post_quantum_fingerprint.as_deref());
     let (status, body) = while_macos_asks(async || {
         post_json(
             &hub_endpoint(&url, "pair"),
             certificate_pem.as_deref(),
+            post_quantum_fingerprint,
             &request.to_string(),
         )
         .await
@@ -274,6 +295,10 @@ pub async fn redeem(
         })?;
 
     let (machine_id, token) = credentials(exit)?;
+
+    if let (Some(pinned), Some(fingerprint)) = (&certificate_pem, post_quantum_fingerprint) {
+        post_quantum::learn(pinned, fingerprint);
+    }
 
     Ok(AgentConfig {
         agent_url: invite.agent_url,
@@ -332,6 +357,7 @@ mod tests {
 
         assert_eq!(invite.agent_url, "wss://192.168.1.10:7421");
         assert_eq!(invite.certificate_fingerprint.as_deref(), Some("AB:CD:EF"));
+        assert_eq!(invite.post_quantum_fingerprint, None);
         assert!(decode_pairing_string(&payload).is_none());
         assert!(
             decode_pairing_string(&format!("{PREFIX}{}", &payload[..payload.len() - 4])).is_none()

@@ -118,8 +118,9 @@ class Project(json: JSONObject) : Entry {
     val repositories = json.getInt("repositories")
 }
 
-class Problem(json: JSONObject) {
-    val id = json.getString("id")
+class Problem(json: JSONObject) : ProjectRow {
+    val status = json.text("status")
+    override val id = json.getString("id")
     val title = json.getString("title")
     val description = json.text("description")
     val workaround = json.text("workaround")
@@ -154,7 +155,7 @@ class Reviewers(json: JSONObject) {
     val partial = json.getBoolean("partial")
 }
 
-class Pull(json: JSONObject) : Entry {
+class Pull(json: JSONObject) : Entry, ProjectRow {
     val opened = instant(json.text("openedAt"))
     val readAt = instant(json.text("readAt"))
     val comments = json.number("comments")?.toInt()
@@ -284,6 +285,14 @@ class Step(override val ordinal: Int, val name: String, val summary: String, val
 class Reading(val session: Session) {
     val scroll = androidx.compose.foundation.lazy.LazyListState()
     val conversation = androidx.compose.runtime.mutableStateOf(Conversation(emptyList(), 0, null, false))
+
+    private var completedRefresh: Int? = null
+
+    suspend fun refresh(version: Int, from: Int, read: suspend (Int) -> Conversation) {
+        if (completedRefresh == version) return
+        conversation.value = conversation.value.refreshed(from, read)
+        completedRefresh = version
+    }
 }
 
 data class Conversation(val messages: List<Turn>, val next: Int?, val previous: Int?, val canJump: Boolean) {

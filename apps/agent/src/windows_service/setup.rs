@@ -17,6 +17,7 @@ use super::status::is_missing;
 use super::{NAME, Places};
 use crate::config::{AgentConfig, load_pairing, pairing_file};
 use crate::files::{AccessRules, create_folder, protect_folder, replace_file};
+use crate::hub::post_quantum;
 use crate::windows_text::wide;
 
 const LONGEST_WAIT_FOR_TRAY: Duration = Duration::from_secs(10);
@@ -181,7 +182,12 @@ fn forget_tray_at_sign_in() -> Result<()> {
     }))
 }
 
-fn save_key(places: &Places, sid: &str, pairing: Option<&str>) -> Result<()> {
+struct Moved {
+    pairing: AgentConfig,
+    learned_certificate: Option<String>,
+}
+
+fn save_key(places: &Places, sid: &str, moved: Option<&Moved>) -> Result<()> {
     let settings = AccessRules::described_by(&format!(
         "{ADMINISTRATORS_AND_WINDOWS}(A;OICI;FRFX;;;{sid})"
     ))?;
@@ -189,11 +195,23 @@ fn save_key(places: &Places, sid: &str, pairing: Option<&str>) -> Result<()> {
     create_folder(&places.settings(), &settings)?;
     protect_folder(&places.settings(), &settings)?;
 
-    if let Some(pairing) = pairing {
+    if let Some(moved) = moved {
         let key =
             AccessRules::described_by(&format!("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;{sid})"))?;
 
-        replace_file(&places.pairing(), pairing.as_bytes(), &key)?;
+        replace_file(
+            &places.pairing(),
+            pairing_file(&moved.pairing).as_bytes(),
+            &key,
+        )?;
+
+        if let Some(learned) = &moved.learned_certificate {
+            replace_file(
+                &places.learned_certificate_from_setup(),
+                learned.as_bytes(),
+                &key,
+            )?;
+        }
     }
 
     let activity = AccessRules::described_by(&format!(
@@ -255,7 +273,14 @@ pub fn finish_install(settings: &str) -> std::result::Result<(), SetupStopped> {
     }
 
     let moved = load_pairing(&format!(r"{settings}\agent.json"))
-        .map_err(|error| Step::Pairing.stopped(Error::other(error.message)))?;
+        .map_err(|error| Step::Pairing.stopped(Error::other(error.message)))?
+        .map(|pairing| Moved {
+            learned_certificate: pairing
+                .certificate_pem
+                .as_deref()
+                .and_then(|pinned| post_quantum::copy_for_service(settings, pinned)),
+            pairing,
+        });
     let program = std::env::current_exe()
         .and_then(std::fs::read)
         .during(Step::Program)?;
@@ -278,7 +303,7 @@ pub fn finish_install(settings: &str) -> std::result::Result<(), SetupStopped> {
     }
 
     let pairing = match &moved {
-        Some(pairing) => pairing.clone(),
+        Some(moved) => moved.pairing.clone(),
         None => load_pairing(&places.pairing())
             .map_err(|error| Step::Pairing.stopped(Error::other(error.message)))?
             .ok_or_else(|| Step::NotPaired.stopped(Error::other("not paired")))?,
@@ -304,13 +329,9 @@ pub fn finish_install(settings: &str) -> std::result::Result<(), SetupStopped> {
     protect_folder(&folder, &programs).during(Step::Folder)?;
     save_program(&program, &places.program(), &updater_sid).during(Step::Program)?;
     forget_updates(&places).during(Step::Program)?;
-    save_key(
-        &places,
-        &agent_sid,
-        moved.as_ref().map(pairing_file).as_deref(),
-    )
-    .and_then(|()| tell_updater_the_hub(&places, &updater_sid, &pairing))
-    .during(Step::Key)?;
+    save_key(&places, &agent_sid, moved.as_ref())
+        .and_then(|()| tell_updater_the_hub(&places, &updater_sid, &pairing))
+        .during(Step::Key)?;
     start(&agent).during(Step::Start)?;
 
     install_tray(&places, &updater_sid).during(Step::Tray)

@@ -144,6 +144,32 @@ const groupMembership = {
   user: "because they’re not in the OpenID Connect admin group",
 } as const;
 
+function describeT3ProjectUpdate(
+  { machineName, confirmed }: Extract<HubEvent, { _tag: "ProjectMirrored" }>,
+  detail: OwnerDetail | null,
+) {
+  const verb = confirmed ? "Synced" : "May have synced";
+
+  if (detail?.name === undefined || detail.mirrored === undefined) {
+    return `${verb} a project to T3 Code on ${machineName}`;
+  }
+
+  const { name, previousName, mirrored } = detail;
+  const { added, restored, previousIcon, folders, archived } = mirrored;
+
+  const parts = [
+    added && "added it",
+    restored && "unarchived it",
+    previousName !== undefined && `renamed it from “${previousName}”`,
+    previousIcon !== undefined &&
+      (previousIcon === null ? "gave it an icon" : `changed its icon from ${previousIcon}`),
+    folders.length > 0 && `added ${list.format(folders)}`,
+    archived.length > 0 && `archived ${list.format(archived.map((title) => `“${title}”`))}`,
+  ].filter((part) => part !== false);
+
+  return `${verb} the project ${name} to T3 Code on ${machineName}: ${list.format(parts)}`;
+}
+
 function describeAccountChange({
   name,
   fields,
@@ -451,6 +477,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         : projectChanges[change](name),
     ProjectDeleted: () =>
       name === undefined ? "Deleted a project" : `Deleted the project ${name}`,
+    ProjectMirrored: (mirrored) => describeT3ProjectUpdate(mirrored, detail),
     LibraryVersionSaved: () =>
       name !== undefined && version === 1 ? `Saved “${name}” to the Library` : `Saved ${item}`,
     LibraryItemChanged: () => describeItemChange(detail ?? {}),

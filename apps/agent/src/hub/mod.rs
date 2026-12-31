@@ -2,6 +2,7 @@
 //! request for pairing. Requests, stream chunks, acknowledgements and pings follow
 //! `effect/rpc` as the hub serves it.
 
+pub mod post_quantum;
 pub mod rpc;
 pub mod tls;
 
@@ -57,10 +58,14 @@ fn is_secure(url: &Url) -> bool {
 pub async fn post_json(
     url: &Url,
     certificate_pem: Option<&str>,
+    post_quantum_fingerprint: Option<&str>,
     body: &str,
 ) -> Result<(u16, String), String> {
     let tls = if is_secure(url) {
-        Some(tls::client_config(certificate_pem)?)
+        Some(match post_quantum_fingerprint {
+            Some(fingerprint) => tls::post_quantum_config(fingerprint),
+            None => tls::client_config(certificate_pem)?,
+        })
     } else {
         None
     };

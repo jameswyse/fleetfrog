@@ -17,6 +17,7 @@ import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
+import { CacheStamp, PackageCacheResult, PackageTool } from "../domain/packageCaches.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { ServiceCommand } from "../domain/serviceUpdate.ts";
@@ -72,6 +73,7 @@ export const HubCommand = Schema.TaggedUnion({
     savesSessionTitles: Schema.optionalKey(Schema.Boolean),
     watchingContainers: Schema.optionalKey(Schema.Boolean),
     recordsCodingAgents: Schema.optionalKey(Schema.Boolean),
+    postQuantumFingerprint: Schema.optionalKey(Schema.String),
   },
   Refresh: {},
   RefreshLimits: {},
@@ -94,6 +96,9 @@ export const HubCommand = Schema.TaggedUnion({
   ReadContainerLogs: { requestId: Schema.String, window: LogWindow },
   CancelContainerLogs: { requestId: Schema.String },
   UpdateService: { requestId: Schema.String, request: ServiceCommand },
+  MeasurePackageCaches: { requestId: Schema.String },
+  StopMeasuringPackageCaches: { requestId: Schema.String },
+  CleanPackageCache: { requestId: Schema.String, tool: PackageTool, stamp: CacheStamp },
   CleanContainers: { requestId: Schema.String, items: Schema.NonEmptyArray(CleanupItem) },
   CheckContainerUpdates: {},
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
@@ -192,6 +197,9 @@ export class AgentRpcs extends RpcGroup.make(
       requestId: Schema.String,
       result: Schema.Union([InspectionResult, SharedInspection]),
     },
+  }),
+  Rpc.make("ReportPackageCaches", {
+    payload: { requestId: Schema.String, result: PackageCacheResult },
   }),
   Rpc.make("ReportDiskUse", {
     payload: { requestId: Schema.String, result: DiskUseResult },

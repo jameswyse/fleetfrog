@@ -26,6 +26,7 @@ If a page is taking a while, you can leave it open. It keeps loading even after 
 - [Accounts and sign-in](accounts.md): add people, use a sign-in provider and get back in
 - [Host the hub](hosting.md): HTTPS, how machines connect and where Library files go
 - [Back up, restore and move](backups.md): keep your data safe and change machines
+- [How FleetFrog protects your data](security.md): what it encrypts, signs and stores
 
 ## Connecting agents
 
