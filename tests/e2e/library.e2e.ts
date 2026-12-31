@@ -651,7 +651,7 @@ const dot = Buffer.from(
 );
 
 testOwner(
-  "[deterministic] pictures show whole, and a small photo is never enlarged",
+  "[deterministic] thumbnails fill their frames and opened pictures show whole without enlarging small photos",
   async ({ fleet, screen, browser }) => {
     const drawing = (size: string) =>
       `<svg xmlns="http://www.w3.org/2000/svg" ${size}><rect width="100%" height="100%" fill="#2f7a45"/></svg>`;
@@ -698,7 +698,7 @@ testOwner(
       await browser.goto(`${fleet.url}/library`);
       await chooseLayout(screen, layout);
       await expect(link(screen, "Spillway")).toBeVisible();
-      assert.deepEqual((await fits(savedPictures)).toSorted(), ["contain", "scale-down"]);
+      assert.deepEqual(await fits(savedPictures), ["cover", "cover"]);
     }
 
     await addItem({ fleet, browser, screen }, "Dam notes", {
