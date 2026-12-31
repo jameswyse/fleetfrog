@@ -1,20 +1,31 @@
 import SwiftUI
 
+struct RefreshProblem: View {
+    let problem: String?
+    @Environment(\.refresh) private var refresh
+
+    var body: some View {
+        if let problem {
+            Text(problem)
+            Button("Try again") { Task { await refresh?() } }
+        }
+    }
+}
+
 struct WorkScreen: View {
     let hub: Hub
     let work: Work
     let reconnect: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.tabReturn) private var tabReturn
     @State private var page: WorkPage?
     @State private var selection: String?
     @State private var problem: String?
     @State private var number = 0
     @State private var search = ""
     @State private var generation = 0
-    @State private var recentSessions: [Recent.Session] = []
-    @State private var openSession: Recent.Session?
+    @State private var recentSessions = PageLoad<Recent>()
 
     private func matches(_ value: String) -> Bool { search.isEmpty || value.localizedCaseInsensitiveContains(search) }
     @State private var cost = false
@@ -45,6 +56,7 @@ struct WorkScreen: View {
             .navigationTitle(work.title)
             .toolbarTitleDisplayMode(width == .regular ? .inline : .inlineLarge)
             .toolbar(removing: .sidebarToggle)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
             .navigationLinkIndicatorVisibility(width == .regular ? .hidden : .automatic)
             .refreshable { await load() }
             .navigationSplitViewColumnWidth(360)
@@ -56,6 +68,9 @@ struct WorkScreen: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: tabReturn) { _, _ in
+            if width == .compact { selection = nil }
+        }
         .onChange(of: width) { _, size in
             if size == .regular && selection == nil { selection = page?.firstID }
         }
@@ -76,7 +91,8 @@ struct WorkScreen: View {
         let current = generation
         do {
             let result = try await WorkPage.read(work, hub: hub, page: number)
-            guard !Task.isCancelled, current == generation else { return }
+            try Task.checkCancellation()
+            guard current == generation else { return }
             if case .usage(let usage) = result {
                 if let day, !usage.dates.contains(day) { self.day = nil }
                 if usage.cost == nil { cost = false }
@@ -91,21 +107,21 @@ struct WorkScreen: View {
                 }
                 WeeklySnapshot.save(Array(plans.sorted { $0.left < $1.left }.prefix(3)))
             }
-            if case .sessions(let recent) = page {
-                openSession = splitItem(recent.sessions, selection: selection, wide: false, retained: openSession)
-            }
-            if let selection, !result.contains(selection), openSession?.id != selection { self.selection = nil }
+            if let selection, !result.contains(selection) { self.selection = nil }
             if width == .regular && selection == nil { selection = result.firstID }
             page = result
             problem = nil
         } catch {
-            guard !Task.isCancelled, current == generation else { return }
+            guard current == generation else { return }
+            if Task.isCancelled || error is CancellationError {
+                if page == nil { problem = "Loading stopped." }
+                return
+            }
             if (error as? HubError) == .expired, (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
             problem = error.localizedDescription
             if (error as? HubError) == .expired {
                 page = nil
-                recentSessions = []
-                openSession = nil
+                recentSessions = PageLoad<Recent>()
                 selection = nil
             }
         }
@@ -139,36 +155,6 @@ struct WorkScreen: View {
                                 AgentMark(tool: plan.tool)
                                 LimitRow(title: planName(plan, usage), window: plan.week, tool: plan.tool)
                             }
-                        }
-                    }
-                }
-            }
-        case .sessions(let recent):
-            let retained = openSession.flatMap { item in
-                selection == item.id && !page.contains(item.id) ? item : nil
-            }
-            let sessions = recent.sessions + [retained].compactMap { $0 }
-            if sessions.isEmpty { Text("No recent sessions") }
-            ForEach(sessions.filter { matches($0.name + " " + $0.machine + " " + agentName($0.tool)) }) { session in
-                row(session.id) {
-                    HStack(spacing: 12) {
-                        AgentMark(tool: session.tool)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(session.name).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                            HStack(alignment: .firstTextBaseline) {
-                                if typeSize.isAccessibilitySize {
-                                    VStack(alignment: .leading) {
-                                        Text(agentName(session.tool))
-                                        Text(session.machine)
-                                    }
-                                } else {
-                                    Text(agentName(session.tool) + " · " + session.machine)
-                                }
-                                Spacer(minLength: 4)
-                                if let time = instant(session.activeAt) {
-                                    Text(time.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))).fixedSize()
-                                }
-                            }.font(.caption).foregroundStyle(Color.pond(0x515d56, 0xb0bdb5))
                         }
                     }
                 }
@@ -255,27 +241,34 @@ struct WorkScreen: View {
         splitItem(items, selection: selection, wide: width == .regular)
     }
 
+    private func loadSessions(_ tool: String?) async {
+        let filter = tool?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        let path = "/sessions" + (filter.map { "?tool=" + $0 } ?? "")
+        await recentSessions.load { try await hub.read(path, as: Recent.self) }
+    }
+
     @ViewBuilder private func detail(_ page: WorkPage) -> some View {
         switch page {
         case .usage(let usage):
             if let agent = usage.agents.first(where: { $0.id == selection || (selection == nil && width == .regular) }) {
                 List {
+                    RefreshProblem(problem: problem)
                     Section("Last 7 days") {
                         WeeklyChart(usage: usage, agent: agent, cost: $cost, selected: $day)
                         LabeledContent("Sessions", value: agent.sessions.formatted())
                     }.listRowBackground(Color.card)
-                    AgentSessions(hub: hub, recent: Array(recentSessions.filter { $0.tool == agent.tool }.prefix(6)))
+                    if problem == nil, let error = recentSessions.problem {
+                        Text(error)
+                        Button("Try again") { Task { await loadSessions(agent.tool) } }
+                    }
+                    AgentSessions(hub: hub, recent: Array((recentSessions.value?.sessions ?? []).filter { $0.tool == agent.tool }.prefix(6)))
                 }.scrollContentBackground(.hidden).background(Color.shore)
                     .navigationTitle(agentName(agent.tool ?? "Other")).navigationBarTitleDisplayMode(.inline).id(agent.id)
-                    .task(id: agent.id) {
-                        let tool = agent.tool?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
-                        let path = "/sessions" + (tool.map { "?tool=" + $0 } ?? "")
-                        if let data = try? await hub.read(path, as: Recent.self), !Task.isCancelled {
-                            recentSessions = data.sessions
-                        }
-                    }
+                    .refreshable { await load() }
+                    .task(id: "\(agent.id)/\(generation)") { await loadSessions(agent.tool) }
             } else if let plan = selected(usage.plans) {
                 List {
+                    RefreshProblem(problem: problem)
                     Section {
                         ForEach(plan.windows.indices, id: \.self) { index in
                             LimitRow(title: plan.windows[index].title, window: plan.windows[index], tool: plan.tool)
@@ -285,11 +278,7 @@ struct WorkScreen: View {
                     } footer: {
                         if let date = instant(plan.readAt) { Text("Updated \(date, style: .relative) ago") }
                     }
-                }.navigationTitle(accountName(plan, usage))
-            }
-        case .sessions(let recent):
-            if let item = splitItem(recent.sessions, selection: selection, wide: width == .regular, retained: openSession) {
-                SessionScreen(hub: hub, session: item).id(item.id)
+                }.navigationTitle(accountName(plan, usage)).refreshable { await load() }
             }
         case .projects(let work):
             if let item = selected(work.projects) {
@@ -297,7 +286,7 @@ struct WorkScreen: View {
             }
         case .pulls(let pulls):
             if let pull = selected(pulls.rows) {
-                PullDetail(hub: hub, pull: pull).id(pull.id)
+                PullDetail(hub: hub, pull: pull, problem: problem).id(pull.id).refreshable { await load() }
             }
         }
     }

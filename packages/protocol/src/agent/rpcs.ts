@@ -17,12 +17,14 @@ import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
+import { CacheStamp, PackageCacheResult, PackageTool } from "../domain/packageCaches.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { ServiceCommand } from "../domain/serviceUpdate.ts";
 import { SharedRecord, SharedInspection } from "../domain/sharedArchive.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
+import { T3ProjectsReply, T3ProjectsRequest } from "../domain/t3Projects.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
 import { MenuBarReading } from "./menuBar.ts";
@@ -40,6 +42,11 @@ export class Unauthorised extends Schema.TaggedError<
   Unauthorised,
   { readonly brand: unique symbol }
 >()("Unauthorised", {}) {}
+
+export class AgentReleasePending extends Schema.TaggedError<
+  AgentReleasePending,
+  { readonly brand: unique symbol }
+>()("AgentReleasePending", { message: Schema.String }) {}
 
 export class AgentAuthentication extends RpcMiddleware.Service<
   AgentAuthentication,
@@ -88,6 +95,9 @@ export const HubCommand = Schema.TaggedUnion({
   ReadContainerLogs: { requestId: Schema.String, window: LogWindow },
   CancelContainerLogs: { requestId: Schema.String },
   UpdateService: { requestId: Schema.String, request: ServiceCommand },
+  MeasurePackageCaches: { requestId: Schema.String },
+  StopMeasuringPackageCaches: { requestId: Schema.String },
+  CleanPackageCache: { requestId: Schema.String, tool: PackageTool, stamp: CacheStamp },
   CleanContainers: { requestId: Schema.String, items: Schema.NonEmptyArray(CleanupItem) },
   CheckContainerUpdates: {},
   ControlContainers: { requestId: Schema.String, change: ContainerChange },
@@ -99,6 +109,7 @@ export const HubCommand = Schema.TaggedUnion({
   },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
+  T3Projects: { requestId: Schema.String, request: T3ProjectsRequest },
   Inspect: {
     sharedArchive: Schema.optionalKey(Schema.Boolean),
     localOnly: Schema.optionalKey(Schema.Boolean),
@@ -153,6 +164,7 @@ export class AgentRpcs extends RpcGroup.make(
   }),
   Rpc.make("Report", { payload: { report: ScanReport } }),
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
+  Rpc.make("BeginArchiveDeletion", { payload: { runId: RunId }, success: Schema.Boolean }),
   Rpc.make("RegisterArchive", {
     payload: { runId: RunId, record: SharedRecord },
     success: Schema.Boolean,
@@ -163,6 +175,9 @@ export class AgentRpcs extends RpcGroup.make(
   }),
   Rpc.make("ReportTransfer", { payload: { requestId: Schema.String, reply: TransferReply } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
+  Rpc.make("ReportT3Projects", {
+    payload: { requestId: Schema.String, reply: T3ProjectsReply },
+  }),
   Rpc.make("ReportUsage", {
     payload: {
       usage: ReportedUsage,
@@ -181,6 +196,9 @@ export class AgentRpcs extends RpcGroup.make(
       requestId: Schema.String,
       result: Schema.Union([InspectionResult, SharedInspection]),
     },
+  }),
+  Rpc.make("ReportPackageCaches", {
+    payload: { requestId: Schema.String, result: PackageCacheResult },
   }),
   Rpc.make("ReportDiskUse", {
     payload: { requestId: Schema.String, result: DiskUseResult },
@@ -213,7 +231,10 @@ export class AgentRpcs extends RpcGroup.make(
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("Heartbeat"),
-  Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
+  Rpc.make("TargetVersion", {
+    success: Schema.Struct({ version: Schema.String }),
+    error: AgentReleasePending,
+  }),
   Rpc.make("ReportUpdateFailure", {
     payload: {
       version: ReportedText,

@@ -22,11 +22,11 @@ The [release workflow](../../.github/workflows/release.yml) runs on every push t
 
 Merging it releases the version. The workflow then:
 
-1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, and for macOS on Apple silicon. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself.
+1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, for macOS on Apple silicon, and for Windows on x86-64 and ARM. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself. The **Windows agent** workflow sets it too, so a PC with one of its builds moves to the next release.
 2. [Signs and notarises](#signing-the-mac-agent) the Mac agent and `FleetFrog.app`.
 3. Builds the hub image for `linux/amd64` and `linux/arm64`.
 4. Once every build passes and the Mac files are signed, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
-5. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
+5. Signs `SHA256SUMS` with the [release keys](#the-signing-keys), then creates the GitHub release and its version tag, such as `v1.0.0`, with the five FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
 6. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 7. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
@@ -45,21 +45,31 @@ gh attestation verify fleetfrog-linux-x86_64 --repo jameswyse/fleetfrog
 gh attestation verify oci://ghcr.io/jameswyse/fleetfrog-hub:1.0.0 --repo jameswyse/fleetfrog
 ```
 
-## The signing key
+## The signing keys
 
-Each release signs its `SHA256SUMS` with an OpenSSH ed25519 key, in the namespace `fleetfrog-release`. The install command trusts the installer it downloads from GitHub. The installer and the agent verify the signature before using the checksums to check a downloaded binary.
+Each release signs its `SHA256SUMS`, which the agent uses to check a download before installing it. There are two keys. To fool an agent from 2.0 or later, someone would have to break both algorithms. Earlier agents and `install.sh` check only Ed25519.
 
-The private key is the secret `RELEASE_SIGNING_KEY`, which holds the contents of the private key file. It belongs to the `release` environment, which only runs on `main` can use, so a pull request can't read it. The public key is:
+| Key       | Signature                  | Secret                | Checked by                                 |
+| --------- | -------------------------- | --------------------- | ------------------------------------------ |
+| Ed25519   | `SHA256SUMS.sig`           | `RELEASE_SIGNING_KEY` | Agents, and `install.sh` with `ssh-keygen` |
+| ML-DSA-87 | `SHA256SUMS.ml-dsa-87.sig` | `RELEASE_ML_DSA_KEY`  | Agents from 2.0                            |
 
-```
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse
-```
+Quantum computers are expected to break Ed25519, and [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines) disallows it on its own after 2027. ML-DSA-87 is designed to resist them. The Ed25519 signature stays, for older agents and in case someone finds a flaw in ML-DSA.
 
-It's embedded in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent/src/update/signature.rs`](../../apps/agent/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
+`install.sh` can't check ML-DSA, because few computers have a tool that can. It comes from the same GitHub release as the files it checks, so a first install relies on GitHub and HTTPS.
 
-Keep a backup of the private key. If it's lost, agents already installed can't check a release signed with a new key, so they can't update themselves until they're installed again with the install script that carries the new key.
+Both secrets hold a private key file's contents. They belong to the `release` environment, which only runs on `main` can use, so a pull request can't read them. The two keys don't protect against someone who can read that environment.
 
-To check a release by hand, download `SHA256SUMS` and `SHA256SUMS.sig` from it, then run:
+The Ed25519 public key is in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEYS` in [`signature.rs`](../../apps/agent/src/update/signature.rs). The ML-DSA-87 public key is [`release-key.ml-dsa-87.pem`](../../apps/agent/src/update/release-key.ml-dsa-87.pem), which the agent includes when it's built. The workflow checks each new signature against these copies, so a wrong or missing secret stops the GitHub release and leaves the moving image tags unchanged.
+
+If a wrong secret stops a release:
+
+1. Save the private key from your password manager to a file, set the secret from it as in [step 4](#create-an-ml-dsa-87-key), then delete the file. Don't paste the key when `gh secret set` asks for it, because it reads only the first line.
+2. Run `gh run rerun <run ID> --failed`.
+
+If the public key is the wrong one, fix it on `main` without a changeset. That releases the same version.
+
+To check a release by hand, download `SHA256SUMS`, `SHA256SUMS.sig` and the file you want to check, such as `fleetfrog-linux-x86_64`, into one folder. Then run:
 
 ```sh
 echo 'releases@fleetfrog.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse' > allowed_signers
@@ -67,13 +77,82 @@ ssh-keygen -Y verify -f allowed_signers -I releases@fleetfrog.dev -n fleetfrog-r
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
+Every release from 2.0 also has `SHA256SUMS.ml-dsa-87.sig`. Don't trust one without it. Download it with the public key from this repository, then check it with OpenSSL 3.5 or later:
+
+```sh
+openssl pkeyutl -verify -rawin -pubin -inkey release-key.ml-dsa-87.pem -in SHA256SUMS -sigfile SHA256SUMS.ml-dsa-87.sig
+```
+
+### Create an ML-DSA-87 key
+
+Run these from the repository with OpenSSL 3.5 or later. To [replace the key](#replace-a-key), use new names for both files and the secret, so the current ones keep working.
+
+1. Create the private key and save its public half. Each command stops if its file already exists.
+
+   ```sh
+   (umask 077 && set -C && mkdir -p ~/.config/fleetfrog-release && openssl genpkey -algorithm ML-DSA-87 -provparam ml-dsa.output_formats=seed-only > ~/.config/fleetfrog-release/ml-dsa-87.pem)
+   (set -C && openssl pkey -in ~/.config/fleetfrog-release/ml-dsa-87.pem -pubout > apps/agent/src/update/release-key.ml-dsa-87.pem)
+   ```
+
+2. Save the contents of the private key file in a password manager. Copy it back out and check that this prints nothing:
+
+   ```sh
+   (stty -echo; trap 'stty echo' EXIT; openssl pkey -pubout | diff - apps/agent/src/update/release-key.ml-dsa-87.pem)
+   ```
+
+   It waits for you to paste the key and press Enter. The key stays hidden while you paste it.
+
+3. Sign a test file the way the workflow does. This prints nothing when the keys match:
+
+   ```sh
+   echo test > /tmp/SHA256SUMS
+   RELEASE_ML_DSA_KEY="$(cat ~/.config/fleetfrog-release/ml-dsa-87.pem)" pnpm exec node scripts/release/sign-checksums.mjs /tmp/SHA256SUMS apps/agent/src/update/release-key.ml-dsa-87.pem
+   ```
+
+4. Add the secret before you merge the public key, or the next release stops.
+
+   ```sh
+   gh secret set RELEASE_ML_DSA_KEY --env release --repo jameswyse/fleetfrog < ~/.config/fleetfrog-release/ml-dsa-87.pem
+   ```
+
+5. Delete the private key file. The password manager now has the only copy you can read, because GitHub never shows a secret again.
+
+   ```sh
+   rm ~/.config/fleetfrog-release/ml-dsa-87.pem
+   ```
+
+6. Open a pull request with the public key.
+
+### Replace a key
+
+An agent trusts only the keys it was built with, and it can skip versions when it updates. So to replace a key, publish signatures from both the old and the new key:
+
+1. Create the new key under a new name, with its own secret and its own signature file, such as `SHA256SUMS.ml-dsa-87-2.sig`.
+2. Have the workflow sign and check both files, and build agents that check only the new one. Agents that only know the old key can then still update. For Ed25519, change `install.sh` to download the new file and carry the new key in the same pull request. A test checks that it and the agent have the same key.
+3. Stop publishing the old file once you no longer need to update those agents. Anyone still running one has to run the install script again.
+
+If a private key leaks, replace it straight away. Installed agents trust it until they update.
+
+Keep a backup of each private key. If one is lost, installed agents can't update until someone runs the install script on each computer.
+
 ## Signing the Mac agent
 
-The `sign-macos` job signs the Mac agent and `FleetFrog.app` with an Apple Developer ID certificate and has Apple notarise them, using [`scripts/release/sign-macos.sh`](../../scripts/release/sign-macos.sh). If it fails, nothing is published. The job runs none of FleetFrog's own code, so the build and its dependencies never share a machine with the key.
+The `sign-macos` job signs the Mac agent and its menu bar app with an Apple Developer ID certificate and has Apple notarise them, using [`scripts/release/sign-macos.sh`](../../scripts/release/sign-macos.sh). If it fails, nothing is published. The job runs none of FleetFrog's own code, so the build and its dependencies never share a machine with the key.
 
-macOS remembers what someone allowed by the signing identifier and the team. Never change the agent's identifier, `fleetfrog`, or the app's, `net.fleetfrog.menu-bar`. A test showed that a new identifier loses access to the local network.
+The `sign-mac-app` job does the same for the app that holds the agent, menu bar app and commands together. It runs only in a release, and no other job waits for it, so a failure doesn't hold up the release. Its files stay in the workflow's artifacts and aren't published, because the app can't set up a Mac yet.
 
-To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the agents and keeps them as workflow artifacts, but never publishes them.
+| File                              | Signing identifier         | What it's for                                                        |
+| --------------------------------- | -------------------------- | -------------------------------------------------------------------- |
+| `fleetfrog-macos-aarch64`         | `fleetfrog`                | The agent that the install command downloads                         |
+| `fleetfrog-macos-aarch64-app.zip` | `net.fleetfrog.menu-bar`   | The menu bar app that agent downloads                                |
+| `FleetFrog.zip`                   | `net.fleetfrog.app`        | The agent, menu bar app and commands in one app, for its own updates |
+| `FleetFrog.dmg`                   | `net.fleetfrog.disk-image` | The same app, to drag to Applications                                |
+
+The agent's tests on macOS package that app and its disk image with a signature that needs no certificate, then run the app from the image.
+
+macOS remembers what someone allowed by the signing identifier and the team, so never change an identifier. A test showed that a new one loses access to the local network. macOS also tells programs apart by the UUID the linker gives them, so each build has its own.
+
+To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the agents and keeps them as workflow artifacts, but never publishes them. It doesn't sign the new app.
 
 The `release` environment holds these secrets:
 

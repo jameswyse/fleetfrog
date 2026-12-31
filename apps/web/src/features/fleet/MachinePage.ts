@@ -212,7 +212,7 @@ export const MachinePage = Html.component({
                         ? "fleetfrog agent files --join --receive --send <folder>"
                         : "fleetfrog agent files [--join] --receive --send <folder>",
                     ),
-                  " With --join, paste your group code when prompted.",
+                  " With --join, paste your linking code when prompted.",
                 ),
               }),
             actions !== null &&
@@ -248,7 +248,7 @@ export const MachinePage = Html.component({
     return h.div
       .key(machineId)
       .class(
-        "machine-page details-page @container mx-auto max-w-7xl space-y-5 max-md:space-y-3",
+        "machine-page details-page @container mx-auto max-w-repositories space-y-5 max-md:space-y-3",
         clearsAppHeader,
       )
       .children(

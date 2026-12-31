@@ -14,6 +14,7 @@ import { AskingReason } from "@fleetfrog/protocol/dashboard/approvals";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { BranchAtCommit, TrashTarget, type ActionRequest } from "@fleetfrog/protocol/domain/action";
 import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
+import { archiveCopies } from "@fleetfrog/protocol/domain/archiveCopies";
 import {
   archivePlan,
   linkedWorktrees,
@@ -26,6 +27,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { trashEntries, type TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
 
+import { archiveDeletionRequest } from "../approvals/reviewArchiveDeletion.ts";
 import {
   deletionProblem,
   FolderRemoval,
@@ -81,6 +83,15 @@ const trashItems = {
 
 export const cleanupInputs = {
   ShareArchive: { input: Inspected },
+  DeleteArchive: {
+    input: Schema.Struct({
+      target: MachineId,
+      ids: Schema.NonEmptyArray(Schema.String.check(Schema.isUUID())).check(
+        Schema.isMaxLength(maximumBatchRuns),
+      ),
+      ...asking,
+    }),
+  },
   RestoreArchive: {
     input: Schema.Struct({
       target: MachineId,
@@ -128,6 +139,7 @@ export const isCleanupAction = Schema.is(CleanupAction);
 
 export const cleanupAreas = {
   "share-archive": "ShareArchive",
+  "delete-archive": "DeleteArchive",
   "restore-archive": "RestoreArchive",
   archive: "Archive",
   unarchive: "Unarchive",
@@ -146,7 +158,7 @@ type CleanupArea = keyof typeof cleanupAreas;
 const invalid = (reason: string) => new InvalidAction({ reason });
 
 function runKeys(machineId: MachineId, request: ActionRequest) {
-  if (request._tag === "RestoreArchive") {
+  if (request._tag === "RestoreArchive" || request._tag === "DeleteArchive") {
     return [request.record.id];
   }
 
@@ -548,8 +560,44 @@ function restorePage(fleet: Fleet, machineId: MachineId, page: Available) {
     "RestoreArchive",
     machineId,
     "Give target and id to restore a new copy. To change the destination, give path directly inside a repo folder. Existing folders are never replaced. The archive stays on the share.",
-    page.entries.map(({ record, sourceName }) => {
-      const path = archivePath(machine, record);
+    page.entries
+      .filter((entry) => !entry.deleting)
+      .map(({ record, sourceName }) => {
+        const path = archivePath(machine, record);
+
+        return {
+          key: record.id,
+          current: {
+            id: record.id,
+            machineId,
+            machine: machineLabel(machine),
+            originalPath: record.originalPath,
+            sourceMachine: sourceName,
+            archivedAt: record.archivedAt.toJSON(),
+            storedBytes: record.storedBytes,
+            path,
+            blocked: path ? machineProblem(machine) : "Add a repository folder first.",
+          },
+          identity: [record, machine.pairedAt, path],
+        };
+      }),
+  );
+}
+
+function deleteArchivePage(fleet: Fleet, machineId: MachineId, page: Available) {
+  const machine = fleet.machines.find((m) => m.id === machineId);
+
+  if (!machine) {
+    return undefined;
+  }
+
+  return pageOf(
+    "DeleteArchive",
+    machineId,
+    "Give target and ids to ask for permanent deletion. This skips the Trash. matchingIds lists copies that had the same files when saved. Checkouts can have different local changes.",
+    page.entries.map((entry) => {
+      const { record, sourceName } = entry;
+      const copies = archiveCopies(fleet, page.entries, entry);
 
       return {
         key: record.id,
@@ -561,10 +609,11 @@ function restorePage(fleet: Fleet, machineId: MachineId, page: Available) {
           sourceMachine: sourceName,
           archivedAt: record.archivedAt.toJSON(),
           storedBytes: record.storedBytes,
-          path,
-          blocked: path ? machineProblem(machine) : "Add a repository folder first.",
+          deleting: Boolean(entry.deleting),
+          ...copies,
+          blocked: machineProblem(machine, "DeleteArchive"),
         },
-        identity: [record, machine.pairedAt, path],
+        identity: [record, machine.pairedAt, copies],
       };
     }),
   );
@@ -628,18 +677,23 @@ export function cleanupActions(
     area: CleanupArea,
     target: string | undefined,
   ) {
-    if (area === "share-archive" || area === "restore-archive") {
+    if (area === "share-archive" || area === "restore-archive" || area === "delete-archive") {
       if (target === undefined) {
         return {
           current: fleet.machines
             .filter(
-              (m) => m.connection._tag === "Online" && m.connection.capabilities.sharedArchive,
+              (m) =>
+                m.connection._tag === "Online" &&
+                m.connection.capabilities.sharedArchive &&
+                (area !== "delete-archive" || m.connection.capabilities.deletesArchives),
             )
             .map((m) => ({ machineId: m.id, name: machineLabel(m) })),
           help:
             area === "share-archive"
               ? "Inspect the main copy and give the inspection ID as target."
-              : "Give the destination machine ID as target.",
+              : area === "delete-archive"
+                ? "Give the machine ID to use for deletion as target."
+                : "Give the destination machine ID as target.",
         };
       }
 
@@ -655,6 +709,10 @@ export function cleanupActions(
         return yield* invalid("Choose a connected machine with a shared archive.");
       }
 
+      if (area === "delete-archive" && !machine.connection.capabilities.deletesArchives) {
+        return yield* invalid("Update the agent to delete saved copies.");
+      }
+
       const page = yield* shared({ machineId: machine.id, path: held?.copy.path ?? "" });
 
       if (page._tag === "Failed") {
@@ -662,10 +720,15 @@ export function cleanupActions(
       }
 
       yield* Cache.set(reviews, reviewKey(caller, area, target), page);
-      const result = held ? sharePage(fleet, held, page) : restorePage(fleet, machine.id, page);
+
+      const result = held
+        ? sharePage(fleet, held, page)
+        : area === "delete-archive"
+          ? deleteArchivePage(fleet, machine.id, page)
+          : restorePage(fleet, machine.id, page);
 
       return (
-        result ?? (yield* invalid(held ? replaced : "No copies have been saved to this share."))
+        result ?? (yield* invalid(held ? replaced : "No saved copies are available on this share."))
       );
     }
 
@@ -730,6 +793,34 @@ export function cleanupActions(
           },
         }),
         pageIn: (fleet: Fleet) => sharePage(fleet, held, page),
+      };
+    }
+
+    if (action._tag === "DeleteArchive") {
+      const { target, ids } = action.input;
+      const page = yield* Cache.get(reviews, reviewKey(caller, "delete-archive", target));
+      const machine = current.machines.find((m) => m.id === target);
+
+      const entries = yield* Effect.forEach(ids, (id) => {
+        const entry = page.entries.find((item) => item.record.id === id);
+
+        return entry ? Effect.succeed(entry) : Effect.fail(new ActionChanged());
+      });
+
+      if (!machine || !Arr.isReadonlyArrayNonEmpty(entries)) {
+        return yield* new ActionChanged();
+      }
+
+      return {
+        runs: Arr.map(entries, ({ record }): TargetedRun => ({
+          machineId: target,
+          request: { _tag: "DeleteArchive", record },
+        })),
+        pageIn: (fleet: Fleet) => deleteArchivePage(fleet, target, page),
+        ask: () => ({
+          action: action._tag,
+          ...archiveDeletionRequest(machineLabel(machine), target, entries),
+        }),
       };
     }
 
@@ -952,7 +1043,9 @@ export function cleanupActions(
       ask: ask?.(fleet),
       request: { _tag: "Targeted", runs } satisfies BatchRequest,
       help: [
-        ...(action._tag === "DeleteCopy" || action._tag === "EmptyTrash"
+        ...(action._tag === "DeleteCopy" ||
+        action._tag === "EmptyTrash" ||
+        action._tag === "DeleteArchive"
           ? []
           : [resultHelp[action._tag]]),
         ...(action._tag === "Trash" ? [trashDeadline(fleet)] : []),

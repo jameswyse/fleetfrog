@@ -15,7 +15,7 @@ import { seedProjects } from "./seedProjects.ts";
 import { seedResets } from "./seedResets.ts";
 import { seedSessions } from "./seedSessions.ts";
 
-const DemoProjects = Layer.effectDiscard(DemoFleet.use(({ world }) => seedProjects(world)));
+const DemoProjects = Layer.effectDiscard(DemoFleet.use(seedProjects));
 
 export const DemoWork = Layer.effectDiscard(
   Effect.gen(function* () {

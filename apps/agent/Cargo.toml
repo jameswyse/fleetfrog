@@ -6,10 +6,15 @@ rust-version = "1.98"
 description = "The FleetFrog agent, in Rust: reports a development machine's repositories to a FleetFrog hub."
 license = "MIT"
 publish = false
+default-run = "fleetfrog"
 
 [[bin]]
 name = "fleetfrog"
 path = "src/main.rs"
+
+[[bin]]
+name = "fleetfrog-tray"
+path = "src/windows_tray/main.rs"
 
 [dependencies]
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["non-fips"] }
@@ -50,17 +55,26 @@ tar = "0.4.47"
 unicode-width = "0.2.3"
 
 [target.'cfg(windows)'.dependencies]
+windows-service = "0.8.1"
 windows-sys = { version = "0.101.0", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_GdiPlus",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
   "Win32_System_Power",
   "Win32_System_Registry",
+  "Win32_System_Services",
   "Win32_System_SystemInformation",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -151,3 +165,6 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+[lints.clippy]
+disallowed_methods = "allow"

@@ -2,38 +2,15 @@ import Foundation
 
 enum Work: String, CaseIterable {
     case usage = "Usage"
-    case sessions = "Sessions"
     case projects = "Projects"
     case pulls = "PRs"
 
     var title: String { self == .pulls ? "Pull requests" : rawValue }
-    var icon: String {
-        switch self {
-        case .usage: "chart.bar"
-        case .sessions: "bubble.left.and.bubble.right"
-        case .projects: "folder"
-        case .pulls: "arrow.triangle.branch"
-        }
-    }
     var path: String { self == .pulls ? "/pull-requests" : "/" + rawValue.lowercased() }
 }
 
 func agentName(_ tool: String) -> String {
-    switch tool {
-    case "codex": "Codex"
-    case "claude-code": "Claude Code"
-    case "grok-build": "Grok Build"
-    case "opencode": "OpenCode"
-    case "deepseek": "DeepSeek"
-    case "kimi-code": "Kimi Code"
-    case "zcode": "ZCode"
-    default: tool.capitalized
-    }
-}
-
-func instant(_ iso: String?) -> Date? {
-    guard let iso else { return nil }
-    return try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    Dashboard.agents[tool] ?? tool.capitalized
 }
 
 struct Usage: Decodable {
@@ -116,41 +93,6 @@ struct Recent: Decodable {
     }
 }
 
-struct Conversation: Decodable {
-    let steps: [Step]?
-    struct Step: Decodable, Identifiable {
-        let ordinal: Int
-        let name, summary: String
-        let failed: Bool
-        var id: Int { ordinal }
-    }
-
-    let messages: [Message]
-    let next, previous: Int?
-    let canJump: Bool?
-    struct Block: Decodable {
-        let kind: String
-        let marker: String?
-        let depth: Int?
-        let spans: [Span]
-        let rows: [[String]]?
-
-        struct Span: Decodable {
-            let text: String
-            let style, href: String?
-        }
-    }
-
-    struct Message: Decodable, Identifiable {
-        let blocks: [Block]?
-        let ordinal: Int
-        let speaker, text: String
-        let sender, senderTool: String?
-        let truncated: Bool
-        var id: Int { ordinal }
-    }
-}
-
 struct Projects: Decodable {
     let groups: [Fleet.Group]?
     let projects: [Project]
@@ -158,22 +100,6 @@ struct Projects: Decodable {
         let id, name: String
         let problems, repositories: Int
         let icon, groupId: String?
-    }
-}
-
-struct Issues: Decodable {
-    let problems: [Problem]
-    let more: Int
-    let links: [Link]?
-    struct Link: Decodable, Identifiable {
-        let id, label, detail: String
-    }
-    struct Problem: Decodable, Identifiable {
-        let id, title: String
-        let description, workaround: String?
-        let reports: Int
-        let reportedAt: String?
-        let descriptionBlocks, workaroundBlocks: [Conversation.Block]?
     }
 }
 
@@ -218,14 +144,12 @@ struct Pulls: Decodable {
 
 enum WorkPage {
     case usage(Usage)
-    case sessions(Recent)
     case projects(Projects)
     case pulls(Pulls)
 
     var firstID: String? {
         switch self {
         case .usage(let page): page.agents.first?.id ?? page.plans.first?.id
-        case .sessions(let page): page.sessions.first?.id
         case .projects(let page): page.projects.first?.id
         case .pulls(let page): page.rows.first?.id
         }
@@ -234,7 +158,6 @@ enum WorkPage {
     func contains(_ id: String) -> Bool {
         switch self {
         case .usage(let page): page.agents.contains { $0.id == id } || page.plans.contains { $0.id == id }
-        case .sessions(let page): page.sessions.contains { $0.id == id }
         case .projects(let page): page.projects.contains { $0.id == id }
         case .pulls(let page): page.rows.contains { $0.id == id }
         }
@@ -243,7 +166,6 @@ enum WorkPage {
     static func read(_ work: Work, hub: Hub, page: Int) async throws -> WorkPage {
         switch work {
         case .usage: .usage(try await hub.read(work.path + "?timeZone=" + (TimeZone.current.identifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "UTC"), as: Usage.self))
-        case .sessions: .sessions(try await hub.read(work.path, as: Recent.self))
         case .projects: .projects(try await hub.read(work.path, as: Projects.self))
         case .pulls: .pulls(try await hub.read(work.path + "?page=\(page)", as: Pulls.self))
         }

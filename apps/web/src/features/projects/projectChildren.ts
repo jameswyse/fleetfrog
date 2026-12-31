@@ -27,7 +27,11 @@ const fromList = (event: typeof ListEvents.Type) =>
 
 export function projectChildren(
   model: Model,
-  { owner, route }: { readonly owner: string; readonly route: ProjectsRoute },
+  {
+    owner,
+    route,
+    admin,
+  }: { readonly owner: string; readonly route: ProjectsRoute; readonly admin: boolean },
   snapshot: Snapshot | null,
 ) {
   const { page, target } = model;
@@ -42,7 +46,7 @@ export function projectChildren(
 
   return {
     overview: Component.child(ProjectsOverview, {
-      props: { ...common, busy, owner, route: overview, shown: route._tag === "Projects" },
+      props: { ...common, busy, owner, admin, route: overview, shown: route._tag === "Projects" },
       onEmit: fromList,
     }),
     sidebar:

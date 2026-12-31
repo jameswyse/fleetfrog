@@ -61,7 +61,7 @@ test(
         headers: { cookie: owner },
       });
 
-      assert.match(check ?? "", /control/);
+      assert.match(check ?? "", /“Control containers”/);
     }),
   ),
 );

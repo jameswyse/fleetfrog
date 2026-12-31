@@ -4,7 +4,7 @@ import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import {
   AgentSetting,
   changeSummary,
-  permissionNames,
+  quotedPermission,
   settingProblem,
 } from "@fleetfrog/protocol/domain/agentSettings";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -74,7 +74,8 @@ export const manageAgent = Effect.gen(function* () {
       }
 
       const request = AgentSetting.match(operation, {
-        Permission: ({ allow, tier }) => (allow ? "turn on " : "turn off ") + permissionNames[tier],
+        Permission: ({ allow, tier }) =>
+          (allow ? "turn on " : "turn off ") + quotedPermission(tier),
         Include: () => "remove a session exclusion",
         Exclude: () => "exclude a folder from session collection",
         RemoveTransferFolder: ({ receive }) =>

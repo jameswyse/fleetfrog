@@ -1,7 +1,14 @@
 import { Effect, Stream, PubSub } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { AgentRpcs, CurrentMachine, HubCommand, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
+import {
+  AgentReleasePending,
+  Unauthorised,
+  AgentRpcs,
+  CurrentMachine,
+  HubCommand,
+  ScanReport,
+} from "@fleetfrog/protocol/agent/rpcs";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { Alerts } from "../alerts/alerts.ts";
@@ -20,13 +27,16 @@ import { clearDisabledInventory, recordContainers } from "../machines/containers
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { PackageCacheQueries } from "../machines/packageCaches.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { checkedRelease, waitingForRelease } from "./agentRelease.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
-import { registerArchive } from "./sharedArchives.ts";
+import { beginArchiveDeletion, registerArchive } from "./sharedArchives.ts";
+import { T3ProjectRequests } from "./t3ProjectRequests.ts";
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -42,9 +52,11 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const feed = yield* FleetFeed;
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
+    const t3Projects = yield* T3ProjectRequests;
     const transfers = yield* FileTransfers;
     const inspections = yield* InspectionRequests;
     const diskUse = yield* DiskUseMeasurements;
+    const packageCaches = yield* PackageCacheQueries;
     const updates = yield* AgentUpdates;
     const notices = yield* ChangeNotices;
     const liveUsage = yield* LiveUsage;
@@ -57,10 +69,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
             const { id } = yield* CurrentMachine;
 
             yield* machines.recordConnection({ machineId: id, info });
-            yield* machines.recordPermissions(
-              id,
-              capabilities.policyReadable ? capabilities.allowedTiers : null,
-            );
+            yield* machines.recordPermissions(id, capabilities);
 
             yield* updates.connected({ machineId: id, agentVersion: info.agentVersion });
             yield* feed.invalidate;
@@ -199,20 +208,18 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => history.saveActivity(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
-        CurrentMachine.use(({ id }) =>
-          sessions
-            .advertise({ machineId: id, capabilities })
-            .pipe(
-              Effect.andThen(
-                machines.recordPermissions(
-                  id,
-                  capabilities.policyReadable ? capabilities.allowedTiers : null,
-                ),
-              ),
-              Effect.andThen(clearDisabledInventory(sql, id, capabilities)),
-              rpcStorage,
-            ),
-        ),
+        Effect.gen(function* () {
+          const { id } = yield* CurrentMachine;
+
+          yield* sessions.advertise({ machineId: id, capabilities });
+          const { repositoriesChanged } = yield* machines.recordPermissions(id, capabilities);
+          yield* clearDisabledInventory(sql, id, capabilities);
+          yield* feed.invalidate;
+
+          if (repositoriesChanged) {
+            yield* sessions.reconfigure(id);
+          }
+        }).pipe(rpcStorage),
       ReportContainerLogs: ({ requestId, page }) =>
         CurrentMachine.use(({ id }) => logs.answer({ machineId: id, requestId, value: page })),
       ReportContainerControl: ({ requestId, result }) =>
@@ -242,6 +249,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ).pipe(rpcStorage),
       ReportLiveUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
+      BeginArchiveDeletion: ({ runId }) =>
+        CurrentMachine.use(({ id }) => beginArchiveDeletion(sql, id, runId)).pipe(rpcStorage),
       RegisterArchive: ({ runId, record }) =>
         CurrentMachine.use(({ id }) => registerArchive(sql, { runId, machineId: id }, record)).pipe(
           Effect.tap((saved) => (saved ? feed.invalidate : Effect.void)),
@@ -261,13 +270,39 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ),
       ReportFolder: ({ requestId, outcome }) =>
         CurrentMachine.use(({ id }) => folders.answer({ machineId: id, requestId, outcome })),
+      ReportT3Projects: ({ requestId, reply }) =>
+        CurrentMachine.use(({ id }) => t3Projects.answer({ machineId: id, requestId, reply })),
       ReportInspection: ({ requestId, result }) =>
         CurrentMachine.use(({ id }) => inspections.answer({ machineId: id, requestId, result })),
+      ReportPackageCaches: ({ requestId, result }) =>
+        CurrentMachine.use(({ id }) =>
+          packageCaches.answer({ machineId: id, requestId, value: result }),
+        ),
       ReportDiskUse: ({ requestId, result }) =>
         CurrentMachine.use(({ id }) => diskUse.receive({ machineId: id, requestId, result })).pipe(
           rpcStorage,
         ),
-      TargetVersion: () => Effect.succeed({ version: updates.targetVersion }),
+      TargetVersion: () =>
+        Effect.gen(function* () {
+          const release = yield* checkedRelease(updates.release);
+
+          if (release !== null && release !== "unknown") {
+            const { id } = yield* CurrentMachine;
+
+            const machine = yield* machines.find(id).pipe(
+              Effect.catchTag("MachineNotFound", () => new Unauthorised()),
+              rpcStorage,
+            );
+
+            if (waitingForRelease(release, machine.info)) {
+              return yield* new AgentReleasePending({
+                message: `FleetFrog ${updates.targetVersion} isn't available yet. Try again after it's released.`,
+              });
+            }
+          }
+
+          return { version: updates.targetVersion };
+        }),
       ReportUpdateFailure: (failure) =>
         CurrentMachine.use(({ id }) =>
           updates.fail({ ...failure, machineId: id }).pipe(Effect.andThen(feed.invalidate)),

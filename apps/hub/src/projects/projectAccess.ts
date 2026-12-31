@@ -18,11 +18,15 @@ const decodeSaved = Schema.decodeUnknownEffect(
   ),
 );
 
-export const listProjects = Effect.fn("Projects.list")(function* (owner: UserId) {
+export const listProjects = Effect.fn("Projects.list")(function* (
+  owner: UserId,
+  projectId?: string,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const rows =
-    yield* sql`select project_id,saved from projects where owner=${owner} and saved is not null order by project_id`.pipe(
+    yield* sql`select project_id,saved from projects where owner=${owner} and saved is not null
+      ${projectId === undefined ? sql`` : sql`and project_id=${projectId}`} order by project_id`.pipe(
       Effect.flatMap(decodeSaved),
     );
 

@@ -35,6 +35,7 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog } from "../activity/auditLog.ts";
 import { manageAgent } from "../agents/manageAgent.ts";
+import { archiveEntries } from "../agents/sharedArchives.ts";
 import { tailnetIdentity } from "../auth/tailnetIdentity.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
@@ -60,8 +61,10 @@ import {
   saveDecision,
 } from "./approvalRequests.ts";
 import { cleanupReport } from "./cleanupReport.ts";
+import { OpenReviews } from "./openReviews.ts";
 import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
+import { ArchiveDeletion, findArchiveDeletion } from "./reviewArchiveDeletion.ts";
 import { AutomaticEmptying, findAutomaticEmptying } from "./reviewAutomaticEmptying.ts";
 import { buildClearance } from "./reviewBuildFiles.ts";
 import { reviewContainerCleanup } from "./reviewContainerCleanup.ts";
@@ -94,6 +97,7 @@ const decodeTrashState = Schema.decodeUnknownEffect(
 
 const decodePersonal = Schema.decodeUnknownEffect(PersonalDeletion);
 const decodeRemoval = Schema.decodeUnknownEffect(FolderRemoval);
+const decodeArchiveDeletion = Schema.decodeUnknownEffect(ArchiveDeletion);
 const decodeTrash = Schema.decodeUnknownEffect(TrashDeletion);
 const decodeEmptying = Schema.decodeUnknownEffect(AutomaticEmptying);
 const decodeMachineRemoval = Schema.decodeUnknownEffect(MachineRemoval);
@@ -150,6 +154,14 @@ export const approvals = Effect.gen(function* () {
     fleet: Fleet,
     { id, action, input_json: input }: RequestRow,
   ) {
+    if (action === "DeleteArchive") {
+      return findArchiveDeletion(
+        fleet,
+        yield* archiveEntries(sql),
+        yield* decodeArchiveDeletion(input),
+      );
+    }
+
     return action === "DeleteCopy" || action === "Trash" || action === "RemoveWorktree"
       ? findFolderRemoval(fleet, action, yield* decodeRemoval(input), (scan) =>
           inspections.latest(id, scan),
@@ -877,6 +889,7 @@ export const approvals = Effect.gen(function* () {
               case "Trash":
               case "DeleteCopy":
               case "RemoveWorktree":
+              case "DeleteArchive":
               case "EmptyTrash":
                 return yield* startRuns(owner, request, "runs" in found ? found.runs : []);
 
@@ -922,6 +935,7 @@ export const approvals = Effect.gen(function* () {
         LibraryVersionMissing: Effect.die,
         MachineNotFound: Effect.die,
         FeatureUnsupported: Effect.die,
+        FeatureOffOnMachine: Effect.die,
         NoCloneSource: Effect.die,
         NothingToRun: Effect.die,
         RepositoryNotFound: Effect.die,
@@ -932,6 +946,7 @@ export const approvals = Effect.gen(function* () {
     ),
     watch: Effect.fnUntraced(function* (id: string) {
       const { owner, role, projects } = yield* requireOwner;
+      yield* OpenReviews.use((reviews) => reviews.watch(owner, id));
 
       yield* checkFolder(yield* findRequest(owner, id), true);
 

@@ -1,9 +1,9 @@
 import { DateTime, Effect, Option, Schema } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { agentUpdateAvailable } from "@fleetfrog/protocol/domain/agentUpdate";
 import { problemOf, summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 import { machineLabel, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetStats } from "@fleetfrog/protocol/domain/fleetStats";
@@ -70,18 +70,24 @@ export const readings = Effect.gen(function* () {
     return null;
   }
 
+  const { network } = yield* HttpServerRequest.ParsedSearchParams;
+
   const { until, readings: samples } = yield* MachineStore.use((store) =>
     store.readings(input.value),
   );
 
   return {
     until: DateTime.formatIso(until),
-    readings: samples.map(({ at, cpu, memory, gpu, cpuCelsius }) => ({
+    readings: samples.map(({ at, cpu, memory, gpu, cpuCelsius, network: speed }) => ({
       at: DateTime.formatIso(at),
       cpu,
       memory,
       gpu,
       temperature: cpuCelsius,
+      ...(network === "1" && {
+        receivedBytesPerSecond: speed?.receivedBytesPerSecond ?? null,
+        sentBytesPerSecond: speed?.sentBytesPerSecond ?? null,
+      }),
     })),
   };
 });
@@ -93,6 +99,7 @@ const actions = {
   DeleteRecord: "Delete problem",
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete Library version",
+  DeleteArchive: "Delete saved copies",
   DeleteCopy: "Delete copy",
   Trash: "Move to Trash and delete caches",
   ClearRebuildable: "Clear build files",
@@ -176,12 +183,12 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         hostname: info.hostname,
         picture: picture(machine),
         groupId: machine.groupId,
-        runningAgents: usage?.runningCodingAgents ?? null,
+        runningAgents: null,
         repoProblems: copies.some(({ checkout }) => checkout.unavailable) ? null : problems.length,
         repositories: problems,
         online: machine.connection._tag === "Online",
         bootedAt: info.system ? DateTime.formatIso(info.system.bootedAt) : null,
-        outdated: agentBehindHub(machine, fleet.hubVersion),
+        outdated: agentUpdateAvailable(machine, fleet.hubVersion),
         os: info.system?.os ?? info.platform,
         processor: info.system?.cpu.model ?? null,
         agent: info.agentVersion,

@@ -64,6 +64,7 @@ export const ApprovalAction = Schema.Literals([
   "DeleteRecord",
   "DeleteSession",
   "DeleteLibraryVersion",
+  "DeleteArchive",
   "DeleteCopy",
   "Trash",
   "ClearRebuildable",
@@ -235,6 +236,11 @@ export const HubEvent = Schema.TaggedUnion({
   ProjectRenamed: {},
   ProjectChanged: {},
   ProjectDeleted: {},
+  ProjectMirrored: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    confirmed: Schema.Boolean,
+  },
   LibraryVersionSaved: {},
   LibraryItemChanged: {},
   LibraryArchived: {},
@@ -310,6 +316,15 @@ export const OwnerDetail = Schema.Struct({
   containerControlAccess: Schema.optionalKey(Schema.Boolean),
   containerCleanupAccess: Schema.optionalKey(Schema.Boolean),
   fleetAccess: Schema.optionalKey(Schema.Boolean),
+  mirrored: Schema.optionalKey(
+    Schema.Struct({
+      added: Schema.Boolean,
+      restored: Schema.Boolean,
+      previousIcon: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      folders: Schema.Array(Schema.String),
+      archived: Schema.Array(Schema.String),
+    }),
+  ),
   viaClient: Schema.optionalKey(Schema.String),
   askedBy: Schema.optionalKey(Schema.String),
 });
@@ -379,6 +394,7 @@ const eventRules = {
   ProjectRenamed: { kind: "Projects", audience: "Owner" },
   ProjectChanged: { kind: "Projects", audience: "Owner" },
   ProjectDeleted: { kind: "Projects", audience: "Owner" },
+  ProjectMirrored: { kind: "Projects", audience: "Owner" },
   LibraryVersionSaved: { kind: "Library", audience: "Owner" },
   LibraryItemChanged: { kind: "Library", audience: "Owner" },
   LibraryArchived: { kind: "Library", audience: "Owner" },

@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::settings::{IconStyle, Topic};
 use crate::protocol::{MenuBarAccount, MenuBarReset};
 use crate::time::Utc;
+use crate::version::AGENT_VERSION;
 
 pub const LIMIT_TOOLS: [&str; 4] = ["codex", "claude-code", "grok-build", "antigravity"];
 
@@ -79,8 +81,25 @@ pub struct Machine {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Build {
+    pub version: String,
+    pub application: PathBuf,
+}
+
+impl Build {
+    pub fn of(application: &Path) -> Self {
+        Self {
+            version: AGENT_VERSION.into(),
+            application: application
+                .canonicalize()
+                .unwrap_or_else(|_| application.into()),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Started,
+    Started(Build),
     Opened,
     OpenedLimits,
     Closed,

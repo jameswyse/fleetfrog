@@ -13,10 +13,16 @@ import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 
-import { firstLoading } from "./PageFallback.ts";
+import { firstLoading, PageFallback } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
 import { Reload, ReloadUnlessEditing } from "./reload.ts";
 import { AppRoute, insightNames, titles } from "./routes.ts";
+
+const ConnectMachinePage = Component.lazy("ConnectMachinePage", () =>
+  import("#/features/connectMachine/ConnectMachinePage.ts").then(
+    (module) => module.ConnectMachinePage,
+  ),
+);
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -190,8 +196,22 @@ export const App = Html.component({
                   .children("Signed in as ", h.span.attr("data-personal", "").children(user.email)),
                 h.p("Only continue if you started sign-in on this device."),
                 h.p(
-                  "For 30 days, the app can read your fleet, requests, usage, sessions, projects and pull requests. It can't change them.",
+                  "The app can read your fleet, requests, usage, sessions, projects and pull requests. It can't change them.",
                 ),
+                h.p(
+                  "Each time the app connects, it keeps access for another 30 days. To end access sooner, sign out in the app or disconnect this device in your profile.",
+                ),
+                state._tag === "SignedIn" &&
+                  state.mobileNotifications &&
+                  route.search.notifications === "1" &&
+                  h.label
+                    .class("flex min-h-11 cursor-pointer items-start gap-3")
+                    .children(
+                      h.input
+                        .class("mt-0.5 size-5 shrink-0 accent-accent")
+                        .attrs({ type: "checkbox", name: "notifications", value: "1" }),
+                      "Allow notifications about approvals and limit resets on this device",
+                    ),
                 h.input.attrs({ type: "hidden", name: "owner", value: user.id }),
                 h.input.attrs({ type: "hidden", name: "scope", value: "mobile-read" }),
                 h.input.attrs({ type: "hidden", name: "challenge", value: challenge }),
@@ -210,6 +230,19 @@ export const App = Html.component({
       const user = state._tag === "SignedIn" ? state.user : null;
 
       return ClientSignInPage(h, { key: user?.id ?? "open", props: { route, user } });
+    }
+
+    if (route._tag === "ConnectMachine" && state._tag !== "Unreachable") {
+      return ConnectMachinePage(h, {
+        fallback: ({ _tag }) =>
+          PageFallback(h, { key: `loading:${_tag}`, props: { route, status: _tag } }),
+        key: route.search.challenge,
+        props: {
+          route,
+          mayAdd: state._tag === "Open" || state.user.role === "admin",
+          origin: window.location.origin,
+        },
+      });
     }
 
     if (route._tag === "Approval" && state._tag !== "Unreachable") {

@@ -441,6 +441,9 @@ importers:
       '@types/three':
         specifier: 0.188.0
         version: 0.188.0
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@26.6.12)
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5

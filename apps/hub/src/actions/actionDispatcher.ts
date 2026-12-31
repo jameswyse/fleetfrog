@@ -13,6 +13,7 @@ import { mayRun } from "@fleetfrog/protocol/domain/user";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { deletingArchiveSources } from "../agents/sharedArchives.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { traceJob } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
@@ -185,6 +186,9 @@ export class ActionDispatcher extends Context.Service<
               const queued = new Set(pending.map(({ runId }) => runId));
               const blocker = client ? yield* client.checkRuns : undefined;
 
+              const deleting =
+                plan.kind === "Purge" ? yield* deletingArchiveSources(sql) : undefined;
+
               for (const {
                 id: runId,
                 machineId,
@@ -198,17 +202,60 @@ export class ActionDispatcher extends Context.Service<
                   continue;
                 }
 
-                if (action._tag === "RestoreArchive") {
+                if (
+                  deleting?.(
+                    machineId,
+                    action._tag === "Purge" && action.target._tag === "Checkout" ? path : undefined,
+                  )
+                ) {
+                  yield* settle(
+                    { runId, machineId },
+                    ActionOutcome.cases.Failed.make({
+                      message: "A saved copy is being deleted. Try again when it finishes.",
+                    }),
+                  );
+                  continue;
+                }
+
+                if (action._tag === "RestoreArchive" || action._tag === "DeleteArchive") {
                   const encoded = encodeSharedRecord(action.record);
 
                   const records =
-                    yield* sql`select id from shared_archives where id = ${action.record.id} and record_json = ${encoded}`;
+                    yield* sql`select id from shared_archives where id = ${action.record.id} and record_json = ${encoded}
+                      and (${action._tag === "DeleteArchive"} or deletion_run_id is null)`;
 
                   if (!records.length) {
                     yield* settle(
                       { runId, machineId },
                       ActionOutcome.cases.Failed.make({
-                        message: "Choose a verified archive from this hub.",
+                        message: "This copy is no longer available. Refresh the shared archive.",
+                      }),
+                    );
+                    continue;
+                  }
+
+                  const busy =
+                    yield* sql`select r.request_json::json ->> '_tag' as kind from action_runs r
+                    join shared_archives a on a.id = ${action.record.id}
+                    where r.status in ('Queued','Running') and r.id <> ${runId}
+                    and (r.id = a.run_id
+                      or (${action._tag === "DeleteArchive"} and r.request_json::json ->> '_tag' = 'Purge'
+                        and (r.machine_id = a.source_machine_id
+                          or (r.request_json::json -> 'target' ->> '_tag' = 'Checkout'
+                            and r.path = ${action.record.originalPath}
+                            and not exists (select 1 from machines where id = a.source_machine_id))))
+                      or (r.request_json::json -> 'record' ->> 'id' = a.id
+                        and (${action._tag === "DeleteArchive"} or r.request_json::json ->> '_tag' = 'DeleteArchive')))
+                    limit 1`;
+
+                  if (busy.length) {
+                    yield* settle(
+                      { runId, machineId },
+                      ActionOutcome.cases.Failed.make({
+                        message:
+                          busy[0]?.kind === "Purge"
+                            ? "Wait for Trash cleanup to finish, then try again."
+                            : "Another machine is using this saved copy. Try again when it finishes.",
                       }),
                     );
                     continue;
@@ -306,6 +353,14 @@ export class ActionDispatcher extends Context.Service<
           });
 
           if (changed) {
+            if (
+              update._tag === "Finished" &&
+              update.outcome._tag === "Succeeded" &&
+              update.outcome.result._tag === "ArchiveDeleted"
+            ) {
+              yield* fleet.invalidate;
+            }
+
             yield* activity.invalidate;
           }
         }),

@@ -106,6 +106,10 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     return `${removes} ${asked.name} from FleetFrog${end}`;
   }
 
+  if (asked.action === "DeleteArchive") {
+    return `${deletes} ${asked.name} from the shared archive${end}`;
+  }
+
   if (asked.action === "EmptyTrashAutomatically") {
     return phase === "Waiting"
       ? `Empty the Trash automatically ${asked.name}?`
@@ -222,6 +226,10 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "DeleteLibraryVersion") {
     return lostForGood([plural(findings.files.length, "file")], phase);
+  }
+
+  if (findings._tag === "DeleteArchive") {
+    return "Saved copies";
   }
 
   if (findings._tag === "EmptyTrash") {
@@ -435,6 +443,7 @@ const nothingTitles = {
   DeleteLibraryVersion: "Nothing was deleted",
   ClearRebuildable: "No build files were cleared",
   Trash: "Nothing moved to the Trash",
+  DeleteArchive: "Nothing was deleted",
   DeleteCopy: "Nothing was deleted",
   RemoveWorktree: "Nothing was removed",
   EmptyTrash: "Nothing was deleted",
@@ -454,6 +463,7 @@ const mayBePartDone = {
   DeleteLibraryVersion: "Check whether it was deleted.",
   ClearRebuildable: "Some build files may already be gone.",
   Trash: "The copy may be in the Trash and some caches may be gone.",
+  DeleteArchive: "Some saved copies may already be gone.",
   DeleteCopy: "Some files may already be gone.",
   RemoveWorktree: "It may be partly removed.",
   EmptyTrash: "Some files may already be gone.",
@@ -487,6 +497,10 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
 
   if (result._tag === "WorktreeRemoved" && result.discardedFiles > 0) {
     return "Its changes are in the Trash.";
+  }
+
+  if (action === "DeleteArchive") {
+    return "The selected copies are gone from the shared archive.";
   }
 
   return action === "EmptyTrash"
@@ -585,6 +599,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   if (done > 0 && kept > 0) {
     const { summary, detail } = describeOutcome(outcome);
 
+    if (action === "DeleteArchive") {
+      return {
+        title: `${done} of ${plural(done + kept, "saved copy", "saved copies")} deleted`,
+        lead: approved,
+        text: `${(detail ?? summary).replace(/\.$/, "")}. Check the shared archive before you ask ${client} again.`,
+        trash: false,
+      };
+    }
+
     if (action === "ClearRebuildable") {
       const reason = detail ?? summary;
 
@@ -619,7 +642,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   const unclear = (lead: string) => ({
     title: `Check ${name}${onMachine(finished)}`,
     lead,
-    text: `${mayBePartDone[action]} Check ${action === "EmptyTrash" || action === "Trash" ? "the Trash" : "the folder"} before you ask ${client} again.`,
+    text: `${mayBePartDone[action]} Check ${action === "DeleteArchive" ? "the shared archive" : action === "EmptyTrash" || action === "Trash" ? "the Trash" : "the folder"} before you ask ${client} again.`,
     trash: action === "Discard" || action === "Trash" || action === "EmptyTrash",
   });
 
@@ -660,6 +683,7 @@ const untouched = {
   Trash: () => "This request didn't move the copy or delete its caches",
   DeleteCopy: (asked) => `${asked.name}${onMachine(asked)} is still there`,
   RemoveWorktree: (asked) => `The worktree ${asked.name}${onMachine(asked)} is still there`,
+  DeleteArchive: () => "Nothing was deleted from the shared archive",
   EmptyTrash: () => "Nothing was deleted from the Trash",
   ChangeSettings: () => "This request hasn't changed any settings",
   EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
