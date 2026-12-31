@@ -1796,6 +1796,24 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] Previous and Next step through files in Recent past a kept folder",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Prime the pump." });
+    await addItem({ fleet, browser, screen }, "Field guide", {
+      "index.html": "<h1>Overview</h1>",
+      "map.html": "<h1>Map</h1>",
+    });
+    await addItem({ fleet, browser, screen }, "Pump plan", { "plan.md": "Fit the lid." });
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Pump plan").click();
+    await link(screen, "Next item").click();
+    await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
+    await link(screen, "Previous item").click();
+    await expect(screen.getByRole("heading", { name: "Pump plan" })).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] a website keeps its old opening page and warns before deleting that file for good",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Field guide", {

@@ -135,7 +135,9 @@ export const Collection = Html.component({
       onChange: (result) =>
         AsyncResult.isSuccess(result)
           ? Message.Ordered({
-              ids: result.value.flatMap((row) => row.entries.map((entry) => entry.id)),
+              ids: result.value.flatMap((row) =>
+                row.entries.filter((entry) => !entry.folder).map((entry) => entry.id),
+              ),
             })
           : undefined,
       args: ({ props: { owner, scope, base } }) =>
