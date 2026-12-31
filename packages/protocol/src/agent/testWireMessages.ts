@@ -1234,6 +1234,8 @@ export const wireMessages = {
       },
     },
     { requestId: "fixture", result: { _tag: "Cleaned" } },
+    { requestId: "fixture", result: { _tag: "Cleaned", nowBytes: 1024 } },
+    { requestId: "fixture", result: { _tag: "Skipped", message: "Busy", nowBytes: 8192 } },
     { requestId: "fixture", result: { _tag: "Skipped", message: "Busy" } },
     { requestId: "fixture", result: { _tag: "Failed", message: "Failed" } },
   ]),

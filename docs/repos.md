@@ -92,6 +92,13 @@ In **Repos → Clean up**, choose the machines to measure. You can start choosin
 
 To change which machines you measure, go back to **Measure**. This clears the folder selections and stops any scans still running.
 
+Choose **Package caches** to measure the pnpm store and Go build cache for the account running each agent. The sizes describe the folders. Shared files and disk snapshots can keep taking up space after cleanup.
+
+- **pnpm** runs `pnpm store prune`. It can remove unused packages and tools, cached downloads and registry data. Keep the store if you rely on offline installs or packages you can no longer download. After moving a project, run `pnpm install` there to register its links again. FleetFrog checks known projects, but links in untracked subfolders or outside the scan can break.
+- **Go** runs `go clean -cache`. The next build recompiles packages. Downloaded modules stay on the machine.
+
+Finish installs and builds before cleaning up. If a cache changes or its machine reconnects, measure again. Pruning needs a v11 store and pnpm 12.x from 12.29.0 onwards.
+
 **Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 
 Searches and filters keep your selections. Review every path before confirming, including folders the filters hid. FleetFrog deletes worktrees permanently and keeps their branches. Main copies go to Trash and still take up space until you empty it.

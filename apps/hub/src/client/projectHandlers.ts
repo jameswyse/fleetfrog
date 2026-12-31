@@ -14,6 +14,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { FileTransfers } from "../agents/fileTransfers.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { requestCleanup } from "../approvals/reviewContainerCleanup.ts";
+import { requestPackageCacheCleanup } from "../approvals/reviewPackageCache.ts";
 import { requestServiceUpdate } from "../approvals/reviewServiceUpdate.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -27,6 +28,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { ContainerControls } from "../machines/containerControl.ts";
 import { ContainerLogs } from "../machines/containerLogs.ts";
 import { checkContainerUpdates } from "../machines/containers.ts";
+import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import {
@@ -258,6 +260,25 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
         CurrentCaller.use((caller) =>
           caller.role === "admin" && caller._tag === "Grant"
             ? requestServiceUpdate(caller, input)
+            : Effect.fail(new Denied()),
+        ).pipe(rpcStorage),
+      ReadPackageCaches: ({ machine }) =>
+        CurrentCaller.use((caller) =>
+          caller.role === "admin" && caller._tag === "Grant"
+            ? caller.fleetActions.pipe(
+                Effect.andThen(
+                  PackageCacheActions.use((caches) =>
+                    caches.measureForClient(machine, caller.owner, caller.id),
+                  ),
+                ),
+                Effect.tap(() => caller.fleetActions),
+              )
+            : Effect.fail(new Denied()),
+        ).pipe(rpcStorage),
+      RequestPackageCacheCleanup: (input) =>
+        CurrentCaller.use((caller) =>
+          caller.role === "admin" && caller._tag === "Grant"
+            ? requestPackageCacheCleanup(caller, input)
             : Effect.fail(new Denied()),
         ).pipe(rpcStorage),
       RequestDockerCleanup: (input) =>

@@ -9,6 +9,7 @@ import {
   type OwnerDetail,
   type ProjectChange,
 } from "@fleetfrog/protocol/domain/hubEvent";
+import { cacheName } from "@fleetfrog/protocol/domain/packageCaches";
 
 import { purposeLabels } from "../../fleet/PurposeSelect.ts";
 import { placeLabel } from "../alerts/alertDescriptions.ts";
@@ -110,6 +111,7 @@ const askedToDo = {
   DeleteCopy: (name) => `permanently delete ${name}`,
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   UpdateService: (name) => `change the service ${name}`,
+  CleanPackageCache: (name) => `clean up the ${name}`,
   CleanContainers: (name) => `delete ${name}`,
   DeleteArchive: (name) => `permanently delete ${name} from the shared archive`,
   EmptyTrash: (name) => `permanently delete ${name}`,
@@ -334,6 +336,18 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       target +
       " on " +
       machineName,
+    PackageCacheCleanupRequested: ({ machineName, tool }) =>
+      `Requested cleanup of the ${cacheName(tool)} on ${machineName}`,
+    PackageCacheCleanupFinished: ({ machineName, tool, outcome }) => {
+      const status = {
+        Cleaned: "finished",
+        Skipped: "was skipped",
+        Failed: "failed",
+        Unknown: "wasn't confirmed",
+      }[outcome];
+
+      return `${cacheName(tool)} cleanup on ${machineName} ${status}`;
+    },
     ContainerCleanupRequested: ({ machineName, targets }) =>
       "Requested deletion of " + targets.join(", ") + " on " + machineName,
     ContainerControlRequested: ({ machineName, action, target }) =>

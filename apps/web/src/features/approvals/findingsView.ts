@@ -244,6 +244,16 @@ function details<M>(
       return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
     case "UpdateService":
       return [serviceDetails(h, findings.review, findings.action)];
+    case "CleanPackageCache":
+      return [
+        h.ul
+          .class("space-y-1")
+          .children(
+            [findings.cache.path, ...findings.cache.otherPaths].map((path) =>
+              h.li.children(h.code.attr("translate", "no").class("block break-all").children(path)),
+            ),
+          ),
+      ];
     case "CleanContainers":
       return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
@@ -322,6 +332,13 @@ export function whereItIs<M>(
 
   if (findings._tag === "UpdateService" || findings._tag === "SyncToT3Code") {
     return [];
+  }
+
+  if (findings._tag === "CleanPackageCache") {
+    return [
+      ["Version", findings.cache.version],
+      ["Size", formatBytes(findings.cache.bytes)],
+    ];
   }
 
   if (findings._tag === "CleanContainers") {
