@@ -40,6 +40,7 @@ interface PlannedItem {
   readonly is_folder: boolean;
   readonly keep_together: boolean;
   readonly released: boolean;
+  readonly left_out: boolean;
   readonly item: string;
   readonly changed: string | null;
   last_version: number | null;
@@ -106,6 +107,7 @@ function planner() {
       is_folder: false,
       keep_together: false,
       released: false,
+      left_out: false,
       changed: null,
       last_version: null,
       ...item,
@@ -249,6 +251,7 @@ function planContents(
 
   for (const [key, { id, versions: planned }] of files) {
     const last = planned.at(-1);
+    const lastKept = planned.findLast(({ released }) => !released);
     const path = current.get(key)?.path ?? last?.path ?? key;
     const segments = path.split("/");
     const inTree = current.has(key);
@@ -259,8 +262,9 @@ function planContents(
       parent: inTree ? folderAt(segments.slice(0, -1).join("/"), segments.slice(0, -1)) : null,
       name: segments.at(-1) ?? path,
       released: !inTree,
+      left_out: !inTree && lastKept !== undefined,
       item,
-      changed: planned.findLast(({ released }) => !released)?.change ?? last?.change ?? null,
+      changed: (lastKept ?? last)?.change ?? null,
       last_version: planned.length,
     });
 

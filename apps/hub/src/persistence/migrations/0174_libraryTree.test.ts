@@ -388,6 +388,42 @@ test(
 );
 
 test(
+  "a file is marked as left out only when a later save that's still there dropped it",
+  liveEffect(() =>
+    upgraded(
+      seedItem({
+        title: "Field guide",
+        project: orchard,
+        savedOn: 2,
+        versions: [
+          { files: { "a.md": "a", "dropped.md": "b", "returned.md": "c" } },
+          { files: { "a.md": "a", "thrown.md": "d" }, trashedAt: day(8) },
+          { files: { "a.md": "a" } },
+          { files: { "a.md": "a", "returned.md": "c" } },
+          { files: { "a.md": "a", "later.md": "e", "dropped.md": "b" }, trashedAt: day(8) },
+        ],
+      }),
+      ({ id }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          assert.deepEqual(
+            yield* sql`select name,released,left_out_of from library_items
+              where not is_folder order by name`,
+            [
+              { name: "a.md", released: false, left_out_of: null },
+              { name: "dropped.md", released: true, left_out_of: id },
+              { name: "later.md", released: true, left_out_of: null },
+              { name: "returned.md", released: false, left_out_of: null },
+              { name: "thrown.md", released: true, left_out_of: null },
+            ],
+          );
+        }),
+    ),
+  ),
+);
+
+test(
   "versions, archives, saved page values, previews, receipts and waiting work all survive",
   liveEffect(() =>
     upgraded(
