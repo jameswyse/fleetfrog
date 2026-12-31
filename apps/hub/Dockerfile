@@ -21,6 +21,7 @@ FROM dependencies AS build
 # unreadable by the unprivileged runtime user.
 COPY --chmod=u=rwX,go=rX . .
 ARG FLEETFROG_COMMIT
+ARG FLEETFROG_RELEASE
 RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 
 FROM debian:13-slim

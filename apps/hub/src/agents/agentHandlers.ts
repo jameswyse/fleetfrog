@@ -1,7 +1,14 @@
 import { Effect, Stream, PubSub } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { AgentRpcs, CurrentMachine, HubCommand, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
+import {
+  AgentReleasePending,
+  Unauthorised,
+  AgentRpcs,
+  CurrentMachine,
+  HubCommand,
+  ScanReport,
+} from "@fleetfrog/protocol/agent/rpcs";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { Alerts } from "../alerts/alerts.ts";
@@ -21,6 +28,7 @@ import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { checkedRelease, waitingForRelease } from "./agentRelease.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
@@ -267,7 +275,27 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => diskUse.receive({ machineId: id, requestId, result })).pipe(
           rpcStorage,
         ),
-      TargetVersion: () => Effect.succeed({ version: updates.targetVersion }),
+      TargetVersion: () =>
+        Effect.gen(function* () {
+          const release = yield* checkedRelease(updates.release);
+
+          if (release !== null && release !== "unknown") {
+            const { id } = yield* CurrentMachine;
+
+            const machine = yield* machines.find(id).pipe(
+              Effect.catchTag("MachineNotFound", () => new Unauthorised()),
+              rpcStorage,
+            );
+
+            if (waitingForRelease(release, machine.info)) {
+              return yield* new AgentReleasePending({
+                message: `FleetFrog ${updates.targetVersion} isn't available yet. Try again after it's released.`,
+              });
+            }
+          }
+
+          return { version: updates.targetVersion };
+        }),
       ReportUpdateFailure: (failure) =>
         CurrentMachine.use(({ id }) =>
           updates.fail({ ...failure, machineId: id }).pipe(Effect.andThen(feed.invalidate)),
