@@ -368,3 +368,5 @@
 {"tag":"ReportPackageCaches","payload":{"requestId":"fixture","result":{"_tag":"Skipped","message":"Busy"}}}
 {"tag":"ReportPackageCaches","payload":{"requestId":"fixture","result":{"_tag":"Failed","message":"Failed"}}}
 {"tag":"ReportPackageCaches","payload":{"requestId":"fixture","result":{"_tag":"Measured","caches":[{"tool":"pnpm","version":"12.29.0","path":"/fixture/store/v11","otherPaths":["/fixture/cache/pnpm","/fixture/pnpm/package-manager-store"],"bytes":8192,"stamp":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blocked":"Run pnpm install in /fixture/plum to register it with this store, then scan again."}]}}}
+{"tag":"ReportPackageCaches","payload":{"requestId":"fixture","result":{"_tag":"Cleaned","nowBytes":1024}}}
+{"tag":"ReportPackageCaches","payload":{"requestId":"fixture","result":{"_tag":"Skipped","message":"Busy","nowBytes":8192}}}

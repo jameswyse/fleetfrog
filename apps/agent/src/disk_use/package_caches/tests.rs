@@ -237,8 +237,47 @@ async fn prune_after_an_install_while_pnpm_exec_node_is_running() {
         || None,
     )
     .await;
-    assert!(matches!(result, Outcome::Cleaned), "{result:?}");
+    assert!(matches!(result, Outcome::Cleaned { .. }), "{result:?}");
     assert!(PathBuf::from(home.path("pruned")).exists());
+}
+
+#[tokio::test]
+async fn reports_fresh_sizes_including_zero_but_never_unverified_sizes() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Go);
+    let stop = Cancel::new();
+    let reviewed = folders::measure(&program, &stop).unwrap();
+    let bytes = |outcome: Outcome| match outcome {
+        Outcome::Cleaned { now_bytes } | Outcome::Skipped { now_bytes, .. } => now_bytes,
+        _ => panic!("{outcome:?}"),
+    };
+    let result =
+        |outcome| with_current_size(outcome, program.clone(), &reviewed.stamp, &stop, || None);
+    assert_eq!(bytes(result(skipped(BUSY)).await), Some(reviewed.bytes));
+    fs::rename(program.root.join("ab"), home.path("old")).unwrap();
+    assert_eq!(
+        bytes(result(Outcome::Cleaned { now_bytes: None }).await),
+        Some(0)
+    );
+    let scan = measure_both(
+        || None,
+        |_| std::future::ready(folders::measure(&program, &stop)),
+    )
+    .await;
+    assert!(matches!(scan, Outcome::Measured { caches } if caches.is_empty()));
+    let revoked = std::cell::Cell::new(false);
+    let private = with_current_size(
+        Outcome::Cleaned { now_bytes: None },
+        program.clone(),
+        &reviewed.stamp,
+        &stop,
+        || revoked.replace(true).then(|| skipped("Show repos")),
+    )
+    .await;
+    assert_eq!(bytes(private), None);
+    fs::rename(&program.root, home.path("previous")).unwrap();
+    let _replacement = fixture(&home, Tool::Go);
+    assert_eq!(bytes(result(skipped(CHANGED)).await), None);
 }
 
 #[test]
@@ -446,7 +485,7 @@ async fn revoking_access_discards_scan_results_and_stops_further_measurement() {
             },
         )
         .await;
-        assert!(matches!(result, Outcome::Skipped { message } if message == "Show repos"));
+        assert!(matches!(result, Outcome::Skipped { message, .. } if message == "Show repos"));
         assert!(revoked.get());
     }
 }
@@ -461,7 +500,7 @@ async fn revoking_cleanup_after_review_prevents_dispatch() {
         Some(skipped("Show repos"))
     })
     .await;
-    assert!(matches!(result, Outcome::Skipped { message } if message == "Show repos"));
+    assert!(matches!(result, Outcome::Skipped { message, .. } if message == "Show repos"));
 }
 
 #[test]

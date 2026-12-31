@@ -10,7 +10,7 @@ use crate::cancel::Cancel;
 use crate::installed_programs::{PATIENCE, run};
 use crate::paths;
 
-#[derive(Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Program {
     pub tool: Tool,
     pub binary: PathBuf,

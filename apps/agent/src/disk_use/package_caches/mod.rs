@@ -4,6 +4,7 @@ mod programs;
 mod projects;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -38,15 +39,27 @@ pub struct Cache {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "_tag")]
 pub enum Outcome {
-    Measured { caches: Vec<Cache> },
-    Cleaned,
-    Skipped { message: String },
-    Failed { message: String },
+    Measured {
+        caches: Vec<Cache>,
+    },
+    Cleaned {
+        #[serde(rename = "nowBytes", skip_serializing_if = "Option::is_none")]
+        now_bytes: Option<u64>,
+    },
+    Skipped {
+        message: String,
+        #[serde(rename = "nowBytes", skip_serializing_if = "Option::is_none")]
+        now_bytes: Option<u64>,
+    },
+    Failed {
+        message: String,
+    },
 }
 
-fn skipped(message: &str) -> Outcome {
+pub(crate) fn skipped(message: &str) -> Outcome {
     Outcome::Skipped {
         message: message.into(),
+        now_bytes: None,
     }
 }
 
@@ -75,6 +88,7 @@ const BUSY: &str = "Finish installs and builds on this machine, then scan again.
 
 async fn in_background<T: Send + 'static>(
     stop: &Cancel,
+    limit: Duration,
     work: impl FnOnce(&Cancel) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -86,7 +100,7 @@ async fn in_background<T: Send + 'static>(
             let _ = sender.send(work(&stop));
         })
         .ok()?;
-    let result = tokio::time::timeout(super::TIME_LIMIT / 2, receiver).await;
+    let result = tokio::time::timeout(limit, receiver).await;
     scan.cancel();
     result.ok()?.ok()?
 }
@@ -94,7 +108,10 @@ async fn in_background<T: Send + 'static>(
 pub async fn scan(scanner: &Scanner, stop: &Cancel) -> Outcome {
     measure_both(refusal, |tool| async move {
         let program = programs::resolve(tool, stop).await?;
-        let mut cache = in_background(stop, move |stop| folders::measure(&program, stop)).await?;
+        let mut cache = in_background(stop, super::TIME_LIMIT / 2, move |stop| {
+            folders::measure(&program, stop)
+        })
+        .await?;
         if tool == Tool::Pnpm && cache.blocked.is_none() && refusal().is_none() {
             cache.blocked = projects::blocked(&cache.path, scanner, stop).await;
         }
@@ -112,7 +129,9 @@ async fn measure_both<F: Future<Output = Option<Cache>>>(
     }
     let mut caches = Vec::new();
     for tool in [Tool::Pnpm, Tool::Go] {
-        if let Some(cache) = inspect(tool).await {
+        if let Some(cache) = inspect(tool).await
+            && cache.bytes > 0
+        {
             caches.push(cache);
         }
         if let Some(reason) = refusal() {
@@ -142,14 +161,49 @@ async fn clean_reviewed(scanner: &Scanner, tool: Tool, stamp: &str, stop: &Cance
     if let Some(reason) = refusal() {
         return reason;
     }
-    if !programs::idle(tool, &programs::processes().await) {
-        return skipped(BUSY);
-    }
     let Some(program) = programs::resolve(tool, stop).await else {
         return skipped(CHANGED);
     };
+    let outcome = attempt(scanner, program.clone(), stamp, stop).await;
+    with_current_size(outcome, program, stamp, stop, refusal).await
+}
+
+async fn with_current_size(
+    mut outcome: Outcome,
+    program: programs::Program,
+    stamp: &str,
+    stop: &Cancel,
+    refusal: impl Fn() -> Option<Outcome>,
+) -> Outcome {
+    let (Outcome::Cleaned { now_bytes } | Outcome::Skipped { now_bytes, .. }) = &mut outcome else {
+        return outcome;
+    };
+    if refusal().is_none() {
+        let measured = in_background(stop, Duration::from_secs(10), move |stop| {
+            folders::measure(&program, stop)
+        })
+        .await;
+        if refusal().is_none() {
+            *now_bytes = measured
+                .filter(|cache| cache.stamp == stamp)
+                .map(|cache| cache.bytes);
+        }
+    }
+    outcome
+}
+
+async fn attempt(
+    scanner: &Scanner,
+    program: programs::Program,
+    stamp: &str,
+    stop: &Cancel,
+) -> Outcome {
+    let tool = program.tool;
+    if !programs::idle(tool, &programs::processes().await) {
+        return skipped(BUSY);
+    }
     if let Some(message) = program.blocked() {
-        return Outcome::Skipped { message };
+        return skipped(&message);
     }
     if !folders::ready(&program, stamp, stop) {
         return skipped(CHANGED);
@@ -157,15 +211,15 @@ async fn clean_reviewed(scanner: &Scanner, tool: Tool, stamp: &str, stop: &Cance
     if tool == Tool::Pnpm
         && let Some(message) = projects::blocked(&program.root, scanner, stop).await
     {
-        return Outcome::Skipped { message };
+        return skipped(&message);
     }
-    match in_background(stop, move |stop| {
+    match in_background(stop, super::TIME_LIMIT / 2, move |stop| {
         Some(folders::check_contents(&program, stop))
     })
     .await
     {
         Some(Ok(())) => {}
-        Some(Err(message)) => return Outcome::Skipped { message },
+        Some(Err(message)) => return skipped(&message),
         None => return skipped(CHANGED),
     }
     let Some(program) = programs::resolve(tool, stop).await else {
@@ -201,7 +255,7 @@ async fn run_if_ready(
         ..installed_programs::PATIENCE
     };
     match installed_programs::run(&mut program.cleanup(), patience, &Cancel::new()).await {
-        Ok(output) if output.status.success() => Outcome::Cleaned,
+        Ok(output) if output.status.success() => Outcome::Cleaned { now_bytes: None },
         _ => Outcome::Failed {
             message: "Cleanup may have removed some files. Scan again to check the cache.".into(),
         },

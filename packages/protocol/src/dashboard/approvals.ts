@@ -11,6 +11,7 @@ import { SessionId } from "../domain/history.ts";
 import { ApprovalAction } from "../domain/hubEvent.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachinePurpose } from "../domain/machineFeature.ts";
+import { CacheReport, PackageCache } from "../domain/packageCaches.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { ServiceChange } from "../domain/serviceUpdate.ts";
 import { RemoteCheck } from "../domain/trash.ts";
@@ -123,6 +124,7 @@ export const ApprovalFindings = Schema.TaggedUnion({
     missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
   },
   UpdateService: ServiceChange.fields,
+  CleanPackageCache: { cache: PackageCache },
   CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   DeleteArchive: {
     machine: Schema.String,
@@ -264,6 +266,7 @@ export const Approval = Schema.TaggedUnion({
   },
   Running: { ...approved, batchId: Schema.NullOr(BatchId) },
   Finished: {
+    cache: Schema.optionalKey(CacheReport),
     cleanup: Schema.optionalKey(
       Schema.Struct({
         kind: CleanupItem.fields.kind,

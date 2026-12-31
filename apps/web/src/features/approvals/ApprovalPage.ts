@@ -227,7 +227,10 @@ function phaseOf(approval: Approval): Phase | null {
     return approval._tag;
   }
 
-  return approval._tag === "Finished" && approval.action !== "Trash" && succeeded(approval)
+  return approval._tag === "Finished" &&
+    approval.action !== "Trash" &&
+    approval.action !== "CleanPackageCache" &&
+    succeeded(approval)
     ? "Done"
     : null;
 }
@@ -335,6 +338,7 @@ function lineAbove(
 
 const approveLabels = {
   UpdateService: "Approve update",
+  CleanPackageCache: "Approve and clean up",
   CleanContainers: "Approve and delete",
   Discard: "Approve and discard",
   DeleteLibraryItem: "Delete Library item",
@@ -532,6 +536,7 @@ function decision(
 
 const activeWords = {
   UpdateService: "Updating the service",
+  CleanPackageCache: "Cleaning up",
   CleanContainers: "Deleting",
   Discard: "Discarding",
   DeleteLibraryItem: "Deleting",

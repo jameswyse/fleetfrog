@@ -343,7 +343,7 @@ pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
     if before != stamp(program)? {
         return None;
     }
-    (bytes > 0).then(|| Cache {
+    Some(Cache {
         blocked,
         tool: program.tool,
         version: program.version.clone(),

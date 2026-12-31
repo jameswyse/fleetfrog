@@ -1148,7 +1148,13 @@ export const ActionHandlers = ActionRpcs.toLayer(
           if (requested === requestsArea) {
             return {
               areas: available,
-              ...(yield* listRequests(caller, canReadCleanup, canUpdateService, target)),
+              ...(yield* listRequests(
+                caller,
+                canReadCleanup,
+                canUpdateService,
+                fleet && caller.role === "admin",
+                target,
+              )),
             };
           }
 
