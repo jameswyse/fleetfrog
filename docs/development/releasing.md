@@ -26,7 +26,7 @@ Merging it releases the version. The workflow then:
 2. [Signs and notarises](#signing-the-mac-agent) the Mac agent and `FleetFrog.app`.
 3. Builds the hub image for `linux/amd64` and `linux/arm64`.
 4. Once every build passes and the Mac files are signed, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
-5. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
+5. Signs `SHA256SUMS` with the [release keys](#the-signing-keys), then creates the GitHub release and its version tag, such as `v1.0.0`, with the three FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
 6. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 7. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
@@ -45,27 +45,77 @@ gh attestation verify fleetfrog-linux-x86_64 --repo jameswyse/fleetfrog
 gh attestation verify oci://ghcr.io/jameswyse/fleetfrog-hub:1.0.0 --repo jameswyse/fleetfrog
 ```
 
-## The signing key
+## The signing keys
 
-Each release signs its `SHA256SUMS` with an OpenSSH ed25519 key, in the namespace `fleetfrog-release`. The install command trusts the installer it downloads from GitHub. The installer and the agent verify the signature before using the checksums to check a downloaded binary.
+Each release signs its `SHA256SUMS`, which the agent uses to check a download before installing it. There are two keys, so forging a release means breaking both algorithms.
 
-The private key is the secret `RELEASE_SIGNING_KEY`, which holds the contents of the private key file. It belongs to the `release` environment, which only runs on `main` can use, so a pull request can't read it. The public key is:
+| Key       | Signature                  | Secret                | Checked by                                                               |
+| --------- | -------------------------- | --------------------- | ------------------------------------------------------------------------ |
+| Ed25519   | `SHA256SUMS.sig`           | `RELEASE_SIGNING_KEY` | Agents, and `install.sh` with `ssh-keygen`                               |
+| ML-DSA-87 | `SHA256SUMS.ml-dsa-87.sig` | `RELEASE_ML_DSA_KEY`  | Agents built since [the public key](#create-the-ml-dsa-87-key) was added |
 
-```
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse
-```
+Quantum computers are expected to break Ed25519, and [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines) disallows it on its own after 2027. ML-DSA-87 is designed to resist them. The Ed25519 signature stays, for older agents and in case someone finds a flaw in ML-DSA.
 
-It's embedded in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent/src/update/signature.rs`](../../apps/agent/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
+`install.sh` can't check ML-DSA, because few computers have a tool that can. It comes from the same GitHub release as the files it checks, so a first install relies on GitHub and HTTPS.
 
-Keep a backup of the private key. If it's lost, agents already installed can't check a release signed with a new key, so they can't update themselves until they're installed again with the install script that carries the new key.
+Both secrets hold a private key file's contents. They belong to the `release` environment, which only runs on `main` can use, so a pull request can't read them. The two keys don't protect against someone who can read that environment.
 
-To check a release by hand, download `SHA256SUMS` and `SHA256SUMS.sig` from it, then run:
+The Ed25519 public key is in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEYS` in [`signature.rs`](../../apps/agent/src/update/signature.rs). The ML-DSA-87 public key is [`release-key.ml-dsa-87.pem`](../../apps/agent/src/update/release-key.ml-dsa-87.pem), which the agent includes when it's built. The workflow checks each new signature against these copies, so a wrong or missing secret stops the GitHub release and leaves the moving image tags unchanged.
+
+To check a release by hand, download `SHA256SUMS` and its signatures, then run the commands below. The ML-DSA-87 check needs OpenSSL 3.5 or later.
 
 ```sh
 echo 'releases@fleetfrog.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse' > allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I releases@fleetfrog.dev -n fleetfrog-release -s SHA256SUMS.sig < SHA256SUMS
+openssl pkeyutl -verify -rawin -pubin -inkey release-key.ml-dsa-87.pem -in SHA256SUMS -sigfile SHA256SUMS.ml-dsa-87.sig
 sha256sum --check --ignore-missing SHA256SUMS
 ```
+
+### Create the ML-DSA-87 key
+
+While `release-key.ml-dsa-87.pem` is empty, releases have only the Ed25519 signature and agents need only that one. To start using ML-DSA-87, run these from the repository with OpenSSL 3.5 or later:
+
+1. Create the private key and save its public half.
+
+   ```sh
+   (umask 077 && openssl genpkey -algorithm ML-DSA-87 -provparam ml-dsa.output_formats=seed-only -out ~/.config/fleetfrog-release/ml-dsa-87.pem)
+   openssl pkey -in ~/.config/fleetfrog-release/ml-dsa-87.pem -pubout -out apps/agent/src/update/release-key.ml-dsa-87.pem
+   ```
+
+2. Save the contents of the private key file in a password manager. Copy it back out and check that this prints nothing:
+
+   ```sh
+   openssl pkey -pubout | diff - apps/agent/src/update/release-key.ml-dsa-87.pem
+   ```
+
+   It waits for you to paste the key and press Ctrl+D.
+
+3. Sign a test file the way the workflow does. This prints nothing when the keys match:
+
+   ```sh
+   echo test > /tmp/SHA256SUMS
+   RELEASE_ML_DSA_KEY="$(cat ~/.config/fleetfrog-release/ml-dsa-87.pem)" pnpm exec node scripts/release/sign-checksums.mjs /tmp/SHA256SUMS apps/agent/src/update/release-key.ml-dsa-87.pem
+   ```
+
+4. Add the secret before you merge the public key, or the next release stops.
+
+   ```sh
+   gh secret set RELEASE_ML_DSA_KEY --env release --repo jameswyse/fleetfrog < ~/.config/fleetfrog-release/ml-dsa-87.pem
+   ```
+
+5. Open a pull request with the public key. In the same change, make the agent and `sign-checksums.mjs` always need the key, and remove this paragraph about the empty file.
+
+### Replace a key
+
+An agent trusts only the keys it was built with, and it can skip versions when it updates. So to replace a key, publish signatures from both the old and the new key:
+
+1. Create the new key, with its own secret and its own signature file, such as `SHA256SUMS.ml-dsa-87-2.sig`.
+2. Build agents that check the new file. Keep publishing the old one, so agents that only know the old key can still update.
+3. Stop publishing the old file once you no longer need to update those agents. Anyone still running one has to run the install script again.
+
+If a private key leaks, replace it straight away. Installed agents trust it until they update.
+
+Keep a backup of each private key. If one is lost, installed agents can't update until someone runs the install script on each computer.
 
 ## Signing the Mac agent
 
