@@ -8,7 +8,7 @@ const AGENT: &[(&str, &str, &str)] = &[
     ("status", "", "Check pairing and the background service"),
     (
         "pair",
-        "<pairing-string> [--insecure] [--allow <tier>]...",
+        "<hub-address | pairing-string> [--insecure] [--allow <tier>]...",
         "Connect this machine to a hub",
     ),
     (
@@ -487,7 +487,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                     }
                     if name == "pair" {
                         text.push_str(
-                            "Use --insecure only to pair over plain HTTP on a trusted network.\n",
+                            "\nWith an address, an admin approves this machine in the browser. On a machine with no browser, use the pairing string from Fleet > Add machine.\nUse --insecure only when something else encrypts a connection that has no TLS.\n",
                         );
                     }
                     return write!(out, "{}", fitted(text.trim_end(), &screen));
