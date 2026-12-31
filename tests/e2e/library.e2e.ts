@@ -85,6 +85,23 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] the Projects folder has a way back in lists and grids",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library?browse=projects`);
+    const crumbs = screen.getByRole("navigation", { name: "Folder path" });
+
+    for (const layout of ["Small grid", "Compact"]) {
+      await chooseLayout(screen, layout);
+      await expect(crumbs.getByRole("link", { name: "Folders", exact: true })).toBeVisible();
+      await expect(crumbs.getByRole("heading", { name: "Projects" })).toBeVisible();
+      await link(screen, "Back to folders").click();
+      await expect(browser).toHaveURL(/browse=folders$/);
+      await browser.goto(`${fleet.url}/library?browse=projects`);
+    }
+  },
+);
+
+testOwner(
   "[deterministic] filters from a Library link can be removed separately or cleared together",
   async ({ fleet, screen, browser }) => {
     const valves = "Engineering/Installation/Specifications/Valves";

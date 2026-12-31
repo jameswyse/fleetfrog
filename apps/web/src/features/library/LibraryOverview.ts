@@ -45,7 +45,7 @@ import { Drop, trackDrops } from "./browse/drag.ts";
 import { EditEntry, UndoEdit } from "./browse/EditEntry.ts";
 import { Entry, Request } from "./browse/entry.ts";
 import { columns, sorts } from "./browse/entryRow.ts";
-import { FolderHeader } from "./browse/FolderHeader.ts";
+import { FolderHeader, projectsHeader } from "./browse/FolderHeader.ts";
 import { Destination, keptAncestor } from "./browse/location.ts";
 import { RestoreTarget, Change, Organize, Outcome, Confirmation } from "./browse/organize.ts";
 import { RestoreLocation } from "./browse/RestoreLocation.ts";
@@ -741,6 +741,7 @@ export const LibraryOverview = Html.component({
                 .class("text-accent-text underline")
                 .children("Open Trash"),
             ),
+        projectsOnly && !visiblePlace && projectsHeader(h),
         directory?.folder &&
           h.div.attr("inert", pending ? "" : undefined).children(
             FolderHeader(h, {

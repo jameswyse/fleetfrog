@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ArrowLeft, Download, Ellipsis, List, ScanEye } from "lucide";
 
@@ -22,6 +22,48 @@ const Message = UiSchema.TaggedEnum({
 const folders = AppRoute.Library.href({ search: { browse: "folders" } });
 const projects = AppRoute.Library.href({ search: { browse: "projects" } });
 const link = "inline-flex min-h-11 items-center text-ink-muted hover:text-ink hover:underline";
+
+function folderPath<M>(
+  h: Html.H<M>,
+  back: string,
+  name: string,
+  ancestors: View.Input<M>,
+  hideSeparator = false,
+) {
+  return [
+    h.a
+      .attrs({ href: back, "aria-label": "Back to folders" })
+      .class(
+        link,
+        "-ms-[14px] w-[44px] shrink-0 justify-center rounded-md hover:bg-fill-hover max-xs:ms-0 max-xs:justify-start",
+      )
+      .children(Icon(h, ArrowLeft)),
+    h.nav
+      .attr("aria-label", "Folder path")
+      .class("flex min-w-0 flex-1 items-center gap-2 overflow-hidden")
+      .children(
+        ancestors,
+        h.h1
+          .attrs({ title: name, "aria-label": name })
+          .class("min-w-0 truncate font-semibold")
+          .children(
+            h.span
+              .attr("aria-hidden", "true")
+              .class("me-2 text-ink-muted", hideSeparator && "max-sm:hidden")
+              .children("/"),
+            name,
+          ),
+      ),
+  ];
+}
+
+export function projectsHeader<M>(h: Html.H<M>) {
+  return h.header
+    .class("flex min-w-0 items-center gap-2 text-sm")
+    .children(
+      folderPath(h, folders, "Projects", h.a.attr("href", folders).class(link).children("Folders")),
+    );
+}
 
 export const FolderHeader = Html.component({
   name: "LibraryFolderHeader",
@@ -57,17 +99,11 @@ export const FolderHeader = Html.component({
 
     return h.header.class("min-w-0 text-sm").children(
       h.div.class("flex min-w-0 items-center gap-2").children(
-        h.a
-          .attrs({ href: parentPage, "aria-label": "Back to folders" })
-          .class(
-            link,
-            "-ms-[14px] w-[44px] shrink-0 justify-center rounded-md hover:bg-fill-hover max-xs:ms-0 max-xs:justify-start",
-          )
-          .children(Icon(h, ArrowLeft)),
-        h.nav
-          .attr("aria-label", "Folder path")
-          .class("flex min-w-0 flex-1 items-center gap-2 overflow-hidden")
-          .children(
+        folderPath(
+          h,
+          parentPage,
+          name,
+          [
             h.a.attr("href", folders).class(link, "max-sm:hidden").children("Folders"),
             project &&
               h.a.attr("href", projects).class(link, "max-sm:hidden").children("/ Projects"),
@@ -80,17 +116,9 @@ export const FolderHeader = Html.component({
                 .attr("href", parentPage)
                 .class(link, "min-w-0 max-w-[35%]", preview && "max-sm:hidden")
                 .children(h.span.class("truncate").children("/ " + (path.at(-1) ?? ""))),
-            h.h1
-              .attrs({ title: name, "aria-label": name })
-              .class("min-w-0 truncate font-semibold")
-              .children(
-                h.span
-                  .attr("aria-hidden", "true")
-                  .class("me-2 text-ink-muted", preview && "max-sm:hidden")
-                  .children("/"),
-                name,
-              ),
-          ),
+          ],
+          preview,
+        ),
         preview &&
           CopyLink(h, {
             key: id,
