@@ -80,7 +80,13 @@ export function locationField<M>(
 ) {
   const { folders, projects, value, root, exclude, onChange, disabled } = options;
   const choices = locations(folders ?? [], projects, exclude);
-  const current = placeId(value);
+
+  const projectRoot =
+    value && "project" in value
+      ? folders?.find((f) => f.project === value.project && !f.parent && !f.archived)
+      : undefined;
+
+  const current = projectRoot?.id ?? placeId(value);
 
   return h.label.class("block font-medium").children(
     "Location",

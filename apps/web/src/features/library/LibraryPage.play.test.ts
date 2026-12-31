@@ -1666,6 +1666,43 @@ test(
 const editFile = Locator.tag("form").pipe(inDialog("Edit file"));
 const location = Locator.attr("name", "location");
 
+for (const folder of [null, "Guides"]) {
+  test(
+    `adding a file or folder selects the project ${folder ? "with a root folder" : "before its first save"}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const tab = AppRoute.Project({
+          params: { projectId: orchard },
+          search: { tab: "library" },
+        });
+
+        const { play } = yield* openPage(tab, {
+          items: folder
+            ? [
+                savedItem(1, {
+                  title: "Plan",
+                  files: [savedFile("plan.md")],
+                  kind: "document",
+                  folder,
+                }),
+              ]
+            : [],
+        });
+
+        for (const action of ["Upload files", "New folder"]) {
+          yield* play.click(button("Add"));
+          yield* play.click(button(action));
+          yield* TestHost.settle;
+          const selected = HtmlLocator.value(play.root.get(location));
+          assert.equal(selected, folder ? itemId(998) : "project/" + orchard);
+          yield* play.expect(Locator.attr("value", selected)).toExist();
+          yield* play.click(button("Cancel"));
+        }
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 test(
   "a long nested folder still works in search, filters and Edit, and a safe move can be undone",
   testEffect(() =>
