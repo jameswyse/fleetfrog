@@ -200,11 +200,11 @@ const restore = Effect.fnUntraced(function* (
     return yield* refuse({ _tag: "NotInThisState", id });
   }
 
-  if (item.archive === null) {
-    return yield* bringBack(tree, item, to, { trashed: false });
+  if (item.archive !== null && to === undefined) {
+    return tree.change(item, { trashed: false });
   }
 
-  return tree.change(item, { trashed: false });
+  return yield* bringBack(tree, item, to, { trashed: false, archive: null });
 });
 
 const restoreVersion = Effect.fnUntraced(function* (

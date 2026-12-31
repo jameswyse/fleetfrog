@@ -31,6 +31,7 @@ const state = {
   archive: Schema.NullOr(Archive),
   trashed: Schema.Boolean,
   released: Schema.Boolean,
+  leftOutOf: Schema.NullOr(Schema.String),
 };
 
 export const ItemState = Schema.Struct({ ...state, pageStorage: Schema.String }).mapFields(
@@ -48,7 +49,6 @@ const TreeItem = Schema.Struct({
   version: Schema.NullOr(Schema.Int),
   versionId: Schema.NullOr(Schema.String),
   lastFolder: Schema.NullOr(Schema.String),
-  leftOutOf: Schema.NullOr(Schema.String),
 });
 export type TreeItem = typeof TreeItem.Type;
 
@@ -262,7 +262,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
     return created;
   };
 
-  const change = ({ id }: TreeItem, patch: ItemState, leftOutOf: string | null = null) => {
+  const change = ({ id }: TreeItem, patch: ItemState) => {
     const item = expect(id);
     const places = placing.some((field) => patch[field] !== undefined);
 
@@ -280,7 +280,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       ...item,
       ...patch,
       ...(left && { lastFolder: keptAbove(item.parent)?.id ?? item.parent }),
-      ...(patch.trashed !== undefined && { leftOutOf }),
+      ...(patch.trashed !== undefined && { leftOutOf: patch.leftOutOf ?? null }),
     };
 
     unindex(item);

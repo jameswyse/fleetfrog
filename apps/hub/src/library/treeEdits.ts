@@ -164,7 +164,7 @@ export const removeEmptyFolders = Effect.fnUntraced(function* (tree: LibraryTree
     if (
       folder &&
       !recorded.has(id) &&
-      children.every((child) => tree.stateOf(child.id) !== "Current")
+      children.every((child) => tree.stateOf(child.id) === "Trashed")
     ) {
       for (const child of children) {
         tree.change(child, { parent: null });
@@ -225,7 +225,7 @@ export const readVersions = Effect.fnUntraced(function* (tree: LibraryTree, item
 
 export const leaveOut = (tree: LibraryTree, folder: TreeItem, files: readonly TreeItem[]) => {
   for (const file of files) {
-    tree.change(file, { trashed: true }, folder.id);
+    tree.change(file, { trashed: true, leftOutOf: folder.id });
   }
 };
 

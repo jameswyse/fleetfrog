@@ -125,7 +125,7 @@ const checkVersions = Effect.fnUntraced(function* (
       return yield* refuse({ _tag: "NotFound", id });
     }
 
-    tree.change(item, { trashed: true });
+    tree.change(item, { trashed: true, leftOutOf: tree.keptAbove(id)?.id ?? null });
   }
 
   return undefined;
