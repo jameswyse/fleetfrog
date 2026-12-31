@@ -86,9 +86,14 @@ const refuseChanged = (
   return Array.isReadonlyArrayNonEmpty(entries) ? refuse({ _tag, entries }) : Effect.void;
 };
 
-const trashCreated = (tree: LibraryTree, item: TreeItem, created: ReadonlySet<string | null>) => {
+const trashAgain = (
+  tree: LibraryTree,
+  item: TreeItem,
+  created: ReadonlySet<string | null>,
+  leftOutOf: string | null = null,
+) => {
   const kept = tree.chainFrom(item.parent).find(({ id }) => !created.has(id));
-  tree.change(item, { trashed: true, parent: kept?.id ?? null });
+  tree.change(item, { trashed: true, parent: kept?.id ?? null, leftOutOf });
 };
 
 const reverse = Effect.fnUntraced(function* (
@@ -101,7 +106,7 @@ const reverse = Effect.fnUntraced(function* (
 
   if (bringsBack(step)) {
     if (!item.isFolder) {
-      trashCreated(tree, item, created);
+      trashAgain(tree, item, created, step.before?.leftOutOf);
     }
 
     return;
@@ -134,8 +139,8 @@ const describeChanged = (tree: LibraryTree, id: string): Changed => {
 
 const placeOf = (tree: LibraryTree, id: string) => {
   const item = tree.items.get(id);
-  const isGone = item !== undefined && (item.trashed || item.released);
-  const folder = item?.parent ?? (isGone ? item.lastFolder : null);
+  const isGoneFile = item && !item.isFolder && (item.trashed || item.released);
+  const folder = item?.parent ?? (isGoneFile ? item.lastFolder : null);
 
   return {
     project: item?.project ?? projectAbove(tree, folder),
@@ -194,16 +199,29 @@ const findTouched = Effect.fnUntraced(function* (
 });
 
 const refuseOtherProjects = (tree: LibraryTree, places: Places, ids: readonly string[]) => {
-  const entries = ids.flatMap((id) => {
-    const item = tree.items.get(id);
-    const before = places.get(id);
-    const { project } = placeOf(tree, id);
+  const leaving = new Set(
+    ids.filter((id) => {
+      const before = places.get(id);
+      const { project } = placeOf(tree, id);
 
-    if (!item || !before || project === null || project === before.project) {
+      return before && project !== null && project !== before.project;
+    }),
+  );
+
+  const entries = [...leaving].flatMap((id) => {
+    const item = tree.items.get(id);
+
+    if (!item) {
       return [];
     }
 
     const above = tree.chainFrom(item.parent ?? item.lastFolder);
+    const staysPut = (tree.originals.get(id) ?? item).parent === item.parent;
+
+    if (staysPut && above.some((folder) => leaving.has(folder.id))) {
+      return [];
+    }
+
     const top = above.findIndex((folder) => folder.project !== null);
     const isThere = !above.some((folder) => tree.originals.has(folder.id));
     const isOpen = item.parent !== null && tree.stateOf(item.parent) === "Current";
@@ -223,15 +241,17 @@ const refuseOtherProjects = (tree: LibraryTree, places: Places, ids: readonly st
 
   return Array.isReadonlyArrayNonEmpty(entries)
     ? refuse({ _tag: "InAnotherProject", entries })
-    : Effect.void;
+    : refuseChanged([...leaving].map((id) => describeChanged(tree, id)));
 };
 
 const findMisplaced = (tree: LibraryTree, steps: readonly Step[]) =>
-  steps.flatMap((step) =>
-    step.id !== null && !bringsBack(step) && projectAbove(tree, step.id) !== step.project
-      ? describeChanged(tree, step.id)
-      : [],
-  );
+  steps.flatMap((step) => {
+    const id = step.before?.removed ?? step.id;
+
+    return id !== null && !bringsBack(step) && projectAbove(tree, id) !== step.project
+      ? describeChanged(tree, id)
+      : [];
+  });
 
 const remakeFolders = Effect.fnUntraced(function* (tree: LibraryTree, steps: readonly Step[]) {
   for (const { before } of steps.toReversed()) {
@@ -431,14 +451,14 @@ export const undoChange = Effect.fnUntraced(function* (
     }
 
     if (saved.has(folder.id)) {
-      trashCreated(tree, folder, createdIds);
+      trashAgain(tree, folder, createdIds);
     } else {
       tree.removeFolder(folder);
     }
   }
 
   yield* refuseChanged(yield* checkPlaces(tree, ids));
-  yield* refuseChanged(findMisplaced(tree, steps));
+  yield* refuseChanged(findMisplaced(tree, everyStep));
   yield* refuseChanged(yield* findTouched(tree, change, ids, places));
 
   return ids;

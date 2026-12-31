@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { eraseExpired, eraseFromLibrary, keepProjectFolder } from "./eraseItems.ts";
+import { organizeLibrary } from "./organizeLibrary.ts";
 import {
   barn,
   newFolder,
@@ -23,6 +24,8 @@ import {
 } from "./testTree.ts";
 
 import type { Statement } from "effect/sql";
+
+import type { OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
 
 const everything = Effect.all([
   organize({ _tag: "Pin", id: "", pinned: true }),
@@ -301,6 +304,58 @@ test(
       );
       const renamed = yield* organize({ _tag: "Rename", id: file.id, name: "b.txt" });
       assert.equal(renamed.results[0]?.newReaders, undefined);
+    }),
+  ),
+);
+
+test(
+  "previewing a return from the Trash or archive to another project names the same clients as a move",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const there = randomUUID();
+      yield* sql`insert into project_grants(owner,id,access,label,project_ids) values
+        (${owner},${randomUUID()},'read','Both',${[orchard, barn].toSorted()}::text[]),
+        (${owner},${randomUUID()},'read','Barn only',${[barn]}::text[]),
+        (${owner},${there},'read','Orchard only',${[orchard]}::text[])`;
+
+      const plans = yield* newFolder("Plans", { in: { project: barn } });
+      const { files } = yield* save({ "a.txt": "A" }, { into: { project: barn } });
+      const [file] = files;
+      assert(file);
+      const to = { project: orchard };
+
+      const preview = (step: OrganizeStep) =>
+        organizeLibrary({ change: randomUUID(), steps: [step], agreed: true, preview: true }).pipe(
+          Effect.map(({ results }) => results.map(({ newReaders }) => newReaders)),
+        );
+
+      for (const id of [file.id, plans]) {
+        const before = yield* placeOf(id);
+        const readers = yield* preview({ _tag: "Move", id, to });
+        assert.deepEqual(readers, [[{ client: there, label: "Orchard only" }]]);
+
+        yield* organize({ _tag: "Trash", id });
+        assert.deepEqual(yield* preview({ _tag: "Restore", id, to }), readers);
+        yield* organize({ _tag: "Restore", id });
+
+        yield* organize({ _tag: "Archive", id });
+        assert.deepEqual(yield* preview({ _tag: "Unarchive", id, to }), readers);
+        yield* organize({ _tag: "Trash", id });
+        assert.deepEqual(yield* preview({ _tag: "Restore", id, to }), readers);
+
+        const now = sql`select f.project_id as project,i.trashed_at is not null as trashed,
+            i.archived_at is not null as archived
+          from library_items i join library_items f on f.id=i.parent_id where i.id=${id}`;
+
+        yield* organize({ _tag: "Restore", id });
+        assert.equal(yield* placeOf(id), before);
+        assert.deepEqual(yield* now, [{ project: barn, trashed: false, archived: true }]);
+
+        yield* organize({ _tag: "Trash", id });
+        yield* organize({ _tag: "Restore", id, to });
+        assert.deepEqual(yield* now, [{ project: orchard, trashed: false, archived: false }]);
+      }
     }),
   ),
 );
