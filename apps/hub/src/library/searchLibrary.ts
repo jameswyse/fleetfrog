@@ -10,7 +10,14 @@ import { libraryReader } from "./libraryAccess.ts";
 import { currentAuthors, versionSource } from "./libraryAuthors.ts";
 import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
-import { filesIn, hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
+import {
+  filesIn,
+  hasVersions,
+  isWhole,
+  latestVersion,
+  openLibrary,
+  visibleComments,
+} from "./openLibrary.ts";
 import { inSearch, matchedFile, oneOf } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
@@ -49,14 +56,14 @@ const searchableItems = (sql: SqlClient.SqlClient, within: Scope) =>
 const inNotes = (
   sql: SqlClient.SqlClient,
   { text, within }: SearchedText,
-  author: Statement.Fragment,
+  { author, comments }: Pick<Conditions, "author" | "comments">,
 ) =>
   sql`select coalesce(k.id,f.id) as unit,array_agg(f.id) filter (where k.id is not null and not f.is_folder) as candidates
     from items f ${searchableItems(sql, within)} ${author} and f.id in (
       select v.item_id from library_changes c join library_versions v on v.change_id=c.id
       where c.note is not null and ${everyWord(sql, text, sql`c.note`)}
       union all
-      select item_id from library_comments c where ${everyWord(sql, text, sql`c.text`)})
+      select item_id from ${comments} c where ${everyWord(sql, text, sql`c.text`)})
     group by coalesce(k.id,f.id)`;
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;
@@ -118,6 +125,7 @@ const conditions = Effect.fnUntraced(function* (
   return {
     tables,
     chosen,
+    comments: visibleComments(sql, reader),
     author: input.authors ? sql`and f.id in (select id from authored)` : sql``,
     items: input.authors
       ? sql`items i join (
@@ -132,9 +140,9 @@ type Conditions = Effect.Success<ReturnType<typeof conditions>>;
 
 const openUnits = (
   sql: SqlClient.SqlClient,
-  { tables, chosen, author, items, candidates }: Conditions,
+  { tables, chosen, author, items, candidates, comments }: Conditions,
   searched: SearchedText,
-) => sql`${tables}, notes as (${inNotes(sql, searched, author)}), units as (
+) => sql`${tables}, notes as (${inNotes(sql, searched, { author, comments })}), units as (
     select i.id,i.title,i.description,${changed(sql)} as key,coalesce(n.candidates,${candidates}) as candidates,
       (${everyWord(sql, searched.text, sql`concat_ws(' ',i.title,i.description)`)} or n.unit is not null) as named
     from ${items} left join notes n on n.unit=i.id where ${chosen}

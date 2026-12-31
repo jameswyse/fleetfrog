@@ -58,6 +58,13 @@ export const latestVersion = (sql: Sql) => sql`cross join lateral (
     where item_id=i.id and trashed_at is null and not released order by number desc limit 1
   ) v join library_changes c on c.id=v.change_id`;
 
+export const visibleComments = (sql: Sql, { projects }: LibraryReach) =>
+  projects === "all"
+    ? sql`library_comments`
+    : sql`(select c.* from library_comments c where c.version is null or exists (
+        select 1 from library_versions v where v.item_id=c.item_id and v.number=c.version
+          and v.trashed_at is null and not v.released))`;
+
 export const filesIn = (
   sql: Sql,
   { projects }: Pick<LibraryReach, "projects">,
