@@ -317,6 +317,31 @@ mod tests {
     }
 
     #[test]
+    fn reads_both_certificate_fingerprints_from_an_approval() {
+        let fingerprints = |offer: &str| {
+            let offer: Offer = serde_json::from_str(offer).unwrap();
+
+            (
+                offer.certificate_fingerprint,
+                offer.post_quantum_fingerprint,
+            )
+        };
+
+        assert_eq!(
+            fingerprints(
+                r#"{"code":"c0de","endpoint":{"_tag":"Url","url":"wss://hub.example"},"certificateFingerprint":"AB:CD","postQuantumFingerprint":"12:34"}"#
+            ),
+            (Some("AB:CD".into()), Some("12:34".into()))
+        );
+        assert_eq!(
+            fingerprints(
+                r#"{"code":"c0de","endpoint":{"_tag":"Url","url":"wss://hub.example"},"certificateFingerprint":"AB:CD"}"#
+            ),
+            (Some("AB:CD".into()), None)
+        );
+    }
+
+    #[test]
     fn tells_a_hub_that_cannot_approve_machines_from_other_answers() {
         let check = |status, hub, body| check_support(reply(status, hub, body));
 
