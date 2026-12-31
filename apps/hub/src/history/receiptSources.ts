@@ -6,6 +6,7 @@ import { LibraryArchiveReceipt, LibrarySaveReceipt } from "@fleetfrog/protocol/l
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 
 import { readableOrigin } from "./reportedOrigin.ts";
+import { libraryCall } from "./saveWriters.ts";
 import { historyReader, readableBy } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -33,19 +34,16 @@ const decodeReceipt = Schema.decodeUnknownOption(
   { onExcessProperty: "error" },
 );
 
-export function receiptKeys(event: Event) {
+export function resultReceiptKeys(body: string) {
   if (
-    event.kind !== "result" ||
-    !/(?:Recorded|SavingToLibrary|SavedToLibrary|ArchivedInLibrary|CommentedInLibrary)/u.test(
-      event.body,
-    )
+    !/(?:Recorded|SavingToLibrary|SavedToLibrary|ArchivedInLibrary|CommentedInLibrary)/u.test(body)
   ) {
     return null;
   }
 
   const keys = [];
 
-  for (const [json] of event.body.matchAll(/\{[^{}]{1,1024}\}/gu)) {
+  for (const [json] of body.matchAll(/\{[^{}]{1,1024}\}/gu)) {
     const receipt = decodeReceipt(json.replace(/\\+(?=")/gu, ""));
 
     if (Option.isNone(receipt)) {
@@ -71,6 +69,10 @@ export function receiptKeys(event: Event) {
   return keys.length ? keys : null;
 }
 
+export function receiptKeys(event: Event) {
+  return event.kind === "result" ? resultReceiptKeys(event.body) : null;
+}
+
 interface Receipt {
   readonly owner: Statement.Fragment;
   readonly key: Statement.Fragment;
@@ -81,11 +83,76 @@ interface Receipt {
 
 const nearbyEvents = 4;
 
-const nearestModel = (sql: SqlClient.SqlClient) => sql`(select m.details::json->>'model'
+export const nearestModel = (
+  sql: SqlClient.SqlClient,
+) => sql`coalesce(saved.model,(select m.details::json->>'model'
   from history_events m where m.owner=s.owner and m.session=s.session and m.ordinal<s.events
     and m.ordinal between saved.ordinal-${nearbyEvents} and saved.ordinal+${nearbyEvents}
-    and m.kind in ('assistant','call','usage','result') and m.details::json->>'model' is not null
-  order by abs(m.ordinal-saved.ordinal),m.ordinal limit 1)`;
+    and m.kind in ('assistant','call') and m.details::json->>'model' is not null
+  order by abs(m.ordinal-saved.ordinal),m.ordinal limit 1))`;
+
+export function receiptSessions(
+  sql: SqlClient.SqlClient,
+  receipt: Receipt,
+  opened: typeof SessionId.Type | null = null,
+  saves?: Statement.Fragment,
+) {
+  const { owner, key, written, at, library } = receipt;
+  const shown = library?.legacy ? sql`array[${key},${library.legacy}]` : sql`array[${key}]`;
+  const matched = written ? sql`${shown}||array[${written}]` : shown;
+
+  const link = saves ? sql`c.id` : sql`null::uuid`;
+
+  const changes = saves
+    ? sql`cross join lateral unnest(e.record_receipts) r(key)
+      join (${saves}) c on c.id::text=right(r.key,36)`
+    : sql``;
+
+  const matches = saves ? sql`r.key=any(${matched})` : sql`e.record_receipts && (${matched})`;
+
+  const call = library
+    ? sql`left join history_events k on e.kind='result' and k.owner=e.owner and k.session=e.session
+      and k.kind='call' and k.ordinal<e.ordinal
+      and k.details::json->>'call'=e.details::json->>'call'
+      and ${libraryCall(sql, library.tool, sql`k.details::json->>'name'`, sql`k.body`)}`
+    : sql``;
+
+  const model = library ? sql`coalesce(k.details,e.details)::json->>'model'` : sql`null::text`;
+  const verified = library ? sql`and (e.kind='call' or k.ordinal is not null)` : sql``;
+
+  const preferred = sql`session is not distinct from ${opened}::uuid desc,held_before desc,
+    fork_seen_at nulls first,active_at nulls first,session`;
+
+  return sql`select link,
+        (array_agg(session order by ${preferred}))[1] as session,
+        (array_agg(ordinal order by ${preferred}))[1] as ordinal,
+        (array_agg(model order by ${preferred}))[1] as model
+      from (
+        select *,bool_or(held_before) over (partition by link,conversation) as made_save
+        from (
+          select *,bool_or(shown) over (partition by link) as any_shown from (
+            select link,e.session,conversation,fork_seen_at,active_at,held_before,
+              bool_or(receipt) as shown,
+              (array_agg(model order by receipt desc,case when receipt then ordinal else -ordinal end))[1] as model,
+              coalesce(min(ordinal) filter (where receipt),max(ordinal)) as ordinal
+            from (
+              select ${link} as link,e.owner,e.session,e.ordinal,${at} as at,
+                e.record_receipts && ${shown} as receipt, ${model} as model
+              from history_events e ${changes} ${call}
+              where e.owner=${owner} and e.record_receipts is not null and ${matches} ${verified}
+            ) e join lateral (
+              select coalesce(copy_of,session) as conversation,fork_seen_at,active_at,
+                fork_seen_at is null or e.at>fork_seen_at as held_before
+              from history_sessions where owner=e.owner and session=e.session and e.ordinal<events
+                ${saves ? sql`` : sql`offset 0`}
+            ) h on true
+            group by link,session,conversation,fork_seen_at,active_at,held_before
+          ) matches
+        ) found where shown or not any_shown
+      ) holders
+      where made_save
+      group by link having count(distinct conversation)=1`;
+}
 
 export function readableSource(
   sql: SqlClient.SqlClient,
@@ -93,49 +160,11 @@ export function readableSource(
   receipt: Receipt,
   opened: typeof SessionId.Type | null = null,
 ) {
-  const { owner, key, written, at, library } = receipt;
-  const shown = library?.legacy ? sql`array[${key},${library.legacy}]` : sql`array[${key}]`;
-  const matched = written ? sql`${shown}||array[${written}]` : shown;
-
-  const original = library
-    ? sql`and (not e.record_receipts @> array[${key}] or exists (
-    select 1 from history_events k where k.owner=e.owner and k.session=e.session
-      and k.kind='call' and k.ordinal<e.ordinal
-      and k.details::json->>'call'=e.details::json->>'call'
-      and (k.details::json->>'name' ~* ${`library[-_ ]?${library.tool}`} or k.body ~* ${`library[-_ ]?${library.tool}`})
-  ))`
-    : sql``;
-
   const visible = readableBy(sql, reader, "s");
 
-  const preferred = sql`session is not distinct from ${opened}::uuid desc,held_before desc,
-    fork_seen_at nulls first,active_at nulls first,session`;
-
   return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine,'from',saved.ordinal,
-      'numbering',s.numbering ${library ? sql`, 'model',${nearestModel(sql)}` : sql``})
-    from (
-      select (array_agg(session order by ${preferred}))[1] as session,
-        (array_agg(ordinal order by ${preferred}))[1] as ordinal
-      from (
-        select *,bool_or(held_before) over (partition by conversation) as made_save
-        from (
-        select h.session,coalesce(h.copy_of,h.session) as conversation,h.fork_seen_at,h.active_at,
-          h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
-          bool_or(e.record_receipts && ${shown}) as shown,
-          coalesce(min(e.ordinal) filter (where e.record_receipts && ${shown}),max(e.ordinal)) as ordinal,
-          bool_or(bool_or(e.record_receipts && ${shown})) over () as any_shown
-        from history_events e cross join lateral (
-          select session,copy_of,fork_seen_at,active_at from history_sessions
-          where owner=e.owner and session=e.session and e.ordinal<events offset 0
-        ) h
-        where e.owner=${owner} and e.record_receipts is not null
-          and e.record_receipts && (${matched}) ${original}
-        group by h.session,h.copy_of,h.fork_seen_at,h.active_at
-        ) found where shown or not any_shown
-      ) holders
-      where made_save
-      having count(distinct conversation)=1
-    ) saved join retained_history_sessions s using(session)
+      'numbering',s.numbering ${receipt.library ? sql`, 'model',${nearestModel(sql)}` : sql``})
+    from (${receiptSessions(sql, receipt, opened)}) saved join retained_history_sessions s using(session)
     where ${visible})`;
 }
 

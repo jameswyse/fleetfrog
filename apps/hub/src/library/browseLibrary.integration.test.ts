@@ -40,7 +40,7 @@ test(
         insert into history_events(owner,session,ordinal,kind,details,record_receipts)
         select owner,session,n,'context','{}',case when n=0 then array['written:'||session] end
         from sessions,generate_series(0,1199) n`;
-      yield* sql`update history_events set record_receipts=array[${"written:" + id}::text]
+      yield* sql`update history_events set kind='call',record_receipts=array[${"written:" + id}::text]
         where ordinal=0 and session=(select session from history_sessions limit 1)`;
       yield* sql`analyze history_events`;
       yield* sql`analyze history_sessions`;
@@ -389,6 +389,13 @@ test(
         }),
         line({
           ...common,
+          kind: "call",
+          call: "two",
+          name: "library-save",
+          body: "{}",
+        }),
+        line({
+          ...common,
           kind: "result",
           call: "two",
           body: JSON.stringify({
@@ -404,10 +411,10 @@ test(
       const batch = { ...key, position, target: 2, pieces: pieces.slice(0, 2) };
       yield* history.append(machineId, { ...batch, session: randomUUID() });
       assert.match(yield* dashboard("LibraryItems", list), { items: [{ source: null }] });
-      yield* history.append(machineId, { ...batch, target: 3, pieces });
+      yield* history.append(machineId, { ...batch, target: 4, pieces });
 
       const linked = {
-        source: { session: key.session, tool: "codex", machine: machineId, from: 2 },
+        source: { session: key.session, tool: "codex", machine: machineId, from: 3 },
       } as const;
 
       assert.match(yield* reader.client("LibraryItems", { ...list, machines: [machineId] }), {

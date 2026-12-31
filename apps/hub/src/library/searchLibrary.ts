@@ -7,7 +7,7 @@ import { searchWords, shortestTextSearch } from "@fleetfrog/protocol/library/sea
 import { hasPhrase, phrasePattern, runSearch } from "../history/searchText.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
-import { versionSource } from "./libraryAuthors.ts";
+import { currentAuthors, versionSource } from "./libraryAuthors.ts";
 import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 import { hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
@@ -59,12 +59,6 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: string | 
     ...(from ? [sql`c.at>=${from}::timestamptz`] : []),
     ...(to ? [sql`c.at<${to}::timestamptz`] : []),
     ...(kinds ? [sql`v.kind=any(${kinds}::text[])`] : []),
-    ...(input.authors
-      ? [
-          sql`${(yield* versionSource()).maker} in
-      (select value from jsonb_array_elements(${JSON.stringify(input.authors)}::jsonb))`,
-        ]
-      : []),
     ...(machines ? [oneOf(sql, (yield* versionSource()).machine, machines)] : []),
   ];
 
@@ -74,6 +68,12 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: string | 
   return sql.and([
     foldersToo ? sql`(${whole} or (i.is_folder and not i.in_kept))` : whole,
     sql`not i.in_trash`,
+    ...(input.authors
+      ? [
+          sql`i.id in (select id from (${yield* currentAuthors(archived)}) a where a.maker in
+      (select value from jsonb_array_elements(${JSON.stringify(input.authors)}::jsonb)))`,
+        ]
+      : []),
     archived ? (text ? sql`i.in_archive` : sql`i.archived=i.id`) : sql`not i.in_archive`,
     ...(within === null
       ? []

@@ -11,6 +11,7 @@ import { askForApproval, lockRequests } from "../approvals/approvalRequests.ts";
 import { revisionOf } from "../client/settingActions.ts";
 import { receiptSource } from "../history/receiptSources.ts";
 import { reportedOrigin } from "../history/reportedOrigin.ts";
+import { writtenCommentKey } from "../history/saveWriters.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryEditor, libraryReader } from "./libraryAccess.ts";
@@ -51,6 +52,7 @@ export const readComments = Effect.fn("Library.comments")(function* ({
     owner: sql`i.owner`,
     key: sql`'comment:'||i.id||':'||c.id`,
     library: { tool: "comment" },
+    written: writtenCommentKey(sql, sql`c.id`),
     at: sql`c.written_at`,
   });
 
@@ -108,8 +110,8 @@ export const commentOnLibrary = Effect.fn("Library.comment")(function* (input: C
       return yield* new LibraryVersionMissing();
     }
 
-    yield* sql`insert into library_comments(id,item_id,version,text,written_by,reported_origin)
-      values (${comment},${id},${item.version},${input.text},${writer},${reportedOrigin(caller, input)}::jsonb)`;
+    yield* sql`insert into library_comments(id,item_id,version,text,written_by,reported_origin,client_label)
+      values (${comment},${id},${item.version},${input.text},${writer},${reportedOrigin(caller, input)}::jsonb,(select label from project_grants where id=${writer} and owner=${owner}))`;
 
     return receipt;
   }

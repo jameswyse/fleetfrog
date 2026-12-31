@@ -614,9 +614,9 @@ export const writeChange = Effect.fn("Library.writeChange")(function* (
   const { upload = null, written = { text: null, pattern: null } } = change;
 
   yield* sql`insert into library_changes(id,owner,kind,note,request,item_id,undoes,saved_by,
-      reported_origin,written_text,written_pattern,started_at)
+      reported_origin,written_text,written_pattern,client_label,started_at)
     values (${id},${owner},${kind},${note},${request},${item},${undoes},${grant},${origin}::jsonb,
-      ${written.text},${written.pattern},coalesce(
+      ${written.text},${written.pattern},(select label from project_grants where id=${grant} and owner=${owner}),coalesce(
         (select started_at from library_uploads where id=${upload}),clock_timestamp()))`;
 
   const changed = differences(tree);
