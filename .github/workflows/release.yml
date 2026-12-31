@@ -55,7 +55,8 @@ jobs:
         run: |
           version=$(jq -r .version apps/hub/package.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if ! gh release view "v$version" > /dev/null 2>&1; then
+          released=$(gh release list --limit 100 --json tagName --jq "any(.tagName == \"v$version\")")
+          if [ "$released" = false ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 

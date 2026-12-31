@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{Download, Staged};
 use crate::audit::{self, AuditEntry};
 use crate::config;
-use crate::files::replace_private;
+use crate::files::{create_private_folder, replace_private};
 use crate::hub::rpc::HubClient;
 use crate::installed_app;
 use crate::protocol::AgentRequest;
@@ -49,6 +49,18 @@ fn rollback_message() -> String {
 }
 
 impl Trial {
+    fn new(downloaded: &Download, executable: &Path, version: &str) -> io::Result<Self> {
+        Ok(Trial {
+            executable: executable.into(),
+            inode: executable.metadata()?.ino(),
+            previous: AGENT_VERSION.into(),
+            version: version.into(),
+            suffix: downloaded.suffix.clone(),
+            checksum: downloaded.checksum.clone(),
+            started: false,
+        })
+    }
+
     fn load() -> io::Result<Option<Self>> {
         match fs::read(record()) {
             Ok(data) => Ok(Some(serde_json::from_slice(&data)?)),
@@ -84,7 +96,7 @@ impl Trial {
         Ok(staged)
     }
 
-    fn commit(&self) -> io::Result<()> {
+    fn replace(&self) -> io::Result<()> {
         let staged = self.verify()?;
         staged.promote()?;
         audit::write(AuditEntry::AgentUpdated {
@@ -92,6 +104,11 @@ impl Trial {
             version: self.version.clone(),
         });
         staged.discard();
+        Ok(())
+    }
+
+    fn commit(&self) -> io::Result<()> {
+        self.replace()?;
         let _ = fs::remove_file(record());
         Ok(())
     }
@@ -113,7 +130,11 @@ fn not_prepared(error: io::Error) -> String {
 }
 
 pub(super) fn begin(executable: &Path) -> Result<File, String> {
-    let directory = lock().map_err(|_| "An agent update is already in progress.")?;
+    create_private_folder(&config::config_directory()).map_err(not_prepared)?;
+    let directory = lock().map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => "An agent update is already in progress.".into(),
+        _ => not_prepared(error),
+    })?;
     if let Some(previous) = Trial::load().map_err(not_prepared)?
         && previous.previous == AGENT_VERSION
         && previous.executable == executable
@@ -131,18 +152,26 @@ pub(super) fn stage(
     version: &str,
     directory: &File,
 ) -> Result<(), String> {
-    let trial = Trial {
-        executable: executable.into(),
-        inode: executable.metadata().map_err(not_prepared)?.ino(),
-        previous: AGENT_VERSION.into(),
-        version: version.into(),
-        suffix: downloaded.suffix.clone(),
-        checksum: downloaded.checksum.clone(),
-        started: false,
-    };
-    trial.save(directory).map_err(not_prepared)?;
+    Trial::new(&downloaded, executable, version)
+        .and_then(|trial| trial.save(directory))
+        .map_err(not_prepared)?;
     downloaded.retained = true;
     Ok(())
+}
+
+pub(super) fn install(
+    downloaded: &Download,
+    executable: &Path,
+    version: &str,
+) -> Result<(), String> {
+    Trial::new(downloaded, executable, version)
+        .and_then(|trial| trial.replace())
+        .map_err(|error| {
+            format!(
+                "Could not replace the agent at {}: {error}.",
+                downloaded.staged.installed.display()
+            )
+        })
 }
 
 fn discard_unfinished_app(executable: &Path) {
@@ -316,7 +345,7 @@ mod tests {
                 .args(["--exact", std::thread::current().name().unwrap()])
                 .env_clear()
                 .env("HOME", home.path(""))
-                .env("FLEETFROG_CONFIG_DIR", home.path(""))
+                .env("FLEETFROG_CONFIG_DIR", home.path("new/config"))
                 .env("FLEETFROG_INSTANCE", "dev")
                 .env("FLEETFROG_TEST_TRIAL", "1")
                 .status()
@@ -330,6 +359,10 @@ mod tests {
         let executable = directory.join("fleetfrog");
         fs::write(&executable, "working").unwrap();
         let updating = begin(&executable).unwrap();
+        assert_eq!(
+            begin(&executable).unwrap_err(),
+            "An agent update is already in progress."
+        );
         let download = Download::save(&executable, b"new").await.unwrap();
         stage(download, &executable, "99.0.0", &updating).unwrap();
         drop(updating);
@@ -383,6 +416,17 @@ mod tests {
         trial.verify().unwrap().promote().unwrap();
         assert_eq!(fs::read(&trial.executable).unwrap(), b"replacement");
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn installing_without_a_trial_refuses_a_changed_download() {
+        let home = Sandbox::new();
+        let executable = PathBuf::from(home.path("fleetfrog"));
+        fs::write(&executable, "working").unwrap();
+        let download = Download::save(&executable, b"replacement").await.unwrap();
+        fs::write(&download.staged.program, "changed").unwrap();
+        assert!(install(&download, &executable, "2.0.0").is_err());
+        assert_eq!(fs::read(&executable).unwrap(), b"working");
     }
 
     #[tokio::test]
@@ -463,6 +507,7 @@ mod tests {
 
         fs::write(&properties, released.replace("net.fleetfrog.test", "other")).unwrap();
         assert!(trial.verify().is_err());
+        assert!(install(&download, &executable, "2.0.0").is_err());
         fs::write(&properties, &released).unwrap();
         assert!(version().contains("<string>1</string>"));
 

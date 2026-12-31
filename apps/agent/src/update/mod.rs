@@ -21,7 +21,6 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use url::Url;
 
-use crate::audit::{self, AuditEntry};
 use crate::config::{self, AgentConfig};
 use crate::http::{self, GetError};
 use crate::hub::rpc::HubClient;
@@ -334,15 +333,6 @@ impl Download {
 
         Ok(download)
     }
-
-    fn install(self) -> Result<(), String> {
-        self.staged.promote().map_err(|error| {
-            format!(
-                "Could not replace the agent at {}: {error}.",
-                self.staged.installed.display()
-            )
-        })
-    }
 }
 
 impl Drop for Download {
@@ -430,16 +420,12 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
         ));
     }
 
-    if let (Source::Agent(_), Some(updating)) = (source, updating) {
-        recovery::stage(downloaded, &executable, version, &updating)?;
-        return Ok(executable);
+    match (source, &updating) {
+        (Source::Agent(_), Some(updating)) => {
+            recovery::stage(downloaded, &executable, version, updating)?;
+        }
+        _ => recovery::install(&downloaded, &executable, version)?,
     }
-
-    downloaded.install()?;
-    audit::write(AuditEntry::AgentUpdated {
-        previous_version: AGENT_VERSION.into(),
-        version: version.into(),
-    });
 
     Ok(executable)
 }
