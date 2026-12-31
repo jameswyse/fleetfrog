@@ -58,12 +58,17 @@ const inNotes = (
   { text, within }: SearchedText,
   { author, comments }: Pick<Conditions, "author" | "comments">,
 ) =>
-  sql`select coalesce(k.id,f.id) as unit,array_agg(f.id) filter (where k.id is not null and not f.is_folder) as candidates
-    from items f ${searchableItems(sql, within)} ${author} and f.id in (
-      select v.item_id from library_changes c join library_versions v on v.change_id=c.id
-      where c.note is not null and ${everyWord(sql, text, sql`c.note`)}
+  sql`with hits as (
+      select v.item_id,v.change_id from library_changes c join library_versions v on v.change_id=c.id
+      where v.trashed_at is null and not v.released and c.note is not null and ${everyWord(sql, text, sql`c.note`)}
       union all
-      select item_id from ${comments} c where ${everyWord(sql, text, sql`c.text`)})
+      select item_id,null from ${comments} c where ${everyWord(sql, text, sql`c.text`)}
+    )
+    select coalesce(k.id,f.id) as unit,array_agg(distinct f.id) filter (where k.id is not null and not f.is_folder) as candidates
+    from hits h join items f on f.id=h.item_id ${searchableItems(sql, within)} ${author}
+      and not exists (
+        select 1 from library_versions folder where folder.item_id=k.id and folder.change_id=h.change_id
+          and (folder.trashed_at is not null or folder.released))
     group by coalesce(k.id,f.id)`;
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;

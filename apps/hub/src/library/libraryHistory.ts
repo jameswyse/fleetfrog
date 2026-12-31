@@ -136,6 +136,18 @@ export const readHistory = Effect.fn("Library.history")(function* ({
 
   const sequence = sql`c.sequence`;
 
+  const stepsHere = sql`(s.item_id in (select id from scope)
+    or (s.before->>'parent')::uuid in (select id from scope where is_folder)
+      and (s.item_id in (select id from items i where true ${inReach}) ${gone}))`;
+
+  const canReadNote =
+    reader.projects === "all"
+      ? sql`true`
+      : sql`(exists (select 1 from library_versions where change_id=c.id
+            and item_id in (select id from scope) and trashed_at is null and not released)
+          or c.kind<>'save' and exists (
+            select 1 from library_change_steps s where s.change_id=c.id and ${stepsHere}))`;
+
   const rows = yield* sql`${tables}, scope as materialized (
       select i.id,i.is_folder from items i left join folders f on f.id=i.parent_id
       where (i.id=${id} or ${id}::uuid=any(f.inside)) ${inReach}
@@ -143,15 +155,14 @@ export const readHistory = Effect.fn("Library.history")(function* ({
       select v.change_id as id from library_versions v where v.item_id in (select id from scope)
       union
       select s.change_id from library_change_steps s join library_changes c on c.id=s.change_id
-      where c.owner=${reader.owner} and (s.item_id in (select id from scope)
-        or (s.before->>'parent')::uuid in (select id from scope where is_folder)
-          and (s.item_id in (select id from items i where true ${inReach}) ${gone}))
+      where c.owner=${reader.owner} and ${stepsHere}
     ), page as (
       select c.* from library_changes c where c.id in (select id from involved)
         ${after === undefined ? sql`` : sql`and c.sequence<${after}`}
       order by c.sequence desc limit ${limit + 1}
     )
-    select c.id as change,${isoTime(sql, sql`c.at`)} as at,c.note,${author} as by,
+    select c.id as change,${isoTime(sql, sql`c.at`)} as at,
+      case when ${canReadNote} then c.note end as note,${author} as by,
       c.sequence::float8 as "order",
       (select max(number) from library_versions where change_id=c.id and item_id=${id}) as version,
       ${canEdit} and c.kind<>'save' and not exists (
@@ -188,9 +199,7 @@ export const readHistory = Effect.fn("Library.history")(function* ({
               and path is not null))),'[]') as saved,
       coalesce((select json_agg(json_build_object('id',s.item_id,'name',s.name,
           'before',s.before,'after',s.after) order by s.position)
-        from library_change_steps s where s.change_id=c.id and (s.item_id in (select id from scope)
-          or (s.before->>'parent')::uuid in (select id from scope where is_folder)
-            and (s.item_id in (select id from items i where true ${inReach}) ${gone}))),'[]') as steps
+        from library_change_steps s where s.change_id=c.id and ${stepsHere}),'[]') as steps
     from page c join items i on i.id=${id} order by c.sequence desc`.pipe(
     Effect.flatMap(decodeChanges),
   );
