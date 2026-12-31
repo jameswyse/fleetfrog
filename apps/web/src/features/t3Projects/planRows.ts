@@ -295,7 +295,9 @@ export function planRows<M>(h: Html.H<M>, plan: T3ProjectsPlan, options: Options
                     .children(
                       h.span
                         .class("block font-semibold wrap-anywhere")
-                        .children(ProjectLabel(h, projectId, { name, icon, group: { color } })),
+                        .children(
+                          ProjectLabel(h, projectId, { name, icon, group: { color }, wraps: true }),
+                        ),
                       h.span
                         .class("mt-0.5 block text-ink-muted wrap-anywhere", layout.summary)
                         .children(
