@@ -38,7 +38,9 @@ Filter by type, pins, project, date or who saved the file, or search names, desc
 
 If FleetFrog can't link a session to a save, the app supplies its own name and uses the machine the CLI identified at sign-in, when known.
 
-Open a file to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open. A folder with **Keep together** on downloads as one zip.
+Open a file to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open.
+
+Choose **Download** from a folder's menu to save it as a zip. This works for project folders and nested folders too. The zip keeps the folder structure and includes the latest files you can read. Folders with **Keep together** on contribute their latest saved set. The download may adjust names so they can be extracted on Windows.
 
 A Markdown document shows pictures saved with it when it's in a folder with **Keep together** on. If it starts with YAML front matter, you can read the properties in a table and edit them in the source. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
 

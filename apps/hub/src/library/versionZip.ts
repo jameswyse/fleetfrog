@@ -9,6 +9,7 @@ import { LibraryFileMissing, LibraryUnavailable } from "@fleetfrog/protocol/libr
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { copiesOf, openedFiles, openVersion, readStored, VersionFile } from "./versionFiles.ts";
+import { zipPaths, zipRootName } from "./zipNames.ts";
 
 import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -18,6 +19,16 @@ import type { LibraryStorage } from "./libraryStorage.ts";
 const longestTitle = 60;
 
 const unreadable = () => new LibraryUnavailable({ reason: "Unreadable" });
+
+interface ZipFile extends VersionFile {
+  readonly segments: readonly string[];
+  readonly savedAt: Date;
+}
+
+interface ZipManifest {
+  readonly folder: string;
+  readonly files: readonly ZipFile[];
+}
 
 const decodeFiles = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -59,14 +70,13 @@ export const findVersionFiles = Effect.fnUntraced(function* (
     return yield* new LibraryFileMissing();
   }
 
-  return { folder: zipFolder(first.title, version.version), savedAt: first.savedAt, files };
+  return {
+    folder: zipRootName(zipFolder(first.title, version.version)),
+    files: files.map((file) => ({ ...file, segments: file.path.split("/") })),
+  };
 });
 
-export const zipFiles = Effect.fnUntraced(function* ({
-  folder,
-  savedAt,
-  files,
-}: Effect.Success<ReturnType<typeof findVersionFiles>>) {
+export const zipFiles = Effect.fnUntraced(function* ({ folder, files }: ZipManifest) {
   const context = yield* Effect.context<LibraryStorage | SqlClient.SqlClient>();
 
   const contentOf = (file: VersionFile) =>
@@ -74,19 +84,25 @@ export const zipFiles = Effect.fnUntraced(function* ({
       Effect.filterOrFail(Predicate.isNotNull, unreadable),
       Stream.unwrap,
       Stream.provideContext(context),
-      Stream.toAsyncIterable,
+      NodeStream.toReadableNever,
     );
 
   return NodeStream.fromReadable<Uint8Array, LibraryUnavailable>({
-    evaluate: () =>
-      createZipArchive(
-        files.map((file) =>
-          ZipEntry.createStream(`${folder}/${file.path}`, contentOf(file), {
-            method: "store",
-            modified: savedAt,
-          }),
-        ),
-      ),
+    evaluate: () => {
+      const pathOf = zipPaths(folder);
+
+      return createZipArchive(
+        (function* () {
+          for (const file of files) {
+            yield ZipEntry.createStream(pathOf(file.segments), contentOf(file), {
+              method: "store",
+              modified: file.savedAt,
+            });
+          }
+        })(),
+      );
+    },
+    chunkSize: 1,
     onError: unreadable,
   });
 });

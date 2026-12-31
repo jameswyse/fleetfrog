@@ -56,6 +56,7 @@ export interface MenuLink<M> extends Labelled<M> {
   readonly kind: "link";
   readonly href: string;
   readonly newTab?: boolean;
+  readonly external?: boolean;
   readonly download?: boolean;
 }
 
@@ -233,7 +234,8 @@ export function ContextMenu<M, R>(
                                   target: "_blank",
                                   rel: "noopener noreferrer",
                                 }),
-                                ...(entry.download && { rel: "external", download: "" }),
+                                ...((entry.external || entry.download) && { rel: "external" }),
+                                ...(entry.download && { download: "" }),
                               })
                               .class(itemClass),
                             value: entry.label,

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { ZipBuffer } from "node:zlib";
 
 import { expect } from "e2e";
 import { Predicate } from "effect";
@@ -10,6 +11,7 @@ import { chromium } from "playwright";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { owner } from "../../tools/e2e/environment.ts";
+import { fleetDirectory, fleetReportDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { openPage } from "./testFleet.ts";
 import { button, chooseLayout, createProject, link, testOwner } from "./testOwner.ts";
 
@@ -405,6 +407,199 @@ testOwner(
       await button(screen, "Irrigation").click();
       await link(screen, file).click();
       await expect(screen.getByText(text)).toBeVisible();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] archived folders kept together still download a saved ZIP",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Folders").click();
+    await chooseLayout(screen, "Big grid");
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Irrigation");
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+    await link(screen, "Irrigation").click();
+
+    const parentAddress = await browser.url();
+    const home = "<h1>Prime the pump</h1>";
+
+    await addItem(
+      { fleet, browser, screen },
+      "Field plans",
+      { "index.html": home, "site.css": "h1 { color: green; }" },
+      "Irrigation",
+    );
+    const childAddress = await browser.url();
+    const item = await itemIdFromAddress(browser);
+    assert(item);
+
+    await expect(link(screen, "Download")).toBeVisible();
+    await browser.goto(parentAddress);
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Move to Trash" }).click();
+    await expect(link(screen, "Open Trash")).toBeVisible();
+    await button(screen, "Actions for Field plans").click();
+    await expect(screen.getByRole("menuitem", { name: "Open folder" })).toBeVisible();
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveCount(0);
+    await browser.goto(childAddress);
+    await expect(link(screen, "Open Trash")).toBeVisible();
+    await expect(link(screen, "Download")).toHaveCount(0);
+
+    await link(screen, "Open Trash").click();
+    await button(screen, "Restore Irrigation").click();
+    await expect(button(screen, "Restore Irrigation")).toBeHidden();
+    await browser.goto(parentAddress);
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Archive" }).click();
+    await dialog.getByRole("button", { name: "Archive item" }).click();
+    await expect(dialog).toBeHidden();
+    await browser.goto(parentAddress);
+    await button(screen, "Actions for Irrigation").click();
+    await expect(screen.getByRole("menuitem", { name: "Restore" })).toBeVisible();
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveCount(0);
+    await screen.getByRole("menuitem", { name: "Restore" }).press("Escape");
+    await button(screen, "Actions for Field plans").click();
+
+    const savedZip = `/library-files/${item}/1`;
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveAttribute(
+      "href",
+      savedZip,
+    );
+    await browser.goto(childAddress);
+    await expect(link(screen, "Download")).toHaveAttribute("href", savedZip);
+
+    const bytes = await browser.evaluate(async (address) => {
+      const response = await fetch(address);
+
+      if (!response.ok) {
+        throw new Error(`ZIP request returned ${response.status}`);
+      }
+
+      return Array.from(new Uint8Array(await response.arrayBuffer()));
+    }, savedZip);
+
+    const zip = new ZipBuffer(Buffer.from(bytes));
+
+    assert.deepEqual([...zip.keys()].toSorted(), [
+      "Field plans v1/index.html",
+      "Field plans v1/site.css",
+    ]);
+    assert.equal((await zip.get("Field plans v1/index.html").content()).toString(), home);
+  },
+);
+
+testOwner(
+  "[deterministic] a nested Library folder downloads as a ZIP at desktop and phone widths",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Folders").click();
+    await chooseLayout(screen, "Big grid");
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+
+    const createFolder = async (name: string) => {
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      await dialog.getByRole("button", { name: "Create folder" }).click();
+      await expect(dialog).toBeHidden();
+    };
+
+    await createFolder("Irrigation");
+    await link(screen, "Irrigation").click();
+    const folderAddress = await browser.url();
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "New folder" }).click();
+    await createFolder("Field plans");
+    await button(screen, "Actions for Field plans").click();
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveCount(0);
+
+    await addItem(
+      { fleet, browser, screen },
+      "Pump",
+      { "pump.md": "Prime the pump." },
+      "Irrigation / Field plans",
+    );
+
+    const chromiumBrowser = await chromium.launch();
+
+    try {
+      const reports = fleetReportDirectory(fleetDirectory());
+      mkdirSync(reports, { recursive: true });
+
+      for (const viewport of [
+        { width: 1440, height: 1000 },
+        { width: 390, height: 844 },
+      ]) {
+        const page = await chromiumBrowser.newPage({ viewport });
+        await page.context().addCookies(await browser.cookies(fleet.url));
+        await page.goto(folderAddress);
+        await page.getByRole("button", { name: "Actions for Field plans" }).click();
+        const downloadLink = page.getByRole("menuitem", { name: "Download", exact: true });
+        await downloadLink.waitFor();
+        await page.screenshot({
+          path: path.join(reports, `folder-download-${viewport.width}.png`),
+        });
+        const started = page.waitForEvent("download");
+        await downloadLink.click();
+        const download = await started;
+        assert.equal(download.suggestedFilename(), "Field plans.zip");
+
+        const zip = new ZipBuffer(readFileSync(await download.path()));
+        assert.deepEqual([...zip.keys()], ["Field plans/Pump.md"]);
+        assert.equal(
+          (await zip.get("Field plans/Pump.md").content()).toString(),
+          "Prime the pump.",
+        );
+
+        await page.close();
+      }
+
+      const library = path.join(fleet.directory, "hub-data", "library");
+
+      const saved = readdirSync(library, { recursive: true, encoding: "utf8" }).find(
+        (file) => path.basename(file) === "Pump.md",
+      );
+
+      assert(saved);
+
+      await fleet.stopHub();
+      renameSync(path.join(library, saved), path.join(fleet.directory, "unavailable-pump.md"));
+      await fleet.startHub();
+
+      const page = await chromiumBrowser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.context().addCookies(await browser.cookies(fleet.url));
+      await page.goto(folderAddress);
+      await page.getByRole("button", { name: "Actions for Field plans" }).click();
+
+      const downloadLink = page.getByRole("menuitem", { name: "Download", exact: true });
+      const href = await downloadLink.getAttribute("href");
+      assert(href);
+
+      await page.waitForFunction(async (address) => {
+        const [result] = await Promise.allSettled([fetch(address)]);
+
+        if (result.status === "rejected") {
+          return false;
+        }
+
+        await result.value.body?.cancel();
+
+        return result.value.status === 404;
+      }, href);
+      await downloadLink.click();
+      await page
+        .getByText('Couldn\'t download this folder. The file "Pump.md" is unavailable.', {
+          exact: true,
+        })
+        .waitFor();
+    } finally {
+      await chromiumBrowser.close();
     }
   },
 );

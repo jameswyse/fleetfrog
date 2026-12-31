@@ -29,6 +29,7 @@ export const FolderHeader = Html.component({
     entry: Entry,
     preview: Schema.Boolean,
     trashed: Schema.Boolean,
+    canDownload: Schema.Boolean,
     file: Schema.NullOr(Schema.String),
     draft: Schema.NullOr(Schema.String),
     download: Schema.NullOr(Schema.String),
@@ -45,7 +46,12 @@ export const FolderHeader = Html.component({
   view: (h, menu) => {
     const { entry, preview } = h.props;
     const { path, project, id, name, parent, folder } = entry;
-    const download = downloadOf(entry) ?? h.props.download;
+
+    const download = downloadOf(entry, {
+      canDownload: h.props.canDownload,
+      fileDownload: h.props.download,
+    });
+
     const label = "Actions for " + name;
     const parentPage = parent ? filesOf(parent) : project ? projects : folders;
 
@@ -95,7 +101,7 @@ export const FolderHeader = Html.component({
           h.a
             .attrs({
               href: download,
-              download: "",
+              download: download === h.props.download ? "" : undefined,
               rel: "external",
               "aria-label": "Download",
               title: "Download",
@@ -109,7 +115,9 @@ export const FolderHeader = Html.component({
             key: "folder",
             label,
             open: menu,
-            sections: entryMenu(h, entry, null, (request) => Message.Requested({ request })),
+            sections: entryMenu(h, entry, null, (request) => Message.Requested({ request }), {
+              canDownload: h.props.canDownload,
+            }),
             onChange: (change) => Message.Menu({ change }),
             view: (area) =>
               h.div

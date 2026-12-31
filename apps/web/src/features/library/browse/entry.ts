@@ -2,7 +2,11 @@ import { Schema } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
-import { LibraryMatch, libraryFolderAddress } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  LibraryMatch,
+  libraryFolderAddress,
+  libraryFolderDownloadAddress,
+} from "@fleetfrog/protocol/library/libraryItem";
 
 import { openedFrom } from "../../projects/openedFrom.ts";
 import { downloadAddress } from "../itemDetails.ts";
@@ -41,16 +45,31 @@ export const addressOf = (entry: Entry, project: string | null) =>
     ? filesOf(entry.id)
     : AppRoute.LibraryItem.href({ params: { item: entry.id }, search: openedFrom(project) });
 
-export const downloadOf = ({ id, contents, folder }: Entry) => {
-  if (!contents || contents.missing) {
+export const downloadOf = (
+  { id, contents, folder, archived }: Entry,
+  {
+    canDownload = true,
+    fileDownload = null,
+  }: {
+    readonly canDownload?: boolean;
+    readonly fileDownload?: string | null;
+  } = {},
+) => {
+  if (!canDownload) {
     return null;
   }
 
-  if (folder?.keepTogether) {
-    return libraryFolderAddress(id, contents.version);
+  if (folder) {
+    if (archived) {
+      return folder.keepTogether && contents && !contents.missing
+        ? libraryFolderAddress(id, contents.version)
+        : null;
+    }
+
+    return folder.files > 0 ? libraryFolderDownloadAddress(id) : fileDownload;
   }
 
-  return contents.lead && !folder
+  return contents?.lead && !contents.missing
     ? downloadAddress(id, contents.version, contents.lead.path)
     : null;
 };
