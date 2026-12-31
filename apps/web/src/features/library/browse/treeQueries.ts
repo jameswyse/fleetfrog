@@ -15,7 +15,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryEntries";
 
 import { SearchText } from "../../sessions/sessionQueries.ts";
-import { folderDraft } from "../editing/drafts.ts";
+import { folderDraft } from "../editing/KeptDraft.ts";
 import { describeFailure } from "../libraryFailure.ts";
 
 const ownerFields = { owner: Schema.String };
@@ -114,15 +114,17 @@ export class OpenEntry extends Query.Service<OpenEntry>()("Library/open", {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, ...input }) =>
       OwnerClient.use((api) => api.request(owner, (rpc) => rpc("OpenFromLibrary", input))).pipe(
-        Effect.map((opened) => {
-          const draft =
-            opened.entry.folder?.keepTogether &&
-            opened.shown &&
-            !input.version &&
-            folderDraft(owner, input.id, opened.shown.files);
+        Effect.flatMap(
+          Effect.fnUntraced(function* (opened) {
+            const draft =
+              opened.entry.folder?.keepTogether &&
+              opened.shown &&
+              !input.version &&
+              (yield* folderDraft(owner, input.id, opened.shown.files));
 
-          return draft ? { ...opened, draft } : opened;
-        }),
+            return draft ? { ...opened, draft } : opened;
+          }),
+        ),
       ),
     ),
   );

@@ -30,9 +30,7 @@ const startOf = ({ owner, item, path, fileId }: TextPlace) =>
   `fleetfrog.draft.${JSON.stringify([owner, item, fileId ? { fileId } : path])}.`;
 
 export const needsFileCheck = (place: TextPlace, entry: typeof DraftEntry.Type) =>
-  place.fileId !== undefined &&
-  place.fileId !== place.item &&
-  !entry.key.startsWith(startOf(place));
+  place.fileId !== undefined && !entry.key.startsWith(startOf(place));
 
 const startsOf = (place: TextPlace) => {
   const { owner, item, path } = place;
@@ -82,14 +80,28 @@ function entriesStartingWith(start: string) {
   }
 }
 
-export function findDraft(place: TextPlace) {
-  return (
-    startsOf(place)
-      .flatMap(entriesStartingWith)
+export const itemDrafts = (owner: string, item: string) =>
+  entriesStartingWith(`fleetfrog.draft.${JSON.stringify([owner, item]).slice(0, -1)},`);
+
+export function findDraft(place: TextPlace, entries = itemDrafts(place.owner, place.item)) {
+  for (const start of startsOf(place)) {
+    const latest = entries
+      .filter(({ key }) => key.startsWith(start))
       .flatMap((entry) => Option.toArray(decode(entry.value)).map((draft) => ({ ...draft, entry })))
-      .toSorted((left, right) => right.keptAt - left.keptAt)[0] ?? null
-  );
+      .toSorted((left, right) => right.keptAt - left.keptAt)[0];
+
+    if (latest) {
+      return latest;
+    }
+  }
+
+  return null;
 }
+
+export const stillKept = (entry: typeof DraftEntry.Type) =>
+  entriesStartingWith(entry.key).some(
+    ({ key, value }) => key === entry.key && value === entry.value,
+  );
 
 export const draftsOf = (owner: string) => entriesStartingWith(startOfAccount(owner));
 
@@ -234,23 +246,4 @@ export function dropDraft({ draftKey, resumed }: DraftKeys, savedText?: string) 
     }
     // oxlint-disable-next-line eslint/no-empty -- A browser that blocks site data never kept a draft.
   } catch {}
-}
-
-export function folderDraft(
-  owner: string,
-  item: string,
-  files: readonly { path: string; id?: string | null }[],
-) {
-  const prefix = `fleetfrog.draft.${JSON.stringify([owner, item]).slice(0, -1)},`;
-  const entries = entriesStartingWith(prefix).filter(({ value }) => Option.isSome(decode(value)));
-
-  if (!entries.length) {
-    return undefined;
-  }
-
-  return files.find(({ path, id }) =>
-    startsOf({ owner, item, path, ...(id && { fileId: id }) }).some((start) =>
-      entries.some(({ key }) => key.startsWith(start)),
-    ),
-  )?.path;
 }

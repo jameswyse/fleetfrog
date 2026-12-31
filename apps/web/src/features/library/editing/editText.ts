@@ -6,7 +6,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { chosenText, combine, MergeFailed, Review } from "./draftMerge.ts";
-import { DraftKeys, dropDraft, keepDraft, newDraftKey, TextForm } from "./drafts.ts";
+import { DraftKeys, dropDraft, keepDraft, newDraftKey, stillKept, TextForm } from "./drafts.ts";
 import { matchingDraft } from "./KeptDraft.ts";
 import { readWholeText, TextNotEditable } from "./readWholeText.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
@@ -82,7 +82,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             }
 
             const { sha256 } = latest;
-            const found = leaving === null ? yield* matchingDraft(api, place) : null;
+            const found = leaving === null ? yield* matchingDraft(api, place, sha256) : null;
 
             const saved = yield* readWholeText(http, latest.address, latest.size).pipe(
               Effect.map(readForm),
@@ -96,14 +96,18 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             if (found !== null && found.text !== saved?.text) {
               const { entry, text, form, sha256: startedFrom, version } = found;
 
-              const kept = keepDraft(draftKey, found, entry);
-
               const original =
                 startedFrom === sha256
                   ? (saved?.text ?? null)
                   : version === undefined
                     ? null
                     : yield* startingText(api, http, place, version, startedFrom);
+
+              if (!stillKept(entry)) {
+                return Opening.Closed();
+              }
+
+              const kept = keepDraft(draftKey, found, entry);
 
               return Opening.Opened({
                 base: {

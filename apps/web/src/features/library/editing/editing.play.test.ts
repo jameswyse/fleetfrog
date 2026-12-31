@@ -7,9 +7,17 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { archivedByAgent, itemId, savedFile, savedItem, withVersion } from "../testLibrary.ts";
+import {
+  archivedByAgent,
+  itemId,
+  savedFile,
+  savedItem,
+  testLibraryHub,
+  withVersion,
+} from "../testLibrary.ts";
 import { openPage } from "../testLibraryPage.ts";
-import { findDraft, folderDraft, keepDraft, newDraftKey } from "./drafts.ts";
+import { findDraft, keepDraft, newDraftKey } from "./drafts.ts";
+import { folderDraft } from "./KeptDraft.ts";
 import { rememberDrafts } from "./testDrafts.ts";
 
 const item = itemId(1);
@@ -464,7 +472,7 @@ test(
       });
       const before = [...kept];
 
-      const { play } = yield* openPage(latest, {
+      const { play, hub } = yield* openPage(latest, {
         items: [
           withVersion({ ...report, files: [original] }, [
             replacement,
@@ -474,7 +482,11 @@ test(
         text: "Notes",
       });
 
-      yield* play.click(button(/^(?:Edit|Continue editing)$/));
+      assert.equal(
+        yield* folderDraft("tester", item, [replacement]).pipe(Effect.provide(hub.layer)),
+        undefined,
+      );
+      yield* play.click(button("Edit"));
       yield* TestHost.settle;
       assert.deepEqual([...kept], before);
       yield* play.expect(editor).toHaveValue("Notes");
@@ -650,15 +662,105 @@ test(
 );
 
 test(
+  "a file ID takes priority over another draft left at the same path",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const kept = yield* rememberDrafts;
+      const place = { owner: "tester", item, path: "report.md" };
+      const file = { ...place, fileId: itemId(7) };
+      const form = { marked: false, newline: "\n" };
+      keepDraft(newDraftKey(place), { text: "Another file", sha256: "0", form });
+      keepDraft(newDraftKey(file), { text: "My draft", sha256: "1", form });
+
+      for (const [key, value] of kept) {
+        if (value.includes("Another file")) {
+          kept.set(key, value.replace(/"keptAt":\d+/u, '"keptAt":9999999999999'));
+        }
+      }
+
+      assert.equal(findDraft(file)?.text, "My draft");
+    }),
+  ),
+);
+
+test(
+  "a discarded draft stays discarded when the editor finishes loading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const kept = yield* rememberDrafts;
+      const file = savedFile("report.md");
+      keepDraft(newDraftKey({ owner: "tester", item, path: file.path }), {
+        text: "My draft",
+        form: { marked: false, newline: "\n" },
+        sha256: file.sha256,
+        version: 2,
+      });
+      let discardWhileLoading = false;
+
+      const { play } = yield* openPage(latest, {
+        items: [report],
+        text: () => {
+          if (discardWhileLoading) {
+            kept.clear();
+          }
+
+          return "Saved";
+        },
+      });
+
+      discardWhileLoading = true;
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+for (const same of [true, false]) {
+  test(
+    `a draft without a version is ${same ? "offered for the same contents" : "kept but hidden for different contents"}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const kept = yield* rememberDrafts;
+        const file = { ...savedFile("report.md"), id: itemId(7) };
+        keepDraft(newDraftKey({ owner: "tester", item, path: file.path }), {
+          text: "My draft",
+          form: { marked: false, newline: "\n" },
+          sha256: same ? file.sha256 : "1".repeat(64),
+        });
+
+        const { play, hub } = yield* openPage(latest, {
+          items: [{ ...report, files: [file] }],
+          text: "Saved",
+        });
+
+        assert.equal(
+          yield* folderDraft("tester", item, [file]).pipe(Effect.provide(hub.layer)),
+          same ? file.path : undefined,
+        );
+        yield* play.click(button(same ? "Continue editing" : "Edit"));
+        yield* TestHost.settle;
+        assert.equal(HtmlLocator.value(play.root.get(editor)), same ? "My draft" : "Saved");
+        assert.equal(kept.size, 1);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
+test(
   "a file with an ID can resume a draft saved by its path",
   testEffect(() =>
     Effect.gen(function* () {
       yield* rememberDrafts;
       const place = { owner: "tester", item, path: "report.md" };
       const form = { marked: false, newline: "\n" };
-      keepDraft(newDraftKey(place), { text: "First draft", sha256: "0", form });
+      const hub = yield* testLibraryHub();
+      keepDraft(newDraftKey(place), { text: "First draft", sha256: "0".repeat(64), form });
       const file = { ...savedFile(place.path), id: itemId(7) };
-      assert.equal(folderDraft("tester", item, [file]), place.path);
+      assert.equal(
+        yield* folderDraft("tester", item, [file]).pipe(Effect.provide(hub.layer)),
+        place.path,
+      );
       assert.equal(findDraft({ ...place, fileId: file.id })?.text, "First draft");
     }),
   ),
@@ -689,7 +791,10 @@ test(
       yield* visit("/library");
       const files = [replacement, renamed] as const;
       yield* change([withVersion(report, files)]);
-      assert.equal(folderDraft("tester", item, files), "planting.md");
+      assert.equal(
+        yield* folderDraft("tester", item, files).pipe(Effect.provide(hub.layer)),
+        "planting.md",
+      );
       yield* visit(
         AppRoute.LibraryItem.href({ params: { item }, search: { file: "planting.md" } }),
       );
