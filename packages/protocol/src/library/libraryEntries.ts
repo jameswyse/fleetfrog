@@ -44,6 +44,18 @@ export const LibraryAuthor = Schema.Struct({
 });
 export type LibraryAuthor = typeof LibraryAuthor.Type;
 
+export const LibraryMaker = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("person") }),
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    app: Schema.String,
+    model: Schema.NullOr(Schema.String),
+    confirmed: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("client"), label: Schema.String }),
+]);
+export type LibraryMaker = typeof LibraryMaker.Type;
+
 const change = {
   change: Id,
   at: Schema.String,
@@ -124,6 +136,7 @@ export const LibraryTreeRead = {
     in: Schema.optionalKey(LibraryPlace),
     projects: chosen(Schema.NullOr(Id), mostProjects),
     kinds: chosen(LibraryKind, LibraryKind.literals.length),
+    authors: chosen(LibraryMaker, longestList),
     machines: chosen(Schema.NullOr(MachineId), mostMachines),
     pinned: Schema.optionalKey(Schema.Boolean),
     archived: Schema.optionalKey(Schema.Boolean),

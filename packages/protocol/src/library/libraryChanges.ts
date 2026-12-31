@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Count } from "../domain/count.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { Id } from "../projects/projectFields.ts";
+import { agentDetails } from "./libraryComments.ts";
 import { LibraryPlace } from "./libraryEntries.ts";
 import { FilePath, FileToSave, filesOf } from "./libraryFiles.ts";
 import {
@@ -43,6 +44,7 @@ const NewFolder = {
 };
 
 export const SaveToLibrary = Schema.Struct({
+  ...agentDetails,
   save: Id,
   into: Schema.optionalKey(
     Schema.Union([
