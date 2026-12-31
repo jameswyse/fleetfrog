@@ -537,11 +537,12 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
           onClear: Message.Searched({ search: "" }),
         }),
         admin
-          ? Button(h, {
-              className: "w-full min-h-11 @min-[28rem]:hidden",
-              tone: "primary",
-              onPress: choose(null),
-            }).children(Icon(h, SlidersHorizontal), "Change permission")
+          ? permitted.length > 0 &&
+              Button(h, {
+                className: "w-full min-h-11 @min-[28rem]:hidden",
+                tone: "primary",
+                onPress: choose(null),
+              }).children(Icon(h, SlidersHorizontal), "Change permission")
           : h.p.class("text-ink-muted").children("Sign in as an admin to change permissions."),
       ),
       !machines.length &&

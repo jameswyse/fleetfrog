@@ -94,7 +94,7 @@ pub fn list(page: &mut Page, current: &Value, input: &Value) -> Option<()> {
     let agents: Agents = read(current)?;
     if agents.machines.is_empty() {
         page.title(format!(
-            "Every agent is up to date with the hub, {}.",
+            "No agents to update. The hub is on {}.",
             agents.hub_version
         ));
         return Some(());

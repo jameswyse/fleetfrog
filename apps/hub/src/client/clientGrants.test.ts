@@ -130,6 +130,17 @@ test(
       ]);
       assert.equal(visible.length, 1);
       assert.equal((yield* client("ReadMachines", {})).length, 2);
+
+      const { info } = yield* machines.find(machineId);
+      yield* machines.recordConnection({
+        machineId,
+        info: { ...info, supports: ["repositories"] },
+      });
+      yield* feed.invalidate;
+      const [withoutSessions] = yield* reader("ReadMachines", {});
+      assert(withoutSessions && !("codingAgents" in withoutSessions));
+      yield* machines.recordConnection({ machineId, info });
+      yield* feed.invalidate;
       assert.notContains(JSON.stringify(shared), "Private purpose");
       yield* scan("personal", "Archive");
       assert.match(yield* reader("ReadProjects", {}), {

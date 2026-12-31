@@ -93,7 +93,13 @@ pub fn read_ticks() -> Option<SystemTicks> {
 #[cfg(windows)]
 pub fn read_ticks() -> Option<SystemTicks> {
     use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    use windows_sys::Win32::System::Threading::{GetActiveProcessorGroupCount, GetSystemTimes};
+
+    let covers_every_processor = unsafe { GetActiveProcessorGroupCount() } == 1;
+
+    if !covers_every_processor {
+        return None;
+    }
 
     let mut times = [FILETIME::default(); 3];
     let [idle, kernel, user] = &mut times;

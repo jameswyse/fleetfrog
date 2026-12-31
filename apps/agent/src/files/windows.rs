@@ -1,5 +1,7 @@
-use std::io::{Error, Result, Write};
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::fs::OpenOptions;
+use std::io::{Error, ErrorKind, Result, Write};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
@@ -16,8 +18,10 @@ use windows_sys::Win32::Security::{
     TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE,
+    CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, GetVolumeInformationByHandleW,
 };
+use windows_sys::Win32::System::SystemServices::FILE_PERSISTENT_ACLS;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use crate::windows_text::wide;
@@ -163,7 +167,40 @@ pub fn create_private_folder(folder: &str) -> Result<()> {
     }
 }
 
+fn drive_keeps_permissions(folder: &str) -> Result<bool> {
+    let opened = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(folder)?;
+    let mut abilities = 0;
+    let read = unsafe {
+        GetVolumeInformationByHandleW(
+            opened.as_raw_handle(),
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            &mut abilities,
+            null_mut(),
+            0,
+        )
+    };
+
+    if read == 0 {
+        return Err(Error::last_os_error());
+    }
+
+    Ok(abilities & FILE_PERSISTENT_ACLS != 0)
+}
+
 pub fn make_folder_private(folder: &str) -> Result<()> {
+    if !drive_keeps_permissions(folder)? {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "this drive can't keep the machine's key private. Use a folder on an NTFS drive",
+        ));
+    }
+
     OnlyThisUser::may_use_folder()?.replace_rules_on(folder)
 }
 

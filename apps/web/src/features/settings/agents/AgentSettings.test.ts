@@ -136,11 +136,11 @@ test(
 
       yield* SubscriptionRef.set(state, live({ ...fleet, machines: [statsOnly] }));
       yield* TestHost.settle;
+      const empty = yield* page({});
       assert(
-        (yield* page({})).query(
-          Locator.text("The agents on your machines have no permissions to change."),
-        ),
+        empty.query(Locator.text("The agents on your machines have no permissions to change.")),
       );
+      assert.equal(empty.query(button("Change permission")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

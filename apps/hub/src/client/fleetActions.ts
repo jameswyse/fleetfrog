@@ -678,16 +678,20 @@ export const fleetActions = Effect.gen(function* () {
       }
 
       if (area === "rescan") {
+        const blocked = supports(machine, "repositories") ? null : reportsNoRepositories;
+
         return {
           current: {
             ...machineTarget(machine),
             lastDiscoveryAt: machine.lastDiscoveryAt?.toJSON() ?? null,
             lastStatusAt: machine.lastStatusAt?.toJSON() ?? null,
-            blocked: supports(machine, "repositories") ? null : reportsNoRepositories,
+            blocked,
           },
           revision: machineRevision(machine),
           inputs: inputsFor("Rescan"),
-          help: "Give machineId to request a scan. Check lastDiscoveryAt and lastStatusAt here afterwards.",
+          help:
+            blocked ??
+            "Give machineId to request a scan. Check lastDiscoveryAt and lastStatusAt here afterwards.",
         };
       }
 
