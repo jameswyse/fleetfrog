@@ -158,12 +158,22 @@ export const readHistory = Effect.fn("Library.history")(function* ({
         select 1 from library_change_steps own left join library_items i on i.id=own.item_id
         where own.change_id=c.id and (own.item_id is null and own.before->>'removed' is null
           or (own.after->>'pinned')::boolean<>i.pinned
-          or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`, "standing")}))
+          or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`)}))
+      ) and not exists (
+        select 1 from library_change_steps own join items i on i.id=own.item_id
+          left join folders was on was.id=(own.before->>'parent')::uuid
+          cross join lateral (select case when own.before->'parent' is null then i.project
+            else was.project end as project) back
+        where own.change_id=c.id and own.before is not null
+          and own.before->'released' is distinct from 'true'
+          and (own.before->>'parent' is null or was.id is not null)
+          and (back.project is distinct from own.project_before
+            or back.project is not null and back.project is distinct from i.project)
       ) and not exists (
         select 1 from library_versions own where own.change_id=c.id and (
-          exists (${laterSteps(sql, sequence, sql`own.item_id`, "standing")})
+          exists (${laterSteps(sql, sequence, sql`own.item_id`)})
           or own.path is not null
-            and exists (${laterVersions(sql, sequence, sql`own.item_id`, "standing")}))
+            and exists (${laterVersions(sql, sequence, sql`own.item_id`)}))
       ) as "canUndo",
       coalesce((select json_agg(json_build_object('id',s.id,'name',s.title,'isFirst',v.number=1)
           order by s.title)

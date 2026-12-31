@@ -288,3 +288,58 @@ test(
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
+
+test(
+  "deleting a folder's old saves leaves what a person put in the Trash or the folder left out since",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const into = { into: { folder: site } };
+      const { files } = yield* save({ "a.txt": "A1", "b.txt": "B" }, into);
+      const [a, b] = files;
+      assert(a && b);
+
+      for (const version of [1, 2]) {
+        yield* save(
+          { "a.txt": `A${version + 1}` },
+          { details: { "a.txt": { replaces: { id: a.id, version } } } },
+        );
+      }
+
+      const erase = Effect.fnUntraced(function* (version: number) {
+        yield* organize({ _tag: "Trash", id: site, version });
+        yield* eraseFromLibrary({ item: site, version });
+      });
+
+      yield* organize({ _tag: "Trash", id: a.id, version: 2 });
+      yield* erase(2);
+
+      assert.deepEqual(
+        yield* sql`select number,body from library_versions
+          where item_id=${a.id} and trashed_at is not null`,
+        [{ number: 2, body: "A2" }],
+      );
+
+      yield* organize({ _tag: "Trash", id: b.id });
+      yield* erase(1);
+      yield* erase(3);
+      yield* organize({ _tag: "Restore", id: b.id });
+      assert.deepEqual((yield* readList(site)).toSorted(), ["a.txt A3", "b.txt B"]);
+
+      const { files: added } = yield* save({ "c.txt": "C" }, into);
+      const [c] = added;
+      assert(c);
+      yield* organize({ _tag: "Trash", id: site, version: 6 });
+      yield* organize({ _tag: "Restore", id: c.id });
+      yield* saveItem(
+        { "a.txt": "A3", "b.txt": "B" },
+        { _tag: "Version", item: site, expectedVersion: 8 },
+      );
+      yield* erase(8);
+      yield* eraseFromLibrary({ item: site, version: 6 });
+      yield* organize({ _tag: "Restore", id: c.id });
+      assert.deepEqual((yield* readList(site)).toSorted(), ["a.txt A3", "b.txt B", "c.txt C"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
