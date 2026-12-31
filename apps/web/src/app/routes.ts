@@ -8,6 +8,7 @@ import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { ProjectTab } from "#/features/projects/projectTabs.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
+import { syncToT3Code } from "#/features/t3Projects/t3ProjectCopy.ts";
 import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { WorkFilter } from "@fleetfrog/protocol/dashboard/localWork";
@@ -245,6 +246,7 @@ export const AppRoute = Route.union({
       filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ProjectFilter))),
     },
   }),
+  SyncToT3Code: Route.make("/projects/sync-to-t3-code"),
   Project: Route.make("/projects/:projectId", {
     params: { projectId: ProjectId },
     search: {
@@ -473,6 +475,7 @@ export const titles = {
   Insights: "Insights",
   Projects: "Projects",
   Project: "Project",
+  SyncToT3Code: syncToT3Code,
   Settings: "Settings",
   Cleanup: "Trash",
   CleanupArchive: "Archive",
