@@ -25,7 +25,7 @@ import {
 import type { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import type { LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
 
-import type { LibraryTree, TreeItem } from "./libraryTree.ts";
+import type { Contents, LibraryTree, TreeItem } from "./libraryTree.ts";
 
 export const unsorted = "Unsorted";
 
@@ -38,10 +38,12 @@ export type FilesInSave = Array.NonEmptyReadonlyArray<FileInSave>;
 
 type To = LibrarySave["to"];
 
-export function contentsOf({ position, sameAs }: FileInSave, kind?: LibraryKind) {
+export function contentsOf({ position, path, sameAs }: FileInSave, kind?: LibraryKind): Contents {
+  const chosen = kind && { kind };
+
   return sameAs === null
-    ? ({ from: "Upload", position, ...(kind && { kind }) } as const)
-    : ({ from: "Version", version: sameAs } as const);
+    ? { from: "Upload", position, ...chosen }
+    : { from: "Version", version: sameAs, path, ...chosen };
 }
 
 const ordinaryFolder = (tree: LibraryTree, parent: string, name: string) =>

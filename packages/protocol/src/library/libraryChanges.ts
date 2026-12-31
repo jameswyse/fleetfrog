@@ -129,7 +129,15 @@ export const LibraryChanged = Schema.Struct({
   change: Id,
   preview: Schema.Boolean,
   results: Schema.Array(
-    Schema.Struct({ id: Id, name: Schema.String, files: Count, path: Schema.Array(Schema.String) }),
+    Schema.Struct({
+      id: Id,
+      name: Schema.String,
+      files: Count,
+      path: Schema.Array(Schema.String),
+      newReaders: Schema.optionalKey(
+        Schema.NonEmptyArray(Schema.Struct({ client: Id, label: Schema.NullOr(Schema.String) })),
+      ),
+    }),
   ),
 });
 export type LibraryChanged = typeof LibraryChanged.Type;

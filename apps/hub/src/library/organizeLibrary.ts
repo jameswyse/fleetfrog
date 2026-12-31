@@ -18,6 +18,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryEditor, projectsReady } from "./libraryAccess.ts";
 import { openTree, refuse } from "./libraryTree.ts";
+import { withNewReaders } from "./newReaders.ts";
 import { changeValues } from "./savePageStorage.ts";
 import {
   bringBack,
@@ -226,7 +227,13 @@ const restoreVersion = Effect.fnUntraced(function* (
       : item;
 
   if (item.isFolder) {
-    return yield* restoreFolder(tree, placed, found);
+    return yield* restoreFolder(tree, placed, found, (files) =>
+      Effect.sync(() => {
+        for (const file of files) {
+          tree.change(file, { trashed: true });
+        }
+      }),
+    );
   }
 
   if (placed.versionId !== found.id) {
@@ -364,7 +371,7 @@ export const organizeLibrary = Effect.fn("Library.organize")(function* (input: O
         steps.map(({ id }) => id),
       );
 
-      return { change, preview, results };
+      return { change, preview, results: yield* withNewReaders(tree, results) };
     }),
   );
 });
@@ -389,7 +396,11 @@ export const undoInLibrary = Effect.fn("Library.undo")(function* (input: UndoInL
         );
       }
 
-      return { change, preview, results: yield* describeItems(tree, ids) };
+      return {
+        change,
+        preview,
+        results: yield* withNewReaders(tree, yield* describeItems(tree, ids)),
+      };
     }),
   );
 });
