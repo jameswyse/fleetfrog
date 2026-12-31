@@ -91,6 +91,23 @@ struct Performance: View {
     private var loadingHistory: Bool { period != .live && history == nil && !failed }
 
     var body: some View {
+        if !machine.online || machine.outdated {
+            Section {
+                if !machine.online {
+                    Label {
+                        if focus == nil, let date = instant(machine.sampledAt) {
+                            let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
+                            Text("Offline · Last reading \(age)")
+                        } else {
+                            Text("Offline")
+                        }
+                    } icon: {
+                        Image(systemName: "wifi.slash").foregroundStyle(Color.warning)
+                    }
+                }
+                if machine.outdated { Label("Agent update available", systemImage: "arrow.down.circle") }
+            }
+        }
         Section {
             Picker("Performance", selection: Binding(get: { period }, set: { choice = $0 })) {
                 ForEach(Period.allCases, id: \.self) { item in

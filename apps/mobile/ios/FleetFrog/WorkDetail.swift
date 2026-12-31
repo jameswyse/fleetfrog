@@ -321,7 +321,7 @@ struct SessionScreen: View {
     }
 }
 
-private struct DetailDisclosure: DisclosureGroupStyle {
+struct DetailDisclosure: DisclosureGroupStyle {
     let indent: CGFloat
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -389,88 +389,12 @@ private struct MessageText: View {
     }
 }
 
-private struct MarkdownDetail: View {
+struct MarkdownDetail: View {
     let text: String?
     let blocks: [Conversation.Block]?
     var body: some View {
         if let blocks, !blocks.isEmpty {
             ForEach(blocks.indices, id: \.self) { RichBlock(block: blocks[$0]) }
         } else if let text { Text(text).textSelection(.enabled) }
-    }
-}
-
-struct ProjectScreen: View {
-    let hub: Hub
-    let project: Projects.Project
-    @Environment(\.scenePhase) private var phase
-    @State private var page = PageLoad<Issues>()
-
-    var body: some View {
-        List {
-            if let problem = page.problem {
-                Text(problem)
-                Button("Try again") { Task { await load() } }
-            }
-            if let issues = page.value {
-                if issues.problems.isEmpty {
-                    Text("No open problems").listRowBackground(Color.card)
-                } else {
-                    Section("Open problems") {
-                        ForEach(issues.problems) { issue in
-                            DisclosureGroup {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    MarkdownDetail(text: issue.description, blocks: issue.descriptionBlocks)
-                                    if issue.workaround != nil {
-                                        Text("Workaround").font(.headline).padding(.top, 4)
-                                        MarkdownDetail(text: issue.workaround, blocks: issue.workaroundBlocks)
-                                    }
-                                }.padding(.vertical, 6)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(issue.title).foregroundStyle(.primary)
-                                    let count = issue.reports == 1 ? "1 report" : "\(issue.reports) reports"
-                                    let date = instant(issue.reportedAt).map { Calendar.current.isDateInYesterday($0) ? "Last seen yesterday" : "Last seen " + $0.formatted(.relative(presentation: .numeric)) }
-                                    Text([count, date].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }.disclosureGroupStyle(DetailDisclosure(indent: 0))
-                        }
-                        if issues.more > 0 { Text("\(issues.more) more in the dashboard") }
-                    }.listRowBackground(Color.card)
-                }
-                if let links = issues.links, !links.isEmpty {
-                    Section("Links") {
-                        ForEach(links) { link in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(link.label)
-                                Text(link.detail).font(.subheadline).foregroundStyle(.secondary)
-                            }.textSelection(.enabled)
-                        }
-                    }
-                }
-            } else if page.problem == nil {
-                ProgressView()
-            }
-        }
-        .scrollContentBackground(.hidden).background(Color.shore)
-        .navigationTitle(project.name).navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    ProjectGlyph(icon: project.icon, color: .reeds)
-                    Text(project.name).font(.headline).lineLimit(1)
-                }
-            }
-        }
-        .onChange(of: phase, initial: true) { _, phase in
-            if phase == .active { Task { await load() } }
-        }
-        .refreshable { await load() }
-    }
-
-    private func load() async {
-        await page.load {
-            guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
-            return try await hub.read("/projects/\(project.id)", as: Issues.self)
-        }
     }
 }

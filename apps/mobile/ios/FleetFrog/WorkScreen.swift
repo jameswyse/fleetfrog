@@ -22,6 +22,7 @@ struct WorkScreen: View {
     @State private var page: WorkPage?
     @State private var selection: String?
     @FocusState private var focusedRow: String?
+    @State private var keyboardNavigation = false
     @State private var problem: String?
     @State private var pullQuery = PullQuery()
     @State private var loadedQuery = PullQuery()
@@ -60,7 +61,19 @@ struct WorkScreen: View {
                     ProgressView()
                 }
             }
+            .onKeyPress(keys: [.upArrow, .downArrow, .tab]) { _ in
+                keyboardNavigation = true
+                return .ignored
+            }
+            .onChange(of: focusedRow) { _, row in
+                if row == nil { keyboardNavigation = false }
+            }
             .id(loadedQuery)
+            .overlay(alignment: .top) {
+                if page != nil, loadedQuery != pullQuery, problem == nil {
+                    SearchProgress().id(pullQuery)
+                }
+            }
             .modifier(WorkSearch(query: $search, enabled: work != .usage))
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
@@ -70,7 +83,7 @@ struct WorkScreen: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar(removing: .sidebarToggle)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
-            .navigationLinkIndicatorVisibility(work == .pulls || width == .regular ? .hidden : .automatic)
+            .navigationLinkIndicatorVisibility(work != .usage || width == .regular ? .hidden : .automatic)
             .refreshable { await load() }
             .navigationSplitViewColumnWidth(360)
         } detail: {
@@ -181,6 +194,7 @@ struct WorkScreen: View {
         if width == .regular {
             let chosen = (selection ?? page?.firstID) == id
             Button {
+                keyboardNavigation = false
                 selection = id
             } label: {
                 label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -193,7 +207,7 @@ struct WorkScreen: View {
             .listRowBackground(
                 SelectionBackground(selected: chosen)
                     .overlay {
-                        if focusedRow == id {
+                        if keyboardNavigation && focusedRow == id {
                             RoundedRectangle(cornerRadius: 14).strokeBorder(Color.linkBlue, lineWidth: 2).padding(3)
                         }
                     }
@@ -249,31 +263,25 @@ struct WorkScreen: View {
                 }
             }
         case .projects(let work):
+            let groups = work.groups ?? []
+            let ids = Set(groups.map(\.id))
+            let visible = work.projects.filter { matches($0.name) }
+            let grouped = Dictionary(grouping: visible) { $0.groupId.flatMap { ids.contains($0) ? $0 : nil } }
             if work.projects.isEmpty { Text("No projects") }
-            let ids = (work.groups ?? []).map { Optional($0.id) } + [nil]
-            ForEach(ids, id: \.self) { id in
-                let group = work.groups?.first { $0.id == id }
-                let rows = work.projects.filter {
-                    ($0.groupId == id || (id == nil && !ids.contains($0.groupId))) && matches($0.name)
-                }
-                if !rows.isEmpty {
+            else if visible.isEmpty { ContentUnavailableView.search(text: search) }
+            ForEach(groups.map { Optional($0.id) } + [nil], id: \.self) { id in
+                if let projects = grouped[id] {
+                    let group = groups.first { $0.id == id }
+                    let color = Color.group(group?.color)
                     Section {
-                        ForEach(rows) { project in
-                            row(project.id) {
-                                HStack(spacing: 12) {
-                                    ProjectGlyph(icon: project.icon, color: .group(group?.color))
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(project.name)
-                                        if project.problems > 0 {
-                                            Text(project.problems == 1 ? "1 open problem" : "\(project.problems) open problems")
-                                                .font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                            }
+                        ForEach(projects) { project in
+                            row(project.id) { ProjectRow(project: project, color: color) }
                         }
                     } header: {
-                        Text(group?.name ?? "Other").foregroundStyle(Color.group(group?.color))
+                        HStack {
+                            if let icon = group?.icon { ProjectGlyph(icon: icon, color: color) }
+                            Text(group?.name ?? "Other").font(.headline)
+                        }.foregroundStyle(color).textCase(nil)
                     }
                 }
             }
@@ -370,8 +378,11 @@ struct WorkScreen: View {
                     .navigationTitle(accountName(plan, usage)).refreshable { await load() }
             }
         case .projects(let work):
-            if let item = selected(work.projects) {
-                ProjectScreen(hub: hub, project: item).id(item.id)
+            let visible = work.projects.filter { matches($0.name) }
+            if let item = selected(visible) ?? (width == .regular ? visible.first : nil) {
+                ProjectScreen(hub: hub, project: item, group: work.groups?.first { $0.id == item.groupId }).id(item.id)
+            } else if width == .regular && !search.isEmpty {
+                ContentUnavailableView.search(text: search)
             }
         case .pulls(let pulls):
             let rows = visiblePulls(pulls)
@@ -386,6 +397,24 @@ struct WorkScreen: View {
                 }
             }
         }
+    }
+}
+
+private struct SearchProgress: View {
+    @State private var visible = false
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.small)
+            .padding(8)
+            .background(.regularMaterial, in: Circle())
+            .opacity(visible ? 1 : 0)
+            .accessibilityHidden(!visible)
+            .allowsHitTesting(false)
+            .task {
+                do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+                visible = true
+            }
     }
 }
 
