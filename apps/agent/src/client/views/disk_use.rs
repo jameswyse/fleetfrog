@@ -8,6 +8,42 @@ use serde_json::Value;
 
 const BAR: usize = 16;
 
+pub fn package_caches(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if let Some(message) = answer["message"].as_str() {
+        page.title(one_line(message));
+        return Some(());
+    }
+    let caches = answer["caches"].as_array()?;
+    if caches.is_empty() {
+        page.title("No package caches found.");
+    }
+    for cache in caches {
+        let tool = cache["tool"].as_str()?;
+        let name = match tool {
+            "pnpm" => "pnpm store",
+            "go" => "Go build cache",
+            _ => return None,
+        };
+        page.title(format!("{name} · {}", bytes(cache["bytes"].as_f64()?)));
+        for path in std::iter::once(&cache["path"]).chain(cache["otherPaths"].as_array()?) {
+            page.prose(2, Tone::Plain, &one_line(path.as_str()?), None);
+        }
+        if let Some(message) = cache["blocked"].as_str() {
+            page.prose(2, Tone::Warning, &one_line(message), None);
+        } else {
+            page.hint(
+                "Ask for approval with",
+                format!(
+                    "fleetfrog caches cleanup --machine {} --tool {tool} --stamp {}",
+                    shell_word(input["machine"].as_str()?),
+                    shell_word(cache["stamp"].as_str()?)
+                ),
+            );
+        }
+    }
+    Some(())
+}
+
 #[derive(Deserialize)]
 struct DiskUse {
     name: String,

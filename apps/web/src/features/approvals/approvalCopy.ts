@@ -2,9 +2,11 @@ import { describeOutcome } from "#/features/actions/actionCopy.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import { cacheName } from "@fleetfrog/protocol/domain/packageCaches";
 
 import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
 import { serviceWarning } from "../containers/ServiceUpdate.ts";
+import { cacheEffect } from "../repositories/cleanup/cacheCopy.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { copiesGoing, emptyingNote } from "./automaticEmptying.ts";
 import { removalNote } from "./machineRemoval.ts";
@@ -62,6 +64,12 @@ const titles = {
 export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
   const { deletes, discards, removes, switches, end } = titles[phase];
 
+  if (asked.action === "CleanPackageCache") {
+    const verb = { Waiting: "Clean up", Running: "Cleaning up", Done: "Cleaned up" }[phase];
+
+    return `${verb} the ${asked.name}${onMachine(asked)}${end}`;
+  }
+
   if (asked.action === "UpdateService") {
     const restore = findings?._tag === "UpdateService" && findings.action === "restore";
 
@@ -70,6 +78,12 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     ];
 
     return verb + " " + asked.name + onMachine(asked) + end;
+  }
+
+  if (asked.action === "SyncToT3Code") {
+    const verb = { Done: "Synced", Running: "Syncing", Waiting: "Sync" }[phase];
+
+    return `${verb} ${asked.name} to T3 Code${end}`;
   }
 
   if (asked.action === "ChangeSettings") {
@@ -163,6 +177,10 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
     return findings.action === "restore" ? "Previous version" : "Service update";
   }
 
+  if (findings._tag === "CleanPackageCache") {
+    return cacheName(findings.cache.tool);
+  }
+
   if (findings._tag === "CleanContainers") {
     return findings.items[0].kind === "volumes"
       ? "Unused volume"
@@ -173,7 +191,7 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
     return "Build folders";
   }
 
-  if (findings._tag === "ChangeSettings") {
+  if (findings._tag === "ChangeSettings" || findings._tag === "SyncToT3Code") {
     return phase === "Waiting" ? "What will change" : "What you approved";
   }
 
@@ -292,6 +310,10 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
     return serviceWarning(findings.action);
   }
 
+  if (findings._tag === "CleanPackageCache") {
+    return phase === "Waiting" ? cacheEffect(findings.cache.tool) : null;
+  }
+
   if (findings._tag === "CleanContainers") {
     return phase === "Waiting" ? cleanupLoss(findings.items) : null;
   }
@@ -304,6 +326,16 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "ChangeSettings") {
     return null;
+  }
+
+  if (findings._tag === "SyncToT3Code") {
+    const archives = findings.projects.some(({ machines }) =>
+      machines.some(({ changes }) => changes.some(({ _tag }) => _tag === "Archive")),
+    );
+
+    return archives && phase === "Waiting"
+      ? "Old projects are archived, not deleted. To bring one back, open Settings › Projects in T3 Code."
+      : null;
   }
 
   if (findings._tag === "EmptyTrashAutomatically") {
@@ -434,6 +466,7 @@ export const succeeded = ({ outcome }: Finished) =>
 
 const nothingTitles = {
   UpdateService: "The service did not change",
+  CleanPackageCache: "Cleanup did not start",
   CleanContainers: "Nothing was deleted",
   Discard: "Nothing was discarded",
   DeleteLibraryItem: "Nothing was deleted",
@@ -450,10 +483,12 @@ const nothingTitles = {
   ChangeSettings: "Nothing changed",
   EmptyTrashAutomatically: "Nothing changed",
   RemoveMachine: "Nothing was removed",
+  SyncToT3Code: "Nothing was synced",
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
   UpdateService: "Check the service in Containers.",
+  CleanPackageCache: "Check the cache before trying again.",
   CleanContainers: "Some items may already be gone.",
   Discard: "Some changes may already be in the Trash.",
   DeleteLibraryItem: "Some versions may already be gone.",
@@ -470,6 +505,7 @@ const mayBePartDone = {
   ChangeSettings: "The setting may already be saved.",
   EmptyTrashAutomatically: "The setting may already be saved.",
   RemoveMachine: "It may already be removed.",
+  SyncToT3Code: "Some projects may already be synced.",
 } satisfies Record<Asked["action"], string>;
 
 function describeDone(result: ActionResult, { action, machine }: Finished) {
@@ -513,6 +549,10 @@ function describeSaved(action: Asked["action"]) {
     return "Docker kept the mounted data.";
   }
 
+  if (action === "CleanPackageCache") {
+    return "The cleanup command finished.";
+  }
+
   if (action === "CleanContainers") {
     return "The selected items were permanently deleted.";
   }
@@ -537,6 +577,10 @@ function describeSaved(action: Asked["action"]) {
     return "You can check the result in Settings.";
   }
 
+  if (action === "SyncToT3Code") {
+    return "Every change you approved was made.";
+  }
+
   if (action === "EmptyTrashAutomatically") {
     return "FleetFrog deletes each copy once it has been in the Trash that long.";
   }
@@ -552,6 +596,30 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   const askAgain = `Ask ${client} again if you still want this.`;
   const where = machine ?? "the machine";
 
+  if (action === "CleanPackageCache") {
+    const report = finished.cache;
+    const result = report?.result;
+    const subject = `the ${name}${onMachine(finished)}`;
+    const now = result && "nowBytes" in result ? result.nowBytes : undefined;
+    const before = report ? `Before ${formatBytes(report.beforeBytes)}` : approved;
+
+    return {
+      title:
+        result?._tag === "Cleaned"
+          ? phaseTitle(finished, "Done")
+          : result?._tag === "Skipped"
+            ? `Skipped ${subject}`
+            : `Check ${subject}`,
+      lead: now === undefined ? before : `${before} · Now ${formatBytes(now)}`,
+      text:
+        result?._tag === "Cleaned"
+          ? approved
+          : (result?.message ??
+            "FleetFrog couldn't confirm the cleanup. Check the cache before trying again."),
+      trash: false,
+    };
+  }
+
   if (outcome === null) {
     return {
       title: phaseTitle(finished, "Done"),
@@ -563,6 +631,15 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 
   if (action === "UpdateService" && outcome._tag === "Failed") {
     return { title: "Check the service", lead: approved, text: outcome.message, trash: false };
+  }
+
+  if (action === "SyncToT3Code" && outcome._tag === "Failed") {
+    return {
+      title: "Check the sync",
+      lead: approved,
+      text: `${outcome.message}\nTo see what's left, open Sync to T3 Code in Projects.`,
+      trash: false,
+    };
   }
 
   if (action === "CleanContainers" && outcome._tag === "Failed") {
@@ -672,6 +749,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 
 const untouched = {
   UpdateService: () => "This request left the service unchanged",
+  CleanPackageCache: () => "This request left the cache alone",
   CleanContainers: () => "This request deleted nothing from Docker",
   DeleteProject: () => "This request didn't delete the project",
   DeleteRecord: () => "This request didn't delete the problem",
@@ -688,6 +766,7 @@ const untouched = {
   ChangeSettings: () => "This request hasn't changed any settings",
   EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
   RemoveMachine: ({ name }) => `${name} is still in FleetFrog`,
+  SyncToT3Code: () => "This request didn't change T3 Code",
 } satisfies Record<Asked["action"], (asked: Asked) => string>;
 
 export function shortPage(decided: Decided, now: number): ShortPage {

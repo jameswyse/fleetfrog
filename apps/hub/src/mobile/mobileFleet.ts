@@ -103,6 +103,7 @@ const actions = {
   DeleteCopy: "Delete copy",
   Trash: "Move to Trash and delete caches",
   ClearRebuildable: "Clear build files",
+  CleanPackageCache: "Clean up a package cache",
   CleanContainers: "Delete Docker resources",
   UpdateService: "Change service",
   RemoveWorktree: "Remove worktree",
@@ -110,6 +111,7 @@ const actions = {
   EmptyTrashAutomatically: "Empty the Trash automatically",
   ChangeSettings: "Change settings",
   RemoveMachine: "Remove machine",
+  SyncToT3Code: "Sync to T3 Code",
 } satisfies Record<ApprovalAction, string>;
 
 const decodeRequests = Schema.decodeUnknownEffect(

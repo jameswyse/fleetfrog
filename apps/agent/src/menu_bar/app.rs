@@ -64,6 +64,7 @@ fn mark_as_alert(item: &NSMenuItem) {
 static AGENT: Mutex<Option<UnixStream>> = Mutex::new(None);
 static OPENED_BY_PERSON: AtomicBool = AtomicBool::new(false);
 static OPENED: OnceLock<Instant> = OnceLock::new();
+static SHOWS_LINKS: AtomicBool = AtomicBool::new(false);
 static LEAVES_ONCE_CLICKED: AtomicBool = AtomicBool::new(false);
 const LONGEST_WAIT_FOR_CLICK: Duration = Duration::from_secs(10);
 const LONGEST_WITHOUT_AGENT: Duration = Duration::from_secs(10);
@@ -757,6 +758,10 @@ fn stay_with_agent(build: &Build) {
         if let Ok(agent) = UnixStream::connect(agent_socket::path())
             && introduce(&agent, build).is_ok()
         {
+            if SHOWS_LINKS.load(Ordering::Relaxed) {
+                send(Event::ShowedLinks(true));
+            }
+
             if !follow(agent) {
                 app_settings::close_for_good();
                 break;
@@ -818,6 +823,11 @@ fn was_opened_by_a_person(launch: &NSNotification) -> bool {
     is_default && std::env::var_os(OPENED_BY_AGENT).is_none()
 }
 
+pub fn show_links(shows: bool) {
+    SHOWS_LINKS.store(shows, Ordering::Relaxed);
+    send(Event::ShowedLinks(shows));
+}
+
 pub fn reload_settings() {
     send(Event::ReloadSettings);
 }
@@ -835,7 +845,10 @@ fn window_shortcuts(mtm: MainThreadMarker) -> Retained<NSMenu> {
 
     for (title, action, key) in [
         (ns_string!("Close"), sel!(performClose:), ns_string!("w")),
+        (ns_string!("Cut"), sel!(cut:), ns_string!("x")),
         (ns_string!("Copy"), sel!(copy:), ns_string!("c")),
+        (ns_string!("Paste"), sel!(paste:), ns_string!("v")),
+        (ns_string!("Select All"), sel!(selectAll:), ns_string!("a")),
     ] {
         unsafe { shortcuts.addItemWithTitle_action_keyEquivalent(title, Some(action), key) };
     }

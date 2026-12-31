@@ -10,6 +10,7 @@ Explore
   problems    Problems and workarounds
   repos       Repos, local work and pull requests
   machines    Machines and their latest readings
+  caches      Package caches and cleanup requests
   containers  Docker containers, images, volumes and networks
   ssh         Connect to a machine using OpenSSH
   sessions    Coding sessions and timelines

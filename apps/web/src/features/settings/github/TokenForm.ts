@@ -6,7 +6,7 @@ import { githubGuide } from "../connections/credentialGuide.ts";
 export const githubPermissions = (owner: "personal" | "organisation" | "unknown") => [
   {
     name: owner === "personal" ? "plan" : "organization_administration",
-    label: "Show this month's GitHub Actions cost",
+    label: "Show GitHub Actions costs in Usage",
     hint:
       owner === "personal"
         ? ["Adds read-only access to your GitHub plan."]

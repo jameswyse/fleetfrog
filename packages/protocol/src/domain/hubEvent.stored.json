@@ -1,5 +1,77 @@
 {
   "events": [
+    { "_tag": "ActionRequested", "action": "CleanPackageCache" },
+    { "_tag": "ActionApproved", "action": "CleanPackageCache" },
+    { "_tag": "ActionDeclined", "action": "CleanPackageCache" },
+    {
+      "_tag": "PackageCacheCleanupRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "pnpm"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "pnpm",
+      "outcome": "Cleaned"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "pnpm",
+      "outcome": "Skipped"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "pnpm",
+      "outcome": "Failed"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "pnpm",
+      "outcome": "Unknown"
+    },
+    {
+      "_tag": "PackageCacheCleanupRequested",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "go"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "go",
+      "outcome": "Cleaned"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "go",
+      "outcome": "Skipped"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "go",
+      "outcome": "Failed"
+    },
+    {
+      "_tag": "PackageCacheCleanupFinished",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Maple",
+      "tool": "go",
+      "outcome": "Unknown"
+    },
+
     {
       "_tag": "AgentPermissionUnconfirmed",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
@@ -576,6 +648,9 @@
     { "_tag": "ActionDeclined", "action": "EmptyTrashAutomatically" },
     { "_tag": "ActionDeclined", "action": "ChangeSettings" },
     { "_tag": "ActionDeclined", "action": "RemoveMachine" },
+    { "_tag": "ActionRequested", "action": "SyncToT3Code" },
+    { "_tag": "ActionApproved", "action": "SyncToT3Code" },
+    { "_tag": "ActionDeclined", "action": "SyncToT3Code" },
     { "_tag": "ActionRequested", "action": "DeleteProject" },
     { "_tag": "ActionRequested", "action": "DeleteRecord" },
     { "_tag": "ActionRequested", "action": "DeleteSession" },

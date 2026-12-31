@@ -216,7 +216,7 @@ For `switch` and `stash`, give a repo name or key and choose one checkout. Switc
 
 Run `fleetfrog actions list activity` for the audit log. For example, add `--kinds Git,Machines --limit 20` for the latest 20 Git and machine entries. For older entries, pass the returned `next` value to `--before` with the same filters. You can also give an ISO timestamp to include entries up to that time. See [client permissions](mcp.md) for who can see the full log.
 
-`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `delete-archive`, `clear-build-files`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
+`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `delete-archive`, `clear-build-files`, `empty-trash`, `remove-machine` and `sync-to-t3-code`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
 With permission to edit projects, you can also request permanent deletion of your own data. Use the ID of the project, problem, session or Library item. A session also needs permission to read sessions. Follow the link to review the request, even if you passed `--yes`.
 
@@ -245,6 +245,8 @@ fleetfrog actions list drop-stashes --target orchard
 fleetfrog actions list restore --target studio
 fleetfrog actions run empty-trash --target studio
 fleetfrog actions run remove-machine --target studio
+fleetfrog actions list sync-to-t3-code
+fleetfrog actions run sync-to-t3-code
 ```
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
@@ -261,6 +263,7 @@ fleetfrog actions run remove-machine --target studio
 - `delete-branches` and `drop-stashes` move local branches and stashes to the Trash. The list shows which branches hold commits that are only on that machine. Pass the ones you want from the list, such as `'branches=[{"machineId":"…","path":"/Users/sam/Projects/orchard","name":"old-gate","sha":"…"}]'`. A stash takes only `machineId`, `path` and `sha`.
 - `forget` takes an unavailable copy off the list. No files are deleted, and it comes back if a scan finds it again.
 - `remove-machine` asks to remove a machine from FleetFrog. Its files and sessions stay.
+- `sync-to-t3-code` asks to [sync your projects to T3 Code](projects.md#sync-your-projects-to-t3-code). List it first to see each change. A line marked `not included` stays as it is.
 
 If Git has lost track of a linked worktree, run `git worktree repair <path-to-worktree>` from the checkout that owns it, then retry the action.
 

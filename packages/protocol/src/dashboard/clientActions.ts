@@ -42,6 +42,8 @@ export const deletionAreas = [
 
 export const requestsArea = "requests";
 
+export const syncToT3CodeArea = "sync-to-t3-code";
+
 export const fleetAreas = [
   ...fleetCommands,
   "live",

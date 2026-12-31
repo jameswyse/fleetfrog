@@ -49,12 +49,15 @@ const info: ReportedMachineInfo = {
   },
 };
 
-const pair = Effect.fnUntraced(function* (target: PairingTarget) {
+const pair = Effect.fnUntraced(function* (
+  target: PairingTarget,
+  reported: ReportedMachineInfo = info,
+) {
   const offers = yield* PairingOffers;
   const pairing = yield* RpcTest.makeClient(PairingRpcs);
   const { code } = yield* offers.create(target);
 
-  return yield* pairing.Pair({ code, info, suggestedRoots: ["/suggested"] });
+  return yield* pairing.Pair({ code, info: reported, suggestedRoots: ["/suggested"] });
 });
 
 const addUser = Effect.fnUntraced(function* (name: string) {
@@ -109,6 +112,38 @@ test(
         yield* machines.findIdByTokenHash(hashAgentToken(first.token)),
         Option.none(),
       );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "a machine replaced by one that can't send repos or sessions keeps them off once it can",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const features = { repositories: true, sessions: true };
+
+      const { machineId } = yield* pair({
+        kind: "NewMachine",
+        createdBy: null,
+        settings: { purpose: null, features },
+      });
+
+      const again = { kind: "KnownMachine", machineId, createdBy: null } as const;
+      yield* pair(again);
+      assert.deepEqual((yield* machines.find(machineId)).features, features);
+
+      const windows = { ...info, platform: "windows" as const, supports: ["updates"] };
+      yield* pair(again, windows);
+      yield* machines.recordConnection({
+        machineId,
+        info: { ...windows, supports: ["updates", "repositories", "sessions"] },
+      });
+
+      assert.deepEqual((yield* machines.find(machineId)).features, {
+        repositories: false,
+        sessions: false,
+      });
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );

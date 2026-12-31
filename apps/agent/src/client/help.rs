@@ -299,6 +299,7 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("insights-show", "section") => "Show a dashboard report instead of grouped counts",
         (_, "edited") => "Sessions with a recorded edit to this file",
         (_, "saidBy") => "Who wrote the words",
+        ("caches-cleanup", "stamp") => "Stamp for this cache from fleetfrog caches list",
         ("containers-logs", "lines") => "Number of recent lines, from 1 to 500 (default 100)",
         ("containers-logs", "since") => "Show lines after this ISO 8601 timestamp",
         ("containers-update", "restore") => "Request recovery using the previous container ID",

@@ -6,6 +6,7 @@ mod support;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -394,6 +395,94 @@ esac
             .iter()
             .all(|message| !message.contains("orchard-secret"))
     );
+}
+
+#[tokio::test]
+async fn a_server_that_updated_itself_is_reached_through_its_own_version() {
+    let mut world = World::new().await;
+    let read = json!({"_tag": "Read", "folders": []});
+    let unavailable = |reason| json!({"_tag": "Unavailable", "reason": reason});
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let newer = ".t3/runtime/versions/0.1.20-nightly.2/t3";
+    let url = format!(r#"{{"url":"http://{address}/mcp","connect":false}}"#);
+
+    std::thread::spawn(move || {
+        for stream in server.incoming().map(Result::unwrap) {
+            match path_asked_for(&stream).as_str() {
+                "/api/projects" => answer(stream, "200 OK", &json!({"projects": []})),
+                _ => answer(stream, "200 OK", &json!({"threads": []})),
+            }
+        }
+    });
+    world.program(
+        "t3",
+        &format!(
+            r#"#!/bin/sh
+case "$*" in
+  --version) echo "t3 v0.1.19" ;;
+  "mcp url --json") echo '{url}' ;;
+  *)
+    echo "$*" >> "$HOME/older"
+    cat "$HOME/refusal" >&2
+    exit 1 ;;
+esac
+"#
+        ),
+    );
+    world.write(
+        ".t3/userdata/server-runtime.json",
+        json!({"origin": format!("http://{address}"), "serverVersion": "0.1.20-nightly.2"})
+            .to_string(),
+        0,
+    );
+    set_mode(&world, ".t3/userdata/server-runtime.json", 0o600);
+    set_permission(&world, "allow").await;
+    world.start();
+    world
+        .until("the agent connects", |state| !state.reports.is_empty())
+        .await;
+
+    for refusal in [
+        "This T3 Code build does not support database migration 192_Orchard. Its latest migration is 191.",
+        "Another T3 Code process owns this folder, and this CLI would change its database schema.",
+    ] {
+        world.write("refusal", refusal, 0);
+        assert_eq!(
+            next_reply(&world, read.clone()).await,
+            unavailable("VersionMismatch")
+        );
+    }
+
+    fs::remove_file(world.path("older")).unwrap();
+    world.write(
+        newer,
+        format!(
+            r#"#!/bin/sh
+echo "$1 $2 $3" >> "$HOME/newer"
+case "$*" in
+  "mcp url --json") echo '{url}' ;;
+  "auth session issue "*) echo '{{"sessionId":"orchard-session","token":"orchard-secret"}}' ;;
+esac
+"#
+        ),
+        0,
+    );
+    set_mode(&world, newer, 0o755);
+    assert_eq!(
+        next_reply(&world, read).await,
+        json!({"_tag": "Projects", "projects": []})
+    );
+    world.stop().await;
+    assert_eq!(
+        fs::read_to_string(world.path("newer")).unwrap(),
+        "mcp url --json\nauth session issue\nauth session revoke\n"
+    );
+    assert!(!world.path("older").exists());
+}
+
+fn set_mode(world: &World, file: &str, mode: u32) {
+    fs::set_permissions(world.path(file), fs::Permissions::from_mode(mode)).unwrap();
 }
 
 #[tokio::test]

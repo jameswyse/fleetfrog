@@ -8,6 +8,7 @@ import {
   deletionAreas,
   fleetCommands,
   requestsArea,
+  syncToT3CodeArea,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 
 import { fileOperations } from "./libraryOperations.ts";
@@ -45,6 +46,8 @@ const usage = {
   "repos-local": ["Find uncommitted or unpushed work", []],
   "containers-logs": ["Read recent container logs", []],
   "containers-update": ["Ask to update or restore one Compose service", []],
+  "caches-list": ["Measure package caches on one machine", []],
+  "caches-cleanup": ["Ask to prune a pnpm store or clear the Go build cache", []],
   "containers-cleanup": ["Ask to delete stopped containers or unused Docker resources", []],
   "containers-control": ["Start, stop or restart a container or Compose project", ["action"]],
   "containers-check-updates": ["Check Docker images for updates", ["machine"]],
@@ -138,7 +141,7 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   };
 }
 
-const actionAreas = [...fleetAreas, ...deletionAreas, requestsArea];
+const actionAreas = [...fleetAreas, ...deletionAreas, syncToT3CodeArea, requestsArea];
 
 const names = { "actions-list": "settings-list", "actions-run": "settings-set" };
 
@@ -183,7 +186,7 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
                 ...field,
                 options:
                   name === "actions-run"
-                    ? [...fleetCommands, ...deletionAreas, "cancel"]
+                    ? [...fleetCommands, ...deletionAreas, syncToT3CodeArea, "cancel"]
                     : actionAreas,
               }
             : field,

@@ -1,3 +1,5 @@
+import { Struct } from "effect";
+
 import { Connection } from "@fleetfrog/protocol/domain/fleet";
 
 import { searchedFolders } from "../machines/searchedFolders.ts";
@@ -30,7 +32,10 @@ export function fleetMachine(
     connection:
       agent === undefined
         ? Connection.cases.Offline.make({ lastSeenAt, ...(lastPermissions && { lastPermissions }) })
-        : Connection.cases.Online.make({ since: agent.since, capabilities: agent.capabilities }),
+        : Connection.cases.Online.make({
+            since: agent.since,
+            capabilities: Struct.omit(agent.capabilities, ["linkGroup"]),
+          }),
     discoveryRoots: discoveryRoots.map((path) => statuses.get(path) ?? { path, status: null }),
     trash: record.allowsRepositories ? record.trash : [],
     archiveFolder,

@@ -5,6 +5,7 @@ import {
   deletionAreas,
   fleetAreas,
   requestsArea,
+  syncToT3CodeArea,
   ActionChanged,
   InvalidAction,
 } from "@fleetfrog/protocol/dashboard/clientActions";
@@ -53,6 +54,7 @@ import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { PriceStore } from "../settings/priceStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { RunnerPriceStore, saveRunnerPrice } from "../settings/runnerPriceStore.ts";
+import { askForT3Sync, readT3Sync, T3SyncAction } from "../t3Projects/requestT3Sync.ts";
 import {
   readingsFrom as tailscaleReadingsFrom,
   TailscaleReadings,
@@ -90,6 +92,10 @@ const decodeFleetAction = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetAct
 });
 
 const decodePersonalDeletion = Schema.decodeUnknownEffect(Schema.toCodecJson(PersonalDeletion), {
+  onExcessProperty: "error",
+});
+
+const decodeT3SyncAction = Schema.decodeUnknownEffect(Schema.toCodecJson(T3SyncAction), {
   onExcessProperty: "error",
 });
 
@@ -1142,14 +1148,25 @@ export const ActionHandlers = ActionRpcs.toLayer(
             ...(editing
               ? deletionAreas.filter((area) => area !== "delete-session" || sessionsAllowed)
               : []),
+            ...(fleet && caller.role === "admin" ? [syncToT3CodeArea] : []),
             requestsArea,
           ];
 
           if (requested === requestsArea) {
             return {
               areas: available,
-              ...(yield* listRequests(caller, canReadCleanup, canUpdateService, target)),
+              ...(yield* listRequests(
+                caller,
+                canReadCleanup,
+                canUpdateService,
+                fleet && caller.role === "admin",
+                target,
+              )),
             };
+          }
+
+          if (requested === syncToT3CodeArea) {
+            return { areas: available, ...(yield* readT3Sync) };
           }
 
           const deletion = deletionAreas.find((area) => area === requested);
@@ -1201,6 +1218,14 @@ export const ActionHandlers = ActionRpcs.toLayer(
           return decodePersonalDeletion({ _tag: action, input }).pipe(
             Effect.mapError(invalidInput),
             Effect.flatMap((change) => askForDeletion(change, revision)),
+            rpcStorage,
+          );
+        }
+
+        if (Object.hasOwn(T3SyncAction.cases, action)) {
+          return decodeT3SyncAction({ _tag: action, input }).pipe(
+            Effect.mapError(invalidInput),
+            Effect.flatMap((change) => askForT3Sync(change, revision)),
             rpcStorage,
           );
         }
