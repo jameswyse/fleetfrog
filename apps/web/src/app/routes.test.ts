@@ -346,3 +346,54 @@ test("the Containers page is restricted to fleet admins when sign-in is on", () 
   assert.equal(redirectFor(route, "Open"), null);
   assert.match(redirectFor(route, "user"), { _tag: "Denied" });
 });
+
+const nonce = "n".repeat(43);
+
+const connectLink = (search: Readonly<Record<string, string>> = {}) =>
+  "/fleet/connect?" +
+  String(
+    new URLSearchParams({
+      name: "studio",
+      hub: "https://hub.example",
+      port: "49152",
+      challenge: nonce,
+      state: nonce,
+      expires: "1788220800000",
+      ...search,
+    }),
+  );
+
+test("a machine's request survives signing in, and reaches people who can't approve it", () => {
+  const route = parse(connectLink({ name: "Ada & Grace's studio" }));
+  assert.match(route, { _tag: "ConnectMachine", search: { name: "Ada & Grace's studio" } });
+  const login = redirectFor(route, "SignedOut");
+  assert(Predicate.isString(login));
+
+  for (const access of ["admin", "user", "Open"] as const) {
+    const target = redirectFor(parse(login), access);
+    assert(Predicate.isString(target));
+    assert.deepEqual(parse(target), route);
+    assert.equal(redirectFor(route, access), null);
+  }
+});
+
+test("a machine's request can't hide what it's called, or send the answer anywhere but a port on this computer", () => {
+  const hostile = [
+    { name: "" },
+    { name: "a".repeat(65) },
+    { name: "lap\ntop" },
+    { name: "lap\u202Etop" },
+    { port: "0" },
+    { port: "65536" },
+    { port: "80.5" },
+    { port: "80@evil.example" },
+    { port: "evil.example" },
+    { challenge: "short" },
+    { state: nonce + "&code=x" },
+  ];
+
+  for (const search of hostile) {
+    const route = Option.getOrNull(AppRoute.parse(connectLink(search)));
+    assert(route?._tag !== "ConnectMachine", JSON.stringify(search));
+  }
+});

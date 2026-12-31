@@ -31,8 +31,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
           const { token, tokenHash } = issueAgentToken();
           const pairedAt = yield* DateTime.now;
 
-          const machineId =
-            target.kind === "KnownMachine" ? target.machineId : MachineId.make(randomUUID());
+          const machineId = target.machineId ?? MachineId.make(randomUUID());
 
           yield* sql
             .withTransaction(

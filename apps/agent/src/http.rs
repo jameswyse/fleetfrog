@@ -147,7 +147,7 @@ async fn send_head(
     Ok(BufReader::new(stream))
 }
 
-async fn send(
+pub(crate) async fn send(
     url: &Url,
     tls: Option<rustls::ClientConfig>,
     method: &str,
@@ -321,7 +321,7 @@ async fn read_exactly(
     Ok(())
 }
 
-async fn read_body(
+pub(crate) async fn read_body(
     reader: &mut (impl AsyncBufRead + Unpin),
     head: &Head,
 ) -> Result<Vec<u8>, String> {

@@ -311,6 +311,7 @@ export function page<M>(
     SetUp: () => null,
     MobileSignIn: () => null,
     ClientSignIn: () => null,
+    ConnectMachine: () => null,
     Approval: () => null,
     Settings: () => null,
     Cleanup: () => null,
