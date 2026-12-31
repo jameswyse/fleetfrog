@@ -304,7 +304,7 @@ function instructions(
 
 function startingHelp({ info }: Machine) {
   return info.platform === "windows"
-    ? "Approve the setup when Windows asks. If you declined, run .\\fleetfrog.exe agent install without a code. If it stays offline, run .\\fleetfrog.exe agent status on it to see where the agent's log is."
+    ? "Approve the setup when Windows asks. If you declined, run .\\fleetfrog.exe agent install with nothing after it. If it stays offline, run .\\fleetfrog.exe agent status on it to see where the agent's log is."
     : "If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.";
 }
 
