@@ -1660,13 +1660,20 @@ test("pruning keeps the pnpm store and reports the measured sizes", () => {
     tool: "pnpm",
     path: "/store/v11",
     version: "12.30.1",
-    otherPaths: [],
+    otherPaths: ["/cache/pnpm", "/store/package-manager-store"],
     bytes: 8_000_000_000,
     stamp: "a".repeat(64),
   } as const;
 
   const scene = open(waiting({ ...subject, findings: { _tag: "CleanPackageCache", cache } }));
   assert(scene.query(title("Clean up the pnpm store on workshop?")));
+  const folders = HtmlLocator.role("listitem").pipe(Locator.inside(HtmlLocator.role("list")));
+  assert.equal(scene.all(folders).length, 3);
+
+  for (const path of [cache.path, ...cache.otherPaths]) {
+    assert(scene.query(Locator.text(path).pipe(Locator.inside(folders))));
+  }
+
   assert(seen(scene, "8 GB"));
   assert(seen(scene, "Approve and clean up"));
 
@@ -1704,4 +1711,37 @@ test("pruning keeps the pnpm store and reports the measured sizes", () => {
   assert(skipped.query(title("Skipped the pnpm store on workshop")));
   assert(seen(skipped, "Before 8 GB · Now 8 GB"));
   assert(seen(skipped, message));
+
+  const partial = "Cleanup may have removed some files. Scan again to check the cache.";
+  const outcome = { _tag: "Failed", message: partial } as const;
+
+  const failure = {
+    ...approved,
+    ...subject,
+    batchId: null,
+    done: 0,
+    kept: 1,
+    outcome,
+  };
+
+  const failed = open(
+    Approval.cases.Finished.make({
+      ...failure,
+      cache: { beforeBytes: cache.bytes, result: outcome },
+    }),
+  );
+
+  assert(failed.query(title("Check the pnpm store on workshop")));
+  assert(seen(failed, partial));
+
+  const unknown = open(Approval.cases.Finished.make(failure));
+  assert(unknown.query(title("Check the pnpm store on workshop")));
+  assert(
+    seen(unknown, "FleetFrog couldn't confirm the cleanup. Check the cache before trying again."),
+  );
+
+  for (const unconfirmed of [failed, unknown]) {
+    assert(!seen(unconfirmed, "This request left the cache alone"));
+    assert(!seen(unconfirmed, "Nothing was removed"));
+  }
 });

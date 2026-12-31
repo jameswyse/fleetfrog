@@ -243,9 +243,15 @@ function details<M>(
     case "UpdateService":
       return [serviceDetails(h, findings.review, findings.action)];
     case "CleanPackageCache":
-      return [findings.cache.path, ...findings.cache.otherPaths].map((path) =>
-        h.code.class("block break-all").children(path),
-      );
+      return [
+        h.ul
+          .class("space-y-1")
+          .children(
+            [findings.cache.path, ...findings.cache.otherPaths].map((path) =>
+              h.li.children(h.code.attr("translate", "no").class("block break-all").children(path)),
+            ),
+          ),
+      ];
     case "CleanContainers":
       return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
