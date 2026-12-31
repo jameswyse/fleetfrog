@@ -189,8 +189,34 @@ export const reviewT3Sync = Effect.fnUntraced(function* (request: RequestRow) {
   };
 });
 
-const describeUnconfirmed = (count: number) =>
-  `FleetFrog couldn't confirm ${count === 1 ? "1 change" : `${count} changes`}`;
+type NotMade = Extract<T3MachineResult["result"], { _tag: "Updated" }>["notMade"];
+
+function describeNotMade(notMade: NotMade) {
+  const paths = notMade.flatMap(({ reason }) =>
+    reason._tag === "FolderUnavailable" ? showUnseen(reason.path) : [],
+  );
+
+  const outdated = notMade.filter(
+    ({ reason }) => reason._tag === "ProjectChanged" || reason._tag === "Unfinished",
+  ).length;
+
+  const unconfirmed = notMade.length - paths.length - outdated;
+  const [first, ...others] = new Set(paths);
+  const more = others.length === 1 ? "1 other folder" : `${others.length} other folders`;
+  const folders = others.length > 0 ? `${first} and ${more}` : first;
+
+  const skipped = (count: number) =>
+    count === 1 ? "1 change wasn't made" : `${count} changes weren't made`;
+
+  const sentences = [
+    paths.length > 0 && `${skipped(paths.length)}, because the agent couldn't open ${folders}`,
+    outdated > 0 && `${skipped(outdated)}, because T3 Code changed in the meantime`,
+    unconfirmed > 0 &&
+      `FleetFrog couldn't confirm ${unconfirmed === 1 ? "1 change" : `${unconfirmed} changes`}`,
+  ].filter((sentence) => sentence !== false);
+
+  return sentences.length > 0 ? sentences.join(". ") : null;
+}
 
 function describeProblem({ result }: T3MachineResult) {
   switch (result._tag) {
@@ -201,7 +227,7 @@ function describeProblem({ result }: T3MachineResult) {
         ? "FleetFrog couldn't confirm the changes"
         : "nothing was synced, because T3 Code wasn't available";
     case "Updated":
-      return result.notMade.length > 0 ? describeUnconfirmed(result.notMade.length) : null;
+      return describeNotMade(result.notMade);
 
     default: {
       const exhaustive: never = result;

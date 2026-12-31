@@ -130,6 +130,41 @@ test(
 );
 
 test(
+  "a folder the agent can't open is named to the person and the agent that asked",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, ask, list, page } = yield* setUp();
+      const { requestId } = yield* receiptOf(yield* ask());
+      const shown = waiting(yield* page.show(requestId));
+
+      hub.state.answer = (request) => {
+        const reply = hub.t3(request);
+
+        return reply._tag === "Changed"
+          ? {
+              ...reply,
+              results: reply.results.map((result) => ({
+                ...result,
+                problem: { _tag: "FolderUnavailable" as const, path: "/mnt/\u{202E}orchard-web" },
+                leftovers: [],
+              })),
+            }
+          : reply;
+      };
+
+      const message =
+        /: 3 changes weren't made, because the agent couldn't open \/mnt\/\u{FFFD}orchard-web\.$/u;
+
+      assert.match(yield* page.approve(requestId, shown.revision), {
+        _tag: "Finished",
+        outcome: { _tag: "Failed", message },
+      });
+      assert.match((yield* list("requests")).current, [{ state: "Failed", problem: message }]);
+    }),
+  ),
+);
+
+test(
   "the approval shows hidden characters in T3 Code's names",
   liveEffect(() =>
     Effect.gen(function* () {
