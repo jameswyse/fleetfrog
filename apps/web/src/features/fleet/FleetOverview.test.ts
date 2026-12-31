@@ -225,7 +225,9 @@ test(
     withFleet(({ play }) =>
       Effect.gen(function* () {
         yield* play.click(button("Stats"));
-        yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "2 of 2 machines online" }))
+          .toExist();
         assert.equal(play.root.all(Locator.text("0 of 2", { exact: true })).length, 3);
       }),
     ),
@@ -233,21 +235,71 @@ test(
 );
 
 test(
-  "stats follow the group and search, keeping offline reports and skipping excluded matches",
+  "the stats show a bar for each machine in table order, and update when one goes offline",
+  testEffect(() =>
+    withFleet(({ play, dashboard }) =>
+      Effect.gen(function* () {
+        const bars = () =>
+          play.root
+            .all(Locator.attr("title", /: (online|offline)$/))
+            .map(({ attrs }) => [attrs?.title, attrs?.href]);
+
+        const nasPage = AppRoute.Machine.href({ params: { machineId: machine.id } });
+        const laptopPage = AppRoute.Machine.href({ params: { machineId: laptopId } });
+
+        yield* play.click(button("Stats"));
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "2 of 2 machines online" }))
+          .toExist();
+        assert.deepEqual(bars(), [
+          ["nas: online", nasPage],
+          ["laptop: online", laptopPage],
+        ]);
+
+        const [nas, laptop] = grouped.machines;
+        assert(nas && laptop);
+        yield* SubscriptionRef.set(
+          dashboard.state,
+          live({
+            ...grouped,
+            machines: [nas, { ...laptop, connection: offline.connection }],
+          }),
+        );
+        yield* TestHost.settle;
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "1 of 2 machines online" }))
+          .toExist();
+        assert.deepEqual(bars(), [
+          ["nas: online", nasPage],
+          ["laptop: offline", laptopPage],
+        ]);
+      }),
+    ),
+  ),
+);
+
+test(
+  "stats follow the group and search, counting every machine online and leaving excluded ones out of the totals",
   testEffect(() =>
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
           const figures = () => play.root.all(Locator.tag("dd")).map(Locator.textOf);
           yield* play.click(button("Stats"));
-          yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "2 of 3 machines online" }))
+            .toExist();
           yield* play.click(button(/^Homelab\d/));
-          yield* play.expect(HtmlLocator.role("heading", { name: "1 machine" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "1 of 2 machines online" }))
+            .toExist();
           assert.deepEqual(figures(), ["–", "–", "2TB"]);
 
           yield* play.type(searchBox, "guest");
           yield* play.expect(link("guest")).toExist();
-          yield* play.expect(HtmlLocator.role("heading", { name: "None included" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "1 of 1 machine online" }))
+            .toExist();
           assert.deepEqual(figures(), ["–", "–", "–"]);
 
           yield* play.type(searchBox, "missing");
@@ -255,7 +307,9 @@ test(
           yield* play.expect(HtmlLocator.role("heading", { name: "No machines" })).toExist();
           assert.deepEqual(figures(), ["–", "–", "–"]);
           yield* play.click(button("Show all machines"));
-          yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "2 of 3 machines online" }))
+            .toExist();
           assert.deepEqual(figures(), ["–", "–", "2TB"]);
         }),
       {

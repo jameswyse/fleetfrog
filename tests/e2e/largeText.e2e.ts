@@ -39,7 +39,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
   const overflowingStats = () =>
     browser.evaluate<
       ReadonlyArray<string>
-    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd")]
+    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd, .fleet-stats h2 + div > div")]
       .filter(item => item.scrollWidth > item.clientWidth)
       .map(item => item.textContent)`);
 
