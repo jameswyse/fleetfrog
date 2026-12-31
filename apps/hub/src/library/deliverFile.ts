@@ -74,7 +74,13 @@ const alreadyHas = (request: HttpServerRequest.HttpServerRequest, etag: string) 
 export const sendFile = Effect.fnUntraced(function* (
   file: VersionFile,
   { contentType, attached }: Delivery,
-  { includeFilename = true }: { readonly includeFilename?: boolean } = {},
+  {
+    includeFilename = true,
+    verifyStored = false,
+  }: {
+    readonly includeFilename?: boolean;
+    readonly verifyStored?: boolean;
+  } = {},
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { headers } = request;
@@ -92,12 +98,24 @@ export const sendFile = Effect.fnUntraced(function* (
     etag,
   };
 
-  if (alreadyHas(request, etag)) {
-    return HttpServerResponse.empty({ status: 304, headers: described });
+  const unchanged = alreadyHas(request, etag);
+
+  const usesRange =
+    !unchanged && (headers["if-range"] === undefined || headers["if-range"] === etag);
+
+  const range = usesRange && headers.range ? byteRange(headers.range, size) : null;
+
+  if (verifyStored && (unchanged || range === "unsatisfiable")) {
+    const stored = yield* readStored(file, { start: 0, length: 0 }).pipe(Effect.scoped);
+
+    if (stored === null) {
+      return fileNotFound;
+    }
   }
 
-  const usesRange = headers["if-range"] === undefined || headers["if-range"] === etag;
-  const range = usesRange && headers.range ? byteRange(headers.range, size) : null;
+  if (unchanged) {
+    return HttpServerResponse.empty({ status: 304, headers: described });
+  }
 
   if (range === "unsatisfiable") {
     return HttpServerResponse.empty({

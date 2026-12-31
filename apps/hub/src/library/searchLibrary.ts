@@ -248,7 +248,7 @@ const findText = Effect.fnUntraced(function* (
       byNewest,
     );
 
-    if (newest.next || newest.page.length === limit) {
+    if (newest.next) {
       return newest;
     }
   }

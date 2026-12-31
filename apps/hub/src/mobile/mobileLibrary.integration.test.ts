@@ -12,6 +12,9 @@ import {
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { libraryReader } from "../library/libraryAccess.ts";
+import { commentOnLibrary } from "../library/libraryComments.ts";
+import { LibraryStorage } from "../library/libraryStorage.ts";
 import {
   barn,
   newFolder,
@@ -21,6 +24,7 @@ import {
   save,
   treeLibrary,
 } from "../library/testTree.ts";
+import { findFile } from "../library/versionFiles.ts";
 import { disconnectDevice } from "./connectedDevices.ts";
 import { MobileLibraryRoutes } from "./mobileLibraryRoutes.ts";
 import { mobileSessionHash } from "./mobileSessions.ts";
@@ -394,6 +398,150 @@ test(
         assert.equal(disconnected.status, 401);
         assert.equal(disconnected.headers.get("fleetfrog-sign-in"), "disconnected");
       }
+    }),
+  ),
+);
+
+test(
+  "an older kept-folder address cannot serve a companion after its version goes to Trash",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Pond guide", { keepTogether: true });
+      const into = { folder };
+      const saved = yield* save({ "index.html": "<h1>Guide</h1>", "coast.css": "h1 {}" }, { into });
+      const original = saved.files.find(({ name }) => name === "index.html");
+      assert(original);
+      yield* commentOnLibrary({ id: original.id, action: "add", text: "Change the masthead" });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`insert into library_previews(version_id,media_type,data)
+        select id,'image/png',${Buffer.from("first preview")} from library_versions where item_id=${folder}`;
+
+      const first = yield* item(yield* request(itemDetails(folder)));
+      const url = first.files.find(({ id }) => id === original.id)?.url;
+      const companion = first.files.find(({ path }) => path === "coast.css");
+      assert(url && first.entry.previewUrl && companion?.id && companion.url);
+      const content = yield* request(url);
+      const etag = content.headers.get("etag");
+      assert.equal(yield* Effect.promise(() => content.text()), "<h1>Guide</h1>");
+      assert(etag);
+      yield* save(
+        { "index.html": "<h1>New guide</h1>" },
+        {
+          into,
+          details: { "index.html": { replaces: { id: original.id, version: 1 } } },
+        },
+      );
+      yield* organize({ _tag: "Trash", id: original.id, version: 1 });
+
+      assert.equal((yield* request(url, { headers: { "if-none-match": etag } })).status, 404);
+      assert.equal((yield* request(first.entry.previewUrl)).status, 404);
+      yield* organize({ _tag: "Trash", id: companion.id });
+      assert.equal((yield* request(companion.url)).status, 404);
+      assert.deepEqual(
+        yield* page(yield* request(`${library}/search`, searchBody({ q: "masthead" }))),
+        { rows: [], next: null },
+      );
+    }),
+  ),
+);
+
+test(
+  "a kept snapshot serves paths created by renaming a folder",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Guide", { keepTogether: true });
+      const css = yield* newFolder("css", { in: { folder } });
+      yield* save(
+        { "index.html": "<h1>Guide</h1>", "css/style.css": "h1 {}" },
+        { into: { folder } },
+      );
+      const label = "庭".repeat(86);
+      yield* organize({ _tag: "Rename", id: css, name: label });
+      const latest = yield* item(yield* request(itemDetails(folder)));
+      const stylesheet = latest.files.find(({ path }) => path === `${label}/style.css`);
+      assert(stylesheet?.url);
+      const bytes = yield* request(stylesheet.url);
+      assert.equal(bytes.status, 200);
+      assert.equal(yield* Effect.promise(() => bytes.text()), "h1 {}");
+    }),
+  ),
+);
+
+test(
+  "stored bytes must still exist for a mobile file to return conditional or range status",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Manuals");
+
+      const {
+        files: [saved],
+      } = yield* save({ "masthead.pdf": "Some bytes" }, { into: { folder } });
+
+      assert(saved);
+      const details = yield* item(yield* request(itemDetails(saved.id)));
+      const [file] = details.files;
+      assert(file?.url && file.sha256);
+      const reader = yield* libraryReader;
+
+      const located = yield* findFile(
+        reader,
+        { item: saved.id, version: saved.version },
+        file.path,
+      );
+
+      assert(located && located.copies.length > 0);
+      const storage = yield* LibraryStorage;
+      yield* Effect.forEach(located.copies, storage.remove);
+
+      const missing = yield* request(file.url, {
+        headers: { "if-none-match": `"${file.sha256}"` },
+      });
+
+      const beyond = yield* request(file.url, { headers: { range: "bytes=999-" } });
+      const fetched = yield* request(file.url);
+      const unknown = yield* request(file.url.replace("masthead.pdf", "unknown.pdf"));
+      assert.equal(missing.status, 404);
+      assert.equal(beyond.status, 404);
+      assert.equal(fetched.status, 404);
+      assert.equal(unknown.status, 404);
+      assert.equal(
+        yield* Effect.promise(() => fetched.text()),
+        yield* Effect.promise(() => unknown.text()),
+      );
+    }),
+  ),
+);
+
+test(
+  "common search terms page back to older matches when the newest group fills exactly one page",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Letters");
+      yield* save({ "first.md": "A note" }, { into: { folder } });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`insert into library_items(owner,parent_id,is_folder,name,name_key,changed_at)
+        select ${owner},${folder},false,n||'.md',n||'.md','2026-01-01'::timestamptz+n*interval '1 second'
+        from generate_series(1,3600) n`;
+      yield* sql`insert into library_versions(item_id,change_id,number,kind,path,size,sha256,body)
+        select i.id,(select id from library_changes limit 1),1,'document',i.name,1,'0',
+          case when split_part(i.name,'.',1)::int<=600 or split_part(i.name,'.',1)::int>3550
+            then 'Persimmon' else 'Plum' end
+        from library_items i where i.last_version=0 and not i.is_folder`;
+
+      const query = { q: "persimmon" };
+      const first = yield* page(yield* request(`${library}/search`, searchBody(query)));
+      assert.equal(first.rows.length, 50);
+      assert(first.next);
+
+      const second = yield* page(
+        yield* request(`${library}/search`, searchBody({ ...query, after: first.next })),
+      );
+
+      assert.equal(second.rows[0]?.name, "600.md");
     }),
   ),
 );

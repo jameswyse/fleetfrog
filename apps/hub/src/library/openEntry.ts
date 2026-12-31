@@ -95,7 +95,8 @@ const readShown = Effect.fnUntraced(function* (
   );
 
   const main =
-    files.find(({ isLead }) => isLead) ?? (reader.projects === "all" ? files[0] : undefined);
+    files.find(({ isLead }) => isLead) ??
+    (reader.projects === "all" && !reader.excludeTrash ? files[0] : undefined);
 
   return {
     versions,
@@ -115,9 +116,8 @@ export const openFromLibrary = Effect.fn("Library.open")(function* (
   input: LibraryTreeRead["Entry"],
   mode: "history" | "latest" = "history",
 ) {
-  const access = yield* libraryReader;
+  const reader = yield* libraryReader;
   const latestOnly = mode === "latest";
-  const reader = latestOnly ? { ...access, trash: false } : access;
   const sql = yield* SqlClient.SqlClient;
 
   const [found] = yield* sql`with ${openLibrary(sql, reader)}

@@ -54,9 +54,8 @@ export const readFolder = Effect.fn("Library.folder")(function* (
   input: LibraryTreeRead["Folder"],
   mode: "full" | "activeByName" = "full",
 ) {
-  const access = yield* libraryReader;
+  const reader = yield* libraryReader;
   const activeByName = mode === "activeByName";
-  const reader = activeByName ? { ...access, trash: false } : access;
   const folder = input.in && (yield* findFolder(reader, input.in));
 
   if (folder === null) {

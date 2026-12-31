@@ -6,16 +6,16 @@ import {
   MobileLibraryItemV1,
   MobileLibraryPageV1,
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
+import { isStorableText } from "@fleetfrog/protocol/domain/storableText";
 import {
   EntryCursor,
   LibraryEntry,
   LibraryTreeRead,
 } from "@fleetfrog/protocol/library/libraryEntries";
-import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { readFolder } from "../library/browseLibrary.ts";
 import { delivery, safeFileHeaders, sendFile, sendPreview } from "../library/deliverFile.ts";
-import { libraryReader } from "../library/libraryAccess.ts";
+import { ExcludeLibraryTrash, libraryReader } from "../library/libraryAccess.ts";
 import { openFromLibrary } from "../library/openEntry.ts";
 import { searchLibrary } from "../library/searchLibrary.ts";
 import { isSigned, sign } from "../library/signedAddress.ts";
@@ -47,7 +47,7 @@ const searchBody = HttpServerRequest.schemaBodyJson(
 const itemPath = HttpRouter.schemaPathParams(Schema.Struct({ item: LibraryEntry.fields.id }));
 const folderPath = HttpRouter.schemaPathParams(Schema.Struct({ folder: LibraryEntry.fields.id }));
 const versionPath = HttpRouter.schemaPathParams(VersionAddress);
-const decodePath = Schema.decodeUnknownOption(FilePath);
+const decodePath = Schema.decodeUnknownOption(Schema.String.check(isStorableText));
 const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(EntryCursor));
 
 const encodePage = HttpServerResponse.schemaJson(MobileLibraryPageV1);
@@ -225,15 +225,18 @@ const contents = Effect.gen(function* () {
 
   const reader = yield* libraryReader;
 
-  const file = yield* findFile({ ...reader, trash: false }, address.value, path.value).pipe(
-    transaction,
-  );
+  const file = yield* findFile(reader, address.value, path.value).pipe(transaction);
 
   if (file?.path !== path.value || !file.sha256 || file.copies.length === 0) {
     return mobileNotFound;
   }
 
-  return yield* sendFile(file, delivery(file.path, false), { includeFilename: false });
+  const response = yield* sendFile(file, delivery(file.path, false), {
+    includeFilename: false,
+    verifyStored: true,
+  });
+
+  return response.status === 404 ? mobileNotFound : response;
 });
 
 const preview = Effect.gen(function* () {
@@ -245,7 +248,7 @@ const preview = Effect.gen(function* () {
 
   const reader = yield* libraryReader;
 
-  return yield* sendPreview({ ...reader, trash: false }, address.value);
+  return yield* sendPreview(reader, address.value);
 });
 
 function libraryResponse<E, R>(
@@ -253,6 +256,7 @@ function libraryResponse<E, R>(
 ) {
   return readMobile(
     response.pipe(
+      Effect.provideService(ExcludeLibraryTrash, true),
       Effect.catchTags({
         LibraryItemMissing: () => Effect.succeed(mobileNotFound),
         LibraryUnavailable: () => Effect.succeed(unavailable),
