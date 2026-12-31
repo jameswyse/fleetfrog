@@ -209,7 +209,8 @@ function mergeChoices(
             h.label
               .key(p.problemId)
               .class(
-                "flex cursor-pointer items-start gap-3 px-3 py-2.5 not-has-checked:hover:bg-surface-raised has-checked:bg-accent-soft",
+                "flex cursor-pointer items-start gap-3 px-3 py-2.5 " +
+                  (p.problemId === into ? "bg-accent-soft" : rowHighlight),
               )
               .children(
                 h.input

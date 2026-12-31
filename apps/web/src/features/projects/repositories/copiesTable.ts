@@ -3,7 +3,6 @@ import { CircleDashed } from "lucide";
 
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
-import { rowOutline, stickyCellOutline } from "#/ui/rowHighlight.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { unfinishedCloneFor } from "../../actions/runLookup.ts";
@@ -78,7 +77,7 @@ function copyCell<M>(
     .ref(copyLink.at(selectionKey({ repository: repository.key, machine: machine.id })))
     .attr("href", href(key, machine))
     .class(
-      "flex min-h-14 items-center gap-3 px-4 py-2 max-xs:flex-wrap max-xs:gap-y-0 max-xs:px-3 hover:bg-surface-raised focus-visible:-outline-offset-2",
+      "flex min-h-14 items-center gap-3 px-4 py-2 max-xs:flex-wrap max-xs:gap-y-0 max-xs:px-3 hover:bg-surface-raised focus-visible:-outline-offset-2 @max-machines:forced-colors:not-focus-visible:hover:outline-1 @max-machines:forced-colors:not-focus-visible:-outline-offset-1",
     )
     .children(
       h.span
@@ -146,8 +145,8 @@ function repositoryRowHeader<M>(
   return h.th
     .attr("scope", "row")
     .class(
-      stickyCellOutline +
-        "border-line p-0 text-start @max-machines:block @max-machines:border-b @machines:sticky @machines:start-0 @machines:z-[1] @machines:bg-surface @machines:group-hover/row:bg-row-hover @machines:group-has-focus-visible/row:bg-row-hover",
+      "border-line p-0 text-start @max-machines:block @max-machines:border-b @machines:sticky @machines:start-0 @machines:z-[1] @machines:bg-surface @machines:group-hover/row:bg-row-hover @machines:group-has-focus-visible/row:bg-row-hover",
+      "@machines:forced-colors:group-hover/row:outline-1 @machines:forced-colors:group-has-focus-visible/row:outline-1 @machines:forced-colors:-outline-offset-1",
     )
     .children(
       area(link.linkId)
@@ -203,8 +202,7 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable<M>) {
               h.tr
                 .key(repository.key)
                 .class(
-                  rowOutline +
-                    "group/row border-line @machines:hover:bg-row-hover @machines:has-focus-visible:bg-row-hover @max-machines:block @max-machines:overflow-hidden @max-machines:rounded-xl @max-machines:border @max-machines:bg-surface",
+                  "group/row border-line @machines:hover:bg-row-hover @machines:has-focus-visible:bg-row-hover @machines:forced-colors:hover:outline-1 @machines:forced-colors:has-focus-visible:outline-1 @machines:forced-colors:-outline-offset-1 @max-machines:block @max-machines:overflow-hidden @max-machines:rounded-xl @max-machines:border @max-machines:bg-surface",
                 )
                 .children(
                   repositoryRowHeader(h, table, repository),
