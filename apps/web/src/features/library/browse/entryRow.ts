@@ -272,7 +272,7 @@ export function entryRow<M>(
   const destination =
     !folder || entry.id === "projects" ? undefined : virtual ? "project/" + entry.id : entry.id;
 
-  const menu = (!virtual || entry.id === "projects") && !session;
+  const menu = !session;
 
   const badge = [
     pinned && Icon(h, Pin, "size-3.5 shrink-0"),

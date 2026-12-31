@@ -389,6 +389,36 @@ test(
 );
 
 test(
+  "a project folder's menu links to the project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const items = [
+        savedItem(1, {
+          title: "Tide schedule",
+          kind: "document",
+          project: orchard,
+          folder: "Tides",
+          files: [savedFile("tides.md")],
+        }),
+      ];
+
+      const { play } = yield* openPage(AppRoute.Library({ search: { browse: "projects" } }), {
+        items,
+      });
+
+      yield* play.fire(button("Actions for Orchard"), "contextmenu", {
+        x: 0,
+        y: 0,
+        pointerType: "mouse",
+      });
+      const action = play.root.get(HtmlLocator.role("menuitem", { name: "Open project" }));
+
+      assert.equal(action.attrs?.href, `/projects/${orchard}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a slow folder stays closed until its files are ready, and a failed open can be retried",
   testEffect(() =>
     Effect.gen(function* () {

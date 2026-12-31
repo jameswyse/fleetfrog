@@ -16,6 +16,7 @@ import {
   ContextMenuChange,
   OpenContextMenu,
   type MenuArea,
+  type MenuSections,
 } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { keepRowFocus } from "#/ui/keepRowFocus.ts";
@@ -44,7 +45,7 @@ import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
 import { dragSource } from "./drag.ts";
 import { Request, projectFolder, type Entry } from "./entry.ts";
 import { entryListHeader } from "./entryListHeader.ts";
-import { entryMenu } from "./entryMenu.ts";
+import { entryMenu, openProject } from "./entryMenu.ts";
 import { entryRow, sorts, treeIconSize, treeRowSpacing } from "./entryRow.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
 import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
@@ -822,28 +823,34 @@ export const Collection = Html.component({
         : section(scope._tag === "Search" && scope.filter.archived ? "Archive" : "Results", body);
     };
 
+    const menuSections = (): MenuSections<Message> => {
+      if (current === projectsFolder) {
+        return [
+          [
+            { kind: "link", href: projectLink, label: "Open folder", icon: Icon(h, FolderOpen) },
+            openInNewTab(h, projectLink),
+          ],
+        ];
+      }
+
+      if (!current) {
+        return [];
+      }
+
+      if (current.id === current.project) {
+        return [[openProject(h, current.project)]];
+      }
+
+      return entryMenu(h, current, project, (request) => Message.Requested({ request }), {
+        canDownload: h.props.canDownload,
+      });
+    };
+
     return ContextMenu(h, {
       key: "entries",
       label: "Actions for " + (current?.name ?? "file"),
       open: menu,
-      sections:
-        current === projectsFolder
-          ? [
-              [
-                {
-                  kind: "link",
-                  href: projectLink,
-                  label: "Open folder",
-                  icon: Icon(h, FolderOpen),
-                },
-                openInNewTab(h, projectLink),
-              ],
-            ]
-          : current
-            ? entryMenu(h, current, project, (request) => Message.Requested({ request }), {
-                canDownload: h.props.canDownload,
-              })
-            : [],
+      sections: menuSections(),
       onChange: (change) => Message.Menu({ change }),
       view: (area) =>
         h.div
