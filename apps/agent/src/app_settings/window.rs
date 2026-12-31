@@ -1,0 +1,79 @@
+use std::ffi::{CStr, CString, c_char};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use dispatch2::DispatchQueue;
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_app_kit::NSImage;
+
+use crate::menu_bar::{LIMIT_TOOLS, Mood, colour_icon, mono_icon, tool_mark};
+
+const CHECK_CLOSED_EVERY: Duration = Duration::from_millis(50);
+static IS_OPEN: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" {
+    fn fleetfrog_open_settings();
+    fn fleetfrog_close_settings();
+}
+
+pub fn open(_: MainThreadMarker) {
+    IS_OPEN.store(true, Ordering::Relaxed);
+    unsafe { fleetfrog_open_settings() };
+}
+
+pub fn close() {
+    DispatchQueue::main().exec_async(|| unsafe { fleetfrog_close_settings() });
+
+    while is_open() {
+        std::thread::sleep(CHECK_CLOSED_EVERY);
+    }
+}
+
+pub fn is_open() -> bool {
+    IS_OPEN.load(Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn fleetfrog_settings_closed() {
+    IS_OPEN.store(false, Ordering::Relaxed);
+    crate::menu_bar::leave_when_unused();
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn fleetfrog_settings(choice: *const c_char) -> *mut c_char {
+    let choice = (!choice.is_null())
+        .then(|| unsafe { CStr::from_ptr(choice) }.to_str())
+        .and_then(Result::ok);
+
+    crate::menu_bar::read_blocked(|blocked| {
+        super::LATEST.lock().unwrap().notifications_blocked = blocked;
+    });
+    CString::new(super::answer(choice)).unwrap().into_raw()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn fleetfrog_free_settings(settings: *mut c_char) {
+    drop(unsafe { CString::from_raw(settings) });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn fleetfrog_frog(colour: bool) -> *mut NSImage {
+    Retained::into_raw(if colour {
+        colour_icon(Mood::Well)
+    } else {
+        mono_icon()
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn fleetfrog_tool_mark(tool: *const c_char) -> *mut NSImage {
+    let tool = unsafe { CStr::from_ptr(tool) };
+
+    LIMIT_TOOLS
+        .into_iter()
+        .find(|known| known.as_bytes() == tool.to_bytes())
+        .map_or(std::ptr::null_mut(), |tool| {
+            Retained::into_raw(tool_mark(tool))
+        })
+}

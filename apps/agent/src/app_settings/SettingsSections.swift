@@ -1,0 +1,305 @@
+import AppKit
+import SwiftUI
+
+@available(macOS 14, *)
+private struct PermissionToggle: View {
+    let model: SettingsModel
+    let shown: Shown
+    let tier: Tier
+    var needs: Tier?
+
+    private var isPaused: Bool {
+        guard let needs, shown.permissions[tier.rawValue]?.on == true else { return false }
+        return shown.permissions[needs.rawValue]?.on != true
+    }
+
+    var body: some View {
+        if let permission = shown.permissions[tier.rawValue] {
+            Toggle(isOn: Binding(get: { permission.on }, set: { model.choose(.permission(tier, $0)) })) {
+                Text(permission.name)
+                Text(permission.explanation)
+                if isPaused, let needs, let feature = shown.permissions[needs.rawValue] {
+                    Text("Paused until you turn on \(feature.name).")
+                }
+            }
+            .disabled(shown.unreadablePermissions != nil || needs.map { shown.permissions[$0.rawValue]?.on != true && !permission.on } == true)
+        }
+    }
+}
+
+@available(macOS 14, *)
+private struct Unreadable: View {
+    let what: String
+    let effect: String
+    let path: String?
+
+    var body: some View {
+        if let path {
+            LabeledContent {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+            } label: {
+                Label(what, systemImage: "exclamationmark.triangle")
+                Text(effect)
+                Text(path).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+@available(macOS 14, *)
+private struct UnreadablePermissions: View {
+    let shown: Shown
+
+    var body: some View {
+        Unreadable(
+            what: "Couldn't read the saved permissions",
+            effect: "Every permission is off until this file is fixed.",
+            path: shown.unreadablePermissions
+        )
+    }
+}
+
+@available(macOS 14, *)
+struct GeneralSection: View {
+    @Bindable var model: SettingsModel
+    let shown: Shown
+
+    private var management: Shown.Permission? { shown.permissions[Tier.management.rawValue] }
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                if shown.live.connection == .notRunning {
+                    Button("Start") { model.choose(.start) }
+                } else if let address = shown.live.dashboard, let dashboard = URL(string: address) {
+                    Button("Open dashboard") { NSWorkspace.shared.open(dashboard) }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 48, height: 48)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(shown.live.connection == .connected ? .green : .orange)
+                                .frame(width: 9, height: 9)
+                                .accessibilityHidden(true)
+                            Text(shown.live.status).font(.headline)
+                        }
+                        Text(shown.live.hub).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            LabeledContent("Mac name", value: Host.current().localizedName ?? "")
+        }
+        if shown.unreadablePermissions != nil {
+            Section { UnreadablePermissions(shown: shown) }
+        }
+        Section("Software") {
+            Text("FleetFrog \(shown.version)")
+            PermissionToggle(model: model, shown: shown, tier: .update)
+        }
+        Section {
+            if let management {
+                Toggle(isOn: Binding(get: { management.on }, set: { $0 ? model.isAskingAboutManagement = true : model.choose(.permission(.management, false)) })) {
+                    Text(management.name)
+                    Text(management.explanation)
+                }
+                .disabled(shown.unreadablePermissions != nil)
+                .alert("Let hub admins change permissions?", isPresented: $model.isAskingAboutManagement) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Allow") { model.choose(.permission(.management, true)) }
+                } message: {
+                    Text(management.explanation)
+                }
+            }
+        }
+        Section {
+            LabeledContent("Agent log") {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: shown.log)]) }
+            }
+        }
+    }
+}
+
+@available(macOS 14, *)
+struct ReposSection: View {
+    let model: SettingsModel
+    let shown: Shown
+
+    var body: some View {
+        Section {
+            UnreadablePermissions(shown: shown)
+            PermissionToggle(model: model, shown: shown, tier: .repositories)
+        }
+        Section {
+            PermissionToggle(model: model, shown: shown, tier: .git, needs: .repositories)
+            PermissionToggle(model: model, shown: shown, tier: .cleanup, needs: .repositories)
+        }
+        Section {
+            PermissionToggle(model: model, shown: shown, tier: .t3Projects)
+        }
+    }
+}
+
+@available(macOS 14, *)
+struct SessionsSection: View {
+    let model: SettingsModel
+    let shown: Shown
+
+    var body: some View {
+        Section {
+            UnreadablePermissions(shown: shown)
+            PermissionToggle(model: model, shown: shown, tier: .sessions)
+        }
+        Section {
+            Unreadable(
+                what: "Couldn't read the folders to leave out",
+                effect: "Coding agent sessions won't be sent until this file is fixed.",
+                path: shown.unreadableLeftOut
+            )
+            ForEach(shown.leftOut, id: \.self) { folder in
+                LabeledContent {
+                    Button("Remove") { model.choose(.shareAgain(folder)) }
+                        .accessibilityLabel("Remove \(folder)")
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((folder as NSString).lastPathComponent)
+                            Text((folder as NSString).abbreviatingWithTildeInPath)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    } icon: {
+                        Image(systemName: "folder.fill").foregroundStyle(.blue)
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Add folder…", systemImage: "plus", action: chooseFolders)
+                    .disabled(shown.unreadableLeftOut != nil)
+            }
+        } header: {
+            Text("Folders to leave out")
+        } footer: {
+            Text("Coding agent sessions in these folders stay on this Mac.")
+        }
+    }
+
+    private func chooseFolders() {
+        guard let window = NSApp.keyWindow else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Leave out"
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK else { return }
+            for folder in panel.urls { model.choose(.leaveOut(folder.path(percentEncoded: false).withoutTrailingSlash)) }
+        }
+    }
+}
+
+private extension String {
+    var withoutTrailingSlash: String { count > 1 && hasSuffix("/") ? String(dropLast()) : self }
+}
+
+@available(macOS 14, *)
+struct ContainersSection: View {
+    let model: SettingsModel
+    let shown: Shown
+
+    var body: some View {
+        Section {
+            UnreadablePermissions(shown: shown)
+            PermissionToggle(model: model, shown: shown, tier: .containers)
+        }
+        Section {
+            PermissionToggle(model: model, shown: shown, tier: .containerControl, needs: .containers)
+            PermissionToggle(model: model, shown: shown, tier: .containerCleanup, needs: .containers)
+        }
+    }
+}
+
+@available(macOS 14, *)
+struct IconChoice: NSViewRepresentable {
+    let chosen: Shown.Icon
+    let choose: (Shown.Icon) -> Void
+
+    private static let icons: [(icon: Shown.Icon, name: String)] = [(.colour, "Colour"), (.mono, "Mono")]
+
+    final class Coordinator: NSObject {
+        var choose: (Shown.Icon) -> Void = { _ in }
+
+        @objc func pick(_ control: NSSegmentedControl) { choose(IconChoice.icons[control.selectedSegment].icon) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(
+            labels: Self.icons.map(\.name), trackingMode: .selectOne, target: context.coordinator, action: #selector(Coordinator.pick))
+
+        for (index, choice) in Self.icons.enumerated() {
+            control.setImage(fleetfrog_frog(choice.icon == .colour), forSegment: index)
+        }
+        control.setAccessibilityLabel("Icon")
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.choose = choose
+        control.selectedSegment = Self.icons.firstIndex { $0.icon == chosen } ?? 0
+    }
+}
+
+@available(macOS 14, *)
+struct MenuBarSection: View {
+    let model: SettingsModel
+    let shown: Shown
+
+    var body: some View {
+        Section {
+            Toggle("Show in menu bar", isOn: Binding(get: { shown.menuBar.visible }, set: { model.choose(.visible($0)) }))
+            LabeledContent("Icon") {
+                IconChoice(chosen: shown.menuBar.icon) { model.choose(.icon($0)) }.fixedSize()
+            }
+        }
+        Section("Notifications") {
+            Toggle("Alert notifications", isOn: Binding(get: { shown.menuBar.alerts }, set: { model.choose(.notifications(.alerts, $0)) }))
+            Toggle("Limit reset notifications", isOn: Binding(get: { shown.menuBar.resets }, set: { model.choose(.notifications(.resets, $0)) }))
+            if shown.live.notificationsBlocked, shown.menuBar.alerts || shown.menuBar.resets {
+                LabeledContent("Notifications are off in System Settings.") {
+                    Button("Allow in System Settings…", action: openNotificationSettings)
+                }
+            }
+        }
+        if !shown.menuBar.limits.isEmpty {
+            Section("Limits in menu bar") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading) {
+                    ForEach(shown.menuBar.limits) { limit in
+                        Toggle(isOn: Binding(get: { limit.shown }, set: { model.choose(.limit(limit.tool, $0)) })) {
+                            Label {
+                                Text(limit.name)
+                            } icon: {
+                                if let mark = fleetfrog_tool_mark(limit.tool) { Image(nsImage: mark) }
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
+            }
+        }
+    }
+
+    private func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        if let settings = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") {
+            NSWorkspace.shared.open(settings)
+        }
+    }
+}

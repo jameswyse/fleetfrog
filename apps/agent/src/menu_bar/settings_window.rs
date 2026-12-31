@@ -5,15 +5,15 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAccessibility, NSAppearance, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton,
-    NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightRegular,
-    NSFontWeightSemibold, NSImage, NSImageView, NSLineBreakMode, NSSegmentedControl, NSSwitch,
-    NSTextField, NSTitlePosition, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
+    NSAccessibility, NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightRegular,
+    NSFontWeightSemibold, NSImageView, NSLineBreakMode, NSSegmentedControl, NSSwitch, NSTextField,
+    NSTitlePosition, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSSize, NSString, ns_string};
 
 use super::drawing::{
-    Mood, brand, colour_icon, draw_colour_frog, draw_tool_mark, image, is_dark, mono_icon, rect,
+    Mood, TOOL_MARK, colour_icon, draw_colour_frog, image, mono_icon, rect, tool_mark,
 };
 use super::messages::{LIMIT_TOOLS, Snapshot};
 use super::settings::{IconStyle, Topic};
@@ -30,7 +30,6 @@ const BETWEEN_GROUPS: f64 = 16.0;
 const EDGE: f64 = 20.0;
 const PAD: f64 = 14.0;
 const GAP: f64 = 8.0;
-const MARK: NSSize = NSSize::new(16.0, 16.0);
 const SPACE_FOR_MARK: &str = "      ";
 const FROG: NSSize = NSSize::new(64.0, 49.0);
 
@@ -237,7 +236,7 @@ impl Sheet {
         actions: &Actions,
     ) -> Retained<NSButton> {
         let name = NSString::from_str(agent_name(tool));
-        let mark = NSImageView::imageViewWithImage(&mark(tool), self.mtm);
+        let mark = NSImageView::imageViewWithImage(&tool_mark(tool), self.mtm);
         let checkbox = unsafe {
             NSButton::checkboxWithTitle_target_action(
                 &NSString::from_str(&format!("{SPACE_FOR_MARK}{name}")),
@@ -255,10 +254,10 @@ impl Sheet {
                 .position(|known| *known == tool)
                 .map_or(-1, |index| index as isize),
         );
-        mark.setFrameSize(MARK);
+        mark.setFrameSize(TOOL_MARK);
         mark.setAccessibilityElement(false);
         self.left(&checkbox, x, middle - checkbox.frame().size.height / 2.0);
-        self.left(&mark, x + 24.0, middle - MARK.height / 2.0);
+        self.left(&mark, x + 24.0, middle - TOOL_MARK.height / 2.0);
         checkbox
     }
 }
@@ -269,14 +268,6 @@ fn limits_height(count: usize) -> f64 {
     } else {
         LIMITS_HEADING + LIMITS_LINE * count.div_ceil(2) as f64 + PAD / 2.0 + BETWEEN_GROUPS
     }
-}
-
-fn mark(tool: &'static str) -> Retained<NSImage> {
-    image(MARK, move |_| {
-        let dark = is_dark(&NSAppearance::currentDrawingAppearance());
-
-        draw_tool_mark(tool, NSPoint::ZERO, MARK.width, &brand(tool, dark));
-    })
 }
 
 impl SettingsWindow {

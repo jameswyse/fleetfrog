@@ -19,6 +19,12 @@ mod status_item;
 mod supervisor;
 mod wording;
 
-pub use app::{open, run};
+pub use app::{leave_when_unused, open, reload_settings, run};
 pub use application::{is_application, uninstall, write_unsigned_app, write_unsigned_menu_bar};
+pub use drawing::{Mood, colour_icon, mono_icon, tool_mark};
+pub use messages::{HubState, LIMIT_TOOLS, Snapshot};
+pub use notifications::read_blocked;
 pub use state::MenuBar;
+#[cfg(test)]
+pub use state::State;
+pub use wording::status;

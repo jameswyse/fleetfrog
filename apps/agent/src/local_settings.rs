@@ -45,6 +45,7 @@ impl Change {
     pub fn save_locked(self) -> Result<(), String> {
         match self {
             Self::Permission { tier, allow } => {
+                let policy = policy::load_policy().map_err(|e| e.message)?;
                 let feature = match tier {
                     Tier::ContainerControl | Tier::ContainerCleanup => {
                         Some((Tier::Containers, "Turn on “Show containers” first."))
@@ -56,9 +57,7 @@ impl Change {
                 };
                 if allow
                     && let Some((feature, problem)) = feature
-                    && !policy::load_policy()
-                        .map_err(|e| e.message)?
-                        .allows(feature)
+                    && !policy.allows(feature)
                 {
                     return Err(problem.into());
                 }

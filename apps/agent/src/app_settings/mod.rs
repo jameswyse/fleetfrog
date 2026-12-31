@@ -1,0 +1,454 @@
+mod window;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+pub use window::{close, is_open, open};
+
+use crate::client::views::agent_name;
+use crate::local_settings::Change;
+use crate::menu_bar::settings::{self, IconStyle, Topic};
+use crate::menu_bar::{HubState, LIMIT_TOOLS, Snapshot, status};
+use crate::protocol::Tier;
+use crate::time::Utc;
+use crate::version::agent_build;
+use crate::{log, policy, private_folders, service};
+
+static LATEST: Mutex<Latest> = Mutex::new(Latest {
+    snapshot: None,
+    offered_limits: BTreeSet::new(),
+    notifications_blocked: false,
+});
+
+struct Latest {
+    snapshot: Option<Snapshot>,
+    offered_limits: BTreeSet<&'static str>,
+    notifications_blocked: bool,
+}
+
+impl Latest {
+    fn follow(&mut self, snapshot: &Snapshot) {
+        self.offered_limits.extend(snapshot.choices_of_limits());
+        self.snapshot = Some(snapshot.clone());
+    }
+}
+
+pub fn follow(snapshot: &Snapshot) {
+    LATEST.lock().unwrap().follow(snapshot);
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Connection {
+    Connecting,
+    Connected,
+    Unreachable,
+    NotRunning,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Live {
+    connection: Connection,
+    status: String,
+    hub: String,
+    dashboard: Option<String>,
+    notifications_blocked: bool,
+}
+
+impl Live {
+    fn of(latest: &Latest) -> Self {
+        let snapshot = latest.snapshot.as_ref();
+
+        Self {
+            connection: match snapshot.map(|snapshot| &snapshot.hub) {
+                Some(HubState::NotRunning) => Connection::NotRunning,
+                Some(HubState::Connected) => Connection::Connected,
+                Some(HubState::Unreachable { .. }) => Connection::Unreachable,
+                Some(HubState::Connecting) | None => Connection::Connecting,
+            },
+            status: snapshot
+                .map(|snapshot| status(snapshot, Utc::now()))
+                .unwrap_or_default(),
+            hub: snapshot
+                .map(|snapshot| snapshot.hub_name.clone())
+                .unwrap_or_default(),
+            dashboard: snapshot.and_then(|snapshot| snapshot.dashboard.clone()),
+            notifications_blocked: latest.notifications_blocked,
+        }
+    }
+}
+
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Choice {
+    Permission { tier: Tier, allow: bool },
+    LeaveOut { folder: String },
+    ShareAgain { folder: String },
+    Visible(bool),
+    Icon(IconStyle),
+    Notifications { topic: Topic, on: bool },
+    Limit { tool: String, shown: bool },
+    Start,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Shown {
+    problem: Option<String>,
+    version: String,
+    live: Live,
+    permissions: BTreeMap<&'static str, Permission>,
+    unreadable_permissions: Option<String>,
+    left_out: Vec<String>,
+    unreadable_left_out: Option<String>,
+    menu_bar: MenuBar,
+    log: String,
+}
+
+#[derive(Serialize)]
+struct Permission {
+    name: &'static str,
+    explanation: &'static str,
+    on: bool,
+}
+
+#[derive(Serialize)]
+struct MenuBar {
+    visible: bool,
+    icon: IconStyle,
+    alerts: bool,
+    resets: bool,
+    limits: Vec<Limit>,
+}
+
+#[derive(Serialize)]
+struct Limit {
+    tool: &'static str,
+    name: &'static str,
+    shown: bool,
+}
+
+impl Shown {
+    fn now(problem: Option<String>) -> Self {
+        let policy = policy::load_policy();
+        let left_out = private_folders::load();
+        let menu_bar = settings::load();
+        let is_on = |tier| policy.as_ref().is_ok_and(|policy| policy.allows(tier));
+        let permissions = Tier::ALL.map(|tier| {
+            let permission = Permission {
+                name: tier.name(),
+                explanation: tier.explanation(),
+                on: is_on(tier),
+            };
+
+            (tier.as_str(), permission)
+        });
+
+        let mut latest = LATEST.lock().unwrap();
+
+        latest.offered_limits.extend(
+            LIMIT_TOOLS
+                .into_iter()
+                .filter(|tool| menu_bar.shown_limits.contains(*tool)),
+        );
+
+        Self {
+            problem,
+            version: agent_build(),
+            permissions: permissions.into(),
+            unreadable_permissions: policy.as_ref().err().map(|error| error.path.clone()),
+            unreadable_left_out: left_out.as_ref().err().map(|error| error.path.clone()),
+            left_out: left_out.map(|folders| folders.paths()).unwrap_or_default(),
+            menu_bar: MenuBar {
+                visible: menu_bar.visible,
+                icon: menu_bar.icon,
+                alerts: menu_bar.notifies_about(Topic::Alerts),
+                resets: menu_bar.notifies_about(Topic::Resets),
+                limits: LIMIT_TOOLS
+                    .into_iter()
+                    .map(|tool| Limit {
+                        tool,
+                        name: agent_name(tool),
+                        shown: menu_bar.shown_limits.contains(tool),
+                    })
+                    .filter(|limit| latest.offered_limits.contains(limit.tool))
+                    .collect(),
+            },
+            log: service::log_location(),
+            live: Live::of(&latest),
+        }
+    }
+}
+
+fn apply(choice: Choice) -> Result<(), String> {
+    match choice {
+        Choice::Permission { tier, allow } => save(Change::permission(tier, allow)?),
+        Choice::LeaveOut { folder } => save(Change::exclude(&folder)?),
+        Choice::ShareAgain { folder } => save(Change::Include { path: folder }),
+        Choice::Visible(visible) => change_menu_bar(|settings| settings.visible = visible),
+        Choice::Icon(icon) => change_menu_bar(|settings| settings.icon = icon),
+        Choice::Notifications { topic, on } => {
+            change_menu_bar(|settings| settings.turn_notifications(topic, on))
+        }
+        Choice::Limit { tool, shown } => {
+            change_menu_bar(|settings| settings.show_limit(tool, shown))
+        }
+        Choice::Start => start(),
+    }
+}
+
+fn save(change: Change) -> Result<(), String> {
+    let _lock = policy::lock_policy().map_err(|error| error.message)?;
+
+    change.save_locked()
+}
+
+pub fn change_menu_bar(change: impl FnOnce(&mut settings::Settings)) -> Result<(), String> {
+    settings::change(change).map_err(|error| error.to_string())?;
+    crate::menu_bar::reload_settings();
+    Ok(())
+}
+
+fn start() -> Result<(), String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(service::start())
+}
+
+fn answer(choice: Option<&str>) -> String {
+    let problem = choice.and_then(|choice| {
+        serde_json::from_str(choice)
+            .map_err(|error| error.to_string())
+            .and_then(apply)
+            .inspect_err(|problem| log::warning("Could not make a change from Settings", problem))
+            .err()
+    });
+
+    serde_json::to_string(&Shown::now(problem)).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    use super::*;
+    use crate::menu_bar::State;
+    use crate::test_support::Sandbox;
+
+    const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/app_settings");
+
+    fn runs_alone(name: &str) -> bool {
+        const VARIABLE: &str = "FLEETFROG_APP_SETTINGS_TEST";
+
+        let name = format!("app_settings::tests::{name}");
+
+        if std::env::var(VARIABLE).as_ref() == Ok(&name) {
+            return true;
+        }
+
+        let home = Sandbox::new();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name])
+            .env(VARIABLE, &name)
+            .env("FLEETFROG_CONFIG_DIR", home.path("config"))
+            .env("HOME", home.path(""))
+            .env("XDG_STATE_HOME", home.path("state"))
+            .output()
+            .unwrap();
+
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        false
+    }
+
+    fn after(choice: &str) -> serde_json::Value {
+        serde_json::from_str(&answer(Some(choice))).unwrap()
+    }
+
+    #[test]
+    fn the_window_and_the_app_read_each_others_messages() {
+        if !runs_alone("the_window_and_the_app_read_each_others_messages") {
+            return;
+        }
+
+        let home = Sandbox::new();
+        let program = home.path("check");
+        let source = |name: &str| format!("{FOLDER}/{name}.swift");
+        let built = Command::new("xcrun")
+            .args(["swiftc", "-parse-as-library", "-swift-version", "5"])
+            .args(["-target", "arm64-apple-macosx14.0"])
+            .args(["-import-objc-header", &format!("{FOLDER}/bridge.h")])
+            .args(["-o", &program])
+            .args(["CheckMessages", "SettingsModel", "SettingsSections"].map(source))
+            .arg(source("SettingsWindow"))
+            .output()
+            .unwrap();
+
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+
+        let mut window = Command::new(program)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        window
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(after(r#"{"icon":"mono"}"#).to_string().as_bytes())
+            .unwrap();
+
+        let output = window.wait_with_output().unwrap();
+        let choices: Vec<Choice> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+
+        assert!(output.status.success());
+        assert_eq!(
+            choices,
+            [
+                Choice::Permission {
+                    tier: Tier::Management,
+                    allow: false
+                },
+                Choice::Permission {
+                    tier: Tier::Repositories,
+                    allow: true
+                },
+                Choice::Permission {
+                    tier: Tier::ContainerControl,
+                    allow: false
+                },
+                Choice::Permission {
+                    tier: Tier::ContainerCleanup,
+                    allow: false
+                },
+                Choice::LeaveOut {
+                    folder: "/Users/kermit/Pond \"2\"".into()
+                },
+                Choice::ShareAgain {
+                    folder: "/Users/kermit/Lily pads".into()
+                },
+                Choice::Visible(true),
+                Choice::Icon(IconStyle::Mono),
+                Choice::Notifications {
+                    topic: Topic::Alerts,
+                    on: false
+                },
+                Choice::Notifications {
+                    topic: Topic::Resets,
+                    on: true
+                },
+                Choice::Limit {
+                    tool: "codex".into(),
+                    shown: true
+                },
+                Choice::Start,
+            ]
+        );
+    }
+
+    #[test]
+    fn choices_are_saved_without_a_running_agent() {
+        if !runs_alone("choices_are_saved_without_a_running_agent") {
+            return;
+        }
+
+        let folder = crate::paths::home().trim_end_matches('/').to_string() + "/lily pads";
+
+        std::fs::create_dir(&folder).unwrap();
+
+        let refused = after(r#"{"permission":{"tier":"container-control","allow":true}}"#);
+
+        assert_eq!(refused["problem"], "Turn on “Show containers” first.");
+        assert_eq!(refused["permissions"]["container-control"]["on"], false);
+
+        after(r#"{"permission":{"tier":"containers","allow":true}}"#);
+        after(r#"{"permission":{"tier":"container-control","allow":true}}"#);
+        after(&serde_json::json!({"leaveOut": {"folder": folder}}).to_string());
+        after(r#"{"visible":false}"#);
+        after(r#"{"notifications":{"topic":"Resets","on":true}}"#);
+
+        let shown = after(r#"{"limit":{"tool":"codex","shown":true}}"#);
+
+        assert_eq!(shown["problem"], serde_json::Value::Null);
+        assert_eq!(shown["permissions"]["container-control"]["on"], true);
+        assert_eq!(shown["leftOut"], serde_json::json!([folder]));
+        assert_eq!(
+            shown["menuBar"],
+            serde_json::json!({
+                "visible": false,
+                "icon": "colour",
+                "alerts": false,
+                "resets": true,
+                "limits": [{"tool": "codex", "name": "Codex", "shown": true}],
+            })
+        );
+
+        let shared = after(&serde_json::json!({"shareAgain": {"folder": folder}}).to_string());
+
+        assert_eq!(shared["leftOut"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_damaged_policy_is_named_and_never_replaced() {
+        if !runs_alone("a_damaged_policy_is_named_and_never_replaced") {
+            return;
+        }
+
+        let policy = policy::policy_path();
+
+        std::fs::create_dir_all(crate::config::config_directory()).unwrap();
+        std::fs::write(&policy, "{").unwrap();
+
+        for tier in ["git", "sessions", "management"] {
+            for allow in [true, false] {
+                let choice = serde_json::json!({"permission": {"tier": tier, "allow": allow}});
+                let shown = after(&choice.to_string());
+
+                assert_eq!(shown["unreadablePermissions"], policy);
+                assert_eq!(shown["permissions"][tier]["on"], false);
+                assert!(shown["problem"].is_string());
+                assert_eq!(std::fs::read_to_string(&policy).unwrap(), "{");
+            }
+        }
+    }
+
+    #[test]
+    fn a_limit_turned_off_without_the_agent_is_still_offered() {
+        if !runs_alone("a_limit_turned_off_without_the_agent_is_still_offered") {
+            return;
+        }
+
+        let offered = |choice| after(choice)["menuBar"]["limits"].clone();
+        let codex = |shown| serde_json::json!([{"tool": "codex", "name": "Codex", "shown": shown}]);
+
+        assert_eq!(
+            offered(r#"{"limit":{"tool":"codex","shown":true}}"#),
+            codex(true)
+        );
+        assert_eq!(
+            offered(r#"{"limit":{"tool":"codex","shown":false}}"#),
+            codex(false)
+        );
+
+        follow(&State::without_agent());
+        assert_eq!(offered(r#"{"visible":true}"#), codex(false));
+    }
+}
