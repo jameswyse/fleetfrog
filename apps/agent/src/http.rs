@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -76,10 +77,22 @@ pub async fn open_stream(
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(server_name, tcp))
                 .await
                 .map_err(|_| timed_out())?
-                .map_err(|error| OpenError::Handshake(describe_tls_error(&error)))?;
+                .map_err(|error| tls_failure(&error))?;
 
             Ok(Box::pin(stream))
         }
+    }
+}
+
+fn tls_failure(error: &std::io::Error) -> OpenError {
+    let message = describe_tls_error(error);
+
+    match error.kind() {
+        ErrorKind::TimedOut
+        | ErrorKind::HostUnreachable
+        | ErrorKind::NetworkUnreachable
+        | ErrorKind::NetworkDown => OpenError::Unreachable(message),
+        _ => OpenError::Handshake(message),
     }
 }
 
@@ -510,6 +523,27 @@ pub async fn get(url: &Url) -> Result<Vec<u8>, GetError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn losing_the_network_during_tls_is_not_a_failed_handshake() {
+        let is_failed_handshake =
+            |error: std::io::Error| matches!(tls_failure(&error), OpenError::Handshake(_));
+
+        for lost in [
+            ErrorKind::TimedOut,
+            ErrorKind::HostUnreachable,
+            ErrorKind::NetworkUnreachable,
+            ErrorKind::NetworkDown,
+        ] {
+            assert!(!is_failed_handshake(lost.into()), "{lost}");
+        }
+
+        assert!(is_failed_handshake(ErrorKind::ConnectionReset.into()));
+        assert!(is_failed_handshake(std::io::Error::new(
+            ErrorKind::InvalidData,
+            rustls::Error::AlertReceived(rustls::AlertDescription::HandshakeFailure),
+        )));
+    }
 
     async fn read(response: &[u8]) -> Result<(u16, String), String> {
         let mut reader = BufReader::new(response);
