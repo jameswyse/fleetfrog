@@ -894,6 +894,91 @@ test("removing a machine says what FleetFrog forgets, what stays and how to get 
   assert(seen(declined, "workshop is still in FleetFrog"));
 });
 
+test("a sync to T3 Code lists every change, and says what is left when it doesn't finish", () => {
+  const about = { action: "SyncToT3Code", name: "“Orchard”", machine: null } as const;
+  const birch = MachineId.make("2b1b0f64-6c36-4f7c-8c39-6d9f3f1ad001");
+
+  const findings: ApprovalFindings = {
+    _tag: "SyncToT3Code",
+    machines: [{ machineId: birch, label: "Birch" }],
+    changes: [{ machineId: birch, keys: ["update", "archive"] }],
+    projects: [
+      {
+        projectId: "aaaaaaaa-0000-4000-8000-0000000000a1",
+        name: "Orchard",
+        icon: "leaf",
+        color: "green",
+        machines: [
+          {
+            machineId: birch,
+            changes: [
+              {
+                _tag: "Update",
+                key: "update",
+                chosen: true,
+                renamedFrom: "orchard-api",
+                icon: false,
+                folders: [{ path: "/code/orchard-web", repository: "orchard-web" }],
+                restores: false,
+                holdsOtherRepositories: false,
+              },
+              {
+                _tag: "Archive",
+                key: "archive",
+                chosen: true,
+                title: "old-web",
+                folders: ["/code/orchard-web"],
+                unfinished: false,
+                ownSettings: null,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const request = waiting({ ...about, findings });
+  const scene = open(request);
+  assert(scene.query(title("Sync “Orchard” to T3 Code?")));
+
+  for (const text of [
+    "What will change",
+    "Old projects are archived, not deleted. To bring one back, open Settings › Projects in T3 Code.",
+    "Birch",
+    "Rename from “orchard-api” and add 1 folder",
+    "Archive “old-web”",
+    "It may have its own settings.",
+  ]) {
+    assert(seen(scene, text), text);
+  }
+
+  assert(scene.query(button("Approve and sync")));
+  assert(!scene.query(dangerButton("Approve and sync")));
+  assert(!scene.query(Locator.className("truncate")), "a long project name shows in full");
+
+  const answered = { ...approved, ...about, batchId: null };
+  const active = show(scene, Approval.cases.Running.make(answered));
+  assert(seen(active, "Syncing…"));
+
+  const result = { ...answered, outcome: null, done: 1, kept: 0 };
+  assert(seen(show(active, Approval.cases.Finished.make(result)), "Synced to T3 Code"));
+
+  const incomplete = open(
+    Approval.cases.Finished.make({
+      ...result,
+      outcome: { _tag: "Failed", message: "Birch: FleetFrog couldn't confirm 1 change." },
+      done: 0,
+    }),
+  );
+
+  assert(incomplete.query(title("Check the sync")));
+  assert(seen(incomplete, "Birch: FleetFrog couldn't confirm 1 change."));
+
+  const declined = open(Approval.cases.Declined.make({ ...decided, ...about }));
+  assert(seen(declined, "This request didn't change T3 Code"));
+});
+
 test("a refused project deletion tells the owner the project remains", () => {
   const scene = open(
     Approval.cases.Finished.make({
@@ -1664,4 +1749,97 @@ test("image clean-up approvals distinguish local builds and unverified images", 
 
   assert(seen(scene, "Image abc · Built here"));
   assert(seen(scene, "Image def · Origin unknown"));
+});
+
+test("pruning keeps the pnpm store and reports the measured sizes", () => {
+  const subject = { action: "CleanPackageCache", name: "pnpm store" } as const;
+
+  const cache = {
+    tool: "pnpm",
+    path: "/store/v11",
+    version: "12.30.1",
+    otherPaths: ["/cache/pnpm", "/store/package-manager-store"],
+    bytes: 8_000_000_000,
+    stamp: "a".repeat(64),
+  } as const;
+
+  const scene = open(waiting({ ...subject, findings: { _tag: "CleanPackageCache", cache } }));
+  assert(scene.query(title("Clean up the pnpm store on workshop?")));
+  const folders = HtmlLocator.role("listitem").pipe(Locator.inside(HtmlLocator.role("list")));
+  assert.equal(scene.all(folders).length, 3);
+
+  for (const path of [cache.path, ...cache.otherPaths]) {
+    assert(scene.query(Locator.text(path).pipe(Locator.inside(folders))));
+  }
+
+  assert(seen(scene, "8 GB"));
+  assert(seen(scene, "Approve and clean up"));
+
+  const done = Approval.cases.Finished.make({
+    ...approved,
+    ...subject,
+    batchId: null,
+    done: 1,
+    kept: 0,
+    outcome: null,
+    cache: { beforeBytes: cache.bytes, result: { _tag: "Cleaned", nowBytes: 0 } },
+  });
+
+  for (const cleaned of [open(done), show(scene, done)]) {
+    assert(cleaned.query(title("Cleaned up the pnpm store on workshop")));
+    assert(seen(cleaned, "Before 8 GB · Now 0 bytes"));
+    assert(!seen(cleaned, "Permanently deleted"));
+  }
+
+  const message = "Finish installs and builds on this machine, then scan again.";
+
+  const skipped = open(
+    Approval.cases.Finished.make({
+      ...done,
+      done: 0,
+      kept: 1,
+      outcome: { _tag: "Failed", message },
+      cache: {
+        beforeBytes: cache.bytes,
+        result: { _tag: "Skipped", nowBytes: cache.bytes, message },
+      },
+    }),
+  );
+
+  assert(skipped.query(title("Skipped the pnpm store on workshop")));
+  assert(seen(skipped, "Before 8 GB · Now 8 GB"));
+  assert(seen(skipped, message));
+
+  const partial = "Cleanup may have removed some files. Scan again to check the cache.";
+  const outcome = { _tag: "Failed", message: partial } as const;
+
+  const failure = {
+    ...approved,
+    ...subject,
+    batchId: null,
+    done: 0,
+    kept: 1,
+    outcome,
+  };
+
+  const failed = open(
+    Approval.cases.Finished.make({
+      ...failure,
+      cache: { beforeBytes: cache.bytes, result: outcome },
+    }),
+  );
+
+  assert(failed.query(title("Check the pnpm store on workshop")));
+  assert(seen(failed, partial));
+
+  const unknown = open(Approval.cases.Finished.make(failure));
+  assert(unknown.query(title("Check the pnpm store on workshop")));
+  assert(
+    seen(unknown, "FleetFrog couldn't confirm the cleanup. Check the cache before trying again."),
+  );
+
+  for (const unconfirmed of [failed, unknown]) {
+    assert(!seen(unconfirmed, "This request left the cache alone"));
+    assert(!seen(unconfirmed, "Nothing was removed"));
+  }
 });

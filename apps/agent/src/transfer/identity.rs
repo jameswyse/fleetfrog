@@ -69,7 +69,8 @@ fn group_key(code: &str) -> Option<KeyPair> {
 
 impl Identity {
     pub fn join(machine: String, code: &str) -> Result<Self, String> {
-        let signing = group_key(code).ok_or("Enter the complete linking code.")?;
+        let signing = group_key(code)
+            .ok_or("That code didn't work. Copy the current code from a linked machine.")?;
         let mut ca = CertificateParams::default();
         ca.distinguished_name
             .push(DnType::CommonName, "FleetFrog transfers");
@@ -92,6 +93,16 @@ impl Identity {
             cert: URL_SAFE_NO_PAD.encode(cert.der()),
             key: URL_SAFE_NO_PAD.encode(key.serialize_der()),
         })
+    }
+
+    pub fn group(&self) -> Option<String> {
+        let root = CertificateDer::from(URL_SAFE_NO_PAD.decode(&self.root).ok()?);
+        let mut roots = RootCertStore::empty();
+        roots.add(root).ok()?;
+        let key = &roots.roots.first()?.subject_public_key_info;
+        let digest = ::aws_lc_rs::digest::digest(&::aws_lc_rs::digest::SHA256, key);
+
+        Some(URL_SAFE_NO_PAD.encode(digest))
     }
 
     pub async fn connect(
@@ -160,6 +171,27 @@ impl Identity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machines_linked_with_one_code_report_the_same_group() {
+        let (current, other) = (create_code().unwrap(), create_code().unwrap());
+        let old = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+        let old = format!(
+            "{ED25519_CODE}{}",
+            URL_SAFE_NO_PAD.encode(old.serialize_der())
+        );
+        let group = |machine: &str, code| {
+            let identity = Identity::join(machine.into(), code).unwrap();
+
+            identity.group().unwrap()
+        };
+
+        for code in [&current, &old] {
+            assert_eq!(group("orchard", code), group("pond", code));
+            assert_ne!(group("orchard", code), group("orchard", &other));
+        }
+    }
+
     #[tokio::test]
     async fn both_members_check_the_group_and_expected_machine() {
         let code = create_code().unwrap();

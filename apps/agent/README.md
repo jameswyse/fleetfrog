@@ -26,18 +26,18 @@ Source builds can't update themselves. To update a running service, pull the new
 
 ## Try it on Windows
 
-[Add a Windows PC](../../docs/fleet.md#add-a-windows-pc) explains how to install the agent from a release. For a newer build, sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it. In the dashboard, create a pairing code and copy only the word that starts with `ffp1_`. Then open PowerShell in the unzipped folder and run:
+[Add a Windows PC](../../docs/fleet.md#add-a-windows-pc) explains how to install the agent from a release. For a newer build, sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it. Then open PowerShell in the unzipped folder, run this with the address you open the dashboard at and approve the PC in your browser:
 
 ```powershell
-.\fleetfrog.exe agent install <pairing-string>
+.\fleetfrog.exe agent install https://hub.example.com
 ```
 
-It updates itself when your hub moves to a newer release. To try a newer build before then, download it and run `.\fleetfrog.exe agent install` without a code.
+It updates itself when your hub moves to a newer release. To try a newer build before then, download it and run `.\fleetfrog.exe agent install` without an address.
 
 To try it without installing it, open a terminal in the folder with `fleetfrog.exe` and run:
 
 ```powershell
-.\fleetfrog.exe agent pair <pairing-string>
+.\fleetfrog.exe agent pair https://hub.example.com
 .\fleetfrog.exe agent run
 ```
 

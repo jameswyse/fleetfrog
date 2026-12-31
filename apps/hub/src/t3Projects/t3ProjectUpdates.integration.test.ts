@@ -5,139 +5,15 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { execute, installationWithMachine } from "../client/testInstallation.ts";
-import { demoT3Projects, singleRepositoryProjects } from "../demo/demoT3Projects.ts";
+import { changesIn, installationWithT3, keyOf, paths, recorded } from "./testT3Installation.ts";
 
-import type {
-  PlannedT3Change,
-  T3ProjectsPlan,
-} from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
-import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { T3ProjectsReply, T3ProjectsRequest } from "@fleetfrog/protocol/domain/t3Projects";
-
-interface Machine {
-  answer: (request: T3ProjectsRequest) => T3ProjectsReply | null;
-}
-
-const paths = ["api", "docs", "web"].map((name) => `/home/sam/orchard-${name}`);
-
-const setUp = Effect.fnUntraced(function* (
-  permissions: NonNullable<AgentCapabilities["permissions"]> = { "t3-projects": true },
-) {
-  const hub = yield* installationWithMachine;
-  const { machineId, checkouts, feed, agents, agent, asMachine, now } = hub;
-  const cookie = yield* hub.signIn("sam");
-  const { client } = yield* hub.grant(cookie, "edit");
-  const projectId = randomUUID();
-  const t3 = demoT3Projects(singleRepositoryProjects(paths));
-  const asked: T3ProjectsRequest[] = [];
-
-  const state: Machine = { answer: t3 };
-
-  yield* checkouts.replace({
-    machineId,
-    checkouts: paths.map((path) => ({
-      identity: { _tag: "Remote", host: "example.test", path: path.slice(10) },
-      directoryName: path.slice(10),
-      path,
-      originUrl: null,
-      worktree: { _tag: "Main" },
-      placement: { _tag: "Repositories" },
-      github: null,
-      scannedAt: now,
-      status: { _tag: "Failed", message: "Unreadable" },
-    })),
-  });
-
-  yield* execute(client, { _tag: "Create", name: "Orchard", projectId, commandId: randomUUID() });
-
-  for (const path of paths) {
-    yield* execute(client, {
-      _tag: "Link",
-      projectId,
-      commandId: randomUUID(),
-      linkId: randomUUID(),
-      key: `remote:example.test/${path.slice(10)}`,
-      purpose: "",
-    });
-  }
-
-  const capabilities: AgentCapabilities = {
-    allowedTiers: ["git"],
-    policyReadable: true,
-    updatesItself: false,
-    permissions,
-  };
-
-  yield* hub.machines.recordPermissions(machineId, capabilities);
-  yield* hub.machines.recordT3CodeVersion({ machineId, version: "0.1.19" });
-
-  const commands = yield* agents.connect({ machineId, capabilities });
-
-  yield* commands.pipe(
-    Stream.runForEach((command) => {
-      if (command._tag !== "T3Projects") {
-        return Effect.void;
-      }
-
-      asked.push(command.request);
-
-      const reply = state.answer(command.request);
-
-      return reply
-        ? agent.ReportT3Projects({ requestId: command.requestId, reply }, asMachine)
-        : Effect.void;
-    }),
-    Effect.forkScoped,
-  );
-
-  yield* feed.invalidate;
-
-  const as = { headers: { cookie } };
-
-  return {
-    ...hub,
-    asked,
-    state,
-    t3,
-    cookie,
-    projectId,
-    client,
-    plan: hub.dashboard.PlanT3Projects(undefined, as),
-    update: (...keys: readonly [string, ...string[]]) =>
-      hub.dashboard
-        .UpdateT3Projects({ changes: [{ machineId, keys }] }, as)
-        .pipe(Stream.runCollect),
-  };
-});
-
-const changesIn = ({ projects }: T3ProjectsPlan) =>
-  projects.flatMap(({ machines }) => machines.flatMap(({ changes }) => changes));
-
-const recorded = Effect.fnUntraced(function* (
-  { readActivity }: Effect.Success<ReturnType<typeof setUp>>,
-  cookie: string,
-) {
-  const { entries } = yield* readActivity(cookie, { filter: { kinds: ["Projects"] } });
-
-  return entries.flatMap((entry) =>
-    entry._tag === "Event" && entry.event._tag === "ProjectMirrored"
-      ? { event: entry.event, detail: entry.detail }
-      : [],
-  );
-});
-
-function keyOf(change: PlannedT3Change | undefined) {
-  assert(change && "key" in change);
-
-  return change.key;
-}
 
 test(
   "applies the ticked changes, records them, and then finds nothing left to do",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* setUp();
+      const hub = yield* installationWithT3();
       const { machineId } = hub;
       const before = changesIn(yield* hub.plan);
 
@@ -206,7 +82,7 @@ test(
   "refuses a machine whose plan changed since it was shown, and changes nothing there",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* setUp();
+      const hub = yield* installationWithT3();
       const { machineId, asked, state, t3 } = hub;
       const [update, first] = changesIn(yield* hub.plan);
 
@@ -238,7 +114,7 @@ test(
   "names each change the machine couldn't make and why",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* setUp();
+      const hub = yield* installationWithT3();
       const { state, t3 } = hub;
       const [update, first, second] = changesIn(yield* hub.plan).map(keyOf);
       assert(update && first && second);
@@ -310,7 +186,7 @@ test(
   "records what it may have changed when the machine disconnects or stops partway",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* setUp();
+      const hub = yield* installationWithT3();
       const { machineId, agents, state, t3 } = hub;
       const [update, first] = changesIn(yield* hub.plan).map(keyOf);
       assert(update && first);
@@ -409,7 +285,7 @@ test(
   "a machine takes part as soon as its permission is on, even when saving that is slow",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* setUp({ "t3-projects": false });
+      const hub = yield* installationWithT3({ "t3-projects": false });
       const { sql, machineId, feed } = hub;
       const held = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
@@ -462,12 +338,12 @@ test(
   "says why a machine can't take part without asking its agent",
   liveEffect(() =>
     Effect.gen(function* () {
-      const denied = yield* setUp({ "t3-projects": false });
+      const denied = yield* installationWithT3({ "t3-projects": false });
 
       assert.match(yield* denied.plan, { projects: [], machines: [{ problem: "NotAllowed" }] });
       assert.deepEqual(denied.asked, []);
 
-      const old = yield* setUp({});
+      const old = yield* installationWithT3({});
 
       assert.match(yield* old.plan, { projects: [], machines: [{ problem: "OldAgent" }] });
       assert.deepEqual(old.asked, []);
@@ -479,7 +355,7 @@ test(
   "only a signed-in admin can plan or apply changes, and only with their own projects",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* setUp();
+      const hub = yield* installationWithT3();
       const change = { machineId: hub.machineId, keys: ["key"] as const };
       const member = { headers: { cookie: yield* hub.signIn("member", "user") } };
       const admin = { headers: { cookie: yield* hub.signIn("another") } };

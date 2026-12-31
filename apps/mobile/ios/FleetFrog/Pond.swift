@@ -18,6 +18,10 @@ extension Color {
 
     static func group(_ color: String?) -> Color {
         switch color {
+        case "rose": .pond(0xb62a50, 0xff94ab)
+        case "orange": .pond(0xa74710, 0xffa77c)
+        case "teal": .pond(0x0f716b, 0x5dd6c5)
+        case "pink": .pond(0xa33279, 0xf697cc)
         case "blue": .linkBlue
         case "amber": .warning
         case "violet": .pond(0x7347af, 0xbca1ed)

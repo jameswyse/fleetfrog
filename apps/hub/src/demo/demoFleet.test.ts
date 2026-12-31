@@ -599,7 +599,7 @@ describe("DemoFleet", () => {
           assert.equal((await request("sessions/not-a-session/0", { headers })).status, 404);
           assert.equal((await request("sessions/" + randomUUID() + "/0", { headers })).status, 404);
           const work = await read("projects", MobileProjectsV1);
-          const [project] = work.projects;
+          const project = work.projects.find(({ name }) => name === "Lilypad");
           assert(project !== undefined);
           const details = await read("projects/" + project.id, MobileProblemsV1);
           assert.equal(details.problems.length, project.problems);
@@ -633,8 +633,13 @@ describe("DemoFleet", () => {
           assert.deepEqual(end, { total: all.total, rows: [] });
           const repos = await read(base + "/repos", MobileRepositoriesV1);
           assert.equal(repos.total, project.repositories);
+          const api = "remote:github.com/lilypad-hq/api";
+          assert.equal(details.links.find(({ label }) => label === api)?.detail, "API");
+          assert.equal(repos.rows.find(({ repository }) => repository === api)?.purpose, "API");
           const copies = await read(`machines/${laptop.id}/repos`, MobileRepositoriesV1);
           assert.greaterThan(copies.total, 0);
+          assert(copies.rows.some(({ repository }) => repository === api));
+          assert(copies.rows.every((row) => !Object.hasOwn(row, "purpose")));
           assert(
             copies.rows.every((row) =>
               row.copies.every(({ machineId }) => machineId === laptop.id),
@@ -810,7 +815,9 @@ describe("DemoFleet", () => {
           values (${hash},${owner},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { days: 1 }))},${id},'Phone')`;
         yield* disconnectDevice(owner, id);
 
-        for (const path of ["fleet", "sign-in"]) {
+        const paths = ["fleet", "sign-in", "live"];
+
+        for (const path of paths) {
           const response = yield* request(path);
           assert.equal(response.status, 401);
           assert.equal(response.headers.get("fleetfrog-sign-in"), "disconnected");
@@ -820,9 +827,11 @@ describe("DemoFleet", () => {
 
         yield* sql`update disconnected_devices set expires_at='2000-01-01T00:00:00.000Z' where token_hash=${hash}`;
 
-        const expired = yield* request("sign-in");
-        assert.equal(expired.status, 401);
-        assert.equal(expired.headers.get("fleetfrog-sign-in"), null);
+        for (const path of paths) {
+          const expired = yield* request(path);
+          assert.equal(expired.status, 401);
+          assert.equal(expired.headers.get("fleetfrog-sign-in"), null);
+        }
       }),
     ),
   );

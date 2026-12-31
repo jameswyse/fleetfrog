@@ -1,11 +1,12 @@
 import { DateTime, Effect, Exit } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
-import { Locator, TestHost } from "effect/ui/testing";
+import { Locator, Scene, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { RunId, type BatchDetail } from "@fleetfrog/protocol/domain/activity";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -20,6 +21,7 @@ import { clean } from "../../cleanup/testInspections.ts";
 import { revealSearch } from "../../overview/revealSearch.ts";
 import { CleanUpPage, focusStep } from "./CleanUpPage.ts";
 import { afterCleanup, MeasureCopies } from "./measureCopies.ts";
+import { PackageCaches } from "./PackageCaches.ts";
 
 import type { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import type { InspectionResult } from "@fleetfrog/protocol/domain/trash";
@@ -406,4 +408,54 @@ test("a finished cleanup leaves rebuilt files from a newer scan alone", () => {
   );
 
   assert.deepEqual(scan?.result, result);
+});
+
+test("package caches distinguish matching machine names and respect Show repos", () => {
+  const { snapshot, sizes, measuredAt } = folders();
+
+  for (const repositories of [true, false]) {
+    const host = {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: {
+          ...online.connection.capabilities,
+          cleansPackageCaches: true,
+          permissions: { repositories },
+        },
+      },
+    };
+
+    const scene = HtmlScene.start(CleanUpPage, {
+      route: AppRoute.CleanUp({ search: { machine: machine.id } }),
+    })
+      .loaded(
+        "hub",
+        live({
+          ...snapshot,
+          machines: [host, { ...host, id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000") }],
+        }),
+      )
+      .click(button("Measure 1 machine"))
+      .resolve(focusStep, { found: true })
+      .resolve(MeasureCopies, {
+        _tag: "Measured",
+        machineId: machine.id,
+        measuredAt,
+        checkouts: sizes,
+        incomplete: false,
+      });
+
+    assert.equal(Boolean(scene.query(button("Package caches"))), repositories);
+
+    if (repositories) {
+      scene
+        .keepPending(Router.PatchSearch)
+        .expectMount(revealSearch({}))
+        .click(button("Package caches"));
+      assert.deepEqual(Scene.children(scene.view, PackageCaches)[0]?.props, {
+        hosts: [{ machine: machine.id, name: "studio (aaaa)" }],
+      });
+    }
+  }
 });

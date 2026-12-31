@@ -4,7 +4,7 @@ use super::super::values::{bytes, counted, duration, memory, percent};
 use super::machines::{NetworkSpeed, speed};
 use super::{
     agent_updates, cleanup, disk_use, folders, inspections, machine_removal, place_name, read,
-    repo_name, tidy, typed, when,
+    repo_name, t3_sync, tidy, typed, when,
 };
 use crate::time::Utc;
 use serde::Deserialize;
@@ -48,6 +48,7 @@ fn about(area: &str) -> &'static str {
         "empty-trash" => "Ask to delete things in the Trash for good",
         "forget" => "Take a copy that can't be read off the list",
         "remove-machine" => "Ask to remove a machine from FleetFrog",
+        "sync-to-t3-code" => "Ask to make T3 Code's projects match FleetFrog's",
         "live" => "A machine's CPU, memory and network now",
         "hour" => "Its readings from the last hour",
         "day" => "Its readings from the last day",
@@ -132,6 +133,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         "activity" => activity(page, current),
         "requests" => requests(page, current),
+        "sync-to-t3-code" => t3_sync::show(page, current),
         "fetch" | "pull" | "clone" | "fast-forward" | "switch" | "stash" | "discard"
         | "inspect" | "archive" | "unarchive" | "delete-branches" | "drop-stashes" | "restore"
         | "empty-trash" => {
@@ -869,6 +871,22 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
+    struct CacheReport {
+        before_bytes: f64,
+        result: CacheResult,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct CacheResult {
+        #[serde(rename = "_tag")]
+        tag: String,
+        now_bytes: Option<f64>,
+        message: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Request {
         request_id: String,
         action: String,
@@ -880,6 +898,8 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
         expires_at: Option<Utc>,
         batch_id: Option<String>,
         cleanup: Option<Cleanup>,
+        cache: Option<CacheReport>,
+        problem: Option<String>,
     }
     let requests: Vec<Request> = read(current)?;
     if requests.is_empty() {
@@ -888,6 +908,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
     }
     for request in &requests {
         let action = match request.action.as_str() {
+            "CleanPackageCache" => "Clean up the",
             "CleanContainers" => "Delete",
             "UpdateService" => "Change service",
             "Discard" => "Discard changes in",
@@ -902,6 +923,7 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             "EmptyTrash" => "Delete for good from the Trash:",
             "EmptyTrashAutomatically" => "Empty the Trash automatically",
             "RemoveMachine" => "Remove from FleetFrog:",
+            "SyncToT3Code" => "Sync to T3 Code:",
             "ChangeSettings" => "",
             other => other,
         };
@@ -915,8 +937,16 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
                 "Waiting for you. Nothing has changed yet.".into(),
                 Tone::Warning,
             ),
+            "Failed" if request.cache.as_ref().is_some_and(|report| report.result.tag == "Skipped") => ("Skipped".into(), Tone::Warning),
+            "Failed" if request.action == "SyncToT3Code" => {
+                ("Approved, with changes to check".into(), Tone::Warning)
+            }
             "Failed" => ("Approved, but it failed".into(), Tone::Bad),
             "Partial" => ("Some items were deleted".into(), Tone::Warning),
+            "Unknown" if request.action == "CleanPackageCache" => (
+                "Cleanup unconfirmed. Check the cache before trying again.".into(),
+                Tone::Warning,
+            ),
             "Unknown" => ("Deletion unconfirmed".into(), Tone::Warning),
             "Running" => ("Approved, running".into(), Tone::Warning),
             "Done" => ("Approved and done".into(), Tone::Plain),
@@ -927,6 +957,24 @@ fn requests(page: &mut Page, current: &Value) -> Option<()> {
             format!("{action} {}{on}", request.name).trim_start(),
         ));
         page.prose(2, tone, &state, None);
+        if let Some(cache) = &request.cache {
+            let mut sizes = format!("Before {}", bytes(cache.before_bytes));
+            if let Some(now) = cache.result.now_bytes {
+                let value = if now == 0.0 {
+                    "0 bytes".into()
+                } else {
+                    bytes(now)
+                };
+                sizes.push_str(&format!("  Now {value}"));
+            }
+            page.prose(2, Tone::Plain, &sizes, None);
+            if let Some(message) = &cache.result.message {
+                page.prose(2, Tone::Warning, &one_line(message), None);
+            }
+        }
+        if let Some(problem) = &request.problem {
+            page.prose(2, Tone::Warning, problem, None);
+        }
         if let Some(cleanup) = &request.cleanup {
             if let Some(problem) = &cleanup.problem {
                 page.prose(2, Tone::Warning, &one_line(problem), None);

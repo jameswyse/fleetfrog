@@ -109,7 +109,7 @@ const live = Effect.gen(function* () {
   const account = yield* mobileAccount;
 
   if (!account) {
-    return HttpServerResponse.empty({ status: 401, headers });
+    return yield* mobileUnauthorized;
   }
 
   const { watch } = yield* LiveUsage;

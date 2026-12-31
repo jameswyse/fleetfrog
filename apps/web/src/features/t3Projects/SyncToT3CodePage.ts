@@ -47,6 +47,7 @@ const Sent = Schema.Struct({
   finished: Schema.Boolean,
 });
 
+const checkingT3Code = "Checking T3 Code…";
 const headingRef = Html.ref("SyncToT3Code", "h1");
 const focusHeading = HtmlCommand.focus(headingRef, () => Component.noop);
 
@@ -55,7 +56,11 @@ const readyMachines = (machines: readonly Machine[]) =>
     connection._tag === "Online" && allowsT3Projects ? id : [],
   );
 
-function describeNoChanges({ machines }: T3ProjectsPlan) {
+function describeNoChanges({ machines }: T3ProjectsPlan, checking: boolean) {
+  if (checking) {
+    return checkingT3Code;
+  }
+
   const unread = machines.filter(({ problem }) => problem !== null).length;
 
   if (machines.length === 0) {
@@ -63,7 +68,17 @@ function describeNoChanges({ machines }: T3ProjectsPlan) {
   }
 
   if (unread === machines.length) {
-    return "FleetFrog couldn't check T3 Code on any machine.";
+    const failed = machines.some(
+      ({ problem }) => problem !== "NotAllowed" && problem !== "Offline" && problem !== "OldAgent",
+    );
+
+    if (failed) {
+      return "No machine is ready to sync.";
+    }
+
+    return machines.some(({ problem }) => problem === "NotAllowed")
+      ? "Turn on syncing for a machine to get started."
+      : null;
   }
 
   return unread > 0
@@ -73,7 +88,7 @@ function describeNoChanges({ machines }: T3ProjectsPlan) {
 
 function describeSelection(chosen: readonly ChosenT3Changes[], checking: boolean) {
   if (checking) {
-    return "Checking T3 Code…";
+    return checkingT3Code;
   }
 
   const count = chosen.reduce((sum, { keys }) => sum + keys.length, 0);
@@ -234,6 +249,8 @@ export const SyncToT3CodePage = Html.component({
       const flips = new Set(flipped);
       const chosen = chosenChanges(plan.value, flips);
 
+      const noChanges = projects.length === 0 ? describeNoChanges(plan.value, plan.waiting) : null;
+
       const archives = projects.some((project) =>
         project.machines.some(({ changes }) =>
           changes.some((change) => change._tag === "Archive" && !change.unfinished),
@@ -262,8 +279,7 @@ export const SyncToT3CodePage = Html.component({
 
       return page(
         [
-          projects.length === 0 &&
-            h.p.attr("role", "status").children(describeNoChanges(plan.value)),
+          noChanges && h.p.attr("role", "status").children(noChanges),
           archives &&
             h.p
               .class("max-w-[90ch] text-ink-muted")
@@ -280,6 +296,7 @@ export const SyncToT3CodePage = Html.component({
             }),
           machineProblemList(h, plan.value, {
             known: machines,
+            checking: plan.waiting,
             onCheckAgain: Message.CheckedAgain(),
           }),
         ],

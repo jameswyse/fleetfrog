@@ -62,7 +62,11 @@ struct FleetScreen: View {
                             if case .machine(let id) = next { scroll.scrollTo(id) }
                         }
                     }.navigationSplitViewColumnWidth(360)
-                } detail: { destination(selection) }
+                } detail: {
+                    NavigationStack { destination(selection) }
+                        .id(selection)
+                        .id(sandboxes)
+                }
                     .navigationSplitViewStyle(.balanced)
             } else {
                 NavigationStack {
@@ -254,13 +258,23 @@ struct FleetScreen: View {
                 ForEach(fleet.requests) { item in
                     Button { review(item) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.name).foregroundStyle(.primary)
-                            Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text(item.name).foregroundStyle(Color.linkBlue)
+                            let context = [item.machine, item.client].compactMap { $0 }.joined(separator: " · ")
+                            Group {
+                                if item.action != item.name {
+                                    let action = Text(item.action).foregroundStyle(Color(uiColor: .label))
+                                    Text("\(action)\(context.isEmpty ? "" : " · " + context)")
+                                } else if !context.isEmpty {
+                                    Text(context)
+                                }
+                            }
+                            .font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
                         }
                     }
                 }
-            }.navigationTitle("Waiting for you").refreshable { await refresh() }
+            }
+            .scrollContentBackground(.hidden).background(Color.shore)
+            .navigationTitle("Waiting for you").refreshable { await refresh() }
         case .alerts:
             List {
                 RefreshProblem(problem: problem) { await refresh() }
@@ -275,7 +289,9 @@ struct FleetScreen: View {
                         summary
                     }
                 }
-            }.navigationTitle("Alerts").refreshable { await refresh() }
+            }
+            .scrollContentBackground(.hidden).background(Color.shore)
+            .navigationTitle("Alerts").refreshable { await refresh() }
         case nil:
             if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
                 machineScreen(first)
@@ -287,7 +303,8 @@ struct FleetScreen: View {
 
     private func machineScreen(_ machine: Fleet.Machine) -> some View {
         MachineScreen(hub: hub, machine: machine, readings: supportsLive ? live.samples[machine.id] ?? [] : nil,
-                      connecting: streaming && connecting, offline: problem != nil, refresh: { await refresh() })
+                      connecting: streaming && connecting, offline: problem != nil,
+                      showRepos: features?.contains("projectPages") == true, refresh: { await refresh() })
     }
 
     private func meters(_ machine: Fleet.Machine) -> MachineMeters? {
@@ -522,7 +539,7 @@ struct MachineScreen: View {
     let hub: Hub
     let machine: Fleet.Machine
     let readings: [MachineSample]?
-    let connecting, offline: Bool
+    let connecting, offline, showRepos: Bool
     let refresh: () async -> Void
     @State private var historyRefresh = 0
     @Environment(\.horizontalSizeClass) private var width
@@ -547,23 +564,6 @@ struct MachineScreen: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).listRowBackground(Color.clear).listRowSeparator(.hidden)
 
-            if !machine.online || machine.outdated {
-                Section {
-                    if !machine.online {
-                        Label {
-                            if let date = instant(machine.sampledAt) {
-                                let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
-                                Text("Offline · Last reading \(age)")
-                            } else {
-                                Text("Offline")
-                            }
-                        } icon: {
-                            Image(systemName: "wifi.slash").foregroundStyle(Color.warning)
-                        }
-                    }
-                    if machine.outdated { Label("Agent update available", systemImage: "arrow.down.circle") }
-                }
-            }
             Performance(hub: hub, machine: machine, live: readings, connecting: connecting, refresh: historyRefresh).id(machine.id + (readings == nil ? "/history" : "/live"))
                 .listRowBackground(Color.pond(0xffffff, 0x1d211e))
             if !machine.disks.isEmpty {
@@ -574,12 +574,24 @@ struct MachineScreen: View {
                     }
                 }
             }
+            if showRepos, UUID(uuidString: machine.id) != nil {
+                NavigationLink {
+                    RepoList(hub: hub, path: "/machines/\(machine.id)/repos")
+                } label: {
+                    HStack {
+                        Text("Repos")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                            .foregroundStyle(Color.secondary.opacity(0.6)).accessibilityHidden(true)
+                    }.frame(minHeight: 44)
+                }.navigationLinkIndicatorVisibility(.hidden)
+            }
             DisclosureGroup("More") {
                 LabeledContent("Hostname", value: machine.hostname)
                 LabeledContent("System", value: machine.os)
                 if let processor = machine.processor { LabeledContent("Processor", value: processor) }
                 LabeledContent("Agent", value: machine.agent)
-            }
+            }.disclosureGroupStyle(DetailDisclosure(indent: 0))
         }
         .navigationBarTitleDisplayMode(.inline)
         .contentMargins(.top, 0, for: .scrollContent)

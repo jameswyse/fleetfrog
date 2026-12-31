@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use super::{Cache, Tool, programs::Program};
+use super::{Cache, Tool, metadata, programs::Program};
 use crate::cancel::Cancel;
 use crate::disk_use::listing::{Entry, Folder};
 
@@ -46,19 +46,91 @@ fn artifact(bucket: &str, name: &str) -> bool {
         && (name.ends_with("-a") || name.ends_with("-d"))
 }
 
+fn private_marker(tmp: &Path, folder: &Path, name: &std::ffi::OsStr) -> bool {
+    name == "in-use"
+        && folder
+            .parent()
+            .is_some_and(|parent| parent == tmp.join("private"))
+        && folder
+            .join(name)
+            .symlink_metadata()
+            .is_ok_and(|info| info.is_file() && info.len() == 0)
+}
+
+fn package_file(name: &std::ffi::OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    let digest = name.strip_suffix(b"-exec").unwrap_or(name);
+    digest.len() == 126
+        && digest
+            .iter()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[derive(Debug, PartialEq)]
+struct Directory {
+    device: u64,
+    inode: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+fn directory(path: &Path) -> Option<Directory> {
+    let info = path.symlink_metadata().ok()?;
+    info.is_dir().then(|| Directory {
+        device: info.dev(),
+        inode: info.ino(),
+        modified: (info.mtime(), info.mtime_nsec()),
+        changed: (info.ctime(), info.ctime_nsec()),
+    })
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Checked(Vec<(PathBuf, Directory)>);
+
+impl Checked {
+    pub(super) fn unchanged(&self, stop: &Cancel) -> bool {
+        self.0
+            .iter()
+            .rev()
+            .all(|(path, before)| !stop.is_cancelled() && directory(path).as_ref() == Some(before))
+    }
+}
+
 fn walk(
     root: &Path,
-    tool: Tool,
+    program: &Program,
     stop: &Cancel,
     blocked: &mut Option<String>,
+    mut checked: Option<&mut Checked>,
     mut count: impl FnMut(u64, Option<u64>),
 ) -> Option<()> {
+    let tool = program.tool;
     let info = root.symlink_metadata().ok()?;
+    let store = match tool {
+        Tool::Pnpm if root == program.root => Some(root.to_owned()),
+        Tool::Pnpm if root == program.others[1] => Some(root.join("v11")),
+        _ => None,
+    };
+    let files = store.as_ref().map(|path| path.join("files"));
+    let tmp = store.as_ref().map(|path| path.join("tmp"));
     let mut pending = vec![root.to_owned()];
     while let Some(current) = pending.pop() {
+        if tool == Tool::Pnpm
+            && let Some(checked) = &mut checked
+        {
+            checked.0.push((current.clone(), directory(&current)?));
+        }
         let folder = Folder::open(&current).ok()?;
         if folder.device != info.dev() || stop.is_cancelled() {
             return None;
+        }
+        let layout = program
+            .others
+            .first()
+            .and_then(|cache| metadata::layout(cache, &current));
+        if matches!(layout, Some(metadata::Layout::Unknown)) {
+            blocked.get_or_insert_with(|| metadata::move_files(&current));
+            return Some(());
         }
         let top = current == root;
         let executable = tool == Tool::Go && !top && current.parent() != Some(root);
@@ -72,17 +144,48 @@ fn walk(
         if tool == Tool::Pnpm {
             count(folder.own_bytes, None);
         }
+        let in_files = files
+            .as_deref()
+            .is_some_and(|path| current.parent() == Some(path));
+        let valid_bucket = in_files
+            && current
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(bucket);
+        let in_tmp = tmp.as_deref().filter(|path| current.starts_with(path));
         let mut valid = true;
         folder
             .list(|entry| {
-                if let Entry::Folder(name) | Entry::File { name, .. } = &entry
-                    && name == ".git"
+                if let Entry::File { name, .. } = &entry
+                    && (in_tmp.is_some_and(|tmp| !private_marker(tmp, &current, name))
+                        || (in_files && !(valid_bucket && package_file(name))))
+                {
+                    blocked.get_or_insert_with(|| metadata::move_files(&current));
+                }
+                if let Some(layout) = layout {
+                    if let Entry::File { name, .. } = &entry
+                        && (!layout.accepts(name)
+                            || !current
+                                .join(name)
+                                .symlink_metadata()
+                                .is_ok_and(|info| info.is_file()))
+                    {
+                        blocked.get_or_insert_with(|| metadata::move_files(&current));
+                        return ControlFlow::Break(());
+                    }
+                } else if let Entry::Folder(name) | Entry::File { name, .. } = &entry
+                    && (name == ".git" || (tool == Tool::Pnpm && name == "HEAD"))
                 {
                     if tool == Tool::Go {
                         valid = false;
                         return ControlFlow::Break(());
                     }
-                    match has_git_marker(&current) {
+                    let repo = if name == "HEAD" {
+                        bare_repo(&current)
+                    } else {
+                        has_git_marker(&current)
+                    };
+                    match repo {
                         Ok(true) => {
                             blocked.get_or_insert_with(|| move_checkout(&current));
                         }
@@ -170,8 +273,10 @@ pub(super) fn stamp(program: &Program) -> Option<String> {
 pub(super) fn safe(program: &Program) -> bool {
     match program.tool {
         Tool::Pnpm => {
+            let managers = program.others[1].join("v11");
             std::iter::once(&program.root)
                 .chain(&program.others)
+                .chain([&managers])
                 .all(|root| match fs::read_dir(root) {
                     Ok(mut entries) => entries.all(|item| {
                         item.and_then(|entry| entry.file_type())
@@ -220,61 +325,45 @@ fn move_checkout(path: &Path) -> String {
     )
 }
 
+fn bare_repo(folder: &Path) -> std::io::Result<bool> {
+    Ok(folder.join("objects").try_exists()? && folder.join("refs").try_exists()?)
+}
+
 fn has_git_marker(folder: &Path) -> std::io::Result<bool> {
     let marker = folder.join(".git");
     match marker.symlink_metadata() {
-        Ok(info) if info.is_dir() => marker.join("HEAD").try_exists(),
+        Ok(info) if info.is_dir() => match marker.join("HEAD").symlink_metadata() {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        },
         Ok(info) => Ok(info.is_file() || info.is_symlink()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
 }
 
-fn pnpm_checkout(
-    store: &Path,
-    others: &[PathBuf],
-    stop: &Cancel,
-) -> std::io::Result<Option<PathBuf>> {
-    let files = [store.join("files"), others[1].join("v11/files")];
-    let mut pending = vec![store.to_owned()];
-    for path in others {
-        if path.try_exists()? {
-            pending.push(path.to_owned());
+pub(super) fn check_contents(program: &Program, stop: &Cancel) -> Result<Checked, String> {
+    let mut checked = Checked::default();
+    for root in std::iter::once(&program.root).chain(&program.others) {
+        if root != &program.root && !root.try_exists().map_err(|_| super::CHANGED)? {
+            continue;
+        }
+        let mut blocked = None;
+        walk(
+            root,
+            program,
+            stop,
+            &mut blocked,
+            Some(&mut checked),
+            |_, _| {},
+        )
+        .ok_or(super::CHANGED)?;
+        if let Some(reason) = blocked {
+            return Err(reason);
         }
     }
-    while let Some(folder) = pending.pop() {
-        let buckets = files.contains(&folder);
-        for entry in fs::read_dir(&folder)? {
-            if stop.is_cancelled() {
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            let entry = entry?;
-            if entry.file_name() == ".git" && has_git_marker(&folder)? {
-                return Ok(Some(folder));
-            }
-            if entry.file_type()?.is_dir() {
-                let path = entry.path();
-                if !buckets {
-                    pending.push(path);
-                } else if has_git_marker(&path)? {
-                    return Ok(Some(path));
-                }
-            }
-        }
-    }
-    Ok(None)
-}
-
-pub(super) fn check_contents(program: &Program, stop: &Cancel) -> Result<(), String> {
-    match program.tool {
-        Tool::Go => walk(&program.root, Tool::Go, stop, &mut None, |_, _| {})
-            .ok_or_else(|| super::CHANGED.into()),
-        Tool::Pnpm => match pnpm_checkout(&program.root, &program.others, stop) {
-            Ok(None) => Ok(()),
-            Ok(Some(repo)) => Err(move_checkout(&repo)),
-            Err(_) => Err(super::CHANGED.into()),
-        },
-    }
+    Ok(checked)
 }
 
 pub(super) fn ready(program: &Program, reviewed: &str, stop: &Cancel) -> bool {
@@ -294,9 +383,10 @@ pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
     let mut seen = HashSet::new();
     walk(
         &program.root,
-        program.tool,
+        program,
         stop,
         &mut blocked,
+        None,
         |size, shared| {
             if shared.is_none_or(|id| seen.insert(id)) {
                 bytes += size;
@@ -305,13 +395,13 @@ pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
     )?;
     for path in &program.others {
         if path.try_exists().ok()? {
-            walk(path, program.tool, stop, &mut blocked, |_, _| {})?;
+            walk(path, program, stop, &mut blocked, None, |_, _| {})?;
         }
     }
     if before != stamp(program)? {
         return None;
     }
-    (bytes > 0).then(|| Cache {
+    Some(Cache {
         blocked,
         tool: program.tool,
         version: program.version.clone(),

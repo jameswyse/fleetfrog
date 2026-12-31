@@ -119,8 +119,9 @@ export const repositories = (scope: "machine" | "project") =>
 
         const project = yield* readProject(path.value.projectId);
 
-        return project.links.map(({ key, title }) => ({
+        return project.links.map(({ key, title, purpose }) => ({
           key,
+          purpose,
           label: repositoryLabel(key, title, directory.get(key)?.label),
           copies: directory.get(key)?.copies ?? [],
         }));
@@ -150,9 +151,9 @@ export const repositories = (scope: "machine" | "project") =>
 
     return {
       total: all.length,
-      rows: all.slice(start, start + localWorkPageSize).map(({ key, label, copies }) => ({
+      rows: all.slice(start, start + localWorkPageSize).map(({ key, copies, ...link }) => ({
         repository: key,
-        label,
+        ...link,
         url: repositoryUrl(key),
         defaultBranch: defaultBranch(key),
         copies: copies.map(

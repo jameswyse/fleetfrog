@@ -778,6 +778,7 @@ mod tests {
             dashboard: None,
             hub_name: "hub.example.test".into(),
             agent_process: 1,
+            linked_machines: None,
             refreshing: false,
             shown_limits: Vec::new(),
         }

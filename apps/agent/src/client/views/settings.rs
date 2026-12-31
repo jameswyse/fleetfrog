@@ -4,7 +4,7 @@ use super::super::terminal::{Screen, Tone};
 use super::super::values::{bytes, counted, duration};
 use super::{
     actions, agent_updates, cleanup, disk_use, folders, inspections, machine_removal, read,
-    repo_name, tidy, typed,
+    repo_name, t3_sync, tidy, typed,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -880,6 +880,7 @@ pub fn review(
         "delete-record" => actions::delete_record_question(current),
         "delete-session" => actions::delete_session_question(current),
         "library-version" => actions::library_version_question(current, change),
+        "sync-to-t3-code" => t3_sync::question(current, change),
         _ => None,
     };
     if let Some(question) = question {

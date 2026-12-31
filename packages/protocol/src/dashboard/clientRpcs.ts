@@ -43,6 +43,7 @@ import {
 } from "../domain/insights.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { MachineId } from "../domain/machine.ts";
+import { CacheChoice, PackageCacheResult } from "../domain/packageCaches.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { ServiceQuery } from "../domain/serviceUpdate.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
@@ -329,6 +330,18 @@ export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadDockerLogs", { payload: LogQuery.fields, success: LogPage }),
   Rpc.make("RequestServiceUpdate", {
     payload: ServiceQuery.fields,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }),
+  Rpc.make("ReadPackageCaches", {
+    payload: { machine: CacheChoice.fields.machine },
+    success: Schema.Union([
+      PackageCacheResult,
+      Schema.TaggedStruct("Measuring", { message: Schema.String }),
+    ]),
+  }),
+  Rpc.make("RequestPackageCacheCleanup", {
+    payload: CacheChoice.fields,
     success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
     error: InvalidAction,
   }),
