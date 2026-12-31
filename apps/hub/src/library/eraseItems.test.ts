@@ -19,6 +19,7 @@ import {
   save,
   saveItem,
   treeLibrary,
+  undo,
 } from "./testTree.ts";
 
 const decodeRemovals = Schema.decodeUnknownEffect(
@@ -204,6 +205,77 @@ test(
       yield* keepProjectFolder(owner, orchard, "Orchard");
       yield* keepProjectFolder(owner, barn, "Barn");
       assert.deepEqual(yield* readTree, ["Old/", "Orchard/", "Orchard 2/", "Orchard 2/a.txt v1"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "putting a folder's newest save in the Trash shows the one before, and deleting it leaves nothing behind",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const { item } = yield* saveItem(
+        { "a.txt": "A1", "sub/b.txt": "B" },
+        { _tag: "New", title: "Set", project: null },
+      );
+
+      const version = { _tag: "Version", item } as const;
+      yield* saveItem({ "a.txt": "Secret", "c.txt": "C" }, { ...version, expectedVersion: 1 });
+      const newest = yield* readTree;
+
+      const { change } = yield* organize({ _tag: "Trash", id: item, version: 2 });
+      const before = ["Unsorted/", "Unsorted/Set/ v1", "Unsorted/Set/a.txt v1"];
+      const shown = [...before, "Unsorted/Set/sub/", "Unsorted/Set/sub/b.txt v1"];
+      assert.deepEqual(yield* readTree, shown);
+
+      yield* undo(change);
+      assert.deepEqual(yield* readTree, newest);
+      yield* organize({ _tag: "Trash", id: item, version: 2 });
+      yield* organize({ _tag: "Restore", id: item, version: 2 });
+      assert.deepEqual(yield* readTree, newest);
+
+      yield* organize({ _tag: "Trash", id: item, version: 2 });
+      assert.deepEqual(yield* waiting, []);
+      yield* eraseFromLibrary({ item, version: 2 });
+      assert.deepEqual((yield* waiting).toSorted(), ["C", "Secret"]);
+      assert.deepEqual(yield* readTree, shown);
+      assert.deepEqual(yield* sql`select 1 from library_versions where body in ('C','Secret')`, []);
+
+      yield* organize({ _tag: "Rename", id: item, name: "Renamed" });
+      yield* save({ "d.txt": "D" }, { into: { folder: item } });
+      assert.deepEqual(yield* readList(item), ["a.txt A1", "sub/b.txt B", "d.txt D"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "deleting an old save of a folder keeps the versions of a file that has moved out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.txt": "One" }, { into: { folder: plans } });
+      const [file] = files;
+      assert(file);
+      yield* save({ "b.txt": "B" }, { into: { folder: site } });
+      yield* organize({ _tag: "Move", id: file.id, to: { folder: site } });
+      yield* organize({ _tag: "Move", id: file.id, to: { folder: plans } });
+      const replaces = { id: file.id, version: 1 };
+      yield* save({ "a.txt": "Two" }, { details: { "a.txt": { replaces } } });
+
+      yield* organize({ _tag: "Trash", id: site, version: 2 });
+      yield* eraseFromLibrary({ item: site, version: 2 });
+      assert.deepEqual(yield* waiting, []);
+      assert.deepEqual(
+        yield* sql`select number,body from library_versions where item_id=${file.id}
+          and not released order by number`,
+        [
+          { number: 1, body: "One" },
+          { number: 2, body: "Two" },
+        ],
+      );
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );

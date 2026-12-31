@@ -310,3 +310,30 @@ test(
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
+
+test(
+  "naming a folder's version updates only files in that folder, and only while it's kept together",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const other = yield* newFolder("Other");
+      yield* save({ "a.txt": "Other" }, { into: { folder: other } });
+      const site = yield* newFolder("Site", { keepTogether: true });
+      yield* save({ "a.txt": "A1", "sub/a.txt": "Sub" }, { into: { folder: site } });
+
+      yield* save({ "a.txt": "A2" }, { into: { folder: site, version: 1 } });
+      assert.deepEqual(yield* readList(site), ["a.txt A2", "sub/a.txt Sub"]);
+      assert.deepEqual(yield* readTree, [
+        "Other/",
+        "Other/a.txt v1",
+        "Site/ v2",
+        "Site/a.txt v2",
+        "Site/sub/",
+        "Site/sub/a.txt v1",
+      ]);
+
+      yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
+      const loose = save({ "a.txt": "A3" }, { into: { folder: site, version: 2 } });
+      assert.deepEqual(yield* refusalOf(loose), { _tag: "NotInThisState", id: site });
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);

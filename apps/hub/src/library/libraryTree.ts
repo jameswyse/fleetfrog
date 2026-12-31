@@ -47,6 +47,7 @@ const TreeItem = Schema.Struct({
   projectName: Schema.NullOr(Schema.String),
   version: Schema.NullOr(Schema.Int),
   versionId: Schema.NullOr(Schema.String),
+  lastFolder: Schema.optionalKey(Schema.String),
 });
 export type TreeItem = typeof TreeItem.Type;
 
@@ -262,7 +263,14 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       touch(item.id);
     }
 
-    const changed = { ...item, ...patch };
+    const left = patch.parent === null && item.parent !== null;
+
+    const changed = {
+      ...item,
+      ...patch,
+      ...(left && { lastFolder: keptAbove(item.parent)?.id ?? item.parent }),
+    };
+
     unindex(item);
     index(changed);
 
@@ -428,7 +436,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       }
 
       const [{ pageStorage }] = yield* sql`select page_storage as "pageStorage"
-        from library_items where id=${item.id}`.pipe(
+        from library_items where id=${item.id} for update`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ pageStorage: Schema.String })])),
         ),

@@ -6,12 +6,16 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { overlapWrites } from "../persistence/testDatabase.ts";
+import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { organizeLibrary } from "./organizeLibrary.ts";
+import { readPageStorage, savePageStorage } from "./savePageStorage.ts";
 import {
   asAgent,
   newFolder,
   orchard,
   organize,
+  owner,
   readList,
   readTree,
   refusalOf,
@@ -417,5 +421,99 @@ test(
         assert.deepEqual(listed, actual);
       }
     }).pipe(Random.withSeed("orchard")),
+  ),
+);
+
+test(
+  "an undo is refused when it would leave a file without a version or archives pointing in a circle",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.md": "A1", "b.md": "B" }, { into: { folder: plans } });
+      const [a, b] = files;
+      assert(a && b);
+      const replaces = { id: a.id, version: 1 };
+      yield* save({ "a.md": "A2" }, { details: { "a.md": { replaces } } });
+      yield* organize({ _tag: "Trash", id: a.id, version: 1 });
+      const restored = yield* organize({ _tag: "Restore", id: a.id, version: 1 });
+      yield* organize({ _tag: "Trash", id: a.id, version: 2 });
+      const file = { id: a.id, name: "a.md" };
+      const refusal = yield* refusalOf(undo(restored.change));
+      assert.deepEqual(refusal, { _tag: "ChangedSince", entries: [file] });
+
+      yield* organize({ _tag: "Archive", id: a.id, replacement: b.id });
+      const { change } = yield* organize({ _tag: "Unarchive", id: a.id });
+      yield* organize({ _tag: "Archive", id: b.id, replacement: a.id });
+      const circle = yield* refusalOf(undo(change));
+      assert.deepEqual(circle, { _tag: "ChangedSince", entries: [file] });
+    }),
+  ),
+);
+
+test(
+  "a save can't be undone",
+  inLibrary(
+    Effect.gen(function* () {
+      const { save: id } = yield* save({ "a.md": "A" }, { into: { project: orchard } });
+      const refusal = yield* refusalOf(undo(id));
+      assert.deepEqual(refusal, { _tag: "NotInThisState", id });
+    }),
+  ),
+);
+
+test(
+  "undoing a folder's restore removes the folders it made",
+  inLibrary(
+    Effect.gen(function* () {
+      const notes = yield* newFolder("Notes");
+      const site = yield* newFolder("Site", { keepTogether: true });
+
+      const { files } = yield* save({ "sub/a.txt": "A", "b.txt": "B" }, { into: { folder: site } });
+
+      const [a] = files;
+      assert(a);
+      yield* organize({ _tag: "Move", id: a.id, to: { folder: notes } });
+      const sql = yield* SqlClient.SqlClient;
+      const [sub] = yield* sql`select id from library_items where name='sub'`;
+      yield* organize({ _tag: "Trash", id: String(sub?.id) });
+      const before = yield* readTree;
+
+      const { change } = yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      assert.deepEqual(yield* readList(site), ["sub/a.txt A", "b.txt B"]);
+      yield* undo(change);
+      assert.deepEqual(
+        (yield* readTree).map((line) => line.replace(/ v\d+$/u, "")),
+        before.map((line) => line.replace(/ v\d+$/u, "")),
+      );
+      assert.deepEqual(yield* readList(site), ["b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "page values set at the same time through both calls are all kept",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.html": "<p>A</p>" }, { into: { folder: plans } });
+      const [file] = files;
+      assert(file);
+      const set = (key: string) => ({ _tag: "Set", key, value: key }) as const;
+
+      yield* overlapWrites(
+        savePageStorage({ item: file.id, change: set("first") }).pipe(
+          asAgent,
+          Effect.provide(PreferencesStore.layer),
+        ),
+        organize({ _tag: "SetPageValue", id: file.id, change: set("second") }),
+      );
+
+      const { entries, revision } = yield* readPageStorage(owner, file.id);
+      assert.deepEqual(entries, [
+        ["first", "first"],
+        ["second", "second"],
+      ]);
+      assert.equal(revision, 2);
+    }),
   ),
 );

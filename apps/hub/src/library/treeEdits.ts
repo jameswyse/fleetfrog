@@ -210,35 +210,6 @@ export const readVersions = Effect.fnUntraced(function* (tree: LibraryTree, item
   }));
 });
 
-export const moveVersion = Effect.fnUntraced(function* (
-  tree: LibraryTree,
-  item: TreeItem,
-  { version, trashed }: { readonly version: number; readonly trashed: boolean },
-) {
-  const versions = yield* readVersions(tree, item.id);
-  const found = versions.find(({ number }) => number === version);
-
-  if (!found) {
-    return yield* refuse({ _tag: "NotFound", id: item.id });
-  }
-
-  if (found.trashed === trashed) {
-    return yield* refuse({ _tag: "NotInThisState", id: item.id });
-  }
-
-  const latest = versions.find((other) => (other.number === version ? !trashed : !other.trashed));
-
-  if (!latest) {
-    return yield* refuse({ _tag: "OnlyVersion", id: item.id });
-  }
-
-  return tree.moveVersion(
-    item,
-    { number: version, trashed },
-    { version: latest.number, versionId: latest.id },
-  );
-});
-
 export const removeListed = Effect.fnUntraced(function* (
   tree: LibraryTree,
   files: readonly TreeItem[],
@@ -262,10 +233,11 @@ export const removeListed = Effect.fnUntraced(function* (
   }
 });
 
-export const restoreFolder = Effect.fnUntraced(function* (
+const placeListed = Effect.fnUntraced(function* (
   tree: LibraryTree,
   folder: TreeItem,
-  { id: save, kind }: { readonly id: string; readonly kind: LibraryKind },
+  save: string,
+  { asNewVersions }: { readonly asNewVersions: boolean },
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -279,12 +251,16 @@ export const restoreFolder = Effect.fnUntraced(function* (
   const inFolder = new Set((yield* tree.filesUnder(folder.id)).map(({ id }) => id));
   const wanted = new Set(listed.map(({ file }) => file));
 
-  for (const id of inFolder) {
-    const file = tree.items.get(id);
+  const unwanted = [...inFolder].flatMap((id) =>
+    wanted.has(id) ? [] : (tree.items.get(id) ?? []),
+  );
 
-    if (file && !wanted.has(id)) {
+  if (asNewVersions) {
+    for (const file of unwanted) {
       tree.change(file, { trashed: true });
     }
+  } else {
+    yield* removeListed(tree, unwanted);
   }
 
   const paths = new Map<string, string>();
@@ -306,7 +282,7 @@ export const restoreFolder = Effect.fnUntraced(function* (
       ? tree.change(file, { parent, name, trashed: false, released: false })
       : tree.create({ isFolder: false, parent, name });
 
-    if (placed.id !== id || !current) {
+    if (placed.id !== id || (asNewVersions && !current)) {
       tree.addVersion(placed, { from: "Version", version });
     }
 
@@ -323,7 +299,54 @@ export const restoreFolder = Effect.fnUntraced(function* (
     }
   }
 
+  return paths;
+});
+
+export const restoreFolder = Effect.fnUntraced(function* (
+  tree: LibraryTree,
+  folder: TreeItem,
+  { id: save, kind }: { readonly id: string; readonly kind: LibraryKind },
+) {
+  const paths = yield* placeListed(tree, folder, save, { asNewVersions: true });
   tree.touch(folder.id, { paths, kind, saved: true });
+});
+
+const showSave = Effect.fnUntraced(function* (tree: LibraryTree, folder: TreeItem, save: string) {
+  const paths = yield* placeListed(tree, folder, save, { asNewVersions: false });
+  tree.touch(folder.id, { paths });
+});
+
+export const moveVersion = Effect.fnUntraced(function* (
+  tree: LibraryTree,
+  item: TreeItem,
+  { version, trashed }: { readonly version: number; readonly trashed: boolean },
+) {
+  const versions = yield* readVersions(tree, item.id);
+  const found = versions.find(({ number }) => number === version);
+
+  if (!found) {
+    return yield* refuse({ _tag: "NotFound", id: item.id });
+  }
+
+  if (found.trashed === trashed) {
+    return yield* refuse({ _tag: "NotInThisState", id: item.id });
+  }
+
+  const latest = versions.find((other) => (other.number === version ? !trashed : !other.trashed));
+
+  if (!latest) {
+    return yield* refuse({ _tag: "OnlyVersion", id: item.id });
+  }
+
+  tree.moveVersion(
+    item,
+    { number: version, trashed },
+    { version: latest.number, versionId: latest.id },
+  );
+
+  return item.keepTogether && latest.id !== item.versionId
+    ? yield* showSave(tree, item, latest.id)
+    : undefined;
 });
 
 export const describeItems = Effect.fnUntraced(function* (

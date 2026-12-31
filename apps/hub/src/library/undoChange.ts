@@ -2,7 +2,7 @@ import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ItemState, labelOf, refuse } from "./libraryTree.ts";
-import { readVersions, requireApart } from "./treeEdits.ts";
+import { moveVersion, readVersions, requireApart } from "./treeEdits.ts";
 import { fieldsIn, pick, sameState } from "./writeChange.ts";
 
 import type { LibraryTree, TreeItem } from "./libraryTree.ts";
@@ -63,32 +63,43 @@ const currentState = Effect.fnUntraced(function* (tree: LibraryTree, step: Step)
   return item;
 });
 
-const reverse = Effect.fnUntraced(function* (tree: LibraryTree, item: TreeItem, step: Step) {
+const refuseChanged = (changed: ReadonlyArray<Changed | null>) => {
+  const entries = changed.filter((entry) => entry !== null);
+
+  return Array.isReadonlyArrayNonEmpty(entries)
+    ? refuse({ _tag: "ChangedSince", entries })
+    : Effect.void;
+};
+
+const reverse = Effect.fnUntraced(function* (
+  tree: LibraryTree,
+  item: TreeItem,
+  step: Step,
+  created: ReadonlySet<string | null>,
+) {
   const { versions = [], ...before } = step.before ?? {};
 
   if (step.before === null) {
     if (!item.isFolder) {
-      tree.change(item, { trashed: true });
+      const kept = tree.chainFrom(item.parent).find(({ id }) => !created.has(id));
+      tree.change(item, { trashed: true, parent: kept?.id ?? null });
     }
 
     return;
   }
 
-  let changed = Object.keys(before).length === 0 ? item : tree.change(item, before);
+  if (Object.keys(before).length > 0) {
+    tree.change(item, before);
+  }
 
-  for (const [number, trashed] of versions) {
-    const states = (yield* readVersions(tree, item.id)).map((version) =>
-      version.number === number ? { ...version, trashed } : version,
+  const restoredFirst = versions.toSorted(([, a], [, b]) => Number(a) - Number(b));
+
+  for (const [version, trashed] of restoredFirst) {
+    yield* moveVersion(tree, tree.items.get(item.id) ?? item, { version, trashed }).pipe(
+      Effect.catchTag("LibraryRefused", () =>
+        refuseChanged([{ id: item.id, name: labelOf(item) }]),
+      ),
     );
-
-    const latest = states.find((version) => !version.trashed);
-
-    tree.moveVersion(
-      changed,
-      { number, trashed },
-      { version: latest?.number ?? null, versionId: latest?.id ?? null },
-    );
-    changed = tree.items.get(item.id) ?? changed;
   }
 });
 
@@ -131,6 +142,26 @@ const reverseSaves = Effect.fnUntraced(function* (
   );
 });
 
+const hasLostReference = Effect.fnUntraced(function* (tree: LibraryTree, item: TreeItem) {
+  if (item.opensTo !== null && !(yield* tree.find(item.opensTo))) {
+    return true;
+  }
+
+  let next = item.archive?.replacement ?? null;
+
+  while (next !== null) {
+    const replacement = yield* tree.find(next);
+
+    if (!replacement || replacement.id === item.id) {
+      return true;
+    }
+
+    next = replacement.archive?.replacement ?? null;
+  }
+
+  return false;
+});
+
 const checkPlaces = Effect.fnUntraced(function* (tree: LibraryTree, items: readonly string[]) {
   const changed: Changed[] = [];
 
@@ -147,7 +178,7 @@ const checkPlaces = Effect.fnUntraced(function* (tree: LibraryTree, items: reado
     const isCurrent = !item.trashed && !item.released && item.archive === null;
     const lost = isCurrent && item.parent !== null && tree.stateOf(item.parent) !== "Current";
 
-    if (lost || !top || top.parent !== null) {
+    if (lost || !top || top.parent !== null || (yield* hasLostReference(tree, item))) {
       changed.push({ id, name: labelOf(item) });
     } else if (isCurrent) {
       yield* tree.requireName(item);
@@ -158,14 +189,6 @@ const checkPlaces = Effect.fnUntraced(function* (tree: LibraryTree, items: reado
   return changed;
 });
 
-const refuseChanged = (changed: ReadonlyArray<Changed | null>) => {
-  const entries = changed.filter((entry) => entry !== null);
-
-  return Array.isReadonlyArrayNonEmpty(entries)
-    ? refuse({ _tag: "ChangedSince", entries })
-    : Effect.void;
-};
-
 export const undoChange = Effect.fnUntraced(function* (
   tree: LibraryTree,
   change: string,
@@ -173,11 +196,15 @@ export const undoChange = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const known = yield* sql`select 1 from library_changes
+  const [known] = yield* sql`select kind='save' as saved from library_changes
     where id=${change} and owner=${tree.owner}`;
 
-  if (known.length === 0) {
+  if (!known) {
     return yield* refuse({ _tag: "NotFound", id: change });
+  }
+
+  if (known.saved === true) {
+    return yield* refuse({ _tag: "NotInThisState", id: change });
   }
 
   const steps = yield* sql`select item_id as id,name,before,after from library_change_steps
@@ -197,13 +224,14 @@ export const undoChange = Effect.fnUntraced(function* (
   yield* refuseChanged(found.map(({ step: { id, name }, item }) => (item ? null : { id, name })));
 
   const created = steps.filter(({ before }) => before === null);
-  yield* refuseChanged(yield* reverseSaves(tree, change, new Set(created.map(({ id }) => id))));
+  const createdIds = new Set(created.map(({ id }) => id));
+  yield* refuseChanged(yield* reverseSaves(tree, change, createdIds));
 
   for (const { step } of found) {
     const item = step.id === null ? undefined : tree.items.get(step.id);
 
     if (item) {
-      yield* reverse(tree, item, step);
+      yield* reverse(tree, item, step, createdIds);
     }
   }
 

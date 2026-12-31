@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Array, Effect, Predicate, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, type Statement } from "effect/sql";
 
 import { nameKey } from "@fleetfrog/protocol/library/libraryNames";
 
@@ -140,12 +140,13 @@ const rowOf = ({ item }: Difference) => ({
   archived: item.archive !== null,
   trashed: item.trashed,
   released: item.released,
+  last_folder: item.lastFolder ?? null,
 });
 
 const rowType = (sql: SqlClient.SqlClient) =>
   sql`(id uuid,parent uuid,project text,is_folder boolean,name text,name_key text,description text,
     pinned boolean,keep_together boolean,opens_to uuid,page_storage text,archived boolean,
-    trashed boolean,released boolean)`;
+    trashed boolean,released boolean,last_folder uuid)`;
 
 const writeItems = Effect.fnUntraced(function* (
   { owner }: LibraryTree,
@@ -174,7 +175,7 @@ const writeItems = Effect.fnUntraced(function* (
         page_storage_revision=i.page_storage_revision+(r.page_storage is not null)::integer,
         archived_at=case when r.archived then coalesce(i.archived_at,clock_timestamp()) end,
         trashed_at=case when r.trashed then coalesce(i.trashed_at,clock_timestamp()) end,
-        released=r.released
+        released=r.released,last_folder=coalesce(r.last_folder,i.last_folder)
       from jsonb_to_recordset(${JSON.stringify(kept.map(rowOf))}::jsonb) r${rowType(sql)}
       where i.id=r.id`;
   }
@@ -289,17 +290,59 @@ const writeVersions = Effect.fnUntraced(function* (
     where id=any(${added.map(({ id }) => id)}::uuid[])`.pipe(Effect.flatMap(decodeNumbered));
 });
 
-const moveVersions = Effect.fnUntraced(function* ({ versionsMoved }: LibraryTree) {
+const moveVersions = Effect.fnUntraced(function* ({ versionsMoved, items }: LibraryTree) {
   const moved = [...versionsMoved].flatMap(([item, numbers]) =>
     [...numbers].map(([number, trashed]) => ({ item, number, trashed })),
   );
 
-  if (moved.length > 0) {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`update library_versions v
-      set trashed_at=case when r.trashed then coalesce(v.trashed_at,clock_timestamp()) end
-      from jsonb_to_recordset(${JSON.stringify(moved)}::jsonb) r(item uuid,number integer,trashed boolean)
-      where v.item_id=r.item and v.number=r.number`;
+  if (moved.length === 0) {
+    return;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = sql`jsonb_to_recordset(${JSON.stringify(moved)}::jsonb)
+    r(item uuid,number integer,trashed boolean)`;
+
+  yield* sql`update library_versions v
+    set trashed_at=case when r.trashed then coalesce(v.trashed_at,clock_timestamp()) end
+    from ${rows} where v.item_id=r.item and v.number=r.number`;
+
+  const folders = [...versionsMoved.keys()].flatMap((id) => {
+    const folder = items.get(id);
+
+    return folder?.keepTogether ? { id, shown: folder.versionId } : [];
+  });
+
+  if (folders.length > 0) {
+    const ids = folders.map(({ id }) => id);
+
+    const listedBy = (saves: Statement.Fragment) => sql`v.id in (
+      select file_version_id from library_folder_files where version_id in (${saves}))`;
+
+    const movedTo = (trashed: boolean) => sql`select s.id from ${rows} join library_versions s
+      on s.item_id=r.item and s.number=r.number where r.item=any(${ids}::uuid[])
+        and r.trashed=${trashed}`;
+
+    const files = sql`with recursive inside as (
+        select id from library_items where id=any(${ids}::uuid[])
+        union all
+        select i.id from library_items i join inside f on i.parent_id=f.id
+      )`;
+
+    const belongs = sql`v.item_id in (select id from library_items
+      where released or id in (select id from inside))`;
+
+    yield* sql`${files} update library_versions v set released=true
+      where ${belongs} and ${listedBy(movedTo(true))} and not exists (
+        select 1 from library_folder_files f join library_versions s on s.id=f.version_id
+        where f.file_version_id=v.id and s.trashed_at is null)`;
+    yield* sql`${files} update library_versions v set released=false
+      where ${belongs} and ${listedBy(movedTo(false))}`;
+    yield* sql`${files} update library_versions v set released=false,trashed_at=null
+      where ${belongs} and ${listedBy(
+        sql`select unnest(${folders.flatMap(({ shown }) => shown ?? [])}::uuid[])`,
+      )}`;
   }
 });
 
@@ -338,7 +381,8 @@ const readList = Effect.fnUntraced(function* (folder: string) {
 
   return yield* sql`select path,file_id as file,file_version_id as version
     from library_folder_files where version_id=(
-      select id from library_versions where item_id=${folder} order by number desc limit 1)
+      select id from library_versions where item_id=${folder} and trashed_at is null
+      order by number desc limit 1)
     order by position`.pipe(Effect.flatMap(decodeListed));
 });
 

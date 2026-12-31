@@ -58,18 +58,26 @@ const eraseItems = Effect.fnUntraced(function* (
 
   const doomed = found.map(({ id }) => id);
 
-  yield* sql`update library_items set parent_id=null
-    where parent_id=any(${doomed}::uuid[]) and not id=any(${doomed}::uuid[])`;
+  const lastFolder = sql`coalesce((
+      with recursive above as (
+        select id,parent_id,keep_together from library_items where id=i.parent_id
+        union all
+        select f.id,f.parent_id,f.keep_together from library_items f join above a on f.id=a.parent_id
+      )
+      select id from above where keep_together limit 1),i.parent_id,i.last_folder)`;
 
   if (keepListed) {
     yield* sql`update library_items i
-      set parent_id=null,released=true,trashed_at=null,archived_at=null
+      set last_folder=${lastFolder},parent_id=null,released=true,trashed_at=null,archived_at=null
       where i.id=any(${doomed}::uuid[]) and not i.is_folder and exists (
         select 1 from library_versions v
           join library_folder_files f on f.file_version_id=v.id
           join library_versions s on s.id=f.version_id
         where v.item_id=i.id and not s.item_id=any(${doomed}::uuid[]))`;
   }
+
+  yield* sql`update library_items i set last_folder=${lastFolder},parent_id=null
+    where parent_id=any(${doomed}::uuid[]) and not id=any(${doomed}::uuid[])`;
 
   yield* redirectArchives(doomed);
   yield* sql`delete from library_archives a using library_items i
@@ -80,18 +88,7 @@ const eraseItems = Effect.fnUntraced(function* (
 
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
-
-  const listed = yield* sql`delete from library_folder_files
-    where version_id=${version} and file_version_id is not null
-    returning file_version_id as id`.pipe(Effect.flatMap(decodeIds));
-
   yield* sql`delete from library_versions where id=${version}`;
-
-  yield* sql`delete from library_versions v
-    where v.id=any(${listed.map(({ id }) => id)}::uuid[])
-      and not exists (select 1 from library_folder_files where file_version_id=v.id)
-      and exists (select 1 from library_versions where item_id=v.item_id and number>v.number
-        and trashed_at is null and not released)`;
   yield* dropUnlisted(owner);
 });
 

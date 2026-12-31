@@ -75,7 +75,7 @@ const openFolder = Effect.fnUntraced(function* (
     return folder;
   }
 
-  if (folder.version === null) {
+  if (folder.version === null || !folder.keepTogether) {
     return yield* refuse({ _tag: "NotInThisState", id: folder.id });
   }
 
