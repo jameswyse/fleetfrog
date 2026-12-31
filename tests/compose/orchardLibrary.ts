@@ -290,10 +290,12 @@ async function checkItem(hub: Installation, cookie: string, planted: PlantedItem
       archived: found.archived
         ? { reason: found.archived.reason, replacement: found.archived.replacement?.item }
         : null,
+      lastVersion: found.lastVersion,
       versions: found.versions.map(({ version }) => version).toSorted((a, b) => a - b),
     },
     {
       ...details,
+      lastVersion: versions.length,
       versions: saved
         .map(({ version }) => version)
         .filter((version) => !trashedVersions.includes(version)),
