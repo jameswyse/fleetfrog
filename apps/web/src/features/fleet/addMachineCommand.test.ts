@@ -12,7 +12,7 @@ function runCommand(download: string) {
   symlinkSync("/bin/sh", join(bin.path, "sh"));
   writeFileSync(join(bin.path, "curl"), `#!/bin/sh\n${download}\n`, { mode: 0o755 });
 
-  return spawnSync("sh", ["-c", addMachineCommand("1.2.3", "ffp1_code")], {
+  return spawnSync("sh", ["-c", addMachineCommand("1.2.3", "ffp1_code", null)], {
     env: { PATH: bin.path },
     encoding: "utf8",
   });
@@ -34,10 +34,17 @@ test("a failed download stops the command without running a partial installer", 
   assert.equal(result.stdout, "");
 });
 
+test("a Windows machine pairs again with the program already on it", () => {
+  assert.equal(
+    addMachineCommand("1.2.3", "ffp1_code", "windows"),
+    ".\\fleetfrog.exe agent pair ffp1_code",
+  );
+});
+
 test("adding a machine never puts a pre-v1 or malformed version into a shell command", () => {
   for (const version of ["0.9.0", "1.0.0; echo unexpected"]) {
     assert.equal(
-      addMachineCommand(version, "ffp1_code"),
+      addMachineCommand(version, "ffp1_code", null),
       "fleetfrog agent pair ffp1_code && fleetfrog agent install",
     );
   }

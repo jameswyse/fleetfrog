@@ -132,6 +132,13 @@ pub fn ensure_config_writable() -> Result<(), ConfigUnavailable> {
     };
 
     create_private_folder(&directory)
+        .and_then(|()| {
+            if cfg!(windows) {
+                make_folder_private(&directory)
+            } else {
+                Ok(())
+            }
+        })
         .and_then(|()| check_writable(&directory))
         .map_err(unavailable)
 }

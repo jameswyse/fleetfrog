@@ -150,10 +150,11 @@ export const MachinePage = Html.component({
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),
         h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
-          MachineActivity(h, {
-            key: "activity",
-            props: { owner: features.sessions ? owner : null, machineId },
-          }),
+          (features.sessions || supports(machine, "repositories")) &&
+            MachineActivity(h, {
+              key: "activity",
+              props: { owner: features.sessions ? owner : null, machineId },
+            }),
           owner !== null &&
             features.sessions &&
             UsageSummary(h, { key: "usage", props: { owner, route } }),

@@ -59,7 +59,7 @@ import {
 import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
 import { FleetAction, fleetActions, fleetAreasFor } from "./fleetActions.ts";
-import { blockedAction } from "./gitActions.ts";
+import { blockedAction, reportsNoRepositories } from "./gitActions.ts";
 import { applyProjectAction, readProjectAction } from "./projectActions.ts";
 import {
   areaOf,
@@ -1221,8 +1221,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   Effect.fail(invalid("Choose a machine ID from the machines area.")),
                 MachineGroupChanged: () => Effect.fail(changed()),
                 InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
-                FeatureUnsupported: () =>
-                  Effect.fail(invalid("The agent on this machine doesn't report repos.")),
+                FeatureUnsupported: () => Effect.fail(invalid(reportsNoRepositories)),
                 MachineGroupNameTaken: () =>
                   Effect.fail(invalid("Choose a different name for this machine group.")),
                 InvalidImage: () =>

@@ -133,6 +133,14 @@ test(
       const detail = yield* page({ machine: statsOnly.id });
       assert(detail.query(Locator.text("This agent has no permissions to change.")));
       assert.equal(detail.query(Locator.text("Git actions")), undefined);
+
+      yield* SubscriptionRef.set(state, live({ ...fleet, machines: [statsOnly] }));
+      yield* TestHost.settle;
+      assert(
+        (yield* page({})).query(
+          Locator.text("The agents on your machines have no permissions to change."),
+        ),
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

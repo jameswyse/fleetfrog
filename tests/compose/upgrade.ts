@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -12,6 +12,7 @@ import { git } from "../../tools/e2e/repositories.ts";
 import { step, temporaryInstallations } from "./installation.ts";
 import { checkOrchard, machineConnects } from "./orchard.ts";
 import { installReleasedAgent, lastTwoReleases } from "./releasedAgent.ts";
+import { useLibraryFromCli } from "./releasedCli.ts";
 
 import type { Fleet } from "../../packages/protocol/src/domain/fleet.ts";
 import type * as orchardTests from "./orchard.ts";
@@ -58,7 +59,7 @@ process.once("exit", () => rmSync(earlierAgent, { force: true }));
 const { directory, install } = await temporaryInstallations();
 const earlier = install("upgraded", earlierImage, { composeFile });
 
-const orchard = await step("The earlier version saved a project and a file", async () => {
+const orchard = await step("The earlier version saved a project and Library files", async () => {
   await earlier.start();
 
   return tests.plantOrchard(earlier);
@@ -66,12 +67,14 @@ const orchard = await step("The earlier version saved a project and a file", asy
 
 const { latest, previous } = await lastTwoReleases();
 const folderOf = (release: string) => path.join(directory, release);
+const cliOf = (release: string) => path.join(folderOf(release), "fleetfrog");
 await using machines = new AsyncDisposableStack();
 
 for (const release of [latest, previous]) {
   await step(`A machine with the ${release} agent connected to the earlier version`, async () => {
     mkdirSync(folderOf(release));
     installReleasedAgent(release, path.dirname(earlierAgent), folderOf(release));
+    copyFileSync(earlierAgent, cliOf(release));
     machines.use(await tests.pairMachine(earlier, orchard, folderOf(release)));
     await tests.machineConnects(earlier, orchard);
   });
@@ -83,6 +86,12 @@ await step("The new version kept them, and the owner's sign-in", async () => {
   await upgraded.start();
   await checkOrchard(upgraded, orchard, 1);
 });
+
+for (const release of [latest, previous]) {
+  await step(`The ${release} CLI saved, found, read and removed Library files`, () =>
+    useLibraryFromCli(cliOf(release), path.join(folderOf(release), "cli"), upgraded, orchard),
+  );
+}
 
 type Dashboard = Parameters<Parameters<typeof withDashboard>[1]>[0];
 type Machine = Fleet["machines"][number];

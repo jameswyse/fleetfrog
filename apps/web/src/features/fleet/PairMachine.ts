@@ -18,7 +18,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
-import { addMachineCommand, isRelease, pairWindowsCommand } from "./addMachineCommand.ts";
+import { addMachineCommand, isRelease } from "./addMachineCommand.ts";
 import { MachineChoices, NewMachineFields } from "./NewMachineFields.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
 
@@ -220,10 +220,11 @@ function instructions(
     case "Active": {
       const { pairingString, expiresAt, tailnet, loopback } = pairing.offer;
 
-      const command =
-        known?.info.platform === "windows"
-          ? pairWindowsCommand(Redacted.value(pairingString))
-          : addMachineCommand(hubVersion, Redacted.value(pairingString));
+      const command = addMachineCommand(
+        hubVersion,
+        Redacted.value(pairingString),
+        known?.info.platform ?? null,
+      );
 
       return [
         ...steps,

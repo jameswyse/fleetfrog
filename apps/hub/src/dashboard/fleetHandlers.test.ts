@@ -521,7 +521,7 @@ test(
 );
 
 test(
-  "a feature the machine's agent doesn't have can't be turned on",
+  "a feature the machine's agent doesn't have can be turned off but not on",
   liveEffect(() =>
     Effect.gen(function* () {
       const client = yield* RpcTest.makeClient(FleetRpcs);
@@ -539,6 +539,16 @@ test(
         feature: "repositories",
       });
       yield* turnOn("sessions");
+      assert.deepEqual((yield* machines.find(machineId)).features, {
+        repositories: false,
+        sessions: true,
+      });
+
+      yield* client.SetMachineFeature(
+        { machineId, feature: "repositories", enabled: false },
+        admin,
+      );
+      yield* machines.recordConnection({ machineId, info });
       assert.deepEqual((yield* machines.find(machineId)).features, {
         repositories: false,
         sessions: true,

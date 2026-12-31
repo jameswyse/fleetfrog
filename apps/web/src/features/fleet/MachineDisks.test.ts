@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineDisks } from "./MachineDisks.ts";
-import { controlledHub, machine } from "./testFleet.ts";
+import { controlledHub, machine, statsOnly } from "./testFleet.ts";
 
 const gigabyte = 1e9;
 const daysAgo = (days: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 8 - days, 10));
@@ -156,6 +156,16 @@ test(
         assert((yield* showing(true, 40 * gigabyte)).root.query(trash));
         assert.equal((yield* showing(false, 40 * gigabyte)).root.query(trash), undefined);
         assert.equal((yield* showing(true, 500 * gigabyte)).root.query(trash), undefined);
+
+        const withoutTrash = yield* HtmlPlay.make(MachineDisks, {
+          machine: {
+            ...statsOnly,
+            usage: { ...measured.usage, disks: [{ ...disk, freeBytes: 40 * gigabyte }] },
+          },
+        });
+
+        assert(withoutTrash.root.query(Locator.text("nearly full")));
+        assert.equal(withoutTrash.root.query(trash), undefined);
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

@@ -297,7 +297,7 @@ export const adminSettings = Effect.gen(function* () {
 
         const same =
           change._tag === "SetMachineSessions"
-            ? features.sessions === change.input.sessions
+            ? machine.chosenFeatures.sessions === change.input.sessions
             : change._tag === "SetSessionCollection" &&
               sessionCollection.some(
                 (c) => c.tool === change.input.tool && c.enabled === change.input.enabled,

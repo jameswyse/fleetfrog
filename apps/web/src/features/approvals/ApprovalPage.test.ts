@@ -17,6 +17,7 @@ import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import { fleet, live, statsOnly } from "../fleet/testFleet.ts";
 import { focusQuestion, SignOut, SignOutOutcome } from "../shell/SignOut.ts";
 import {
   ApprovalMessage,
@@ -1027,6 +1028,26 @@ const reviewSettings = (
 
 const retentionWarning =
   "Backups can count towards multiple limits. Older backups may be deleted now.";
+
+test("approving a new pairing code for a Windows machine asks for the Windows command", () => {
+  const scene = reviewSettings(
+    { _tag: "ReconnectMachine", input: { machineId: statsOnly.id, reconnect: true } },
+    {},
+    "Pair a machine again",
+  );
+
+  assert(isOff(scene, "Approve"));
+  scene.loaded("fleet", live({ ...fleet, machines: [statsOnly] }));
+  assert(!isOff(scene, "Approve"));
+  scene.click(button("Approve")).expectExact(
+    Decide.make({
+      id,
+      approve: { revision: "first" },
+      createToken: true,
+      platform: "windows",
+    }),
+  );
+});
 
 test("an agent exclusion shows every invisible character in the requested path", () => {
   const review = reviewSettings({

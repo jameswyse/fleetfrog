@@ -9,7 +9,7 @@ use crate::config::{
 };
 use crate::files::{create_private_folder, replace_private};
 use crate::machine::suggest_discovery_roots;
-use crate::pairing::{PairError, PairingInvite, redeem};
+use crate::pairing::{PairError, PairingInvite, check_invite, redeem};
 use crate::paths;
 use crate::protocol::Tier;
 
@@ -336,10 +336,14 @@ pub async fn pair_and_allow(
     insecure: bool,
     allow: &[Tier],
 ) -> Result<String, PolicyPairError> {
+    let checked = check_invite(invite, insecure)
+        .await
+        .map_err(PolicyPairError::Pairing)?;
+
     // The code is spent on first use, so confirm the policy can be changed before redeeming it.
     drop(lock_policy().map_err(PolicyPairError::Policy)?);
 
-    let config = redeem(invite, insecure, suggest_discovery_roots())
+    let config = redeem(checked, suggest_discovery_roots())
         .await
         .map_err(PolicyPairError::Pairing)?;
     let _lock = lock_policy().map_err(PolicyPairError::Policy)?;

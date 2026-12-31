@@ -119,3 +119,19 @@ test("developer tools share the comparison without being listed as coding agents
   );
   assert.deepEqual(missing, []);
 });
+
+test("a machine whose agent no longer reports coding agents isn't compared with its old versions", () => {
+  const before = named("Mill", "1.0.0");
+
+  const { differing, matching } = compareTools([
+    { ...before, info: { ...before.info, supports: [] } },
+    named("Pond", "2.0.0"),
+  ]);
+
+  assert.deepEqual(differing, []);
+  assert.deepEqual(
+    matching.flatMap(({ groups }) => groups.flatMap(({ machines }) => machines.map(machineLabel))),
+    matching.map(() => "Pond"),
+  );
+  assert.greaterThan(matching.length, 0);
+});
