@@ -50,13 +50,6 @@ test("a release is signed with the key agents carry", () => {
   assert(verify(null, Buffer.from(checksums), publicKey, signature));
 });
 
-test("a release goes out with one signature until agents carry a key", () => {
-  const { status, signature } = signRelease({ publicKey: "", secret: "" });
-
-  assert.equal(status, 0);
-  assert.equal(signature, null);
-});
-
 const { publicKey } = newKey();
 
 for (const [problem, keys, message] of [

@@ -195,13 +195,10 @@ async fn download(version: &str, name: &str) -> Result<Vec<u8>, String> {
 pub async fn released_file(version: &str, name: &str) -> Result<Vec<u8>, String> {
     let sums = download(version, "SHA256SUMS").await?;
     let ed25519 = download(version, ED25519_SIGNATURE).await?;
-    let ml_dsa = match RELEASE_KEYS.ml_dsa_87 {
-        Some(_) => Some(download(version, ML_DSA_SIGNATURE).await?),
-        None => None,
-    };
+    let ml_dsa = download(version, ML_DSA_SIGNATURE).await?;
 
     RELEASE_KEYS
-        .verify(&sums, &ed25519, ml_dsa.as_deref())
+        .verify(&sums, &ed25519, &ml_dsa)
         .map_err(|reason| {
             format!(
                 "The release's signature didn't check out ({reason}), so FleetFrog {version} wasn't installed."

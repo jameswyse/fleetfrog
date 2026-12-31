@@ -47,12 +47,12 @@ gh attestation verify oci://ghcr.io/jameswyse/fleetfrog-hub:1.0.0 --repo jameswy
 
 ## The signing keys
 
-Each release signs its `SHA256SUMS`, which the agent uses to check a download before installing it. There are two keys, so forging a release means breaking both algorithms.
+Each release signs its `SHA256SUMS`, which the agent uses to check a download before installing it. There are two keys. To fool an agent from 2.0 or later, someone would have to break both algorithms. Earlier agents and `install.sh` check only Ed25519.
 
-| Key       | Signature                  | Secret                | Checked by                                                               |
-| --------- | -------------------------- | --------------------- | ------------------------------------------------------------------------ |
-| Ed25519   | `SHA256SUMS.sig`           | `RELEASE_SIGNING_KEY` | Agents, and `install.sh` with `ssh-keygen`                               |
-| ML-DSA-87 | `SHA256SUMS.ml-dsa-87.sig` | `RELEASE_ML_DSA_KEY`  | Agents built since [the public key](#create-the-ml-dsa-87-key) was added |
+| Key       | Signature                  | Secret                | Checked by                                 |
+| --------- | -------------------------- | --------------------- | ------------------------------------------ |
+| Ed25519   | `SHA256SUMS.sig`           | `RELEASE_SIGNING_KEY` | Agents, and `install.sh` with `ssh-keygen` |
+| ML-DSA-87 | `SHA256SUMS.ml-dsa-87.sig` | `RELEASE_ML_DSA_KEY`  | Agents from 2.0                            |
 
 Quantum computers are expected to break Ed25519, and [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines) disallows it on its own after 2027. ML-DSA-87 is designed to resist them. The Ed25519 signature stays, for older agents and in case someone finds a flaw in ML-DSA.
 
@@ -62,6 +62,13 @@ Both secrets hold a private key file's contents. They belong to the `release` en
 
 The Ed25519 public key is in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEYS` in [`signature.rs`](../../apps/agent/src/update/signature.rs). The ML-DSA-87 public key is [`release-key.ml-dsa-87.pem`](../../apps/agent/src/update/release-key.ml-dsa-87.pem), which the agent includes when it's built. The workflow checks each new signature against these copies, so a wrong or missing secret stops the GitHub release and leaves the moving image tags unchanged.
 
+If a wrong secret stops a release:
+
+1. Save the private key from your password manager to a file, set the secret from it as in [step 4](#create-an-ml-dsa-87-key), then delete the file. Don't paste the key when `gh secret set` asks for it, because it reads only the first line.
+2. Run `gh run rerun <run ID> --failed`.
+
+If the public key is the wrong one, fix it on `main` without a changeset. That releases the same version.
+
 To check a release by hand, download `SHA256SUMS`, `SHA256SUMS.sig` and the file you want to check, such as `fleetfrog-linux-x86_64`, into one folder. Then run:
 
 ```sh
@@ -70,21 +77,21 @@ ssh-keygen -Y verify -f allowed_signers -I releases@fleetfrog.dev -n fleetfrog-r
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-If the release has `SHA256SUMS.ml-dsa-87.sig`, download that too, with the public key from this repository. Check it with OpenSSL 3.5 or later:
+Every release from 2.0 also has `SHA256SUMS.ml-dsa-87.sig`. Don't trust one without it. Download it with the public key from this repository, then check it with OpenSSL 3.5 or later:
 
 ```sh
 openssl pkeyutl -verify -rawin -pubin -inkey release-key.ml-dsa-87.pem -in SHA256SUMS -sigfile SHA256SUMS.ml-dsa-87.sig
 ```
 
-### Create the ML-DSA-87 key
+### Create an ML-DSA-87 key
 
-While `release-key.ml-dsa-87.pem` is empty, releases have only the Ed25519 signature and agents need only that one. To start using ML-DSA-87, run these from the repository with OpenSSL 3.5 or later:
+Run these from the repository with OpenSSL 3.5 or later. To [replace the key](#replace-a-key), use new names for both files and the secret, so the current ones keep working.
 
-1. Create the private key and save its public half. The first command stops if the key already exists.
+1. Create the private key and save its public half. Each command stops if its file already exists.
 
    ```sh
    (umask 077 && set -C && mkdir -p ~/.config/fleetfrog-release && openssl genpkey -algorithm ML-DSA-87 -provparam ml-dsa.output_formats=seed-only > ~/.config/fleetfrog-release/ml-dsa-87.pem)
-   openssl pkey -in ~/.config/fleetfrog-release/ml-dsa-87.pem -pubout -out apps/agent/src/update/release-key.ml-dsa-87.pem
+   (set -C && openssl pkey -in ~/.config/fleetfrog-release/ml-dsa-87.pem -pubout > apps/agent/src/update/release-key.ml-dsa-87.pem)
    ```
 
 2. Save the contents of the private key file in a password manager. Copy it back out and check that this prints nothing:
@@ -108,7 +115,13 @@ While `release-key.ml-dsa-87.pem` is empty, releases have only the Ed25519 signa
    gh secret set RELEASE_ML_DSA_KEY --env release --repo jameswyse/fleetfrog < ~/.config/fleetfrog-release/ml-dsa-87.pem
    ```
 
-5. Open a pull request with the public key. In the same change, make the agent and `sign-checksums.mjs` always need the key, and remove this paragraph about the empty file.
+5. Delete the private key file. The password manager now has the only copy you can read, because GitHub never shows a secret again.
+
+   ```sh
+   rm ~/.config/fleetfrog-release/ml-dsa-87.pem
+   ```
+
+6. Open a pull request with the public key.
 
 ### Replace a key
 

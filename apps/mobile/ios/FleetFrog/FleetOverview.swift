@@ -36,7 +36,8 @@ struct FleetOverview: View {
                 }
             }
         }
-        .padding(.bottom, 4)
+        .padding(.leading, 4)
+        .padding(.bottom, 8)
     }
 
     private func figure(_ label: String, _ symbol: String, _ reading: Fleet.Capacity, _ count: Int, base: Double? = nil) -> some View {
