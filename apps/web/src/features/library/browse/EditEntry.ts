@@ -9,11 +9,11 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { longestDescription, type OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
-import { EntryCursor, type LibraryFolders } from "@fleetfrog/protocol/library/libraryEntries";
+import { EntryCursor } from "@fleetfrog/protocol/library/libraryEntries";
 import { LibraryName, longestName } from "@fleetfrog/protocol/library/libraryNames";
 
 import { Entry, projectFolder } from "./entry.ts";
-import { Destination, locationField } from "./location.ts";
+import { Destination, locationField, missingDestination } from "./location.ts";
 import { Change, Organize, Outcome, Confirmation } from "./organize.ts";
 import { FolderPage, Folders, OpenEntry } from "./treeQueries.ts";
 
@@ -38,16 +38,6 @@ const field =
 const editHeading = Html.ref("Edit Library entry", "h2");
 
 const validName = Schema.is(LibraryName);
-
-const missingDestination = (
-  initialFolder: string | undefined,
-  to: Destination,
-  folders: LibraryFolders | null,
-) =>
-  initialFolder &&
-  to &&
-  "folder" in to &&
-  !folders?.some((folder) => folder.id === to.folder && !folder.archived);
 
 export const EditEntry = Html.component({
   name: "EditLibraryEntry",

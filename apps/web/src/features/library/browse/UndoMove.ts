@@ -8,7 +8,15 @@ import { Button } from "#/ui/Button.ts";
 
 import { EditEntry } from "./EditEntry.ts";
 import { Change, Organize, Outcome } from "./organize.ts";
+import { RestoreLocation } from "./RestoreLocation.ts";
 import { OpenEntry } from "./treeQueries.ts";
+
+import type { LibraryOpened } from "@fleetfrog/protocol/library/libraryEntries";
+
+const Operation = Schema.Literals(["Move", "Restore", "Unarchive"]);
+
+const operationFor = (opened: LibraryOpened) =>
+  opened.trashedAt ? "Restore" : opened.entry.archived ? "Unarchive" : "Move";
 
 const Message = UiSchema.TaggedEnum({
   Retry: {},
@@ -17,6 +25,7 @@ const Message = UiSchema.TaggedEnum({
   Picked: { id: Schema.String },
   Cancelled: {},
   Unavailable: {},
+  Opened: { id: Schema.String, operation: Operation },
   Saved: {},
   Dismissed: {},
 });
@@ -44,6 +53,7 @@ export const UndoMove = Html.component({
   model: Schema.Struct({
     result: Schema.NullOr(Outcome),
     selected: Schema.NullOr(Schema.String),
+    operation: Schema.NullOr(Operation),
     unavailable: Schema.Boolean,
     moved: Schema.Array(Schema.String),
   }),
@@ -53,10 +63,18 @@ export const UndoMove = Html.component({
     entry: {
       query: OpenEntry,
       dropPrevious: true,
-      onChange: (result) =>
-        AsyncResult.isFailure(result) && loadedValue(result) === null
-          ? Message.Unavailable()
-          : undefined,
+      onChange: (result) => {
+        const opened = loadedValue(result);
+
+        if (!opened) {
+          return AsyncResult.isFailure(result) ? Message.Unavailable() : undefined;
+        }
+
+        return Message.Opened({
+          id: opened.entry.id,
+          operation: operationFor(opened),
+        });
+      },
       args: ({ props, model }) =>
         model.selected ? { owner: props.owner, id: model.selected } : undefined,
     },
@@ -64,7 +82,7 @@ export const UndoMove = Html.component({
 })
   .make({
     init: ($) =>
-      $.set({ result: null, selected: null, unavailable: false, moved: [] }).run(
+      $.set({ result: null, selected: null, operation: null, unavailable: false, moved: [] }).run(
         checkUndo($.props),
       ),
     update: {
@@ -82,7 +100,9 @@ export const UndoMove = Html.component({
         ),
       Finished: ($, { result }) =>
         result._tag === "Changed" ? $.emit(Events.Closed()) : $.evolve({ result }),
-      Picked: ($, { id }) => $.evolve({ selected: id, unavailable: false }),
+      Picked: ($, { id }) => $.evolve({ selected: id, operation: null, unavailable: false }),
+      Opened: ($, { id, operation }) =>
+        $.model.selected === id && !$.model.operation ? $.evolve({ operation }) : $.model,
       Unavailable: ($) => $.evolve({ selected: null, unavailable: true }),
       Cancelled: ($) => $.evolve({ selected: null }),
       Saved: ($) => {
@@ -97,13 +117,15 @@ export const UndoMove = Html.component({
       },
       Dismissed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { result, selected, moved, unavailable }) => {
+    view: (h, { result, selected, moved, unavailable, operation: started }) => {
       const { owner, projects, inline } = h.props;
       const busy = h.isRunning(Organize);
       const back = result?._tag === "Failed" ? result.back : null;
       const remaining = back?.entries.filter((e) => !moved.includes(e.id)) ?? [];
       const target = remaining.find((e) => e.id === selected);
-      const entry = loadedValue(h.queries.entry)?.entry;
+      const opened = loadedValue(h.queries.entry);
+      const entry = opened?.entry;
+      const operation = started ?? (opened && operationFor(opened));
       const sharing = result?._tag === "Confirm" && result.readers.length > 0;
       const multiple = back && back.entries.length > 1;
 
@@ -164,23 +186,34 @@ export const UndoMove = Html.component({
           target &&
             entry &&
             entry.id === target.id &&
-            EditEntry(h, {
-              key: target.id,
-              props: {
-                owner,
-                projects,
-                entry,
-                place: entry.parent ? { folder: entry.parent } : null,
-                initialFolder: target.to.folder,
-              },
-              onEmit: {
-                Closed: () =>
-                  !h.patched.entry && entry.parent === target.to.folder
-                    ? Message.Saved()
-                    : Message.Cancelled(),
-                Saved: ({ undo }) => (undo ? Message.Saved() : Message.Cancelled()),
-              },
-            }),
+            operation &&
+            (operation !== "Move"
+              ? RestoreLocation(h, {
+                  key: target.id,
+                  props: {
+                    owner,
+                    target: { id: entry.id, _tag: operation },
+                    previous: { folder: target.to.folder, name: entry.name },
+                  },
+                  onEmit: { Closed: () => Message.Cancelled(), Restored: () => Message.Saved() },
+                })
+              : EditEntry(h, {
+                  key: target.id,
+                  props: {
+                    owner,
+                    projects,
+                    entry,
+                    place: entry.parent ? { folder: entry.parent } : null,
+                    initialFolder: target.to.folder,
+                  },
+                  onEmit: {
+                    Closed: () =>
+                      !h.patched.entry && entry.parent === target.to.folder
+                        ? Message.Saved()
+                        : Message.Cancelled(),
+                    Saved: ({ undo }) => (undo ? Message.Saved() : Message.Cancelled()),
+                  },
+                })),
         );
     },
   })

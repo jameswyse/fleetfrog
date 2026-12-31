@@ -730,7 +730,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             edits.push(step._tag);
           }
 
-          if (step._tag === "Move") {
+          if (
+            step._tag === "Move" ||
+            ((step._tag === "Restore" || step._tag === "Unarchive") && step.to)
+          ) {
             if (!preview) {
               moved.push(step.id);
 
@@ -794,7 +797,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           return yield* new LibraryItemMissing();
         }
 
-        const row = listing(item);
+        const row = {
+          ...listing(item),
+          ...describeArchive(yield* Ref.get(items), yield* Ref.get(archives), id),
+        };
 
         return {
           entry: {
@@ -804,7 +810,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           shown: null,
           versions: [],
           createdAt: row.savedAt,
-          trashedAt: null,
+          trashedAt: isTrashed(yield* Ref.get(trashed), id) ? "2026-09-01T07:00:00.000Z" : null,
         };
       }),
     RecentInLibrary: () =>

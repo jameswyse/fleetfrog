@@ -8,6 +8,16 @@ import type { Html } from "effect/ui/html";
 export const Destination = Schema.NullOr(LibraryPlace);
 export type Destination = typeof Destination.Type;
 
+export const missingDestination = (
+  initialFolder: string | undefined,
+  to: Destination,
+  folders: LibraryFolders | null,
+) =>
+  initialFolder &&
+  to &&
+  "folder" in to &&
+  !folders?.some((folder) => folder.id === to.folder && !folder.archived);
+
 export const placeId = (place: Destination) =>
   place === null ? "" : "folder" in place ? place.folder : "project/" + place.project;
 

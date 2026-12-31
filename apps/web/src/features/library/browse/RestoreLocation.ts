@@ -8,7 +8,7 @@ import { Dialog } from "#/ui/Dialog.ts";
 
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { loadedPlaces, noPlaces } from "../../sessions/sessionList.ts";
-import { Destination, locationField } from "./location.ts";
+import { Destination, locationField, missingDestination } from "./location.ts";
 import { Change, Confirmation, Organize, Outcome, RestoreTarget } from "./organize.ts";
 import { Folders } from "./treeQueries.ts";
 
@@ -19,11 +19,16 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
 });
 
-const Events = UiSchema.TaggedEnum({ Closed: {} });
+const Events = UiSchema.TaggedEnum({ Closed: {}, Restored: {} });
+const heading = Html.ref("Restore Library item", "h2");
 
 export const RestoreLocation = Html.component({
   name: "RestoreLocation",
-  props: Schema.Struct({ owner: Schema.String, target: RestoreTarget }),
+  props: Schema.Struct({
+    owner: Schema.String,
+    target: RestoreTarget,
+    previous: Schema.optionalKey(Schema.Struct({ folder: Schema.String, name: Schema.String })),
+  }),
   model: Schema.Struct({
     to: Destination,
     confirmation: Schema.NullOr(Confirmation),
@@ -37,18 +42,38 @@ export const RestoreLocation = Html.component({
   },
 })
   .make({
-    init: () => ({ to: null, confirmation: null, problem: null }),
+    init: ($) => {
+      const { owner, target, previous } = $.props;
+      const to = previous ? { folder: previous.folder } : null;
+      const dialog = $.set({ to, confirmation: null, problem: null });
+
+      return to
+        ? dialog.run(
+            Command.map(
+              Organize.make({
+                owner,
+                previewOnly: true,
+                action: Change.Apply({ steps: [{ ...target, to }] }),
+              }),
+              (outcome) => Message.Finished({ outcome }),
+            ),
+          )
+        : dialog;
+    },
     update: {
       Moved: ($, { to }) => $.evolve({ to, confirmation: null, problem: null }),
       Submitted: ($) => {
         const { owner, target } = $.props;
         const { to, confirmation } = $.model;
 
-        if (!to) {
+        if (
+          !to ||
+          missingDestination($.props.previous?.folder, to, loadedValue($.queries.folders))
+        ) {
           return $.model;
         }
 
-        return $.run(
+        return $.evolve({ problem: null }).run(
           Command.map(
             Organize.make({
               owner,
@@ -61,9 +86,10 @@ export const RestoreLocation = Html.component({
       },
       Finished: ($, { outcome }) =>
         Outcome.match(outcome, {
-          Changed: () => $.emit(Events.Closed()),
+          Changed: () => $.emit(Events.Restored()),
           Failed: ({ problem }) => $.evolve({ problem, confirmation: null }),
-          Confirm: (confirmation) => $.evolve({ confirmation }),
+          Confirm: (confirmation) =>
+            $.evolve({ confirmation: confirmation.readers.length ? confirmation : null }),
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
@@ -75,17 +101,21 @@ export const RestoreLocation = Html.component({
       );
 
       const folders = loadedValue(h.queries.folders);
+      const { previous, target } = h.props;
+      const missing = missingDestination(previous?.folder, to, folders);
+      const verb = previous && target._tag === "Unarchive" ? "Unarchive" : "Restore";
       const empty = folders && !folders.some((f) => !f.archived) && !projects.length;
 
       return Dialog(h, {
         key: "restore",
-        title: "Restore to another folder",
+        title: previous ? verb + " " + previous.name : "Restore to another folder",
+        ...(previous && { heading }),
         open: true,
         onClose: Message.Closed(),
         dismissible: !busy,
         content: [
           h.div.class("space-y-4 text-sm").children(
-            h.p.children("The original folder is no longer available."),
+            !previous && h.p.children("The original folder is no longer available."),
             empty
               ? h.p.children("Create a folder in the Library first.")
               : locationField(h, {
@@ -96,18 +126,27 @@ export const RestoreLocation = Html.component({
                   disabled: busy,
                   onChange: (place) => Message.Moved({ to: place }),
                 }),
-            confirmation && h.p.attr("role", "status").children(confirmation.message),
+            missing &&
+              folders &&
+              !empty &&
+              !problem &&
+              h.p
+                .attr("role", "alert")
+                .class("text-danger")
+                .children("Choose an available folder."),
+            confirmation && !missing && h.p.attr("role", "status").children(confirmation.message),
             problem && h.p.attr("role", "alert").class("text-danger").children(problem),
-            h.div
-              .class("flex justify-end gap-2")
-              .children(
-                Button(h, { tone: "quiet", disabled: busy, onPress: Message.Closed() }).children(
-                  "Cancel",
-                ),
-                Button(h, { disabled: busy || !to, onPress: Message.Submitted() }).children(
-                  confirmation ? "Restore and share" : "Restore",
-                ),
+            h.div.class("flex justify-end gap-2").children(
+              Button(h, { tone: "quiet", disabled: busy, onPress: Message.Closed() }).children(
+                "Cancel",
               ),
+              Button(h, {
+                tone: "primary",
+                focusableWhenDisabled: busy,
+                disabled: busy || !to || Boolean(missing),
+                onPress: Message.Submitted(),
+              }).children(confirmation ? verb + " and share" : verb),
+            ),
           ),
         ],
       });

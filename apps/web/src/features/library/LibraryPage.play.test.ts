@@ -1814,6 +1814,47 @@ test(
   ),
 );
 
+for (const action of ["Unarchive", "Restore"] as const) {
+  test(
+    "Move back checks access before " + action + " and returns the item to its old folder",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub } = yield* openPage(latest(2));
+        const id = itemId(3);
+        const to = { folder: itemId(998), path: ["Orchard"] };
+
+        yield* Ref.set(hub.undoRefusal, {
+          _tag: "InAnotherProject",
+          entries: [{ id, name: "Planting checklist", project: "Orchard", to }],
+        });
+
+        if (action === "Unarchive") {
+          yield* Ref.set(hub.archives, [archivedByAgent(id)]);
+        } else {
+          yield* Ref.set(hub.trashed, [{ item: id, version: null }]);
+        }
+
+        yield* play.click(button("Edit file details"));
+        yield* play.change(location, "project/" + workshop);
+        yield* play.submit(editFile);
+        yield* TestHost.settle;
+        yield* play.click(button("Move back"));
+        yield* TestHost.settle;
+        assert.equal(HtmlLocator.value(play.root.get(location)), to.folder);
+        yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+        yield* play.click(button("Cancel").pipe(inDialog(action + " Planting checklist")));
+        assert.deepEqual(hub.edits, ["Move"]);
+        yield* play.click(button("Move back"));
+        yield* TestHost.settle;
+        yield* play.click(button(action + " and share"));
+        yield* TestHost.settle;
+        assert.deepEqual(hub.edits, ["Move", action]);
+        yield* play.expect(button("Move back")).toBeAbsent();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 const versionForm = Locator.tag("form").pipe(inDialog("Add version"));
 
 test(

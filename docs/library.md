@@ -81,7 +81,7 @@ Any folder can have either, both or neither. Both are off for a new folder, and 
 
 Drag a file or folder to another folder to move it, or change its location in **Edit**. Moving into or out of a project's folder changes its project. Renaming or moving keeps links and pins. Moving an item or folder into another project shares its older versions with that project's agents too.
 
-**Undo** can return an item to a folder in the same project. When returning it would put it in a different project, choose **Move back** to check the location and who would gain access. If several items moved together, you can move them back one at a time.
+**Undo** can return an item to a folder in the same project. When returning it would put it in a different project, choose **Move back** to check the location and who would gain access. If the item is in the Archive or Trash, moving it back also restores it. If several items moved together, you can move them back one at a time.
 
 ## Versions
 
