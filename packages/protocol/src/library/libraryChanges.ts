@@ -130,7 +130,9 @@ export type LibraryChanged = typeof LibraryChanged.Type;
 const Named = Schema.Struct({ id: Id, name: Schema.String });
 
 export const LibraryRefusal = Schema.TaggedUnion({
-  ChangedSince: { entries: Schema.NonEmptyArray(Named) },
+  ChangedSince: {
+    entries: Schema.NonEmptyArray(Schema.Struct({ ...Named.fields, id: Schema.NullOr(Id) })),
+  },
   FileNeedsFolder: {},
   FolderGone: { id: Id },
   InsideItself: { id: Id },
@@ -155,6 +157,7 @@ export const LibraryRefusal = Schema.TaggedUnion({
   },
   NotFound: { id: Id },
   NotInThisState: { id: Id },
+  OneFileOnly: { id: Id },
   OnlyVersion: { id: Id },
   OutOfDate: {
     files: Schema.NonEmptyArray(Schema.Struct({ ...Named.fields, version: Version })),

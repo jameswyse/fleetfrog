@@ -689,6 +689,7 @@
       "previousName": "Lid",
       "projectsChanged": true
     },
+    { "name": "Shed plan", "others": 3 },
     {
       "name": "Lid drawing",
       "folder": "Drawings",
