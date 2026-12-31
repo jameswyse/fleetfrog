@@ -1,17 +1,24 @@
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { freeName } from "@fleetfrog/protocol/library/libraryNames";
 
 import { labelOf, refuse } from "./libraryTree.ts";
 
 import type { LibraryPlace } from "@fleetfrog/protocol/library/libraryEntries";
-import type { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import type { ItemState, LibraryTree, TreeItem } from "./libraryTree.ts";
 
 const decodeVersions = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ id: Schema.String, number: Schema.Int, trashed: Schema.Boolean })),
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      number: Schema.Int,
+      kind: LibraryKind,
+      trashed: Schema.Boolean,
+    }),
+  ),
 );
 
 const decodeListed = Schema.decodeUnknownEffect(
@@ -20,9 +27,12 @@ const decodeListed = Schema.decodeUnknownEffect(
       path: Schema.String,
       file: Schema.NullOr(Schema.String),
       version: Schema.NullOr(Schema.String),
-      current: Schema.Boolean,
     }),
   ),
+);
+
+const decodeChecksums = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ id: Schema.String, sha256: Schema.NullOr(Schema.String) })),
 );
 
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
@@ -197,9 +207,9 @@ export const bringBack = Effect.fnUntraced(function* (
 
 export const readVersions = Effect.fnUntraced(function* (tree: LibraryTree, item: string) {
   const sql = yield* SqlClient.SqlClient;
-  const moved = tree.versionsMoved.get(item);
+  const moved = tree.versionsFlipped.get(item);
 
-  const found = yield* sql`select id,number,trashed_at is not null as trashed
+  const found = yield* sql`select id,number,kind,trashed_at is not null as trashed
     from library_versions where item_id=${item} and not released order by number desc`.pipe(
     Effect.flatMap(decodeVersions),
   );
@@ -233,56 +243,67 @@ export const removeListed = Effect.fnUntraced(function* (
   }
 });
 
-const placeListed = Effect.fnUntraced(function* (
+const belongsIn = (tree: LibraryTree, folder: string, { id, parent, lastFolder }: TreeItem) =>
+  parent === null ? lastFolder === folder : tree.chainFrom(id).some((above) => above.id === folder);
+
+const readChecksums = Effect.fnUntraced(function* (versions: readonly string[]) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const found = yield* sql`select id,sha256 from library_versions
+    where id=any(${versions}::uuid[])`.pipe(Effect.flatMap(decodeChecksums));
+
+  return new Map(found.map(({ id, sha256 }) => [id, sha256]));
+});
+
+export const restoreFolder = Effect.fnUntraced(function* (
   tree: LibraryTree,
   folder: TreeItem,
-  save: string,
-  { asNewVersions }: { readonly asNewVersions: boolean },
+  { id: save, kind }: { readonly id: string; readonly kind: LibraryKind },
+  remove: (files: readonly TreeItem[]) => ReturnType<typeof removeListed>,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const listed = yield* sql`select f.path,f.file_id as file,f.file_version_id as version,
-      coalesce(v.sha256=(select sha256 from library_versions where item_id=f.file_id
-        and trashed_at is null and not released order by number desc limit 1),false) as current
-    from library_folder_files f left join library_versions v on v.id=f.file_version_id
-    where f.version_id=${save} order by f.position`.pipe(Effect.flatMap(decodeListed));
-
-  yield* tree.load(listed.flatMap(({ file }) => file ?? []));
-  const inFolder = new Set((yield* tree.filesUnder(folder.id)).map(({ id }) => id));
-  const wanted = new Set(listed.map(({ file }) => file));
-
-  const unwanted = [...inFolder].flatMap((id) =>
-    wanted.has(id) ? [] : (tree.items.get(id) ?? []),
+  const listed = yield* sql`select path,file_id as file,file_version_id as version
+    from library_folder_files where version_id=${save} order by position`.pipe(
+    Effect.flatMap(decodeListed),
   );
 
-  if (asNewVersions) {
-    for (const file of unwanted) {
-      tree.change(file, { trashed: true });
-    }
-  } else {
-    yield* removeListed(tree, unwanted);
-  }
+  yield* tree.load(listed.flatMap(({ file }) => file ?? []));
+  const inFolder = yield* tree.filesUnder(folder.id);
+  const wanted = new Set(listed.map(({ file }) => file));
+  yield* remove(inFolder.filter(({ id }) => !wanted.has(id)));
+
+  const checksums = yield* readChecksums(
+    listed
+      .flatMap(({ file, version }) => [
+        version ?? [],
+        (file === null ? null : tree.items.get(file)?.versionId) ?? [],
+      ])
+      .flat(),
+  );
 
   const paths = new Map<string, string>();
 
-  for (const { path, file: id, version, current } of listed) {
-    const { folders, name } = splitPath(path);
-    const file = id === null ? undefined : tree.items.get(id);
-
+  for (const { path, file: id, version } of listed) {
     if (version === null) {
       continue;
     }
 
+    const { folders, name } = splitPath(path);
+    const file = id === null ? undefined : tree.items.get(id);
     const parent = yield* folderInside(tree, folder.id, folders);
 
-    const returns =
-      file?.archive === null && (inFolder.has(file.id) || file.trashed || file.released);
+    const placed =
+      file?.archive === null && belongsIn(tree, folder.id, file)
+        ? tree.change(file, { parent, name, trashed: false, released: false })
+        : tree.create({ isFolder: false, parent, name });
 
-    const placed = returns
-      ? tree.change(file, { parent, name, trashed: false, released: false })
-      : tree.create({ isFolder: false, parent, name });
+    const hasContents =
+      !tree.versions.has(placed.id) &&
+      placed.versionId !== null &&
+      checksums.get(placed.versionId) === checksums.get(version);
 
-    if (placed.id !== id || (asNewVersions && !current)) {
+    if (!hasContents) {
       tree.addVersion(placed, { from: "Version", version });
     }
 
@@ -299,24 +320,10 @@ const placeListed = Effect.fnUntraced(function* (
     }
   }
 
-  return paths;
-});
-
-export const restoreFolder = Effect.fnUntraced(function* (
-  tree: LibraryTree,
-  folder: TreeItem,
-  { id: save, kind }: { readonly id: string; readonly kind: LibraryKind },
-) {
-  const paths = yield* placeListed(tree, folder, save, { asNewVersions: true });
   tree.touch(folder.id, { paths, kind, saved: true });
 });
 
-const showSave = Effect.fnUntraced(function* (tree: LibraryTree, folder: TreeItem, save: string) {
-  const paths = yield* placeListed(tree, folder, save, { asNewVersions: false });
-  tree.touch(folder.id, { paths });
-});
-
-export const moveVersion = Effect.fnUntraced(function* (
+export const flipVersion = Effect.fnUntraced(function* (
   tree: LibraryTree,
   item: TreeItem,
   { version, trashed }: { readonly version: number; readonly trashed: boolean },
@@ -338,15 +345,46 @@ export const moveVersion = Effect.fnUntraced(function* (
     return yield* refuse({ _tag: "OnlyVersion", id: item.id });
   }
 
-  tree.moveVersion(
+  tree.flipVersion(
     item,
     { number: version, trashed },
     { version: latest.number, versionId: latest.id },
   );
 
-  return item.keepTogether && latest.id !== item.versionId
-    ? yield* showSave(tree, item, latest.id)
-    : undefined;
+  return { found, latest };
+});
+
+const isUnchangedSince = Effect.fnUntraced(function* (folder: string, version: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const saved = yield* sql`select 1 from library_versions v
+    where v.item_id=${folder} and v.number>${version} and not exists (
+      select 1 from library_change_steps s where s.change_id=v.change_id and s.item_id=v.item_id
+        and s.after->'versions' is not null) limit 1`;
+
+  return saved.length === 0;
+});
+
+export const moveVersion = Effect.fnUntraced(function* (
+  tree: LibraryTree,
+  item: TreeItem,
+  move: { readonly version: number; readonly trashed: boolean },
+) {
+  const { found, latest } = yield* flipVersion(tree, item, move);
+
+  if (!item.keepTogether) {
+    return;
+  }
+
+  const shown = move.trashed ? latest : found;
+
+  const changes = move.trashed
+    ? latest.id !== item.versionId
+    : yield* isUnchangedSince(item.id, move.version);
+
+  if (changes) {
+    yield* restoreFolder(tree, item, shown, (files) => removeListed(tree, files));
+  }
 });
 
 export const describeItems = Effect.fnUntraced(function* (

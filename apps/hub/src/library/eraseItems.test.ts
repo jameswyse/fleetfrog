@@ -222,24 +222,32 @@ test(
 
       const version = { _tag: "Version", item } as const;
       yield* saveItem({ "a.txt": "Secret", "c.txt": "C" }, { ...version, expectedVersion: 1 });
-      const newest = yield* readTree;
+      const newest = ["a.txt Secret", "c.txt C"];
+      const before = ["a.txt A1", "sub/b.txt B"];
 
       const { change } = yield* organize({ _tag: "Trash", id: item, version: 2 });
-      const before = ["Unsorted/", "Unsorted/Set/ v1", "Unsorted/Set/a.txt v1"];
-      const shown = [...before, "Unsorted/Set/sub/", "Unsorted/Set/sub/b.txt v1"];
-      assert.deepEqual(yield* readTree, shown);
+      assert.deepEqual(yield* readList(item), before);
 
-      yield* undo(change);
-      assert.deepEqual(yield* readTree, newest);
-      yield* organize({ _tag: "Trash", id: item, version: 2 });
+      const { change: undone } = yield* undo(change);
+      assert.deepEqual(yield* readList(item), newest);
+      yield* undo(undone);
+      assert.deepEqual(yield* readList(item), before);
       yield* organize({ _tag: "Restore", id: item, version: 2 });
-      assert.deepEqual(yield* readTree, newest);
+      assert.deepEqual(yield* readList(item), newest);
 
-      yield* organize({ _tag: "Trash", id: item, version: 2 });
+      for (const number of [2, 4, 6]) {
+        yield* organize({ _tag: "Trash", id: item, version: number });
+      }
+
+      assert.deepEqual(yield* readList(item), before);
       assert.deepEqual(yield* waiting, []);
-      yield* eraseFromLibrary({ item, version: 2 });
+
+      for (const number of [2, 4, 6]) {
+        yield* eraseFromLibrary({ item, version: number });
+      }
+
       assert.deepEqual((yield* waiting).toSorted(), ["C", "Secret"]);
-      assert.deepEqual(yield* readTree, shown);
+      assert.deepEqual(yield* readList(item), before);
       assert.deepEqual(yield* sql`select 1 from library_versions where body in ('C','Secret')`, []);
 
       yield* organize({ _tag: "Rename", id: item, name: "Renamed" });

@@ -88,7 +88,21 @@ const eraseItems = Effect.fnUntraced(function* (
 
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`delete from library_versions where id=${version}`;
+
+  yield* sql`with recursive erased as (
+      delete from library_versions where id=${version} returning id,item_id
+    ), inside as (
+      select item_id as id from erased
+      union all
+      select i.id from library_items i join inside f on i.parent_id=f.id
+    )
+    delete from library_versions v using library_folder_files l
+    where l.version_id in (select id from erased) and v.id=l.file_version_id
+      and v.trashed_at is null and v.item_id in (select id from inside)
+      and not exists (select 1 from library_folder_files
+        where file_version_id=v.id and version_id<>l.version_id)
+      and exists (select 1 from library_versions newer where newer.item_id=v.item_id
+        and newer.number>v.number and newer.trashed_at is null and not newer.released)`;
   yield* dropUnlisted(owner);
 });
 
