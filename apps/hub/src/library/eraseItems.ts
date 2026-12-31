@@ -14,7 +14,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { redirectArchives } from "./archivedItems.ts";
 import { libraryOwner } from "./libraryAccess.ts";
-import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
+import { findRecorded, labelOf, lockLibrary, openTree } from "./libraryTree.ts";
 import { keptInTrash } from "./manageLibrary.ts";
 import { readVersions } from "./treeEdits.ts";
 
@@ -41,6 +41,15 @@ const dropUnlisted = Effect.fnUntraced(function* (owner: UserId) {
     and not exists (select 1 from library_versions where item_id=i.id)`;
 });
 
+const folderBefore = (sql: SqlClient.SqlClient) =>
+  sql`coalesce((
+      with recursive above as (
+        select id,parent_id,keep_together from library_items where id=i.parent_id
+        union all
+        select f.id,f.parent_id,f.keep_together from library_items f join above a on f.id=a.parent_id
+      )
+      select id from above where keep_together limit 1),i.parent_id,i.last_folder)`;
+
 const eraseItems = Effect.fnUntraced(function* (
   owner: UserId,
   chosen: readonly string[],
@@ -58,17 +67,9 @@ const eraseItems = Effect.fnUntraced(function* (
 
   const doomed = found.map(({ id }) => id);
 
-  const lastFolder = sql`coalesce((
-      with recursive above as (
-        select id,parent_id,keep_together from library_items where id=i.parent_id
-        union all
-        select f.id,f.parent_id,f.keep_together from library_items f join above a on f.id=a.parent_id
-      )
-      select id from above where keep_together limit 1),i.parent_id,i.last_folder)`;
-
   if (keepListed) {
     yield* sql`update library_items i
-      set last_folder=${lastFolder},parent_id=null,released=true,trashed_at=null,archived_at=null
+      set last_folder=${folderBefore(sql)},parent_id=null,released=true,trashed_at=null,archived_at=null
       where i.id=any(${doomed}::uuid[]) and not i.is_folder and exists (
         select 1 from library_versions v
           join library_folder_files f on f.file_version_id=v.id
@@ -76,7 +77,7 @@ const eraseItems = Effect.fnUntraced(function* (
         where v.item_id=i.id and not s.item_id=any(${doomed}::uuid[]))`;
   }
 
-  yield* sql`update library_items i set last_folder=${lastFolder},parent_id=null
+  yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null
     where parent_id=any(${doomed}::uuid[]) and not id=any(${doomed}::uuid[])`;
 
   yield* redirectArchives(doomed);
@@ -89,6 +90,12 @@ const eraseItems = Effect.fnUntraced(function* (
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
 
+  yield* sql`update library_items i
+    set last_folder=${folderBefore(sql)},parent_id=null,released=true,trashed_at=null
+    from library_versions erased join library_folder_files f on f.version_id=erased.id
+    where erased.id=${version} and i.id=f.file_id and i.trashed_at=erased.trashed_at
+      and not exists (select 1 from library_versions v where v.item_id=i.id
+        and not exists (select 1 from library_folder_files where file_version_id=v.id))`;
   yield* sql`with recursive erased as (
       delete from library_versions where id=${version} returning id,item_id
     ), inside as (
@@ -225,7 +232,9 @@ export const keepProjectFolder = Effect.fn("Library.keepProjectFolder")(function
 
   const [used] = yield* sql`select 1 from library_items where parent_id=${folder.id} limit 1`;
 
-  if (!used && folder.description === null) {
+  const recorded = yield* findRecorded([folder.id]);
+
+  if (!used && !recorded.has(folder.id) && folder.description === null) {
     yield* sql`delete from library_items where id=${folder.id}`;
 
     return;

@@ -96,9 +96,15 @@ test(
       assert.deepEqual(yield* readTree, ["Right/", "Right/Left/"]);
 
       const named = yield* organize({ _tag: "Rename", id: left, name: "West" });
-      yield* organize({ _tag: "Pin", id: left, pinned: true });
-      yield* undo(named.change);
-      assert.deepEqual(yield* readTree, ["Right/", "Right/Left/"]);
+      const pinned = yield* organize({ _tag: "Pin", id: left, pinned: true });
+
+      assert.deepEqual(yield* refusalOf(undo(named.change)), {
+        _tag: "ChangedSince",
+        entries: [{ id: left, name: "Left" }],
+      });
+
+      yield* undo(pinned.change);
+      assert.deepEqual(yield* readTree, ["Right/", "Right/West/"]);
     }),
   ),
 );
@@ -211,6 +217,29 @@ test(
         ],
       }).pipe(asAgent);
     }),
+  ),
+);
+
+test(
+  "an agent's undo needs the same agreement as the change it makes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const off = yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
+      const refused = yield* undo(off.change).pipe(asAgent, refusalOf);
+      assert.deepEqual(refused, { _tag: "NeedsAgreement", to: "keep a folder together" });
+      yield* undo(off.change, { agreed: true }).pipe(asAgent);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`select keep_together from library_items where id=${site}`, [
+        { keep_together: true },
+      ]);
+
+      const moved = yield* organize({ _tag: "Move", id: site, to: { project: orchard } });
+      const top = yield* undo(moved.change).pipe(asAgent, refusalOf);
+      assert.deepEqual(top, { _tag: "NeedsAgreement", to: "add a top-level folder" });
+      yield* undo(moved.change);
+      assert.deepEqual(yield* readTree, ["Project/", "Site/"]);
+    }).pipe(Effect.provide(treeLibrary)),
   ),
 );
 

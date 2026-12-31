@@ -52,6 +52,7 @@ const TreeItem = Schema.Struct({
 export type TreeItem = typeof TreeItem.Type;
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(TreeItem));
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
 
 export type Contents =
   | { readonly from: "Upload"; readonly position: number; readonly kind?: LibraryKind }
@@ -466,6 +467,22 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   };
 });
 export type LibraryTree = Effect.Success<ReturnType<typeof openTree>>;
+
+export const findRecorded = Effect.fnUntraced(function* (
+  folders: readonly string[],
+  besides: string | null = null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const found = yield* sql`select id from unnest(${folders}::uuid[]) f(id)
+    where exists (select 1 from library_comments where item_id=f.id)
+      or exists (select 1 from library_versions
+        where item_id=f.id and change_id is distinct from ${besides}::uuid)`.pipe(
+    Effect.flatMap(decodeIds),
+  );
+
+  return new Set(found.map(({ id }) => id));
+});
 
 export const projectAbove = (tree: LibraryTree, id: string | null) =>
   tree.chainFrom(id).find(({ project }) => project !== null)?.project ?? null;

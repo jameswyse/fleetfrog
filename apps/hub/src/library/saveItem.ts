@@ -18,8 +18,8 @@ import {
   folderInside,
   pathInside,
   removeEmptyFolders,
-  removeListed,
   splitPath,
+  trashFiles,
 } from "./treeEdits.ts";
 
 import type { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -118,7 +118,7 @@ const placeSet = Effect.fnUntraced(function* (
   );
 
   const wanted = new Set(files.map(({ path }) => nameKey(path)));
-  yield* removeListed(
+  trashFiles(
     tree,
     [...existing].flatMap(([path, file]) => (wanted.has(path) ? [] : file)),
   );
