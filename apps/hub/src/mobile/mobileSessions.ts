@@ -39,6 +39,11 @@ export const mobileSessionHash = (origin: string, secret: string) =>
 
 const headers = { "cache-control": "no-store" };
 
+export const signedInHeaders = (expiresAt: string) => ({
+  ...headers,
+  "fleetfrog-expires-at": expiresAt,
+});
+
 const invalid = HttpServerResponse.text("Start sign-in again in the FleetFrog app.", {
   status: 400,
   headers,

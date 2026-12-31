@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 
 import { JsonColumn } from "../../persistence/database.ts";
 import { httpStorage } from "../../persistence/storageFailure.ts";
-import { mobileAccount } from "../mobileSessions.ts";
+import { mobileAccount, signedInHeaders } from "../mobileSessions.ts";
 import { mobileZone } from "../mobileWork.ts";
 import { Destination, PhonePush } from "./applePush.ts";
 
@@ -35,8 +35,8 @@ const readSubscription = Schema.decodeUnknownEffect(
   ),
 );
 
-const headers = { "cache-control": "no-store" };
-const empty = (status: number) => HttpServerResponse.empty({ status, headers });
+const empty = (status: number) =>
+  HttpServerResponse.empty({ status, headers: { "cache-control": "no-store" } });
 
 export const subscription = Effect.gen(function* () {
   if (!(yield* PhonePush).send) {
@@ -63,6 +63,8 @@ export const subscription = Effect.gen(function* () {
     return empty(401);
   }
 
+  const headers = signedInHeaders(account.expiresAt);
+
   if (request.method === "GET") {
     return HttpServerResponse.jsonUnsafe(Struct.omit(device, ["id"]), { headers });
   }
@@ -83,7 +85,7 @@ export const subscription = Effect.gen(function* () {
     yield* sql`update mobile_notifications set destination=null, time_zone=null,
       approvals_since=null, resets_since=null, revision=gen_random_uuid() where device_id=${device.id}`;
 
-    return empty(204);
+    return HttpServerResponse.empty({ status: 204, headers });
   }
 
   const destination = encodeDestination(Struct.pick(settings, ["token", "route", "environment"]));
@@ -116,7 +118,7 @@ export const subscription = Effect.gen(function* () {
       update mobile_notifications set sent=previous.sent from previous
       where device_id=${device.id} and previous.user_id=${account.owner} and previous.sent is not null`;
 
-      return empty(204);
+      return HttpServerResponse.empty({ status: 204, headers });
     }),
   );
 }).pipe(httpStorage);

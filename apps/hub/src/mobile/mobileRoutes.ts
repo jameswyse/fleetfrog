@@ -28,6 +28,7 @@ import {
   exchangeMobileCode,
   mobileAccount,
   requestedMobileHash,
+  signedInHeaders,
 } from "./mobileSessions.ts";
 import { usage, sessions, conversation, projects, problems, pullRequests } from "./mobileWork.ts";
 import { PhonePush } from "./notifications/applePush.ts";
@@ -36,8 +37,6 @@ import { subscription } from "./notifications/subscription.ts";
 import type { Schema } from "effect";
 
 const headers = { "cache-control": "no-store" };
-
-const signedInHeaders = (expiresAt: string) => ({ ...headers, "fleetfrog-expires-at": expiresAt });
 
 function read<A, E, R>(
   schema: Schema.ConstraintCodec<A, unknown, unknown>,

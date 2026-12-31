@@ -582,8 +582,15 @@ describe("DemoFleet", () => {
             assert.equal((await enabled.save({ ...options, ...change })).status, 400);
           }
 
-          assert.equal((await enabled.save(options)).status, 204);
-          assert.deepEqual(await (await enabled.read()).json(), {
+          const checkRenewal = (response: Response) =>
+            assert.match(response.headers.get("fleetfrog-expires-at") ?? "", /T23:59:59.999Z$/u);
+
+          const saved = await enabled.save(options);
+          assert.equal(saved.status, 204);
+          checkRenewal(saved);
+          const subscription = await enabled.read();
+          checkRenewal(subscription);
+          assert.deepEqual(await subscription.json(), {
             allowed: true,
             approvals: true,
             resets: false,
@@ -612,7 +619,9 @@ describe("DemoFleet", () => {
           assert.equal((await replacement.save(samePhone)).status, 204);
           assert.match(await (await enabled.read()).json(), { approvals: false, resets: false });
           assert.match(await (await replacement.read()).json(), { approvals: true, resets: false });
-          assert.equal((await replacement.save({ approvals: false, resets: false })).status, 204);
+          const disabled = await replacement.save({ approvals: false, resets: false });
+          assert.equal(disabled.status, 204);
+          checkRenewal(disabled);
           assert.match(await (await replacement.read()).json(), {
             approvals: false,
             resets: false,
@@ -626,6 +635,7 @@ describe("DemoFleet", () => {
           });
 
           assert.equal(switched.status, 204);
+          checkRenewal(switched);
           assert.match(await (await replacement.read()).json(), {
             approvals: false,
             resets: false,
