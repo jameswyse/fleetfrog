@@ -44,7 +44,8 @@ export function PathBar<M, R = never>(
             h.span
               .key(level.href)
               .class(
-                "flex min-w-0 max-w-[35%] items-center gap-2",
+                "flex min-w-0 items-center gap-2",
+                index === levels.length - 1 ? "max-w-[45%]" : "max-w-[35%]",
                 index > 0 && index < levels.length - 1 && "@max-xl:hidden",
                 index < levels.length - 1 && "@max-xs:hidden",
                 levels.length > 1 && "@max-[12rem]:hidden",
