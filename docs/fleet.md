@@ -52,9 +52,33 @@ Over SSH or on a computer with no browser, use a pairing code instead.
 
 If the hub's address starts with `http://`, use a pairing code instead, or add `--insecure` if something else encrypts the connection, such as Tailscale.
 
+### Add a Windows PC
+
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11, and isn't in FleetFrog's releases yet. Update your hub first, because an older one can't add a Windows PC. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
+
+1. Sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it.
+2. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and Macs, so copy only the word that starts with `ffp1_`.
+3. Within 10 minutes, open a terminal in the folder that has `fleetfrog.exe` and run this with your code:
+
+   ```powershell
+   .\fleetfrog.exe agent install <pairing-string>
+   ```
+
+4. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed.
+
+The agent now runs in the background and starts with the PC, before anyone signs in. You can delete the download.
+
+To see whether it's running and where its log is, open PowerShell and run:
+
+```powershell
+& "$env:ProgramFiles\FleetFrog\fleetfrog.exe" agent status
+```
+
+To remove it, run the same command with `uninstall` in place of `status`, then remove the machine in the dashboard. To update it, download the new version and run `.\fleetfrog.exe agent install` without a code.
+
 ### If it doesn't appear or stays offline
 
-Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
 
 When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 

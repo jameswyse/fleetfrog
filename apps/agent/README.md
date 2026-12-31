@@ -26,18 +26,16 @@ Source builds can't update themselves. To update a running service, pull the new
 
 ## Try it on Windows
 
-The Windows build runs on 64-bit Windows 10 and 11. It isn't in releases, so use one from the same revision as the hub.
+[Add a Windows PC](../../docs/fleet.md#add-a-windows-pc) explains how to download the Windows build and keep it running in the background. It isn't in releases, so use one from the same revision as the hub.
 
-1. Open a finished **Windows agent** run in GitHub Actions, download `fleetfrog-windows-x64` and unzip it. Use `fleetfrog-windows-arm64` on an ARM PC. The program isn't signed, so Windows may ask you to confirm before it runs.
-2. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and macOS, so copy only the word that starts with `ffp1_`.
-3. Open a terminal in the folder with `fleetfrog.exe` and run:
+To try it without installing it, open a terminal in the folder with `fleetfrog.exe` and run:
 
-   ```powershell
-   .\fleetfrog.exe agent pair <pairing-string>
-   .\fleetfrog.exe agent run
-   ```
+```powershell
+.\fleetfrog.exe agent pair <pairing-string>
+.\fleetfrog.exe agent run
+```
 
-It runs until you press Ctrl+C or close the terminal. To update it, replace the file and start it again. It keeps its settings in `%LOCALAPPDATA%\FleetFrog`, which only your account can read.
+It runs until you press Ctrl+C or close the terminal. It keeps its settings in `%LOCALAPPDATA%\FleetFrog`, which only your account and administrators can read. To move it to the background, stop it and run `.\fleetfrog.exe agent install`.
 
 To build it on Windows, install Rust and the Visual Studio C++ build tools. In this folder, set `AWS_LC_SYS_PREBUILT_NASM` to `1` and run `cargo build --release --locked --bin fleetfrog`. The other tests in this folder need Linux or macOS, so run `cargo test --locked --bin fleetfrog` on Windows.
 

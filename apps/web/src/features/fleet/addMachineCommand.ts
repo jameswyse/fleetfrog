@@ -12,7 +12,7 @@ export function addMachineCommand(
   platform: Platform | null,
 ) {
   if (platform === "windows") {
-    return `.\\fleetfrog.exe agent pair ${pairingString}`;
+    return `.\\fleetfrog.exe agent install ${pairingString}`;
   }
 
   return isRelease(version)

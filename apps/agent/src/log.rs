@@ -14,6 +14,11 @@ fn write(level: &str, message: &str, cause: Option<&str>) {
         line.push_str(&format!(" cause={}", quoted(cause)));
     }
 
+    #[cfg(windows)]
+    if crate::windows_service::write_log(&line) {
+        return;
+    }
+
     eprintln!("{line}");
     #[cfg(unix)]
     crate::service::rotate_log();

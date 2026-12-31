@@ -159,7 +159,7 @@ function instructions(
 
   const directions = () => {
     if (known?.info.platform === "windows") {
-      return `Create a pairing code. On ${name}, stop the agent, run the command in the folder that has fleetfrog.exe, then start the agent again.`;
+      return `Create a pairing code. On ${name}, download the latest FleetFrog for Windows, run the command in its folder, then approve it when Windows asks.`;
     }
 
     return released
@@ -270,7 +270,7 @@ function instructions(
 
 function startingHelp({ info }: Machine) {
   return info.platform === "windows"
-    ? "To start it, run .\\fleetfrog.exe agent run on the machine."
+    ? "Approve the setup when Windows asks. If you declined, run .\\fleetfrog.exe agent install without a code. If it stays offline, run .\\fleetfrog.exe agent status on it to see where the agent's log is."
     : "If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.";
 }
 
