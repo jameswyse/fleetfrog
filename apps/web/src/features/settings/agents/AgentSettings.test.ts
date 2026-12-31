@@ -145,26 +145,36 @@ test(
   ),
 );
 
-for (const { reported, allowed, status, title } of [
+for (const { reported, offline: away, allows, status, title } of [
   {
     reported: "allows it",
-    allowed: { "t3-projects": true },
+    offline: false,
+    allows: true,
     status: "On",
     title: /^Turn off Sync projects to T3 Code/,
   },
   {
     reported: "doesn't allow it",
-    allowed: { "t3-projects": false },
+    offline: false,
+    allows: false,
     status: "Off",
     title: /^Turn on Sync projects to T3 Code/,
   },
   {
     reported: "is too old to know it",
-    allowed: { repositories: true },
+    offline: false,
+    allows: undefined,
     status: "Off",
     title: /^Update the agent first\.$/,
   },
-  { reported: "is offline", allowed: null, status: "Unknown", title: / · Unknown$/ },
+  { reported: "is offline", offline: true, allows: true, status: "On", title: / · On$/ },
+  {
+    reported: "went offline before its agent knew it",
+    offline: true,
+    allows: undefined,
+    status: "Unknown",
+    title: / · Unknown$/,
+  },
 ]) {
   test(
     `Sync projects to T3 Code shows ${status} for a machine that ${reported}`,
@@ -172,15 +182,22 @@ for (const { reported, allowed, status, title } of [
       Effect.gen(function* () {
         const { hub, state } = yield* controlledHub;
 
-        const shown = allowed
-          ? {
-              ...online,
-              connection: {
-                ...online.connection,
-                capabilities: { ...online.connection.capabilities, permissions: allowed },
+        const shown = {
+          ...online,
+          ...(away && {
+            connection: { ...offline.connection, lastPermissions: ["management"] as const },
+          }),
+          ...(!away && {
+            connection: {
+              ...online.connection,
+              capabilities: {
+                ...online.connection.capabilities,
+                permissions: { ...(allows !== undefined && { "t3-projects": allows }) },
               },
-            }
-          : { ...online, connection: offline.connection };
+            },
+          }),
+          ...(allows !== undefined && { allowsT3Projects: allows }),
+        };
 
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [shown] }));
 

@@ -24,6 +24,18 @@ test("only admins and open dashboards can see folder sizes", () => {
   });
 });
 
+test("only signed-in admins can open Sync to T3 Code, and a project's address still opens it", () => {
+  const route = parse("/projects/sync-to-t3-code");
+  assert.equal(route._tag, "SyncToT3Code");
+  assert.equal(redirectFor(route, "admin"), null);
+  assert.equal(redirectFor(route, "Open"), "/fleet");
+  assert.deepEqual(redirectFor(route, "user"), {
+    _tag: "Denied",
+    fallback: AppRoute.Repositories(),
+  });
+  assert.equal(parse("/projects/aaaaaaaa-0000-4000-8000-000000000001")._tag, "Project");
+});
+
 test("a signed-out audit log link returns to its filters after sign-in", () => {
   const route = parse("/settings/audit-log/running?outcomes=%5B%22Failed%22%2C%22Skipped%22%5D");
   assert.equal(route._tag, "Running");

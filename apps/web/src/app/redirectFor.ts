@@ -17,6 +17,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "TailscaleSettings",
   "SessionSettings",
   "PriceSettings",
+  "SyncToT3Code",
 ];
 
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
@@ -42,7 +43,8 @@ const everyonesPages: ReadonlyArray<AppRoute["_tag"]> = [
   "ConnectMachine",
 ];
 
-const adminPath = /^\/(alerts|settings|fleet|containers|repos\/(archive|clean-up))(\/|$)/u;
+const adminPath =
+  /^\/(alerts|settings|fleet|containers|repos\/(archive|clean-up)|projects\/sync-to-t3-code)(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();

@@ -45,6 +45,10 @@ const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
 
+const SyncToT3CodePage = Component.lazy("SyncToT3CodePage", () =>
+  import("#/features/t3Projects/SyncToT3CodePage.ts").then((module) => module.SyncToT3CodePage),
+);
+
 const PullRequestsPage = Component.lazy("PullRequestsPage", () =>
   import("#/features/repositories/pulls/PullRequestsPage.ts").then(
     (module) => module.PullRequestsPage,
@@ -194,11 +198,13 @@ export function page<M>(
   const projects = (route: ProjectsRoute) =>
     owner === null
       ? null
-      : h.div
-          .class("flex flex-1 flex-col")
-          .children(
-            Projects(h, { fallback, key: `${revision}:projects`, props: { owner, route } }),
-          );
+      : h.div.class("flex flex-1 flex-col").children(
+          Projects(h, {
+            fallback,
+            key: `${revision}:projects`,
+            props: { owner, route, admin: user?.role === "admin" },
+          }),
+        );
 
   const sessions = (route: typeof SessionsPageRoute.Type) =>
     owner === null
@@ -268,6 +274,7 @@ export function page<M>(
 
     Projects: projects,
     Project: projects,
+    SyncToT3Code: () => SyncToT3CodePage(h, { fallback, key, props: {} }),
     Sessions: sessions,
     Session: sessions,
     Library: library,
