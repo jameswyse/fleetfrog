@@ -19,6 +19,8 @@ import {
   focusHeading,
 } from "./ConnectMachinePage.ts";
 
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
 const challenge = "c".repeat(43);
 const expires = Date.parse("2026-09-01T00:10:00Z");
 const origin = "https://hub.example";
@@ -195,6 +197,50 @@ test("a machine that replaces another is only connected once it pairs, whatever 
   assert.equal(title(scene), "studio is in your fleet");
 });
 
+test("machines with the same name can be told apart in the list and on the button", () => {
+  const offline = (hostname: string, daysAgo: number) => ({
+    ...laptop,
+    id: MachineId.make(crypto.randomUUID()),
+    info: { ...info, hostname },
+    customName: "studio",
+    connection: {
+      _tag: "Offline" as const,
+      lastSeenAt: DateTime.makeUnsafe(expires - 60_000 - daysAgo * 86_400_000),
+    },
+  });
+
+  const recent = offline("studio", 2);
+  const old = offline("studio", 40);
+  const moved = offline("workshop", 2);
+  const twin = { ...recent, id: MachineId.make(crypto.randomUUID()) };
+
+  const reconnectButton = (machines: ReadonlyArray<Machine>, id: MachineId) => {
+    const scene = open()
+      .loaded("fleet", live({ ...fleet, machines }))
+      .change(reconnect, { checked: true })
+      .change(replaced, { value: id });
+
+    const text = Locator.textOf(scene.get(Locator.attr("type", "submit")));
+    assert.equal("Reconnect " + Locator.textOf(scene.get(Locator.attr("value", id))), text);
+
+    return text;
+  };
+
+  assert.equal(reconnectButton([recent, laptop], recent.id), "Reconnect studio");
+  assert.equal(
+    reconnectButton([recent, old, moved], recent.id),
+    "Reconnect studio (last seen 2 days ago)",
+  );
+  assert.equal(
+    reconnectButton([recent, old, moved], moved.id),
+    "Reconnect studio (workshop, last seen 2 days ago)",
+  );
+  assert.notEqual(
+    reconnectButton([recent, twin], recent.id),
+    reconnectButton([recent, twin], twin.id),
+  );
+});
+
 test("replacing a machine that sends sessions says the new one will too", () => {
   const warning = Locator.text("past and future coding sessions, unless you turn that off");
   const sending = { ...machine, features: { repositories: true, sessions: true } };
@@ -221,6 +267,7 @@ test("replacing a machine that sends sessions says the new one will too", () => 
   for (const { id } of [sending, limited]) {
     scene.change(replaced, { value: id });
     assert(scene.query(warning));
+    assert(scene.query(Locator.text("They belong to the person who added")));
   }
 });
 

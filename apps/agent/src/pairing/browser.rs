@@ -37,7 +37,7 @@ pub enum ApprovalError {
     Refused,
 }
 
-const ADD_MACHINE: &str = "In the dashboard, open Fleet, choose Add machine and create a pairing code. Then run the command it shows on this machine.";
+pub const ADD_MACHINE: &str = "In the dashboard, open Fleet, choose Add machine and create a pairing code. Then run the command it shows on this machine.";
 
 impl ApprovalError {
     pub fn describe(&self, address: &str) -> String {
@@ -98,14 +98,15 @@ pub struct ApprovalRequest {
     deadline: Instant,
 }
 
-struct Hub {
+/// A hub that can approve a machine in the browser.
+pub struct Hub {
     url: Url,
     origin: String,
     insecure: bool,
 }
 
-impl ApprovalRequest {
-    pub async fn start(address: &str, insecure: bool) -> Result<ApprovalRequest, ApprovalError> {
+impl Hub {
+    pub async fn check(address: &str, insecure: bool) -> Result<Hub, ApprovalError> {
         let origin = origin(address).map_err(|_| ApprovalError::InvalidAddress)?;
 
         if !has_browser() {
@@ -120,6 +121,11 @@ impl ApprovalRequest {
 
         check_support(hub.send("GET", b"").await?)?;
 
+        Ok(hub)
+    }
+
+    /// Starts a request, which expires in ten minutes.
+    pub async fn request_approval(self) -> Result<ApprovalRequest, ApprovalError> {
         let unavailable = |error: std::io::Error| ApprovalError::Unreachable(error.to_string());
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -130,12 +136,12 @@ impl ApprovalRequest {
         let name = machine::read_pretty_name()
             .await
             .unwrap_or_else(machine::hostname);
-        let mut link = hub.url.clone();
+        let mut link = self.url.clone();
 
         link.set_path("/fleet/connect");
         link.query_pairs_mut().extend_pairs([
             ("name", name.as_str()),
-            ("hub", hub.origin.as_str()),
+            ("hub", self.origin.as_str()),
             ("port", &port.to_string()),
             ("challenge", &challenge_for(&verifier)),
             ("state", &state),
@@ -143,7 +149,7 @@ impl ApprovalRequest {
         ]);
 
         Ok(ApprovalRequest {
-            hub,
+            hub: self,
             listener,
             verifier,
             state,
@@ -151,7 +157,9 @@ impl ApprovalRequest {
             deadline: Instant::now() + LIFETIME,
         })
     }
+}
 
+impl ApprovalRequest {
     pub fn link(&self) -> &Url {
         &self.link
     }

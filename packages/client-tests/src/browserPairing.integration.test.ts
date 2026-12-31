@@ -149,6 +149,7 @@ for (const { name, change, status, expected } of [
 
         assert(Number(yield* child.exitCode) !== 0);
         assert.match(errors, expected);
+        assert.match(errors, /No browser here\?.*create a pairing code/u);
         assert(!(yield* fs.exists(path.join(folder, "agent.json"))));
       }).pipe(Effect.provide(NodeServices.layer)),
     ),

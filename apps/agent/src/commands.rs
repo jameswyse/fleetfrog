@@ -9,7 +9,7 @@ use crate::browser_approval::open_browser;
 #[cfg(target_os = "macos")]
 use crate::menu_bar;
 use crate::pairing::PairingInvite;
-use crate::pairing::browser::{ApprovalError, ApprovalRequest};
+use crate::pairing::browser::{ADD_MACHINE, ApprovalError, Hub};
 use crate::protocol::Tier;
 use crate::{
     cancel, client, config, connection, instance, log, management, pairing, paths, policy,
@@ -29,7 +29,21 @@ fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
 
 enum Pairing {
     Invite(PairingInvite),
-    Approval(Box<ApprovalRequest>),
+    Approval(Hub),
+}
+
+async fn approve_in_browser(hub: Hub) -> Result<PairingInvite, ApprovalError> {
+    let request = hub.request_approval().await?;
+
+    if !open_browser(request.link()) {
+        return Err(ApprovalError::NoBrowser);
+    }
+
+    eprintln!(
+        "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}\nNo browser here? {ADD_MACHINE}",
+        request.link()
+    );
+    request.wait().await
 }
 
 fn pair(arguments: &[String], json: bool) -> ExitCode {
@@ -64,8 +78,8 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     };
     let runtime = runtime();
     let pairing = if target.contains("://") {
-        match runtime.block_on(ApprovalRequest::start(&target, insecure)) {
-            Ok(request) => Pairing::Approval(Box::new(request)),
+        match runtime.block_on(Hub::check(&target, insecure)) {
+            Ok(hub) => Pairing::Approval(hub),
             Err(error) => return report_failure(&error.describe(&target)),
         }
     } else {
@@ -98,19 +112,10 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     }
     let invite = match pairing {
         Pairing::Invite(invite) => invite,
-        Pairing::Approval(request) => {
-            if !open_browser(request.link()) {
-                return report_failure(&ApprovalError::NoBrowser.describe(&target));
-            }
-            eprintln!(
-                "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}",
-                request.link()
-            );
-            match runtime.block_on(request.wait()) {
-                Ok(invite) => invite,
-                Err(error) => return report_failure(&error.describe(&target)),
-            }
-        }
+        Pairing::Approval(hub) => match runtime.block_on(approve_in_browser(hub)) {
+            Ok(invite) => invite,
+            Err(error) => return report_failure(&error.describe(&target)),
+        },
     };
     let agent_url = invite.agent_url.clone();
     match runtime.block_on(policy::pair_and_allow(invite, insecure, &allow)) {

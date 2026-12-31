@@ -26,6 +26,7 @@ import {
 
 import { MachineChoices, NewMachineFields } from "../fleet/NewMachineFields.ts";
 import { pairedStatus } from "../fleet/PairMachine.ts";
+import { nameAmong } from "./nameAmong.ts";
 
 import type { View } from "effect/ui";
 
@@ -146,7 +147,7 @@ const declineButton = (h: H) =>
 function approvalForm(
   h: H,
   model: typeof Model.Type,
-  { name, fleet }: { name: string; fleet: Fleet },
+  { name, fleet, now }: { name: string; fleet: Fleet; now: number },
 ) {
   const { existing, machine, settings, failure } = model;
   const busy = h.isRunning(ApproveMachine);
@@ -204,7 +205,10 @@ function approvalForm(
               children: [
                 h.option.key("none").attr("value", "").children("Choose a machine"),
                 ...fleet.machines.map((option) =>
-                  h.option.key(option.id).attr("value", option.id).children(machineLabel(option)),
+                  h.option
+                    .key(option.id)
+                    .attr("value", option.id)
+                    .children(nameAmong(option, fleet.machines, now)),
                 ),
               ],
             }),
@@ -217,7 +221,7 @@ function approvalForm(
             chosen !== undefined &&
               (chosen.features.sessions || !supports(chosen, "sessions")) &&
               h.p.children(
-                `${name} sends this hub its past and future coding sessions, unless you turn that off there first. `,
+                `${name} sends this hub its past and future coding sessions, unless you turn that off there first. They belong to the person who added ${nameAmong(chosen, fleet.machines, now)} to Fleet. `,
                 guideLink(
                   h,
                   "Keep sessions on the machine",
@@ -237,7 +241,7 @@ function approvalForm(
         .children(
           Button(h, { type: "submit", tone: "primary", disabled: busy }).children(
             existing
-              ? `Reconnect ${chosen === undefined ? "machine" : machineLabel(chosen)}`
+              ? `Reconnect ${chosen === undefined ? "machine" : nameAmong(chosen, fleet.machines, now)}`
               : `Add ${name}`,
           ),
           declineButton(h),
@@ -417,7 +421,7 @@ export const ConnectMachinePage = Html.component({
         return waitingForHub(h, h.queries.fleet, "page", "Hub");
       }
 
-      return page(`Add ${name} to your fleet?`, approvalForm(h, model, { name, fleet }));
+      return page(`Add ${name} to your fleet?`, approvalForm(h, model, { name, fleet, now }));
     },
   })
   .pipe(Component.provide(Layer.mergeAll(ApproveMachine.layer, AnswerMachine.layer, Now.layer)));
