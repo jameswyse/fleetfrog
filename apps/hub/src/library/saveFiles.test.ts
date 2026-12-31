@@ -459,3 +459,27 @@ test(
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
+
+test(
+  "a 1.6 website replacement can give a file the name of a folder it empties",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { item } = yield* saveItem(
+        { "index.html": "Home", "docs/index.html": "Guide" },
+        { _tag: "New", title: "Site", project: orchard },
+      );
+
+      yield* saveItem(
+        { "index.html": "Home", docs: "Guide" },
+        { _tag: "Version", item, expectedVersion: 1 },
+      );
+      assert.deepEqual(yield* readTree, [
+        "Project/",
+        "Project/Site/ v2",
+        "Project/Site/docs v1",
+        "Project/Site/index.html v1",
+      ]);
+      assert.deepEqual(yield* readList(item, 1), ["index.html Home", "docs/index.html Guide"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
