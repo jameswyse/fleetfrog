@@ -14,6 +14,7 @@ use crate::config::{
 };
 use crate::core_protocol::{CoreCommand, CoreRequest};
 use crate::features::{Features, Recovery, Replacement};
+use crate::hub::post_quantum;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::live_usage;
 use crate::log;
@@ -51,11 +52,17 @@ enum SessionEnd {
 
 fn follow_connection_settings(
     command: &Value,
+    config: &AgentConfig,
     client: &HubClient,
     live_usage_seconds: &watch::Sender<Option<u64>>,
 ) {
     if let Ok(CoreCommand::Configure(settings)) = CoreCommand::deserialize(command) {
         client.compress_up_to(settings.decompressed_message_limit);
+        if let (Some(pinned), Some(fingerprint)) =
+            (&config.certificate_pem, &settings.post_quantum_fingerprint)
+        {
+            post_quantum::learn(pinned, fingerprint);
+        }
         live_usage_seconds.send_if_modified(|seconds| {
             std::mem::replace(seconds, settings.schedule.live_usage_seconds)
                 != settings.schedule.live_usage_seconds
@@ -146,7 +153,7 @@ async fn run_session(
             match item {
                 Some(StreamItem::Value(_)) if check_pairing().is_err() => break SessionEnd::Closed,
                 Some(StreamItem::Value(command)) => {
-                    follow_connection_settings(&command, &client, &live_usage_seconds);
+                    follow_connection_settings(&command, config, &client, &live_usage_seconds);
                     session.handle(command).await;
                 }
                 Some(StreamItem::End(Ok(()))) => break SessionEnd::Closed,

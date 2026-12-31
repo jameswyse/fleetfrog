@@ -308,6 +308,7 @@ export const PairingOffer = Schema.Struct({
   code: Schema.String,
   endpoint: PairingDetails.fields.endpoint,
   certificateFingerprint: PairingDetails.fields.certificateFingerprint,
+  postQuantumFingerprint: PairingDetails.fields.postQuantumFingerprint,
   expiresAt: PairingDetails.fields.expiresAt,
 });
 export type PairingOffer = typeof PairingOffer.Type;

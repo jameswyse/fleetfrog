@@ -71,6 +71,7 @@ export const HubCommand = Schema.TaggedUnion({
     savesSessionTitles: Schema.optionalKey(Schema.Boolean),
     watchingContainers: Schema.optionalKey(Schema.Boolean),
     recordsCodingAgents: Schema.optionalKey(Schema.Boolean),
+    postQuantumFingerprint: Schema.optionalKey(Schema.String),
   },
   Refresh: {},
   RefreshLimits: {},

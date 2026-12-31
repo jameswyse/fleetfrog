@@ -1,6 +1,20 @@
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 
-const ecdsaWithSha256 = Buffer.from([0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]);
+const algorithms = {
+  "ecdsa-p256": {
+    identifier: Buffer.from([0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]),
+    generateKeys: () => generateKeyPairSync("ec", { namedCurve: "P-256" }),
+    digest: "sha256",
+  },
+  "ml-dsa-65": {
+    identifier: Buffer.from([0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12]),
+    generateKeys: () => generateKeyPairSync("ml-dsa-65"),
+    digest: null,
+  },
+} as const;
+
+export type CertificateAlgorithm = keyof typeof algorithms;
+
 const commonNameOid = Buffer.from([0x06, 0x03, 0x55, 0x04, 0x03]);
 
 function derLength(length: number) {
@@ -41,11 +55,13 @@ function toPem(label: string, body: Buffer) {
 }
 
 export function createSelfSignedCertificate(options: {
+  readonly algorithm: CertificateAlgorithm;
   readonly commonName: string;
   readonly notBefore: Date;
   readonly notAfter: Date;
 }) {
-  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { identifier, generateKeys, digest } = algorithms[options.algorithm];
+  const { publicKey, privateKey } = generateKeys();
   const serial = randomBytes(16);
 
   serial[0] = ((serial[0] ?? 0) & 0x7f) | 0x40;
@@ -54,7 +70,7 @@ export function createSelfSignedCertificate(options: {
     der(0x31, sequence(commonNameOid, der(0x0c, Buffer.from(options.commonName, "utf8")))),
   );
 
-  const algorithm = sequence(ecdsaWithSha256);
+  const algorithm = sequence(identifier);
 
   const toBeSigned = sequence(
     der(0x02, serial),
@@ -65,7 +81,7 @@ export function createSelfSignedCertificate(options: {
     publicKey.export({ type: "spki", format: "der" }),
   );
 
-  const signature = sign("sha256", toBeSigned, { key: privateKey, dsaEncoding: "der" });
+  const signature = sign(digest, toBeSigned, privateKey);
   const certificate = sequence(toBeSigned, algorithm, der(0x03, Buffer.from([0x00]), signature));
 
   return {

@@ -30,24 +30,41 @@ const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
 /// GitHub sends a release download through one redirect, to its storage host.
 const MAXIMUM_REDIRECTS: usize = 5;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenError {
+    Unreachable(String),
+    Handshake(String),
+}
+
+impl From<OpenError> for String {
+    fn from(error: OpenError) -> String {
+        match error {
+            OpenError::Unreachable(message) | OpenError::Handshake(message) => message,
+        }
+    }
+}
+
 /// Opens a connection to the URL's host, with TLS when `tls` is given.
-pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result<Stream, String> {
+pub async fn open_stream(
+    url: &Url,
+    tls: Option<rustls::ClientConfig>,
+) -> Result<Stream, OpenError> {
     let host = url
         .host_str()
-        .ok_or_else(|| format!("{url} has no host"))?
+        .ok_or_else(|| OpenError::Unreachable(format!("{url} has no host")))?
         .to_string();
     let port = url
         .port_or_known_default()
-        .ok_or_else(|| format!("{url} has no port"))?;
+        .ok_or_else(|| OpenError::Unreachable(format!("{url} has no port")))?;
     let bare = host
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_string();
-    let timed_out = || format!("Timed out connecting to {bare}");
+    let timed_out = || OpenError::Unreachable(format!("Timed out connecting to {bare}"));
     let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((bare.as_str(), port)))
         .await
         .map_err(|_| timed_out())?
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| OpenError::Unreachable(error.to_string()))?;
 
     let _ = tcp.set_nodelay(true);
 
@@ -55,13 +72,11 @@ pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result
         None => Ok(Box::pin(tcp)),
         Some(config) => {
             let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
-            let stream = tokio::time::timeout(
-                CONNECT_TIMEOUT,
-                connector.connect(tls::server_name(&host)?, tcp),
-            )
-            .await
-            .map_err(|_| timed_out())?
-            .map_err(|error| describe_tls_error(&error))?;
+            let server_name = tls::server_name(&host).map_err(OpenError::Unreachable)?;
+            let stream = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(server_name, tcp))
+                .await
+                .map_err(|_| timed_out())?
+                .map_err(|error| OpenError::Handshake(describe_tls_error(&error)))?;
 
             Ok(Box::pin(stream))
         }

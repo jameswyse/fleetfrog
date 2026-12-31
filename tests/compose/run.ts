@@ -71,7 +71,7 @@ const orchard = await step(
   () => plantOrchard(hub),
 );
 
-await using _machine = await pairMachine(hub, orchard, directory);
+await using machine = await pairMachine(hub, orchard, directory);
 await step("A machine paired and connected", () => machineConnects(hub, orchard));
 
 for (const [service, revision] of [
@@ -256,6 +256,25 @@ const signedInAgain = await step("A second installation restored the backup", as
 
   return signedIn;
 });
+
+await step(
+  "A machine reconnected to a restored hub that made a new ML-DSA certificate, then used it",
+  async () => {
+    assert.equal(machine.p256Connections(), 0);
+
+    restored.compose(["stop", "hub"]);
+    restored.compose(["run", "--rm", "hub", "sh", "-c", "rm /data/agent-tls/ml-dsa-65-*"]);
+    await restored.start();
+    await machineConnects(restored, signedInAgain);
+    const used = machine.p256Connections();
+    assert(used > 0);
+
+    restored.kill("hub");
+    await restored.start();
+    await machineConnects(restored, signedInAgain);
+    assert.equal(machine.p256Connections(), used);
+  },
+);
 
 await step("A restore replaced nothing until it was told to", async () => {
   const refusal = () => refusalOf(restored, restore.join(" "), backup);

@@ -1035,6 +1035,8 @@ pub struct Configuration {
     pub records_coding_agents: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watching_containers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {

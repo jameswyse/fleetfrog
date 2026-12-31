@@ -262,6 +262,7 @@ const stream = [
     savesSessionTitles: true,
     recordsCodingAgents: true,
     watchingContainers: true,
+    postQuantumFingerprint: "AB:CD:EF",
   }),
   tag("Refresh"),
   tag("SetMenuBar", { visible: false }),

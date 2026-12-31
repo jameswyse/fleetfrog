@@ -18,6 +18,13 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
+fn pinned_provider() -> Arc<CryptoProvider> {
+    Arc::new(CryptoProvider {
+        kx_groups: vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768],
+        ..rustls::crypto::aws_lc_rs::default_provider()
+    })
+}
+
 /// A certificate's SHA-256 fingerprint in Node's `AB:CD:…` form, as pairing strings carry it.
 pub fn fingerprint(der: &[u8]) -> String {
     let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, der);
@@ -125,6 +132,7 @@ fn subject_public_key_info(certificate: &[u8]) -> Option<&[u8]> {
 struct FingerprintVerifier {
     expected: Option<String>,
     seen: Option<Arc<Mutex<Option<Vec<u8>>>>>,
+    schemes: Vec<SignatureScheme>,
     provider: Arc<CryptoProvider>,
 }
 
@@ -178,14 +186,40 @@ impl ServerCertVerifier for FingerprintVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider
-            .signature_verification_algorithms
-            .supported_schemes()
+        self.schemes.clone()
     }
 }
 
-fn with_verifier(verifier: FingerprintVerifier) -> ClientConfig {
-    ClientConfig::builder_with_provider(provider())
+fn classical_schemes() -> Vec<SignatureScheme> {
+    provider()
+        .signature_verification_algorithms
+        .supported_schemes()
+        .into_iter()
+        .filter(|scheme| {
+            !matches!(
+                scheme,
+                SignatureScheme::ML_DSA_44
+                    | SignatureScheme::ML_DSA_65
+                    | SignatureScheme::ML_DSA_87
+            )
+        })
+        .collect()
+}
+
+fn pinned_config(
+    expected: Option<String>,
+    seen: Option<Arc<Mutex<Option<Vec<u8>>>>>,
+    schemes: Vec<SignatureScheme>,
+) -> ClientConfig {
+    let provider = pinned_provider();
+    let verifier = FingerprintVerifier {
+        expected,
+        seen,
+        schemes,
+        provider: provider.clone(),
+    };
+
+    ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("the provider supports TLS 1.3")
         .dangerous()
@@ -210,22 +244,27 @@ pub fn client_config(certificate_pem: Option<&str>) -> Result<ClientConfig, Stri
         Some(pem) => {
             let der = from_pem(pem).ok_or("The pinned hub certificate can't be read")?;
 
-            Ok(with_verifier(FingerprintVerifier {
-                expected: Some(fingerprint(&der)),
-                seen: None,
-                provider: provider(),
-            }))
+            Ok(pinned_config(
+                Some(fingerprint(&der)),
+                None,
+                classical_schemes(),
+            ))
         }
     }
 }
 
 /// TLS that accepts any certificate, recording the one the hub presents in `seen`.
 pub fn recording_config(seen: Arc<Mutex<Option<Vec<u8>>>>) -> ClientConfig {
-    with_verifier(FingerprintVerifier {
-        expected: None,
-        seen: Some(seen),
-        provider: provider(),
-    })
+    pinned_config(None, Some(seen), classical_schemes())
+}
+
+/// TLS that trusts only the hub's ML-DSA-65 certificate, and asks the hub for no other kind.
+pub fn post_quantum_config(fingerprint: &str) -> ClientConfig {
+    pinned_config(
+        Some(fingerprint.into()),
+        None,
+        vec![SignatureScheme::ML_DSA_65],
+    )
 }
 
 pub fn server_name(host: &str) -> Result<ServerName<'static>, String> {

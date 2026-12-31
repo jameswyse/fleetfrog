@@ -80,6 +80,7 @@ struct Offer {
     code: String,
     endpoint: Endpoint,
     certificate_fingerprint: Option<String>,
+    post_quantum_fingerprint: Option<String>,
 }
 
 struct Reply {
@@ -192,6 +193,7 @@ impl ApprovalRequest {
             agent_url: agent_url(offer.endpoint, &self.hub.url),
             code: offer.code,
             certificate_fingerprint: offer.certificate_fingerprint,
+            post_quantum_fingerprint: offer.post_quantum_fingerprint,
         })
     }
 }

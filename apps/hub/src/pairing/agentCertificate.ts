@@ -1,25 +1,67 @@
-import { X509Certificate } from "node:crypto";
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { Context, DateTime, Effect, FileSystem, Layer } from "effect";
+import { Context, DateTime, Effect, FileSystem, Layer, Schema } from "effect";
 
 import { HubConfig } from "../hubConfig.ts";
 import { createSelfSignedCertificate } from "./createSelfSignedCertificate.ts";
+
+import type { CertificateAlgorithm } from "./createSelfSignedCertificate.ts";
 
 export const certificateFolder = "agent-tls";
 
 const validityYears = 20;
 
+interface PinnedCertificate {
+  readonly certificatePem: string;
+  readonly privateKeyPem: string;
+  readonly fingerprint: string;
+}
+
+interface AgentTls {
+  readonly ecdsa: PinnedCertificate;
+  readonly mlDsa: PinnedCertificate;
+}
+
+class UnusableCertificate extends Schema.TaggedError<
+  UnusableCertificate,
+  { readonly brand: unique symbol }
+>()("UnusableCertificate", {
+  cause: Schema.Defect(),
+}) {
+  override readonly message = "The hub can't use its saved certificate for agents.";
+}
+
+const checkCertificate = ({
+  certificatePem,
+  privateKeyPem,
+}: Omit<PinnedCertificate, "fingerprint">) =>
+  Effect.try({
+    try: () => {
+      const certificate = new X509Certificate(certificatePem);
+
+      if (!certificate.checkPrivateKey(createPrivateKey(privateKeyPem))) {
+        throw new Error("The private key belongs to another certificate.");
+      }
+
+      return { certificatePem, privateKeyPem, fingerprint: certificate.fingerprint256 };
+    },
+    catch: (cause) => new UnusableCertificate({ cause }),
+  });
+
+export function agentTlsOptions({ ecdsa, mlDsa }: AgentTls) {
+  return {
+    cert: [ecdsa.certificatePem, mlDsa.certificatePem],
+    key: [ecdsa.privateKeyPem, mlDsa.privateKeyPem],
+    sigalgs: "ecdsa_secp256r1_sha256:mldsa65",
+    honorCipherOrder: true,
+  };
+}
+
 export class AgentCertificate extends Context.Service<
   AgentCertificate,
-  {
-    readonly tls: {
-      readonly certificatePem: string;
-      readonly privateKeyPem: string;
-      readonly fingerprint: string;
-    } | null;
-  }
+  { readonly tls: AgentTls | null }
 >()("fleetfrog/AgentCertificate") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
@@ -31,39 +73,53 @@ export class AgentCertificate extends Context.Service<
 
       const fs = yield* FileSystem.FileSystem;
       const directory = path.join(config.dataDirectory, certificateFolder);
-      const certificatePath = path.join(directory, "certificate.pem");
-      const privateKeyPath = path.join(directory, "private-key.pem");
 
-      const generate = Effect.gen(function* () {
-        const now = yield* DateTime.now;
+      const certificateFiles = (algorithm: CertificateAlgorithm, prefix: string) => {
+        const certificatePath = path.join(directory, `${prefix}certificate.pem`);
+        const privateKeyPath = path.join(directory, `${prefix}private-key.pem`);
 
-        const generated = createSelfSignedCertificate({
-          commonName: "FleetFrog hub",
-          notBefore: DateTime.toDate(DateTime.subtract(now, { days: 1 })),
-          notAfter: DateTime.toDate(DateTime.add(now, { years: validityYears })),
+        const read = Effect.all({
+          certificatePem: fs.readFileString(certificatePath),
+          privateKeyPem: fs.readFileString(privateKeyPath),
         });
 
-        yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
-        yield* fs
-          .writeFileString(privateKeyPath, generated.privateKeyPem, { mode: 0o600 })
-          .pipe(
-            Effect.andThen(fs.writeFileString(certificatePath, generated.certificatePem)),
-            Effect.uninterruptible,
-          );
+        const generate = Effect.gen(function* () {
+          const now = yield* DateTime.now;
 
-        return generated;
-      });
+          const generated = createSelfSignedCertificate({
+            algorithm,
+            commonName: "FleetFrog hub",
+            notBefore: DateTime.toDate(DateTime.subtract(now, { days: 1 })),
+            notAfter: DateTime.toDate(DateTime.add(now, { years: validityYears })),
+          });
 
-      const { certificatePem, privateKeyPem } = yield* Effect.all({
-        certificatePem: fs.readFileString(certificatePath),
-        privateKeyPem: fs.readFileString(privateKeyPath),
-      }).pipe(Effect.catchReason("PlatformError", "NotFound", () => generate));
+          yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
+          yield* fs
+            .writeFileString(privateKeyPath, generated.privateKeyPem, { mode: 0o600 })
+            .pipe(
+              Effect.andThen(fs.writeFileString(certificatePath, generated.certificatePem)),
+              Effect.uninterruptible,
+            );
+
+          return generated;
+        });
+
+        return { read, generate };
+      };
+
+      const ecdsa = certificateFiles("ecdsa-p256", "");
+      const mlDsa = certificateFiles("ml-dsa-65", "ml-dsa-65-");
 
       return {
         tls: {
-          certificatePem,
-          privateKeyPem,
-          fingerprint: new X509Certificate(certificatePem).fingerprint256,
+          ecdsa: yield* ecdsa.read.pipe(
+            Effect.catchReason("PlatformError", "NotFound", () => ecdsa.generate),
+            Effect.flatMap(checkCertificate),
+          ),
+          mlDsa: yield* mlDsa.read.pipe(
+            Effect.flatMap(checkCertificate),
+            Effect.catch(() => mlDsa.generate.pipe(Effect.flatMap(checkCertificate))),
+          ),
         },
       };
     }),
