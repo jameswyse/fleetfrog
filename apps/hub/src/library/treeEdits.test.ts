@@ -522,6 +522,30 @@ test(
 );
 
 test(
+  "deleting a folder's version for good takes files a later save left out, unless their 30 days started after it",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      yield* save({ "a.txt": "A" }, keptIn(site));
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: site, expectedVersion: 1 });
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* inTrash, []);
+      assert.deepEqual(yield* readList(site, 2), ["b.txt B"]);
+
+      yield* save({ "c.txt": "C" }, keptIn(site));
+      yield* organize({ _tag: "Trash", id: site, version: 2 });
+      yield* saveItem({ "c.txt": "C2" }, { _tag: "Version", item: site, expectedVersion: 3 });
+      assert.deepEqual(yield* inTrash, ["b.txt"]);
+      yield* eraseFromLibrary({ item: site, version: 2 });
+      assert.deepEqual(yield* inTrash, ["b.txt"]);
+    }),
+  ),
+);
+
+test(
   "undoing a new folder that already lists files puts it in the Trash with its version",
   inLibrary(
     Effect.gen(function* () {
