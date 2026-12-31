@@ -157,9 +157,9 @@ struct FleetScreen<HubMenu: View>: View {
             case .machine(let id):
                 if let machine = fleet.machines.first(where: { $0.id == id }) {
                     if width == .compact && !reduce {
-                        MachineScreen(hub: hub, machine: machine, offline: problem != nil).navigationTransition(.zoom(sourceID: id, in: zoom))
+                        MachineScreen(hub: hub, machine: machine, offline: problem != nil, refresh: refresh).navigationTransition(.zoom(sourceID: id, in: zoom))
                     } else {
-                        MachineScreen(hub: hub, machine: machine, offline: problem != nil)
+                        MachineScreen(hub: hub, machine: machine, offline: problem != nil, refresh: refresh)
                     }
                 } else {
                     ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
@@ -173,7 +173,7 @@ struct FleetScreen<HubMenu: View>: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
-                }.navigationTitle("Waiting for you")
+                }.navigationTitle("Waiting for you").refreshable { await refresh() }
             case .alerts:
                 List(fleet.alerts) { alert in
                     let summary = VStack(alignment: .leading, spacing: 4) {
@@ -185,10 +185,10 @@ struct FleetScreen<HubMenu: View>: View {
                     } else {
                         summary
                     }
-                }.navigationTitle("Alerts")
+                }.navigationTitle("Alerts").refreshable { await refresh() }
             case nil:
                 if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
-                    MachineScreen(hub: hub, machine: first, offline: problem != nil)
+                    MachineScreen(hub: hub, machine: first, offline: problem != nil, refresh: refresh)
                 } else {
                     ContentUnavailableView("Select a machine", systemImage: "desktopcomputer")
                 }
@@ -208,7 +208,6 @@ struct FleetScreen<HubMenu: View>: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .listRowBackground(SelectionBackground(selected: selected))
             .contextMenu {
-                ShareLink(item: machine.hostname) { Label("Share hostname", systemImage: "square.and.arrow.up") }
                 Button("Copy hostname", systemImage: "doc.on.doc") { UIPasteboard.general.string = machine.hostname }
             }
         }
@@ -329,14 +328,19 @@ struct FleetScreen<HubMenu: View>: View {
         let current = generation
         do {
             let snapshot = try await hub.read("/fleet", as: Fleet.self)
-            guard !Task.isCancelled, current == generation else { return }
+            try Task.checkCancellation()
+            guard current == generation else { return }
             loaded = .now
             fleet = snapshot
             problem = nil
             if selection == .requests && snapshot.requests.isEmpty { selection = nil }
             if selection == .alerts && snapshot.alerts.isEmpty { selection = nil }
         } catch {
-            guard !Task.isCancelled, current == generation else { return }
+            guard current == generation else { return }
+            if Task.isCancelled || error is CancellationError {
+                if fleet == nil { problem = "Loading stopped." }
+                return
+            }
             if (error as? HubError) == .expired {
                 if (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
                 fleet = nil
@@ -368,8 +372,8 @@ struct MachineScreen: View {
     let hub: Hub
     let machine: Fleet.Machine
     let offline: Bool
-    @State private var showingRepos = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let refresh: () async -> Void
+    @State private var historyRefresh = 0
     @Environment(\.horizontalSizeClass) private var width
     @State private var compact = false
 
@@ -386,48 +390,17 @@ struct MachineScreen: View {
                         if let since = instant(machine.bootedAt) {
                             Text("Online · Up " + uptime(since)).foregroundStyle(Color.group("green"))
                         } else { Text("Online").foregroundStyle(Color.group("green")) }
-                        if let n = machine.runningAgents, n > 0 {
-                            Text(n == 1 ? "1 agent running" : "\(n) agents running")
-                        }
                     }
                 }.font(.footnote)
             }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
 
-            if let problems = machine.repositories?.count ?? machine.repoProblems, problems > 0 {
-                Section {
-                    let title = problems == 1 ? "1 repo needs attention" : "\(problems) repos need attention"
-                    if let repositories = machine.repositories, !repositories.isEmpty {
-                        Button {
-                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showingRepos.toggle() }
-                        } label: {
-                            HStack {
-                                Label(title, systemImage: "exclamationmark.triangle.fill")
-                                Spacer()
-                                Image(systemName: showingRepos ? "chevron.down" : "chevron.forward").font(.footnote.bold())
-                            }.foregroundStyle(Color.warning)
-                        }
-                        .accessibilityValue(showingRepos ? "Expanded" : "Collapsed")
-                        .listRowBackground(Color.pond(0xfdf1dc, 0x33280f))
-                        if showingRepos {
-                            ForEach(repositories.indices, id: \.self) { index in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(repositories[index].label).font(.headline)
-                                    Text(repositories[index].reason).font(.subheadline)
-                                }.textSelection(.enabled)
-                            }
-                        }
-                    } else {
-                        Label(title, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
-                    }
-                }
-            }
             if !machine.online || machine.outdated {
                 Section {
                     if !machine.online { Label("Offline", systemImage: "wifi.slash") }
                     if machine.outdated { Label("Agent update available", systemImage: "arrow.down.circle") }
                 }
             }
-            Performance(hub: hub, machine: machine).id(machine.id)
+            Performance(hub: hub, machine: machine, refresh: historyRefresh).id(machine.id)
                 .listRowBackground(Color.pond(0xffffff, 0x1d211e))
             if let time = instant(machine.sampledAt), time.timeIntervalSinceNow < -180 {
                 Text("Updated \(time, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
@@ -453,7 +426,10 @@ struct MachineScreen: View {
         .listSectionSpacing(14)
         .frame(maxWidth: 800).frame(maxWidth: .infinity).background(Color.shore)
         .navigationTitle(width == .regular || compact ? machine.name : "")
-        .toolbar { ShareLink(item: machine.hostname) }
+        .refreshable {
+            historyRefresh += 1
+            await refresh()
+        }
     }
 
     private func uptime(_ booted: Date) -> String {

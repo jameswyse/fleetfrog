@@ -22,6 +22,7 @@ private func joined(_ earlier: [Turn], _ later: [Turn]) -> [Turn] {
 struct SessionScreen: View {
     let hub: Hub
     let session: Recent.Session
+    @Environment(\.scenePhase) private var phase
     @State private var turns: [Turn] = []
     @State private var next: Int? = 0
     @State private var previous: Int?
@@ -31,7 +32,9 @@ struct SessionScreen: View {
     @State private var request = 0
     @State private var completed: Int?
     @State private var jumpError: String?
+    @State private var refreshError: String?
     @State private var latest = false
+    @State private var earlier = false
     @State private var atEnd = false
     @Environment(\.horizontalSizeClass) private var width
     @State private var scrolled = false
@@ -55,10 +58,19 @@ struct SessionScreen: View {
                                 .foregroundStyle(.secondary).font(.subheadline)
                         }
                     }.accessibilityElement(children: .combine)
+                    if let refreshError {
+                        Text(refreshError)
+                        Button("Try again") { Task { await refresh() } }
+                    }
                     if previous != nil {
-                        if let problem { Text(problem) }
-                        if loading { ProgressView() }
-                        else { Button(problem == nil ? "Read earlier" : "Try again") { request += 1 } }
+                        if earlier, let problem { Text(problem) }
+                        if loading && earlier { ProgressView() }
+                        else {
+                            Button(earlier && problem != nil ? "Try again" : "Read earlier") {
+                                earlier = true
+                                request += 1
+                            }.disabled(loading)
+                        }
                     }
                     ForEach(Array(turns.enumerated()), id: \.element.id) { [turns] index, turn in
                         switch turn {
@@ -82,16 +94,23 @@ struct SessionScreen: View {
                             }.font(.subheadline).foregroundStyle(Color.pond(0x596662, 0xb9c5be)).disclosureGroupStyle(DetailDisclosure(indent: 25))
                         }
                     }
-                    if previous == nil, let problem { Text(problem) }
-                    if loading && previous == nil && !latest {
+                    if !earlier, let problem { Text(problem) }
+                    if loading && !earlier && !latest {
                         ProgressView()
                     } else if next != nil {
-                        Button(problem == nil ? "Read more" : "Try again") { request += 1 }
-                    } else if !loading {
-                        if turns.isEmpty { Text("No messages") }
-                        Button("Check for new messages") {
-                            latest = true
+                        Button(!earlier && problem != nil ? "Try again" : "Read more") {
+                            earlier = false
                             request += 1
+                        }.disabled(loading)
+                    } else if !loading {
+                        if problem != nil && !earlier {
+                            Button("Try again") { Task { await refresh() } }
+                        } else {
+                            if turns.isEmpty { Text("No messages") }
+                            Button("Check for new messages") {
+                                latest = true
+                                request += 1
+                            }
                         }
                     }
                     Color.clear.frame(height: 56).id("end")
@@ -132,9 +151,13 @@ struct SessionScreen: View {
             } message: {
                 Text(jumpError ?? "")
             }
+            .refreshable { await refresh() }
+            .onChange(of: phase) { _, phase in
+                if phase == .active { Task { await refresh() } }
+            }
             .task(id: request) {
                 guard request != completed else { return }
-                let existing = previous == nil || latest ? 0 : turns.count
+                let existing = earlier && !latest ? turns.count : 0
                 await load()
                 guard !Task.isCancelled else { return }
                 completed = request
@@ -155,7 +178,6 @@ struct SessionScreen: View {
         .toolbar(width == .compact ? .hidden : .visible, for: .tabBar)
         .navigationTitle(scrolled || width == .regular ? session.name : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ShareLink(item: session.name) }
     }
 
     private func gap(before message: Conversation.Message, after previous: Turn?) -> CGFloat {
@@ -210,14 +232,23 @@ struct SessionScreen: View {
         .background(user ? Color.pond(0xe8f4ee, 0x18332b) : .clear, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func load() async {
-        guard UUID(uuidString: session.id) != nil, latest || previous != nil || next != nil else { return }
+    private func refresh() async {
+        guard !loading else { return }
+        earlier = false
+        refreshError = nil
+        let start = turns.last?.id ?? 0
+        await load(refreshFrom: start)
+    }
+
+    private func load(refreshFrom: Int? = nil) async {
+        guard refreshFrom != nil || latest || previous != nil || next != nil else { return }
+        guard UUID(uuidString: session.id) != nil else { problem = HubError.missing.rawValue; return }
         loading = true
         problem = nil
         defer { loading = false }
         do {
-            let backwards = latest || previous != nil
-            var cursor = latest ? nil : (backwards ? previous : next)
+            let backwards = refreshFrom == nil && (latest || earlier)
+            var cursor = refreshFrom ?? (latest ? nil : (backwards ? previous : next))
             repeat {
                 try Task.checkCancellation()
                 let value = cursor.map(String.init) ?? "latest"
@@ -239,16 +270,26 @@ struct SessionScreen: View {
                         section.append(turn)
                     }
                 }
+                if refreshFrom != nil {
+                    turns = joined(Array(turns.dropLast()), section)
+                    next = page.next
+                    canJump = page.canJump == true
+                    break
+                }
                 if latest { turns = section }
                 else if backwards { turns = joined(section, turns) }
                 else { turns = joined(turns, section) }
                 canJump = page.canJump == true
-                next = page.next
-                previous = page.previous
+                if latest || !backwards { next = page.next }
+                if backwards { previous = page.previous }
                 break
             } while cursor != nil
         } catch {
-            if !Task.isCancelled { problem = error.localizedDescription }
+            if Task.isCancelled {
+                if turns.isEmpty { problem = "Loading stopped." }
+            } else if refreshFrom != nil && !turns.isEmpty {
+                refreshError = error.localizedDescription
+            } else { problem = error.localizedDescription }
         }
     }
 }
@@ -334,15 +375,16 @@ private struct MarkdownDetail: View {
 struct ProjectScreen: View {
     let hub: Hub
     let project: Projects.Project
-    @State private var issues: Issues?
-    @State private var problem: String?
+    @Environment(\.scenePhase) private var phase
+    @State private var page = PageLoad<Issues>()
 
     var body: some View {
         List {
-            if let problem {
+            if let problem = page.problem {
                 Text(problem)
                 Button("Try again") { Task { await load() } }
-            } else if let issues {
+            }
+            if let issues = page.value {
                 if issues.problems.isEmpty {
                     Text("No open problems").listRowBackground(Color.card)
                 } else {
@@ -378,7 +420,7 @@ struct ProjectScreen: View {
                         }
                     }
                 }
-            } else {
+            } else if page.problem == nil {
                 ProgressView()
             }
         }
@@ -392,17 +434,16 @@ struct ProjectScreen: View {
                 }
             }
         }
-        .task { await load() }
+        .onChange(of: phase, initial: true) { _, phase in
+            if phase == .active { Task { await load() } }
+        }
         .refreshable { await load() }
     }
 
     private func load() async {
-        guard UUID(uuidString: project.id) != nil else { return }
-        do {
-            issues = try await hub.read("/projects/\(project.id)", as: Issues.self)
-            problem = nil
-        } catch {
-            if !Task.isCancelled { problem = error.localizedDescription }
+        await page.load {
+            guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
+            return try await hub.read("/projects/\(project.id)", as: Issues.self)
         }
     }
 }

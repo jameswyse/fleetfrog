@@ -36,7 +36,7 @@
     A00000000000000000000005 = {
       isa = PBXNativeTarget;
       buildConfigurationList = A00000000000000000000010;
-      buildPhases = (A00000000000000000000011,A00000000000000000000012,A00000000000000000000013,B00000000000000000000005);
+      buildPhases = (A00000000000000000000011,A00000000000000000000012,A00000000000000000000013,C00000000000000000000003,B00000000000000000000005);
       buildRules = ();
       dependencies = (B00000000000000000000006);
       fileSystemSynchronizedGroups = (A00000000000000000000008,B00000000000000000000002);
@@ -76,6 +76,14 @@
     A00000000000000000000012 = { isa = PBXFrameworksBuildPhase; files = (); };
     C00000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = folder; path = "../art/drawable-nodpi"; sourceTree = SOURCE_ROOT; };
     C00000000000000000000002 = { isa = PBXBuildFile; fileRef = C00000000000000000000001; };
+    C00000000000000000000003 = {
+      isa = PBXShellScriptBuildPhase;
+      name = "Bundle dashboard icons and tool names";
+      inputPaths = ("$(SRCROOT)/../../web/mobileArt.ts", "$(SRCROOT)/../../web/src/ui/agentNames.ts", "$(SRCROOT)/../../web/src/ui/iconLibrary.ts", "$(SRCROOT)/../../web/package.json");
+      outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/project-icons.json", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/agent-names.json");
+      shellPath = /bin/sh;
+      shellScript = "\"$SRCROOT/../../../node_modules/.bin/node\" \"$SRCROOT/../../web/mobileArt.ts\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"";
+    };
     A00000000000000000000013 = { isa = PBXResourcesBuildPhase; files = (C00000000000000000000002); };
     A00000000000000000000014 = {
       isa = XCBuildConfiguration;
@@ -174,8 +182,8 @@
     D00000000000000000000005 = { isa = PBXSourcesBuildPhase; files = (); };
     D00000000000000000000006 = { isa = PBXFrameworksBuildPhase; files = (); };
     D00000000000000000000007 = { isa = PBXTargetDependency; target = A00000000000000000000005; };
-    D00000000000000000000008 = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.tests; PRODUCT_NAME = KeyboardTests; ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 2; TEST_TARGET_NAME = FleetFrog; }; name = Debug; };
-    D00000000000000000000009 = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.tests; PRODUCT_NAME = KeyboardTests; ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = 2; TEST_TARGET_NAME = FleetFrog; }; name = Release; };
+    D00000000000000000000008 = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.tests; PRODUCT_NAME = KeyboardTests; ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = FleetFrog; }; name = Debug; };
+    D00000000000000000000009 = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_BUNDLE_IDENTIFIER = dev.fleetfrog.app.tests; PRODUCT_NAME = KeyboardTests; ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; SWIFT_VERSION = 6.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = FleetFrog; }; name = Release; };
   };
   rootObject = A00000000000000000000001;
 }
