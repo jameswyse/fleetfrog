@@ -26,6 +26,7 @@ struct Performance: View {
     }
     let hub: Hub
     let machine: Fleet.Machine
+    let refresh: Int
     @Environment(\.scenePhase) private var phase
     @State private var period = Period.day
     @State private var samples = [Sample]()
@@ -39,6 +40,7 @@ struct Performance: View {
     }
     @State private var failed = false
     @State private var waiting = true
+    @State private var retry = 0
 
     var body: some View {
         Section {
@@ -47,6 +49,7 @@ struct Performance: View {
             }.pickerStyle(.segmented)
             if failed {
                 Text("Couldn't load history").foregroundStyle(.secondary)
+                Button("Try again") { retry += 1 }
             }
             series("CPU", \.cpu, machine.cpu, .linkBlue)
             series("Memory", \.memory, memory, .group("green"))
@@ -61,8 +64,9 @@ struct Performance: View {
                 }
             }.textCase(nil).font(.headline).foregroundStyle(Color.ink)
         }
-        .task(id: "\(machine.id)/\(period.rawValue)/\(phase == .active)") {
-            guard phase == .active, UUID(uuidString: machine.id) != nil else { return }
+        .task(id: "\(machine.id)/\(period.rawValue)/\(phase == .active)/\(refresh)/\(retry)") {
+            guard phase == .active else { return }
+            guard UUID(uuidString: machine.id) != nil else { waiting = false; failed = true; return }
             let range = period
             while !Task.isCancelled {
                 do {
@@ -71,8 +75,7 @@ struct Performance: View {
                     until = instant(result.until) ?? .now
                     samples = result.readings
                     failed = false
-                } catch HubError.missing { waiting = false; return }
-                catch { if !Task.isCancelled { failed = true } }
+                } catch { if !Task.isCancelled { failed = true } }
                 if !Task.isCancelled { waiting = false }
                 try? await Task.sleep(for: .seconds(60))
             }

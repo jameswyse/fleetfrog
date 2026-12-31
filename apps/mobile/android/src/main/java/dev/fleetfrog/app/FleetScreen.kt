@@ -203,8 +203,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (!detail) IconButton({ searching = !searching; query = "" }) {
                         if (searching) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
-                    if (detail && machine != null) ShareButton(machine.hostname, "Share hostname")
-                    else IconButton({ menu = true }) { Icon(Icons.Default.AccountCircle, "Hubs") }
+                    if (!detail) IconButton({ menu = true }) { Icon(Icons.Default.AccountCircle, "Hubs") }
                     DropdownMenu(menu, { menu = false }) {
                         model.hubs.forEach { hub ->
                             DropdownMenuItem(text = { Text(hub.origin) },
@@ -218,8 +217,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     }
                 }
             )
-            if (wide) TopAppBar(title = { Text(heading, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                actions = { if (machine != null && destination != "alerts" && destination != "requests") ShareButton(machine.hostname, "Share hostname") })
+            if (wide) TopAppBar(title = { Text(heading, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
             }
         }) { padding ->
             Column(Modifier.padding(padding)) {
@@ -245,24 +243,26 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     }
                     if (wide) VerticalDivider()
                     if (detail || wide) key(destination) {
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
-                            when (destination) {
-                                "requests" -> fleet.requests.forEach { review ->
-                                    ListItem(headlineContent = { Text(review.name) },
-                                        supportingContent = { Text(review.detail) },
-                                        modifier = Modifier.clickable { model.review(review, open) })
-                                }
-                                "alerts" -> Card(Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                                    fleet.alerts.forEach { alert ->
-                                        ListItem(headlineContent = { Text(alert.title) },
-                                            supportingContent = { Text(alert.detail) },
-                                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                                            modifier = if (alert.machineId == null) Modifier else
-                                                Modifier.clickable { selection = alert.machineId })
+                        PullToRefreshBox(model.busy, model::reload, Modifier.weight(1f)) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
+                                when (destination) {
+                                    "requests" -> fleet.requests.forEach { review ->
+                                        ListItem(headlineContent = { Text(review.name) },
+                                            supportingContent = { Text(review.detail) },
+                                            modifier = Modifier.clickable { model.review(review, open) })
                                     }
+                                    "alerts" -> Card(Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                                        fleet.alerts.forEach { alert ->
+                                            ListItem(headlineContent = { Text(alert.title) },
+                                                supportingContent = { Text(alert.detail) },
+                                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                                modifier = if (alert.machineId == null) Modifier else
+                                                    Modifier.clickable { selection = alert.machineId })
+                                        }
+                                    }
+                                    else -> if (machine != null) MachineDetails(machine, model.hubs.first(), picture(machine.id))
                                 }
-                                else -> if (machine != null) MachineDetails(machine, model.hubs.first(), picture(machine.id))
                             }
                         }
                     }
@@ -421,31 +421,6 @@ private fun MachineDetails(machine: Machine, hub: Hub, picture: Modifier) {
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
         Text(machine.bootedAt?.let { "Online · Up " + uptime(it) } ?: "Online",
             style = MaterialTheme.typography.bodySmall, color = sectionColor("green"))
-        machine.runningAgents?.takeIf { it > 0 }?.let { Text(if (it == 1) "1 agent running" else "$it agents running", style = MaterialTheme.typography.bodySmall) }
-    }
-    (machine.repositories.size.takeIf { it > 0 } ?: machine.repoProblems)?.takeIf { it > 0 }?.let { count ->
-        var expanded by rememberSaveable(machine.id) { mutableStateOf(false) }
-        val canOpen = machine.repositories.isNotEmpty()
-        Surface(Modifier.padding(top = 16.dp, bottom = 4.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp), color = if (isSystemInDarkTheme()) Color(0xFF33280F) else Color(0xFFFDF1DC),
-            contentColor = MaterialTheme.colorScheme.tertiary) {
-            Column {
-                Row(Modifier.fillMaxWidth().clickable(enabled = canOpen) { expanded = !expanded }
-                    .semantics { if (canOpen) stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                    .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Warning, null)
-                    Text(if (count == 1) "1 repo needs attention" else "$count repos need attention",
-                        Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
-                    if (canOpen) Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                }
-                if (expanded) machine.repositories.forEach { (name, reason) ->
-                    Column(Modifier.padding(start = 52.dp, end = 16.dp, bottom = 16.dp)) {
-                        Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
     }
     if (!machine.online) Text("Offline", color = MaterialTheme.colorScheme.error)
     if (machine.outdated) Text("Agent update available")
