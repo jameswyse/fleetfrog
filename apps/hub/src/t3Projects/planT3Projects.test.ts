@@ -486,6 +486,39 @@ test("doesn't tick a second project of the same name", () => {
     plan({ clones: orchardClones, projects: [elsewhere] }, testProject("Web", ["web"])),
     { Web: { Birch: ["(add beside Web with code/web)"] } },
   );
+
+  const withNotes = testT3Project("/code/api", { title: "Orchard", addedFolders: ["/notes"] });
+
+  assert.deepEqual(
+    plan({ clones: orchardClones, projects: [withNotes] }, testProject("Orchard", ["web", "api"])),
+    { Orchard: { Birch: ["(add beside Orchard with code/web, code/api)"] } },
+  );
+
+  const inUse = testT3Project("/code/api", { title: "Orchard", unfinished: true });
+
+  assert.deepEqual(
+    plan({ clones: orchardClones, projects: [inUse] }, testProject("Orchard", ["web", "api"])),
+    {
+      Orchard: {
+        Birch: ["(add beside Orchard with code/web, code/api)", "(archive Orchard unfinished)"],
+      },
+    },
+  );
+
+  const withScripts = testT3Project("/code/api", {
+    title: "Orchard",
+    ownSettings: { scripts: ["Start"], defaultModel: false, newThreads: false, others: 0 },
+  });
+
+  assert.deepEqual(
+    plan(
+      { clones: orchardClones, projects: [withScripts] },
+      testProject("Orchard", ["web", "api"]),
+    ),
+    {
+      Orchard: { Birch: ["(add beside Orchard with code/web, code/api)", "(archive Orchard)"] },
+    },
+  );
 });
 
 test("a change needs a new check when T3 Code's icon or main folder is different", () => {

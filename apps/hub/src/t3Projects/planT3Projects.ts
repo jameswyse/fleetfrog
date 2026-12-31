@@ -147,8 +147,13 @@ function planCombined(
   };
 }
 
-const isReplacedBy = (known: KnownT3Project, project: ProjectForT3) =>
-  known.mainRepository !== null && hasOnlyRepositoriesOf(known, project);
+const staysByDefault = ({ unfinished, ownSettings }: KnownT3Project["saved"]) =>
+  unfinished ||
+  ownSettings === null ||
+  ownSettings.scripts.length > 0 ||
+  ownSettings.defaultModel ||
+  ownSettings.newThreads ||
+  ownSettings.others > 0;
 
 function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
   const { machineId } = machine;
@@ -169,6 +174,16 @@ function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
       return { project, machineId, takenBy: entry.takenBy };
     }
 
+    const after = new Set([
+      ...(entry.saved?.folders ?? []),
+      ...entry.folders.map(({ path }) => path),
+    ]);
+
+    const isReplaced = (known: KnownT3Project) =>
+      known.mainRepository !== null &&
+      hasOnlyRepositoriesOf(known, project) &&
+      known.folders.isSubsetOf(after);
+
     const similar = entry.saved
       ? undefined
       : free.find((known) => {
@@ -177,7 +192,10 @@ function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
           const hasMost = shared > 1 && shared * 2 > repositories.size;
 
           return (
-            hasMost || (shared > 0 && saved.title === project.name && !isReplacedBy(known, project))
+            hasMost ||
+            (shared > 0 &&
+              saved.title === project.name &&
+              (!isReplaced(known) || staysByDefault(saved)))
           );
         });
 
@@ -187,15 +205,10 @@ function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
       return [];
     }
 
-    const after = new Set([
-      ...(entry.saved?.folders ?? []),
-      ...entry.folders.map(({ path }) => path),
-    ]);
-
     const leftovers = free.flatMap((known) => {
       const { saved, folders } = known;
 
-      if (spoken.has(saved.id) || !isReplacedBy(known, project) || !folders.isSubsetOf(after)) {
+      if (spoken.has(saved.id) || !isReplaced(known)) {
         return [];
       }
 
@@ -204,19 +217,12 @@ function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
       const { title, unfinished, ownSettings } = saved;
       const change = { title, folders: [...folders], unfinished, ownSettings };
 
-      const hasOwnSettings =
-        ownSettings === null ||
-        ownSettings.scripts.length > 0 ||
-        ownSettings.defaultModel ||
-        ownSettings.newThreads ||
-        ownSettings.others > 0;
-
       return {
         id: saved.id,
         change: PlannedT3Change.cases.Archive.make({
           ...change,
           key: changeKey(machineId, project.projectId, saved.id, change),
-          chosen: planned.combined?.chosen !== false && !unfinished && !hasOwnSettings,
+          chosen: planned.combined?.chosen !== false && !staysByDefault(saved),
         }),
       };
     });
