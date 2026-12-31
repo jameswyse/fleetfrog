@@ -18,7 +18,7 @@ export const LibraryName = Schema.Trim.check(
   Schema.makeFilter(isAllowed, { expected: "a name without slashes or line breaks" }),
 );
 
-function extensionOf(path: string) {
+export function extensionOf(path: string) {
   const extension = /[^/](?<extension>\.[^./\s]+)$/u.exec(path)?.groups?.extension ?? "";
 
   return extension.length <= longestExtension ? extension : "";

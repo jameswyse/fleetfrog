@@ -412,6 +412,59 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] archived and trashed folders hide ZIP downloads",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Folders").click();
+    await chooseLayout(screen, "Big grid");
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Irrigation");
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+    await link(screen, "Irrigation").click();
+
+    const parentAddress = await browser.url();
+    await addItem(
+      { fleet, browser, screen },
+      "Field plans",
+      { "pump.md": "Prime the pump.", "valve.md": "Open the valve." },
+      "Irrigation",
+    );
+    const childAddress = await browser.url();
+
+    await expect(link(screen, "Download")).toBeVisible();
+    await browser.goto(parentAddress);
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Move to Trash" }).click();
+    await expect(link(screen, "Open Trash")).toBeVisible();
+    await button(screen, "Actions for Field plans").click();
+    await expect(screen.getByRole("menuitem", { name: "Open folder" })).toBeVisible();
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveCount(0);
+    await browser.goto(childAddress);
+    await expect(link(screen, "Open Trash")).toBeVisible();
+    await expect(link(screen, "Download")).toHaveCount(0);
+
+    await link(screen, "Open Trash").click();
+    await button(screen, "Restore Irrigation").click();
+    await expect(button(screen, "Restore Irrigation")).toBeHidden();
+    await browser.goto(parentAddress);
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Archive" }).click();
+    await dialog.getByRole("button", { name: "Archive item" }).click();
+    await expect(dialog).toBeHidden();
+    await browser.goto(childAddress);
+    await expect(button(screen, "Actions for Field plans")).toBeVisible();
+    await expect(link(screen, "Download")).toHaveCount(0);
+    await button(screen, "Actions for Field plans").click();
+    await expect(screen.getByRole("menuitem", { name: "Open folder" })).toBeVisible();
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveCount(0);
+  },
+);
+
+testOwner(
   "[deterministic] a nested Library folder downloads as a ZIP at desktop and phone widths",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library`);

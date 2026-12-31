@@ -46,7 +46,10 @@ export const FolderHeader = Html.component({
     const { entry, preview } = h.props;
     const { path, project, id, name, parent, folder } = entry;
     const folderDownload = downloadOf(entry);
-    const download = folderDownload ?? h.props.download;
+
+    const download =
+      h.props.trashed || entry.archived ? null : (folderDownload ?? h.props.download);
+
     const label = "Actions for " + name;
     const parentPage = parent ? filesOf(parent) : project ? projects : folders;
 
