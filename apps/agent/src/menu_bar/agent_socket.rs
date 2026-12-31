@@ -9,6 +9,7 @@ use super::launch::{Connection, LONGEST_START, TOOK_TOO_LONG, open_application, 
 use super::messages::Build;
 use crate::config::config_directory;
 
+const ACCEPT_AGAIN_AFTER: Duration = Duration::from_secs(1);
 const LONGEST_INTRODUCTION: Duration = Duration::from_secs(5);
 
 pub fn path() -> PathBuf {
@@ -48,8 +49,8 @@ impl AgentSocket {
     ) -> Result<Connection, String> {
         let mut state = menu_bar.subscribe();
         let open = async {
-            let _ = state.wait_for(|state| state.settings.runs()).await;
             tokio::time::sleep(opens_after).await;
+            let _ = state.wait_for(|state| state.settings.runs()).await;
 
             let settings = format!("FLEETFROG_CONFIG_DIR={}", config_directory());
 
@@ -59,31 +60,37 @@ impl AgentSocket {
         };
 
         tokio::select! {
-            connection = self.accept() => connection,
+            connection = self.accept() => Ok(connection),
             failed = open => failed,
         }
     }
 
-    async fn accept(&self) -> Result<Connection, String> {
+    async fn next(&self) -> UnixStream {
         loop {
-            let (stream, _) = self
-                .listener
-                .accept()
-                .await
-                .map_err(|error| error.to_string())?;
+            match self.listener.accept().await {
+                Ok((stream, _)) => return stream,
+                Err(_) => tokio::time::sleep(ACCEPT_AGAIN_AFTER).await,
+            }
+        }
+    }
+
+    async fn accept(&self) -> Connection {
+        loop {
+            let stream = self.next().await;
 
             if let Ok(Ok((connection, build))) =
                 tokio::time::timeout(LONGEST_INTRODUCTION, read_started(stream)).await
                 && build == self.build
             {
-                return Ok(connection);
+                return connection;
             }
         }
     }
 
     pub async fn turn_others_away(&self) -> Infallible {
-        while self.listener.accept().await.is_ok() {}
-        std::future::pending().await
+        loop {
+            self.next().await;
+        }
     }
 }
 
@@ -131,7 +138,7 @@ mod tests {
         let mut outdated = introduce(&path, earlier).await;
         let _own = introduce(&path, build).await;
 
-        socket.accept().await.unwrap();
+        socket.accept().await;
 
         for refused in [&mut moved, &mut outdated] {
             assert!(!matches!(refused.read(&mut [0; 1]).await, Ok(1..)));

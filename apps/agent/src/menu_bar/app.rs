@@ -711,22 +711,27 @@ fn follow(agent: UnixStream) -> bool {
 
 fn stay_with_agent(build: &Build) {
     let mut lost = Instant::now();
+    let mut was_let_in = false;
 
     while lost.elapsed() < LONGEST_WITHOUT_AGENT {
         if let Ok(agent) = UnixStream::connect(agent_socket::path())
             && introduce(&agent, build).is_ok()
         {
             if !follow(agent) {
+                if !was_let_in {
+                    std::thread::sleep(left_to_wait_for_click());
+                }
+
                 break;
             }
 
+            was_let_in = true;
             lost = Instant::now();
         }
 
         std::thread::sleep(RECONNECT_EVERY);
     }
 
-    std::thread::sleep(left_to_wait_for_click());
     std::process::exit(0);
 }
 
