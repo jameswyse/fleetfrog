@@ -350,7 +350,9 @@ test(
         [active.id],
       );
       assert((yield* item(yield* request(itemDetails(archived.id)))).entry.archived);
-      assert.equal((yield* request(archivedUrl)).status, 200);
+      const archivedContent = yield* request(archivedUrl);
+      assert.equal(archivedContent.status, 200);
+      assert.equal(yield* Effect.promise(() => archivedContent.text()), "survey");
       assert.equal((yield* request(itemDetails(trashed.id))).status, 404);
       assert.equal(
         (yield* request(trashedUrl, {
