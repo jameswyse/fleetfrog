@@ -62,9 +62,14 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
     var history by remember(machine.id, range) { mutableStateOf(emptyList<Sample>()) }
     var selected by remember(machine.id, range) { mutableStateOf<Int?>(null) }
     val haptic = LocalHapticFeedback.current
-    var held by remember(machine.id, range) { mutableStateOf<Pair<LiveReadings, Machine>?>(null) }
+    var held by remember(machine.id, range) { mutableStateOf<Pair<LiveReadings, Sample>?>(null) }
+    val readings = held?.first ?: updates.readings
+    val last = readings.current[machine.id]?.takeUnless { !offersLive || updates.disconnected }
+    val sampledAt = instant(machine.sampledAt)?.toEpochMilli()
+    val snapshot = Sample(sampledAt ?: 0L, machine.cpu, machine.memoryShare, machine.gpu, machine.temperature, null, null)
+    val latest = held?.second ?: latestReading(snapshot, last)
     val select: (Int?) -> Unit = { index ->
-        held = if (index == null) null else held ?: (updates.readings to machine)
+        held = if (index == null) null else held ?: (readings to latest)
         if (index != null && index >= 0 && index != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         selected = index
     }
@@ -87,20 +92,16 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             delay(60000)
         }
     }
-    val (readings, source) = held ?: (updates.readings to machine)
     val samples = if (live) readings.history[machine.id].orEmpty() else history
-    val sampledAt = instant(source.sampledAt)?.toEpochMilli()
     val end = if (live && readings.at > 0) readings.at else until
     val span = when (range) { "Live" -> 60000L; "1 h" -> 3600000L; "24 h" -> 86400000L; else -> 604800000L }
     val gap = when (range) { "Live" -> 20000L; "1 h" -> 150000L; "24 h" -> 1500000L; else -> 9000000L }
-    val last = readings.current[machine.id]?.takeUnless { updates.disconnected }
     val fallback = if (live) last == null else samples.isEmpty()
-    val snapshot = Sample(sampledAt ?: 0L, source.cpu, source.memoryShare, source.gpu, source.temperature, null, null)
     val metrics = listOf(
         Metric("CPU", Sample::cpu), Metric("Memory", Sample::memory),
         Metric("GPU", Sample::gpu), Metric("Temperature", Sample::temperature),
         Metric("Received", Sample::received), Metric("Sent", Sample::sent)
-    ).filter { metric -> samples.any { metric.value(it) != null } || (fallback || !offersLive) && metric.value(snapshot) != null }
+    ).filter { metric -> samples.any { metric.value(it) != null } || (fallback || !live) && metric.value(latest) != null }
     var metricName by rememberSaveable { mutableStateOf("CPU") }
     val current = metrics.firstOrNull { it.name == metricName } ?: metrics.firstOrNull()
     if (!machine.online) {
@@ -130,13 +131,13 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             if (live) LiveControl(updates)
             return@Card
         }
-        val latest = snapshot.takeIf { !offersLive && sampledAt != null && current.value(it) != null }
-        val points = historyPoints(samples, latest, end, span)
+        val point = latest.takeIf { !live && it.time > 0 && current.value(it) != null }
+        val points = historyPoints(samples, point, end, span)
         val values = points.mapNotNull(current.value)
         val active = selected?.let(points::getOrNull)
         fun value(metric: Metric) = when {
             selected != null -> active?.let(metric.value)
-            fallback -> metric.value(snapshot)
+            fallback -> metric.value(latest)
             live -> last?.let(metric.value)
             else -> samples.mapNotNull(metric.value).takeIf { it.isNotEmpty() }?.average()
         }
@@ -148,13 +149,13 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             }
             if (live) LiveControl(updates)
             else if (!fallback) Column(horizontalAlignment = Alignment.End) {
-                if (!offersLive) current.value(snapshot)?.let {
+                current.value(latest)?.let {
                     Text("Last " + current.format(it), style = MaterialTheme.typography.bodyMedium)
                 }
                 values.maxOrNull()?.let { Text("Peak " + current.format(it), style = MaterialTheme.typography.bodyMedium) }
             }
         }
-        if (values.isNotEmpty()) ReadingChart(current, points, gap, selected, select, end - span, span, green)
+        if (values.isNotEmpty()) ReadingChart(current, points, gap, selected, select, end - span, span, green, readingDot(points, point))
         FlowRow(Modifier.fillMaxWidth().padding(12.dp), maxItemsInEachRow = 2,
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             metrics.forEach { metric ->
@@ -163,7 +164,10 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
                 Surface(Modifier.weight(1f).widthIn(min = 124.dp), shape = RoundedCornerShape(12.dp),
                     color = if (on) green.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface) {
-                    Column(Modifier.selectable(on, role = Role.RadioButton) { metricName = metric.name }.padding(12.dp)) {
+                    Column(Modifier.selectable(on, role = Role.RadioButton) {
+                        select(null)
+                        metricName = metric.name
+                    }.padding(12.dp)) {
                         Text(metric.name, style = MaterialTheme.typography.labelMedium)
                         Text(metric.format(number), style = MaterialTheme.typography.titleMedium)
                     }
@@ -171,6 +175,20 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             }
         }
     }
+}
+
+internal fun latestReading(snapshot: Sample, streamed: Sample?): Sample =
+    streamed?.takeIf { it.time >= snapshot.time } ?: snapshot
+
+internal fun readingDot(samples: List<Sample>, latest: Sample?): Int {
+    if (latest == null || samples.last().time - latest.time > 10000) return samples.lastIndex
+    return samples.indexOfLast { it.time <= latest.time }.takeIf { it >= 0 } ?: samples.lastIndex
+}
+
+internal fun readingIndex(samples: List<Sample>, at: Long, gap: Long, radius: Long, dot: Int): Int {
+    if (abs(samples[dot].time - at) <= radius) return dot
+    val nearest = samples.indices.minBy { abs(samples[it].time - at) }
+    return if (abs(samples[nearest].time - at) <= gap / 2) nearest else -1
 }
 
 internal fun historyPoints(history: List<Sample>, latest: Sample?, until: Long, span: Long): List<Sample> {
@@ -203,8 +221,8 @@ private class Metric(val name: String, val value: (Sample) -> Double?) {
 }
 
 @Composable
-private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selected: Int?, select: (Int?) -> Unit, start: Long, span: Long, color: Color) {
-    val display = metric.format(samples.getOrNull(selected ?: samples.lastIndex)?.let(metric.value))
+private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selected: Int?, select: (Int?) -> Unit, start: Long, span: Long, color: Color, dot: Int) {
+    val display = metric.format(samples.getOrNull(selected ?: dot)?.let(metric.value))
     val context = LocalContext.current
     val time = clockPattern(android.text.format.DateFormat.is24HourFormat(context), span == 60000L)
     val date = DateTimeFormatter.ofPattern(if (gap > 1000000L) "EEE $time" else time).withZone(ZoneId.systemDefault())
@@ -212,10 +230,10 @@ private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selec
     val available = samples.size > 1 && samples.any { metric.value(it) != null }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).semantics(mergeDescendants = true) {
         if (available) {
-            stateDescription = display + " at " + label(selected ?: samples.lastIndex)
+            stateDescription = display + " at " + label(selected ?: dot)
             customActions = listOf(
-                CustomAccessibilityAction("Previous reading") { select(((selected ?: samples.lastIndex) - 1).coerceAtLeast(0)); true },
-                CustomAccessibilityAction("Next reading") { select(((selected ?: samples.lastIndex) + 1).coerceAtMost(samples.lastIndex)); true },
+                CustomAccessibilityAction("Previous reading") { select(((selected ?: dot) - 1).coerceAtLeast(0)); true },
+                CustomAccessibilityAction("Next reading") { select(((selected ?: dot) + 1).coerceAtMost(samples.lastIndex)); true },
                 CustomAccessibilityAction("Latest") { select(null); true }
             )
         }
@@ -229,11 +247,11 @@ private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selec
         val grid = MaterialTheme.colorScheme.outlineVariant
         val currentSelect by rememberUpdatedState(select)
         Canvas(Modifier.fillMaxWidth().height(128.dp).padding(vertical = 6.dp)
-            .pointerInput(samples, start) {
+            .pointerInput(samples, start, dot) {
                 fun pick(x: Float) {
                     val at = start + span * (x / size.width).coerceIn(0f, 1f).toDouble()
-                    val nearest = samples.indices.minBy { abs(samples[it].time - at.toLong()) }
-                    currentSelect(if (abs(samples[nearest].time - at.toLong()) <= gap / 2) nearest else -1)
+                    val radius = (span * 3.dp.toPx() / size.width).toLong()
+                    currentSelect(readingIndex(samples, at.toLong(), gap, radius, dot))
                 }
                 detectHorizontalDragGestures(onDragStart = { pick(it.x) }, onDragEnd = { currentSelect(null) },
                     onDragCancel = { currentSelect(null) }) { change, _ -> pick(change.position.x) }
@@ -261,7 +279,7 @@ private fun ReadingChart(metric: Metric, samples: List<Sample>, gap: Long, selec
                         }, fill)
                         drawLine(color, last, point, 2.dp.toPx())
                     }
-                    if (index == samples.lastIndex) drawCircle(color, 3.dp.toPx(), point)
+                    if (index == dot) drawCircle(color, 3.dp.toPx(), point)
                     if (index == selected) {
                         drawLine(color, Offset(point.x, 0f), Offset(point.x, size.height))
                         drawCircle(color, 4.dp.toPx(), point)
