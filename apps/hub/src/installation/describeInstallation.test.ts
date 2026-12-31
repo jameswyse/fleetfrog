@@ -44,7 +44,7 @@ test(
     Effect.void.pipe(
       Effect.provide(
         upgradedTestDatabase(
-          "0173_libraryTree",
+          "0174_libraryTree",
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
             yield* sql`insert into users(id,email,display_name,role,created_at)
@@ -54,7 +54,7 @@ test(
 
             const described = yield* describeInstallation({
               takenAt: yield* DateTime.now,
-              migration: 172,
+              migration: 173,
             });
 
             assert.match(described, /0 sessions and 1 Library item\./u);
