@@ -659,6 +659,11 @@ mod tests {
         assert_eq!(after(r#""showCode""#)["code"], code);
         assert!(access::link_group().is_some());
 
+        assert_ne!(after(r#""createCode""#)["code"], code);
+        let moved = after(&serde_json::json!({"link": {"code": code}}).to_string());
+        assert_eq!(moved["files"]["receive"], inbox["files"]["receive"]);
+        assert_eq!(after(r#""showCode""#)["code"], code);
+
         assert_eq!(after(r#""unlink""#)["files"]["linked"], false);
 
         let mistyped = after(r#"{"link":{"code":"fft2_mistyped"}}"#);

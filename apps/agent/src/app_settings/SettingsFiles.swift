@@ -64,6 +64,9 @@ private struct LinkedMachines: View {
             if !shown.files.hasCode {
                 Text("This Mac didn't save the code. Show it on another linked machine or create a new code here and link the others again.")
             }
+            LabeledContent("Code changed on another machine?") {
+                Button("Use another code") { model.startEnteringCode() }
+            }
             HStack {
                 Spacer()
                 if shown.files.hasCode {
@@ -149,21 +152,25 @@ struct LinkingCode: View {
             Text("Link another machine").font(.headline)
             Text("On the other machine, open FleetFrog Settings, choose Files, then choose I have a code. Paste this code there. Keep it private.")
                 .fixedSize(horizontal: false, vertical: true)
-            Text(code)
+            Text(wrappingAnywhere)
                 .font(.body.monospaced())
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Linking code")
                 .accessibilityValue(code)
             HStack {
                 Spacer()
-                Button("Copy code", action: copy)
+                Button("Copy code", action: copy).keyboardShortcut("c")
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
         .frame(width: 480)
+    }
+
+    private var wrappingAnywhere: String {
+        let zeroWidthSpace = "\u{200B}"
+
+        return code.map(String.init).joined(separator: zeroWidthSpace)
     }
 
     private func copy() {
