@@ -108,7 +108,7 @@ fn authorised(policy: &AgentPolicy, operation: &Operation) -> Result<(), String>
         Operation::Permission {
             tier: Tier::ContainerControl | Tier::ContainerCleanup,
             allow: true,
-        } if !policy.allows(Tier::Containers) => Err("Turn on container inventory first.".into()),
+        } if !policy.allows(Tier::Containers) => Err("Turn on “Show containers” first.".into()),
         _ => Ok(()),
     }
 }

@@ -1088,7 +1088,7 @@ impl ActionRunner {
         let stopped = || failed("The inspection was stopped.".into());
 
         if policy_refusal(Tier::Cleanup).is_some() {
-            return failed("Cleanup actions are turned off on this machine.".into());
+            return failed("“Clean up repos” is turned off on this machine.".into());
         }
 
         match unless_cancelled(stop, self.wait_for_discovery()).await {
