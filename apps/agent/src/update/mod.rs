@@ -15,7 +15,7 @@ pub use recovery::Recovery;
 
 use std::cmp::Ordering;
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -25,6 +25,7 @@ use crate::audit::{self, AuditEntry};
 use crate::config::{self, AgentConfig};
 use crate::http::{self, GetError};
 use crate::hub::rpc::HubClient;
+use crate::installed_app;
 use crate::policy;
 use crate::process::run_tool;
 use crate::protocol::AgentRequest;
@@ -46,6 +47,9 @@ const ML_DSA_SIGNATURE: &str = "SHA256SUMS.ml-dsa-87.sig";
 /// The start of the download's name, as `install.sh` names it. The rest is random, and the file is
 /// created new, so nothing can plant a file or link there first.
 const DOWNLOAD_PREFIX: &str = ".fleetfrog.download.";
+
+const APP_ARCHIVE: &str = "FleetFrog.zip";
+const APP: &str = "FleetFrog.app";
 
 pub fn staged_check() -> Option<Check> {
     let program = std::env::args_os().next()?;
@@ -148,7 +152,11 @@ pub fn compare_versions(left: &str, right: &str) -> Ordering {
 }
 
 /// The release asset built for this machine, as the release workflow names it.
-fn asset_name() -> Option<&'static str> {
+fn asset_name(executable: &Path) -> Option<&'static str> {
+    if installed_app::around(executable).is_some() {
+        return Some(APP_ARCHIVE);
+    }
+
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Some("fleetfrog-linux-x86_64"),
         ("linux", "aarch64") => Some("fleetfrog-linux-aarch64"),
@@ -215,70 +223,138 @@ pub async fn released_file(version: &str, name: &str) -> Result<Vec<u8>, String>
     Ok(file)
 }
 
-struct Download {
-    path: PathBuf,
-    suffix: String,
-    retained: bool,
+/// Where a download waits beside what it replaces: the program, or the whole app around it.
+struct Staged {
+    installed: PathBuf,
+    place: PathBuf,
+    program: PathBuf,
+    app: Option<PathBuf>,
 }
 
-impl Download {
-    fn write(directory: &Path, contents: &[u8]) -> Result<Download, String> {
-        let suffix = crate::random_suffix();
-        let path = directory.join(format!("{DOWNLOAD_PREFIX}{suffix}"));
-        let failed = |error: std::io::Error| {
-            if error.kind() == std::io::ErrorKind::PermissionDenied {
-                format!(
-                    "The agent can't write to {}, where it's installed. Update it as the user who installed it.",
-                    directory.display()
-                )
-            } else {
-                format!(
-                    "Could not save the new agent to {}: {error}.",
-                    path.display()
-                )
-            }
-        };
+impl Staged {
+    fn new(executable: &Path, suffix: &str) -> Staged {
+        let app = installed_app::around(executable);
+        let installed = app.unwrap_or(executable);
+        let place = installed.with_file_name(format!("{DOWNLOAD_PREFIX}{suffix}"));
+        let app = app.map(|_| place.join(APP));
+
+        Staged {
+            installed: installed.into(),
+            program: app
+                .as_deref()
+                .map_or_else(|| place.clone(), installed_app::program_in),
+            place,
+            app,
+        }
+    }
+
+    fn create(&self, contents: &[u8]) -> std::io::Result<()> {
+        if self.app.is_some() {
+            return std::fs::DirBuilder::new().mode(0o700).create(&self.place);
+        }
+
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o755)
-            .open(&path)
-            .map_err(failed)?;
-        // From here the file is the download's, so a failed write still removes it.
-        let download = Download {
-            path: path.clone(),
-            suffix,
-            retained: false,
-        };
+            .open(&self.place)?;
 
         file.write_all(contents)
             // The mode above passes through the umask, and the binary must be executable.
             .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| file.sync_all())
-            .map_err(failed)?;
+            .inspect_err(|_| self.discard())
+    }
+
+    fn promote(&self) -> std::io::Result<()> {
+        match &self.app {
+            Some(app) => installed_app::swap(app, &self.installed)?,
+            None => std::fs::rename(&self.place, &self.installed)?,
+        }
+
+        std::fs::File::open(self.installed.parent().unwrap())?.sync_all()
+    }
+
+    fn discard(&self) {
+        let _ = match &self.app {
+            Some(_) => std::fs::remove_dir_all(&self.place),
+            None => std::fs::remove_file(&self.place),
+        };
+    }
+}
+
+struct Download {
+    staged: Staged,
+    suffix: String,
+    retained: bool,
+}
+
+impl Download {
+    async fn save(executable: &Path, contents: &[u8]) -> Result<Download, String> {
+        let suffix = crate::random_suffix();
+        let staged = Staged::new(executable, &suffix);
+
+        staged.create(contents).map_err(|error| {
+            let place = staged.place.display();
+
+            match (error.kind(), staged.place.parent()) {
+                (std::io::ErrorKind::PermissionDenied, Some(folder)) => format!(
+                    "The agent can't write to {}, where it's installed. Update it as the user who installed it.",
+                    folder.display()
+                ),
+                _ => format!("Could not save the new agent to {place}: {error}."),
+            }
+        })?;
+
+        let download = Download {
+            staged,
+            suffix,
+            retained: false,
+        };
+
+        if download.staged.app.is_some() {
+            unpack(contents, &download.staged.place).await?;
+        }
 
         Ok(download)
     }
 
-    fn install(mut self, executable: &Path) -> Result<(), String> {
-        std::fs::rename(&self.path, executable).map_err(|error| {
+    fn install(self) -> Result<(), String> {
+        self.staged.promote().map_err(|error| {
             format!(
                 "Could not replace the agent at {}: {error}.",
-                executable.display()
+                self.staged.installed.display()
             )
-        })?;
-        self.retained = true;
-
-        Ok(())
+        })
     }
 }
 
 impl Drop for Download {
     fn drop(&mut self) {
         if !self.retained {
-            let _ = std::fs::remove_file(&self.path);
+            self.staged.discard();
         }
     }
+}
+
+/// Unpacks an app's zip with macOS's own tool, which keeps its signature.
+pub async fn unpack(archive: &[u8], folder: &Path) -> Result<(), String> {
+    let file = folder.join("archive.zip");
+
+    std::fs::write(&file, archive).map_err(|error| error.to_string())?;
+    run_tool(
+        "/usr/bin/ditto",
+        "/",
+        &[
+            "-x",
+            "-k",
+            &file.to_string_lossy(),
+            &folder.to_string_lossy(),
+        ],
+    )
+    .await
+    .map_err(|error| error.message)?;
+    std::fs::remove_file(file).map_err(|error| error.to_string())
 }
 
 pub enum Source {
@@ -303,28 +379,29 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
         ));
     }
 
-    let asset = asset_name().ok_or_else(|| {
+    let executable = match &source {
+        Source::Agent(Some(path)) => path.clone(),
+        _ => service::agent_executable()?,
+    };
+    let asset = asset_name(&executable).ok_or_else(|| {
         format!(
             "There is no FleetFrog agent build for {} on {}.",
             std::env::consts::OS,
             std::env::consts::ARCH
         )
     })?;
-    let executable = match &source {
-        Source::Agent(Some(path)) => path.clone(),
-        _ => service::agent_executable()?,
-    };
     if matches!(source, Source::Agent(_)) && recovery::pending(&executable, version)? {
         return Ok(executable);
     }
-    let directory = executable
-        .parent()
-        .ok_or_else(|| format!("{} has no folder.", executable.display()))?;
-    let binary = released_file(version, asset).await?;
-    let downloaded = Download::write(directory, &binary)?;
-    let reported = run_tool(&downloaded.path.to_string_lossy(), ".", &["check-update"])
-        .await
-        .map_err(|error| format!("Kept version {AGENT_VERSION}. {error}"))?;
+    let contents = released_file(version, asset).await?;
+    let downloaded = Download::save(&executable, &contents).await?;
+    let reported = run_tool(
+        &downloaded.staged.program.to_string_lossy(),
+        ".",
+        &["check-update"],
+    )
+    .await
+    .map_err(|error| format!("Kept version {AGENT_VERSION}. {error}"))?;
 
     if reported.trim() != version {
         return Err(format!(
@@ -334,11 +411,11 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
     }
 
     if !matches!(source, Source::Client) {
-        recovery::stage(downloaded, &executable, version, crate::sha256_hex(&binary))?;
+        recovery::stage(downloaded, &executable, version)?;
         return Ok(executable);
     }
 
-    downloaded.install(&executable)?;
+    downloaded.install()?;
     audit::write(AuditEntry::AgentUpdated {
         previous_version: AGENT_VERSION.into(),
         version: version.into(),

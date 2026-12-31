@@ -47,6 +47,7 @@ cfg_select! {
         mod github;
         mod history;
         mod inspect;
+        mod installed_app;
         mod installed_programs;
         mod limits;
         mod local_settings;

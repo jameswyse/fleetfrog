@@ -9,8 +9,9 @@ use serde_json::json;
 use crate::menu_bar;
 use crate::protocol::Tier;
 use crate::{
-    cancel, client, config, connection, instance, log, management, pairing, paths, policy,
-    private_folders, report_failure, runtime, service, transfer, update, usage_error, version,
+    cancel, client, config, connection, installed_app, instance, log, management, pairing, paths,
+    policy, private_folders, report_failure, runtime, service, transfer, update, usage_error,
+    version,
 };
 
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
@@ -122,6 +123,11 @@ fn run() -> ExitCode {
         log::warning("Could not read the pending agent update", error);
         update::Recovery::default()
     }));
+    let installed = recovery
+        .installed
+        .clone()
+        .or_else(|| service::agent_executable().ok())
+        .unwrap_or_default();
     let runtime = runtime();
     transfer::recover();
     let stopped = runtime.block_on(async {
@@ -147,7 +153,15 @@ fn run() -> ExitCode {
                 stopping.cancel();
             })
         };
-        let stopped = connection::run_agent(stopping, recovery.clone()).await;
+        let mut running = std::pin::pin!(connection::run_agent(stopping.clone(), recovery.clone()));
+        let stopped = tokio::select! {
+            stopped = &mut running => Some(stopped),
+            () = installed_app::removed(&installed) => {
+                stopping.cancel();
+                running.await;
+                None
+            }
+        };
 
         signals.abort();
         stopped
@@ -155,6 +169,12 @@ fn run() -> ExitCode {
 
     transfer::shutdown();
     runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
+
+    let Some(stopped) = stopped else {
+        log::info("The app was removed, so the agent won't start again");
+        service::forget_removed_app(&installed);
+        return ExitCode::SUCCESS;
+    };
 
     match stopped {
         connection::AgentStopped::NotPaired => {
@@ -786,6 +806,14 @@ fn checked_version(mode: update::Check) -> ExitCode {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn report_written(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => report_failure(&message),
+    }
+}
+
 pub fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = arguments
@@ -831,10 +859,11 @@ pub fn main() -> ExitCode {
         }
         #[cfg(target_os = "macos")]
         "write-unsigned-app" if !json && rest.len() == 1 => {
-            match menu_bar::write_unsigned(std::path::Path::new(&rest[0])) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(message) => report_failure(&message),
-            }
+            report_written(menu_bar::write_unsigned_app(Path::new(&rest[0])))
+        }
+        #[cfg(target_os = "macos")]
+        "write-unsigned-menu-bar-app" if !json && rest.len() == 1 => {
+            report_written(menu_bar::write_unsigned_menu_bar(Path::new(&rest[0])))
         }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
