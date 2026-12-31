@@ -1,31 +1,19 @@
 use super::connection::{Account, Refresh, origin, path, safe_header, saved, send};
+use crate::browser_approval::{self, Answer, challenge_for, nonce, open_browser};
 use crate::{config, files, machine, time::Utc};
-use aws_lc_rs::{
-    digest,
-    rand::{SecureRandom, SystemRandom},
-};
-use base64::{
-    Engine,
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-};
+use aws_lc_rs::digest;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::{
-    env, fs, io,
-    process::{Command, Stdio},
-    time::Duration,
-};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
-    time::timeout,
-};
+use std::{env, fs, io, time::Duration};
+use tokio::{net::TcpListener, time::timeout};
 use url::{Url, form_urlencoded};
 
 const MANUAL: &str = "http://127.0.0.1/fleetfrog/enter-code";
 const FAILED: &str = "Sign-in failed. Start again with `fleetfrog login`.";
 const CANCELLED: &str = "Sign-in cancelled.";
+const APPROVED: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to your terminal to finish signing in to FleetFrog.";
 
 fn client_name(hostname: &str) -> String {
     let hostname = hostname.trim();
@@ -49,85 +37,10 @@ fn client_name(hostname: &str) -> String {
     name
 }
 
-fn nonce() -> String {
-    let mut bytes = [0; 32];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .expect("the system has randomness");
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
-fn open_browser(link: &Url) -> bool {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    Command::new(program)
-        .arg(link.as_str())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
-}
-
-async fn callback(listener: TcpListener, hub: &str, state: &str) -> Result<String, String> {
-    loop {
-        let (mut stream, _) = listener.accept().await.map_err(|_| FAILED)?;
-        let mut data = [0u8; 8192];
-        let mut size = 0;
-        let request = timeout(Duration::from_secs(5), async {
-            while size < data.len() && !data[..size].windows(4).any(|s| s == b"\r\n\r\n") {
-                let read = stream.read(&mut data[size..]).await?;
-                if read == 0 {
-                    break;
-                }
-                size += read;
-            }
-            Ok::<(), io::Error>(())
-        })
-        .await;
-        if !matches!(request, Ok(Ok(()))) {
-            continue;
-        }
-        let text = String::from_utf8_lossy(&data[..size]);
-        let Some(target) = text
-            .strip_prefix("GET ")
-            .and_then(|s| s.split_once(' '))
-            .map(|(path, _)| path)
-        else {
-            continue;
-        };
-        let Some(query) = target.strip_prefix("/fleetfrog/callback?") else {
-            continue;
-        };
-        let params = form_urlencoded::parse(query.as_bytes());
-        let get = |key: &str| {
-            params
-                .clone()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.into_owned())
-        };
-        if get("state").as_deref() != Some(state) || get("iss").as_deref() != Some(hub) {
-            let _ = stream
-                .write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")
-                .await;
-            continue;
-        }
-        let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nReturn to your terminal to finish signing in to FleetFrog.").await;
-        return get("code").ok_or_else(|| CANCELLED.into());
-    }
-}
-
 fn form(fields: &[(&str, &str)]) -> String {
     form_urlencoded::Serializer::new(String::new())
         .extend_pairs(fields.iter().copied())
         .finish()
-}
-
-fn token_challenge(secret: &str) -> String {
-    URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, secret.as_bytes()))
 }
 
 fn token_form(fields: &[(&str, &str)], challenge: &str) -> String {
@@ -248,7 +161,7 @@ pub(super) async fn access_token(account: &Account) -> Result<Option<String>, St
             ("resource", &format!("{}/mcp", account.hub)),
             ("refresh_token", &refresh.token),
         ],
-        &token_challenge(&refresh.token),
+        &challenge_for(&refresh.token),
     );
     let url = Url::parse(&format!("{}/oauth/token", current.hub)).map_err(|_| FAILED)?;
     let headers = [("Content-Type", FORM)];
@@ -290,10 +203,7 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
             .ok_or("Give the hub address or set FLEETFROG_HUB_URL.")?,
     )?;
     let url = Url::parse(&hub).map_err(|_| FAILED)?;
-    if !insecure
-        && url.scheme() == "http"
-        && !crate::pairing::LOOPBACK_HOSTS.contains(&url.host_str().unwrap_or(""))
-    {
+    if !insecure && url.scheme() == "http" && !crate::pairing::stays_on_this_computer(&url) {
         return Err("Use HTTPS to protect your sign-in. Pass --insecure only when another service such as Tailscale encrypts the connection.".into());
     }
     let _lock = lock()?;
@@ -311,8 +221,9 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
     };
     let redirect = match &listener {
         Some(socket) => format!(
-            "http://{}/fleetfrog/callback",
-            socket.local_addr().map_err(|_| FAILED)?
+            "http://{}{}",
+            socket.local_addr().map_err(|_| FAILED)?,
+            browser_approval::CALLBACK_PATH
         ),
         None => MANUAL.into(),
     };
@@ -326,7 +237,7 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
     .await?;
     let id = client["client_id"].as_str().ok_or(FAILED)?;
     let verifier = nonce();
-    let challenge = token_challenge(&verifier);
+    let challenge = challenge_for(&verifier);
     let state = nonce();
     let resource = format!("{hub}/mcp");
     let mut link = Url::parse(&format!("{hub}/oauth/authorize")).map_err(|_| FAILED)?;
@@ -347,9 +258,13 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
             io::stderr(),
             "Approve access in your browser. If it didn't open, use --no-browser.\n{link}"
         );
-        timeout(Duration::from_secs(300), callback(listener, &hub, &state))
-            .await
-            .map_err(|_| "Sign-in timed out.")??
+        let answer = browser_approval::answer(listener, &hub, &state, APPROVED);
+        match timeout(Duration::from_secs(300), answer).await {
+            Err(_) => return Err("Sign-in timed out.".into()),
+            Ok(Err(_)) => return Err(FAILED.into()),
+            Ok(Ok(Answer::Declined)) => return Err(CANCELLED.into()),
+            Ok(Ok(Answer::Approved { code })) => code,
+        }
     } else {
         writeln!(
             io::stderr(),

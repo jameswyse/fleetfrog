@@ -1,7 +1,10 @@
 //! Redeeming a pairing string with the hub and saving the credentials it returns.
 
+#[cfg(unix)]
+pub mod browser;
+
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::Value;
@@ -20,9 +23,30 @@ pub fn suggest_local_network_access(message: &str) -> bool {
         && message == std::io::Error::from_raw_os_error(libc::EHOSTUNREACH).to_string()
 }
 
+const LOCAL_NETWORK_QUESTION: Duration = Duration::from_secs(45);
+
+async fn while_macos_asks<T>(
+    mut attempt: impl AsyncFnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    let started = Instant::now();
+
+    loop {
+        match attempt().await {
+            Err(message)
+                if suggest_local_network_access(&message)
+                    && started.elapsed() < LOCAL_NETWORK_QUESTION =>
+            {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 pub enum PairError {
     StorageUnavailable,
     Refused(String),
+    NotEncrypted { authority: String },
     HubRefused,
     InvalidPairingCode,
     CertificateMismatch,
@@ -36,6 +60,9 @@ impl PairError {
     pub fn describe(&self, agent_url: &str) -> String {
         match self {
             PairError::Refused(message) => message.clone(),
+            PairError::NotEncrypted { authority } => format!(
+                "The hub at {authority} does not use TLS. Pass --insecure only if the network path is already encrypted, such as over Tailscale."
+            ),
             PairError::HubRefused => "The hub couldn't pair this machine.".into(),
             PairError::StorageUnavailable => {
                 "The hub couldn't access its data. Get a new pairing code and try again.".into()
@@ -64,7 +91,12 @@ impl PairError {
 }
 
 const PREFIX: &str = "ffp1_";
-pub(crate) const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
+pub(crate) fn stays_on_this_computer(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(|host| LOOPBACK_HOSTS.contains(&host))
+}
 
 /// Everything an agent needs to pair with a hub, packed into one pasteable string.
 pub struct PairingInvite {
@@ -99,17 +131,16 @@ pub fn decode_pairing_string(value: &str) -> Option<PairingInvite> {
 /// fingerprint from the pairing string. Nothing is sent to the hub before that check.
 async fn fetch_pinned_certificate(url: &Url, fingerprint: &str) -> Result<String, PairError> {
     let seen = Arc::new(Mutex::new(None));
-    let connecting = open_stream(url, Some(tls::recording_config(seen.clone())));
 
-    match tokio::time::timeout(Duration::from_secs(15), connecting).await {
-        Err(_) => {
-            return Err(PairError::HubUnreachable(
-                "Timed out connecting to the hub".into(),
-            ));
-        }
-        Ok(Err(message)) => return Err(PairError::HubUnreachable(message)),
-        Ok(Ok(_)) => {}
-    }
+    while_macos_asks(async || {
+        let connecting = open_stream(url, Some(tls::recording_config(seen.clone())));
+
+        tokio::time::timeout(Duration::from_secs(15), connecting)
+            .await
+            .unwrap_or_else(|_| Err("Timed out connecting to the hub".into()))
+    })
+    .await
+    .map_err(PairError::HubUnreachable)?;
 
     let certificate = seen
         .lock()
@@ -175,15 +206,13 @@ pub async fn check_invite(
     })?;
     let host = url.host_str().unwrap_or("");
 
-    if url.scheme() == "ws" && !LOOPBACK_HOSTS.contains(&host) && !insecure {
+    if url.scheme() == "ws" && !stays_on_this_computer(&url) && !insecure {
         let authority = match url.port() {
             Some(port) => format!("{host}:{port}"),
             None => host.to_string(),
         };
 
-        return Err(PairError::Refused(format!(
-            "The hub at {authority} does not use TLS. Pass --insecure only if the network path is already encrypted, such as over Tailscale."
-        )));
+        return Err(PairError::NotEncrypted { authority });
     }
 
     let certificate_pem = match &invite.certificate_fingerprint {
@@ -218,11 +247,14 @@ pub async fn redeem(
         suggested_roots,
     }
     .message(0);
-    let (status, body) = post_json(
-        &hub_endpoint(&url, "pair"),
-        certificate_pem.as_deref(),
-        &request.to_string(),
-    )
+    let (status, body) = while_macos_asks(async || {
+        post_json(
+            &hub_endpoint(&url, "pair"),
+            certificate_pem.as_deref(),
+            &request.to_string(),
+        )
+        .await
+    })
     .await
     .map_err(PairError::HubUnreachable)?;
     let responses = match serde_json::from_str::<Value>(&body) {
@@ -264,6 +296,33 @@ mod tests {
             cfg!(target_os = "macos")
         );
         assert!(!suggest_local_network_access(&message(libc::ECONNREFUSED)));
+    }
+
+    #[test]
+    fn only_loopback_addresses_stay_on_this_computer() {
+        let stays = |address: &str| stays_on_this_computer(&Url::parse(address).unwrap());
+
+        for address in [
+            "http://localhost:7420",
+            "http://LOCALHOST",
+            "http://127.0.0.1:7420",
+            "http://127.1",
+            "http://[::1]:7420",
+        ] {
+            assert!(stays(address), "{address}");
+        }
+        for address in [
+            "http://192.168.1.20:7420",
+            "http://100.64.0.1",
+            "http://0.0.0.0",
+            "http://[::]",
+            "http://[::ffff:192.168.1.20]",
+            "http://localhost@hub.example",
+            "http://localhost.hub.example",
+            "http://127.0.0.1.hub.example",
+        ] {
+            assert!(!stays(address), "{address}");
+        }
     }
 
     #[test]
