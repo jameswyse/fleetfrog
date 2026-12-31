@@ -868,6 +868,7 @@ async fn answer_read(folders: &[String], stopping: &Cancel) -> Result<Reply, Una
     let projects = stopping.unless_cancelled(read(&server, folders)).await;
 
     server.close().await;
+    may_continue(stopping)?;
     Ok(Reply::Projects {
         projects: projects.unwrap_or(Err(Unavailable::Failed))?,
     })

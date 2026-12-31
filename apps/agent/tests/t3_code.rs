@@ -4,6 +4,9 @@ mod pipe;
 mod support;
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use pipe::Pipe;
@@ -363,13 +366,7 @@ esac
     );
     assert!(!sessions.exists());
 
-    let allowed = world
-        .command(&["agent", "allow", "t3-projects"])
-        .status()
-        .await
-        .unwrap();
-
-    assert!(allowed.success());
+    set_permission(&world, "allow").await;
     assert_eq!(
         next_reply(&world, read.clone()).await,
         unavailable("NotRunning")
@@ -402,7 +399,7 @@ esac
 #[tokio::test]
 async fn stopping_during_a_read_still_ends_the_session() {
     let mut world = World::new().await;
-    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let sessions = world.path("sessions");
 
     world.program(
@@ -420,13 +417,7 @@ esac
         ),
     );
 
-    let allowed = world
-        .command(&["agent", "allow", "t3-projects"])
-        .status()
-        .await
-        .unwrap();
-
-    assert!(allowed.success());
+    set_permission(&world, "allow").await;
     world.start();
     world
         .until("the agent connects", |state| !state.reports.is_empty())
@@ -445,4 +436,111 @@ esac
     world.stop_as_a_service_does().await;
     assert_eq!(fs::read_to_string(&sessions).unwrap(), "revoked\n");
     drop(request);
+}
+
+async fn set_permission(world: &World, change: &str) {
+    let changed = world
+        .command(&["agent", change, "t3-projects"])
+        .status()
+        .await
+        .unwrap();
+
+    assert!(changed.success());
+}
+
+fn path_asked_for(stream: &TcpStream) -> String {
+    let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+    let request = lines.next().unwrap_or_default();
+
+    lines.find(String::is_empty);
+    request.split(' ').nth(1).unwrap_or_default().into()
+}
+
+fn answer(mut stream: TcpStream, status: &str, body: &Value) {
+    let body = body.to_string();
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+#[tokio::test]
+async fn a_read_that_ends_after_the_permission_is_turned_off_sends_no_projects() {
+    let mut world = World::new().await;
+    let folder = world.text_path("orchard-web");
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let (reading, read_started) = mpsc::channel();
+    let (turned_off, wait_until_off) = mpsc::channel::<()>();
+    let project = json!({
+        "id": "orchard",
+        "title": "Orchard",
+        "workspaceRoot": folder,
+        "trackedFolders": [],
+        "projectIcon": null,
+        "faviconPath": null,
+        "archivedAt": null,
+        "deletedAt": null,
+        "scripts": [],
+        "defaultModelSelection": null,
+        "defaultThreadEnvMode": null,
+        "autoPull": false,
+    });
+
+    fs::create_dir_all(&folder).unwrap();
+    world.program(
+        "t3",
+        &format!(
+            r#"#!/bin/sh
+case "$*" in
+  --version) echo "t3 v0.1.19" ;;
+  "mcp url --json") echo '{{"url":"http://{address}/mcp","connect":false}}' ;;
+  "auth session issue "*) echo '{{"sessionId":"orchard-session","token":"orchard-secret"}}' ;;
+esac
+"#
+        ),
+    );
+    std::thread::spawn(move || {
+        for stream in server.incoming().map(Result::unwrap) {
+            match path_asked_for(&stream).as_str() {
+                "/api/projects" => {
+                    reading.send(()).unwrap();
+                    wait_until_off.recv().unwrap();
+                    answer(stream, "200 OK", &json!({"projects": [project]}));
+                }
+                "/api/orchestration/shell?omitIdleSubagents=1" => {
+                    answer(stream, "200 OK", &json!({"threads": []}));
+                }
+                _ => answer(stream, "404 Not Found", &Value::Null),
+            }
+        }
+    });
+
+    set_permission(&world, "allow").await;
+    world.start();
+    world
+        .until("the agent connects", |state| !state.reports.is_empty())
+        .await;
+    world.send(json!({
+        "_tag": "T3Projects",
+        "requestId": "fixture",
+        "request": {"_tag": "Read", "folders": [folder]},
+    }));
+    tokio::task::spawn_blocking(move || read_started.recv().unwrap())
+        .await
+        .unwrap();
+    set_permission(&world, "deny").await;
+    turned_off.send(()).unwrap();
+    world
+        .until("T3 Code's projects are answered", |state| {
+            !state.t3_projects.is_empty()
+        })
+        .await;
+
+    assert_eq!(
+        world.state().t3_projects,
+        [json!({"_tag": "Unavailable", "reason": "NotAllowed"})]
+    );
+    world.stop().await;
 }
