@@ -91,11 +91,21 @@ struct Performance: View {
     private var loadingHistory: Bool { period != .live && history == nil && !failed }
 
     var body: some View {
+        let readout = MachineReadout(samples: samples, snapshot: snapshot, live: period == .live)
+        let metrics = Metric.allCases.filter { item in
+            (period == .live && (item == .download || item == .upload)) ||
+                readout.snapshot?[keyPath: item.key] != nil || readout.samples.contains { $0[keyPath: item.key] != nil }
+        }
+        let active = metrics.contains(metric) ? metric : metrics.first ?? .cpu
+        let until = instant(period == .live ? samples.last?.at : history?.until) ?? .now
+        let chart = readout.chart(active.key, until: until, length: period.length)
+        let selected = focus.flatMap { chart.selected(at: $0, gap: period.gap) }
+
         if !machine.online || machine.outdated {
             Section {
                 if !machine.online {
                     Label {
-                        if focus == nil, let date = instant(machine.sampledAt) {
+                        if selected == nil, let date = instant(machine.sampledAt) {
                             let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
                             Text("Offline · Last reading \(age)")
                         } else {
@@ -121,7 +131,7 @@ struct Performance: View {
             if (period == .live && connecting && frozen == nil) || (loadingHistory && snapshot == nil) {
                 ProgressView().frame(maxWidth: .infinity)
             } else if !samples.isEmpty || baseline != nil {
-                readings
+                readings(readout, metrics: metrics, active: active, chart: chart, selected: selected)
             } else if !failed {
                 Text(period == .live ? "No live readings" : "No readings in this period").foregroundStyle(.secondary)
             }
@@ -144,16 +154,8 @@ struct Performance: View {
         .onChange(of: period) { history = nil; focus = nil; frozen = nil; failed = false }
     }
 
-    private var readings: some View {
-        let readout = MachineReadout(samples: samples, snapshot: snapshot, live: period == .live)
-        let metrics = Metric.allCases.filter { item in
-            (period == .live && (item == .download || item == .upload)) ||
-                snapshot?[keyPath: item.key] != nil || samples.contains { $0[keyPath: item.key] != nil }
-        }
-        let active = metrics.contains(metric) ? metric : metrics.first ?? .cpu
-        let until = instant(period == .live ? samples.last?.at : history?.until) ?? .now
-        let chart = readout.chart(active.key, until: until, length: period.length)
-        let selected = focus.flatMap { chart.selected(at: $0, gap: period.gap) }
+    private func readings(_ readout: MachineReadout, metrics: [Metric], active: Metric,
+                          chart: MachineChart, selected: MachineSample?) -> some View {
         func value(_ metric: Metric) -> Double? {
             focus == nil ? readout.value(metric.key) : selected?[keyPath: metric.key]
         }

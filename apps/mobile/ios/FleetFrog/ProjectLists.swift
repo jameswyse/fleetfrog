@@ -39,7 +39,7 @@ private struct ProjectList<Row: Identifiable & Decodable, Content: View>: View {
             if lastPage > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Picker("Page", selection: Binding(get: { index }, set: move)) {
+                        Picker("Page", selection: Binding(get: { index }, set: { move(to: $0) })) {
                             ForEach(0...lastPage, id: \.self) { Text("Page \($0 + 1)").tag($0) }
                         }
                     } label: {
