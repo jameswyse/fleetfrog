@@ -68,7 +68,7 @@ test("billing access is optional again after disconnecting a personal account", 
   };
 
   const scene = HtmlScene.start(TokenForm, props);
-  const permission = HtmlLocator.role("checkbox", { name: /GitHub Actions cost/ });
+  const permission = HtmlLocator.role("checkbox", { name: /GitHub Actions costs in Usage/ });
 
   const plan = () =>
     new URL(

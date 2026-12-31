@@ -61,7 +61,7 @@ If you don't want to connect an owner, ignore it there and the hub stops checkin
 
 To see running jobs in [Fleet](fleet.md#see-cloud-sandboxes), add read access to **Actions**. Billing access is separate.
 
-To see GitHub Actions costs on [Fleet](fleet.md#see-cloud-sandboxes) and by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Organization permissions** › **Administration** if you're an organisation owner. Organisation access also covers other settings. You can leave billing access off and still see pull requests. If you add billing access later, allow five minutes before checking Usage again.
+To see GitHub Actions costs by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Organization permissions** › **Administration** if you're an organisation owner. Organisation access also covers other settings. You can leave billing access off and still see pull requests. If you add billing access later, allow five minutes before checking Usage again.
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 

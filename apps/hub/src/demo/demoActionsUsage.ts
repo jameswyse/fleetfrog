@@ -1,7 +1,5 @@
 import { DateTime } from "effect";
 
-import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
-
 import { actionsReport } from "../github/actionsReport.ts";
 
 import type { ActionsPeriod } from "@fleetfrog/protocol/domain/actionsUsage";
@@ -52,17 +50,4 @@ export function demoActionsUsage(
     }),
     { partial: false },
   );
-}
-
-export function demoActionsCost(now: DateTime.Utc) {
-  const from = DateTime.formatIsoDateUtc(DateTime.startOf(now, "month"));
-  const to = DateTime.formatIsoDateUtc(now);
-
-  const days = Array.from({ length: DateTime.toPartsUtc(now).day }, (_, index) =>
-    addDays(from, index),
-  );
-
-  const storage = 0.32;
-
-  return demoActionsUsage({ from, to }, days, to).netAmount + storage;
 }
