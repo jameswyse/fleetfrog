@@ -61,7 +61,7 @@ const Props = Schema.Struct({
   scope: Scope,
   base: Schema.optionalKey(Scope),
   fullName: Schema.optionalKey(Schema.Boolean),
-  canDownloadFolders: Schema.Boolean,
+  canDownload: Schema.Boolean,
   after: Schema.NullOr(EntryCursor),
   depth: Schema.Int,
   dragging: Schema.Boolean,
@@ -257,7 +257,7 @@ export const Collection = Html.component({
       after,
       dragging,
       fullName,
-      canDownloadFolders: h.props.canDownloadFolders,
+      canDownload: h.props.canDownload,
       expanded,
     };
 
@@ -723,7 +723,7 @@ export const Collection = Html.component({
             ]
           : current
             ? entryMenu(h, current, project, (request) => Message.Requested({ request }), {
-                canDownloadFolders: h.props.canDownloadFolders,
+                canDownload: h.props.canDownload,
               })
             : [],
       onChange: (change) => Message.Menu({ change }),

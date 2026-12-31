@@ -580,8 +580,7 @@ export const LibraryOverview = Html.component({
 
       const opened = pending ? null : loadedValue(h.queries.directory);
 
-      const canDownloadFolders =
-        !directoryId || Boolean(opened && !opened.trashedAt && !opened.entry.archived);
+      const canDownload = !directoryId || Boolean(opened && !opened.trashedAt);
 
       const previousDirectory =
         pending || last?.directory?.id === search.directory ? last?.directory : null;
@@ -750,6 +749,7 @@ export const LibraryOverview = Html.component({
                 entry: directory,
                 preview: Boolean(h.props.preview),
                 trashed: Boolean(opened?.trashedAt),
+                canDownload,
                 file: h.props.file ?? null,
                 draft: opened?.draft ?? null,
                 download: h.props.download ?? null,
@@ -822,7 +822,7 @@ export const LibraryOverview = Html.component({
                   dragging,
                   expanded,
                   fullName: insideKept,
-                  canDownloadFolders,
+                  canDownload,
                 },
                 onEmit: {
                   Toggled: ({ id }) => Message.Toggled({ id }),

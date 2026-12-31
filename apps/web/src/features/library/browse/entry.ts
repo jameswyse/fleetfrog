@@ -4,6 +4,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
 import {
   LibraryMatch,
+  libraryFolderAddress,
   libraryFolderDownloadAddress,
 } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -44,9 +45,28 @@ export const addressOf = (entry: Entry, project: string | null) =>
     ? filesOf(entry.id)
     : AppRoute.LibraryItem.href({ params: { item: entry.id }, search: openedFrom(project) });
 
-export const downloadOf = ({ id, contents, folder, archived }: Entry) => {
+export const downloadOf = (
+  { id, contents, folder, archived }: Entry,
+  {
+    canDownload = true,
+    fileDownload = null,
+  }: {
+    readonly canDownload?: boolean;
+    readonly fileDownload?: string | null;
+  } = {},
+) => {
+  if (!canDownload) {
+    return null;
+  }
+
   if (folder) {
-    return !archived && folder.files > 0 ? libraryFolderDownloadAddress(id) : null;
+    if (archived) {
+      return folder.keepTogether && contents && !contents.missing
+        ? libraryFolderAddress(id, contents.version)
+        : null;
+    }
+
+    return folder.files > 0 ? libraryFolderDownloadAddress(id) : fileDownload;
   }
 
   return contents?.lead && !contents.missing

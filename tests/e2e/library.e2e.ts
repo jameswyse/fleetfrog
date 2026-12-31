@@ -412,7 +412,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] archived and trashed folders hide ZIP downloads",
+  "[deterministic] archived folders kept together still download a saved ZIP",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library`);
     await link(screen, "Folders").click();
@@ -427,13 +427,17 @@ testOwner(
     await link(screen, "Irrigation").click();
 
     const parentAddress = await browser.url();
+    const home = "<h1>Prime the pump</h1>";
+
     await addItem(
       { fleet, browser, screen },
       "Field plans",
-      { "pump.md": "Prime the pump.", "valve.md": "Open the valve." },
+      { "index.html": home, "site.css": "h1 { color: green; }" },
       "Irrigation",
     );
     const childAddress = await browser.url();
+    const item = await itemIdFromAddress(browser);
+    assert(item);
 
     await expect(link(screen, "Download")).toBeVisible();
     await browser.goto(parentAddress);
@@ -455,12 +459,38 @@ testOwner(
     await screen.getByRole("menuitem", { name: "Archive" }).click();
     await dialog.getByRole("button", { name: "Archive item" }).click();
     await expect(dialog).toBeHidden();
-    await browser.goto(childAddress);
-    await expect(button(screen, "Actions for Field plans")).toBeVisible();
-    await expect(link(screen, "Download")).toHaveCount(0);
-    await button(screen, "Actions for Field plans").click();
-    await expect(screen.getByRole("menuitem", { name: "Open folder" })).toBeVisible();
+    await browser.goto(parentAddress);
+    await button(screen, "Actions for Irrigation").click();
+    await expect(screen.getByRole("menuitem", { name: "Restore" })).toBeVisible();
     await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveCount(0);
+    await screen.getByRole("menuitem", { name: "Restore" }).press("Escape");
+    await button(screen, "Actions for Field plans").click();
+
+    const savedZip = `/library-files/${item}/1`;
+    await expect(screen.getByRole("menuitem", { name: "Download" })).toHaveAttribute(
+      "href",
+      savedZip,
+    );
+    await browser.goto(childAddress);
+    await expect(link(screen, "Download")).toHaveAttribute("href", savedZip);
+
+    const bytes = await browser.evaluate(async (address) => {
+      const response = await fetch(address);
+
+      if (!response.ok) {
+        throw new Error(`ZIP request returned ${response.status}`);
+      }
+
+      return Array.from(new Uint8Array(await response.arrayBuffer()));
+    }, savedZip);
+
+    const zip = new ZipBuffer(Buffer.from(bytes));
+
+    assert.deepEqual([...zip.keys()].toSorted(), [
+      "Field plans v1/index.html",
+      "Field plans v1/site.css",
+    ]);
+    assert.equal((await zip.get("Field plans v1/index.html").content()).toString(), home);
   },
 );
 

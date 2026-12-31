@@ -24,10 +24,10 @@ export function entryMenu<M>(
   entry: Entry,
   project: string | null,
   send: (request: Request) => M,
-  { canDownloadFolders = true }: { readonly canDownloadFolders?: boolean } = {},
+  { canDownload = true }: { readonly canDownload?: boolean } = {},
 ): MenuSections<M> {
   const href = addressOf(entry, project);
-  const download = entry.folder && !canDownloadFolders ? null : downloadOf(entry);
+  const download = downloadOf(entry, { canDownload });
 
   const action = (name: Request["action"], label: string, icon: typeof Pin) => ({
     kind: "action" as const,
