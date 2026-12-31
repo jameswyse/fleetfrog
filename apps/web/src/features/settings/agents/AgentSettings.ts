@@ -121,9 +121,7 @@ function isAllowed(machine: Machine, permission: AgentPermission) {
   }
 
   if (permission === "t3-projects") {
-    const reported = capabilities(machine);
-
-    return tiers && reported && allowsPermission(reported, permission);
+    return capabilities(machine) ? machine.allowsT3Projects === true : machine.allowsT3Projects;
   }
 
   return tiers?.includes(permission);
@@ -448,7 +446,7 @@ const headings = {
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
-  ["Repos", 3],
+  ["Repos and package caches", 3],
   ["Agent", 2],
   ["Containers", 3],
   ["Files", 2],

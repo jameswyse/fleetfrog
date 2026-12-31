@@ -63,7 +63,7 @@ impl Tier {
         match self {
             Tier::Repositories => "Show repos",
             Tier::Git => "Perform Git actions",
-            Tier::Cleanup => "Clean up repos",
+            Tier::Cleanup => "Clean up repos and package caches",
             Tier::Update => "Let the hub update FleetFrog",
             Tier::Sessions => "Share AI coding sessions",
             Tier::Containers => "Show containers",
@@ -478,6 +478,8 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleans_package_caches: bool,
     pub sends_project_files: bool,
     #[serde(default)]
     pub shared_archive: bool,
@@ -1167,6 +1169,17 @@ pub enum HubCommand {
     CancelContainerLogs {
         request_id: String,
     },
+    MeasurePackageCaches {
+        request_id: String,
+    },
+    StopMeasuringPackageCaches {
+        request_id: String,
+    },
+    CleanPackageCache {
+        request_id: String,
+        tool: crate::disk_use::package_caches::Tool,
+        stamp: String,
+    },
     CleanContainers {
         request_id: String,
         items: Vec<crate::containers::cleanup::Item>,
@@ -1766,6 +1779,10 @@ pub enum AgentRequest {
     ReportInspection {
         request_id: String,
         result: InspectionResult,
+    },
+    ReportPackageCaches {
+        request_id: String,
+        result: crate::disk_use::package_caches::Outcome,
     },
     ReportDiskUse {
         request_id: String,

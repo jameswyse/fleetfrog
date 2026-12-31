@@ -1,0 +1,33 @@
+import { Effect, Stream } from "effect";
+
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { T3ProjectRpcs } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
+
+import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { T3ProjectUpdates } from "./t3ProjectUpdates.ts";
+
+const requireAdmin = requireOwner.pipe(
+  Effect.filterOrFail(
+    ({ role }) => role === "admin",
+    () => new Denied(),
+  ),
+);
+
+export const T3ProjectHandlers = T3ProjectRpcs.toLayer(
+  Effect.gen(function* () {
+    const { plan, update } = yield* T3ProjectUpdates;
+
+    return {
+      PlanT3Projects: () =>
+        requireAdmin.pipe(
+          Effect.flatMap(({ owner }) => plan(owner)),
+          rpcStorage,
+        ),
+      UpdateT3Projects: ({ changes }) =>
+        Stream.unwrap(Effect.map(requireAdmin, (caller) => update(caller, changes))).pipe(
+          streamStorage,
+        ),
+    };
+  }),
+);

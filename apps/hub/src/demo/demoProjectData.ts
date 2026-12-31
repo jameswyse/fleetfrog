@@ -1,6 +1,15 @@
 import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ReferenceTarget } from "@fleetfrog/protocol/projects";
 
+import type { DemoMachineKey } from "./demoFleetData.ts";
+
+interface DemoProjectFolder {
+  readonly machine: DemoMachineKey;
+  readonly path: string;
+  readonly label: string;
+  readonly purpose: string;
+}
+
 interface DemoProjectReference {
   readonly target: ReferenceTarget;
   readonly label: string;
@@ -13,6 +22,7 @@ export interface DemoProject {
   readonly icon: string;
   readonly repositories: ReadonlyArray<{ readonly key: string; readonly purpose: string }>;
   readonly references: ReadonlyArray<DemoProjectReference>;
+  readonly folders?: ReadonlyArray<DemoProjectFolder>;
 }
 
 interface DemoProjectGroup extends Pick<DirectoryGroup, "name" | "color" | "icon"> {
@@ -92,6 +102,14 @@ export const demoProjectGroups: ReadonlyArray<DemoProjectGroup> = [
           { key: "home-assistant", purpose: "Reading the source" },
         ],
         references: [],
+        folders: [
+          {
+            machine: "macbook",
+            path: "/Users/kit/Documents/Homelab",
+            label: "Wiring and warranties",
+            purpose: "Diagrams, receipts and manuals",
+          },
+        ],
       },
       {
         name: "Recipe Box",

@@ -27,6 +27,7 @@ import { clearDisabledInventory, recordContainers } from "../machines/containers
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { PackageCacheQueries } from "../machines/packageCaches.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { checkedRelease, waitingForRelease } from "./agentRelease.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -55,6 +56,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const transfers = yield* FileTransfers;
     const inspections = yield* InspectionRequests;
     const diskUse = yield* DiskUseMeasurements;
+    const packageCaches = yield* PackageCacheQueries;
     const updates = yield* AgentUpdates;
     const notices = yield* ChangeNotices;
     const liveUsage = yield* LiveUsage;
@@ -212,9 +214,9 @@ export const AgentHandlers = AgentRpcs.toLayer(
           yield* sessions.advertise({ machineId: id, capabilities });
           const { repositoriesChanged } = yield* machines.recordPermissions(id, capabilities);
           yield* clearDisabledInventory(sql, id, capabilities);
+          yield* feed.invalidate;
 
           if (repositoriesChanged) {
-            yield* feed.invalidate;
             yield* sessions.reconfigure(id);
           }
         }).pipe(rpcStorage),
@@ -272,6 +274,10 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => t3Projects.answer({ machineId: id, requestId, reply })),
       ReportInspection: ({ requestId, result }) =>
         CurrentMachine.use(({ id }) => inspections.answer({ machineId: id, requestId, result })),
+      ReportPackageCaches: ({ requestId, result }) =>
+        CurrentMachine.use(({ id }) =>
+          packageCaches.answer({ machineId: id, requestId, value: result }),
+        ),
       ReportDiskUse: ({ requestId, result }) =>
         CurrentMachine.use(({ id }) => diskUse.receive({ machineId: id, requestId, result })).pipe(
           rpcStorage,
