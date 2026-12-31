@@ -5,6 +5,7 @@ import { T3CodeTurn, T3ThreadAnswer, ThreadSession } from "@fleetfrog/protocol/d
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../../dashboard/changeNotices.ts";
+import { sharesSessions } from "../../machines/machineFeatures.ts";
 import { lockHistory } from "../lockHistory.ts";
 import { givenTitle } from "../sessionTitle.ts";
 import { threadKey } from "./sessionApps.ts";
@@ -32,7 +33,7 @@ const decodeDue = Schema.decodeUnknownEffect(
 );
 
 const isCollected = (sql: SqlClient.SqlClient) =>
-  sql`m.has_sessions and not coalesce(h.source_tool,'codex')=any(m.uncollected_tools)`;
+  sql`${sharesSessions(sql, "m")} and not coalesce(h.source_tool,'codex')=any(m.uncollected_tools)`;
 
 const saveAnswer = Effect.fnUntraced(
   function* (machine: MachineId, answer: T3ThreadAnswer) {

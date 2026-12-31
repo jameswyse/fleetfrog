@@ -16,6 +16,7 @@ import { SaveState } from "#/ui/SaveState.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { watchShown } from "#/ui/watchShown.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { viewCopy } from "../preferences/preferenceCopy.ts";
@@ -37,6 +38,8 @@ import { repositoryViews } from "./repositoryViews.ts";
 import { GridPreview } from "./ViewControls.ts";
 
 import type { View } from "effect/ui";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 const summaryPreference = viewCopy("fleetfrog.gridSummary", Schema.NullOr(Schema.Boolean), null);
 
@@ -144,6 +147,29 @@ function selectedCell({ search }: Extract<AppRoute, { _tag: "RepositoryGrid" }>)
   return search.repo === undefined
     ? null
     : { repository: search.repo, machine: search.machine ?? null };
+}
+
+function howToTurnOn(
+  h: Html.H<typeof Message.Type>,
+  machines: ReadonlyArray<Machine>,
+  admin: boolean,
+) {
+  if (!machines.some((machine) => supports(machine, "repositories"))) {
+    return ["The agents on your machines don't report repositories."];
+  }
+
+  if (!admin) {
+    return ["Ask an admin to turn them on in a machine's settings."];
+  }
+
+  return [
+    "Choose a machine in ",
+    h.a
+      .attr("href", AppRoute.Fleet.href())
+      .class("text-accent-text underline-offset-2 hover:underline")
+      .children("Fleet"),
+    " and turn on Repositories in its settings.",
+  ];
 }
 
 export const RepositoriesPage = Html.component({
@@ -348,16 +374,7 @@ export const RepositoriesPage = Html.component({
             EmptyState(
               h,
               "No machine has repositories turned on",
-              isAdmin(session)
-                ? [
-                    "Choose a machine in ",
-                    h.a
-                      .attr("href", AppRoute.Fleet.href())
-                      .class("text-accent-text underline-offset-2 hover:underline")
-                      .children("Fleet"),
-                    " and turn on Repositories in its settings.",
-                  ]
-                : ["Ask an admin to turn them on in a machine's settings."],
+              howToTurnOn(h, state.snapshot.fleet.machines, isAdmin(session)),
             ),
           ),
         );

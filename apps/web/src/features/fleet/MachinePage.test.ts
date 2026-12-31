@@ -856,6 +856,7 @@ for (const connection of [statsOnly.connection, offline.connection]) {
           assert.equal(overview.query(HtmlLocator.role("link", { name: missing })), undefined);
         }
 
+        assert.equal(overview.query(Locator.text("Recent actions")), undefined);
         assert.equal(overview.query(Locator.text("Compare tool versions")), undefined);
         assert.equal(overview.query(Locator.text("Load average")), undefined);
 
