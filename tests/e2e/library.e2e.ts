@@ -437,12 +437,14 @@ testOwner(
       await expect.poll(chatHeight).toBe(480);
 
       let failuresLeft = 2;
-      await browser.route(viewer, (route) => {
+      let release = Promise.resolve();
+      await browser.route(viewer, async (route) => {
         if (failuresLeft === 0) {
           return route.continue();
         }
 
         failuresLeft -= 1;
+        await release;
 
         return route.abort();
       });
@@ -458,6 +460,32 @@ testOwner(
       await nextFile.click();
       await expect(shown.getByText("The spare pump.")).toBeVisible();
       assert.equal(await chatHeight(), 480);
+
+      await browser.clock.install();
+      await browser.addInitScript(`
+        addEventListener("message", ({ data }) => {
+          if (data === "visibilitychange") document.dispatchEvent(new Event(data));
+          if (data === "online") window.dispatchEvent(new Event(data));
+        });
+      `);
+
+      for (const event of ["visibilitychange", "online"]) {
+        const stalled = Promise.withResolvers<void>();
+        failuresLeft = 1;
+        release = stalled.promise;
+
+        try {
+          await browser.goto(shortChat.url);
+          await browser.clock.runFor(8_100);
+          await expect(again).toBeVisible();
+          await browser.evaluate(
+            `document.querySelector("iframe").contentWindow.postMessage("${event}", "*")`,
+          );
+          await expect(shown.getByText("The spare pump.")).toBeVisible();
+        } finally {
+          stalled.resolve();
+        }
+      }
 
       failuresLeft = 1;
       await browser.addInitScript(`

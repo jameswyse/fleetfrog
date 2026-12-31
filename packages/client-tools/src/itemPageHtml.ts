@@ -43,7 +43,6 @@ const script = `
       };
 
       const showNotice = () => {
-        if (state === "opened") return;
         loading.hidden = true;
         notice.hidden = false;
       };
@@ -54,6 +53,10 @@ const script = `
         state = "opening";
         attempts += 1;
         const url = viewer + "?attempt=" + attempts;
+        const timeout = setTimeout(() => {
+          state = "stalled";
+          showNotice();
+        }, 8000);
         try {
           await import(url);
           state = "opened";
@@ -64,19 +67,27 @@ const script = `
           if (delay === undefined) return;
           if (performance.getEntriesByName(url).some((entry) => entry.responseStatus >= 400)) return;
           retryTimer = setTimeout(openAgain, delay);
+        } finally {
+          clearTimeout(timeout);
         }
+      };
+
+      const reload = () => {
+        stopRetries();
+        state = "reloading";
+        location.reload();
       };
 
       const openAgain = () => {
         if (document.visibilityState !== "visible") return;
+        if (state === "stalled") return reload();
         if (state === "opening" && delays.length === 0) delays = [0];
         open();
       };
 
       button.addEventListener("click", () => {
-        stopRetries();
         button.textContent = "Trying…";
-        location.reload();
+        reload();
       });
       addEventListener("offline", stopRetries);
       addEventListener("online", () => {
@@ -87,7 +98,6 @@ const script = `
       document.addEventListener("visibilitychange", openAgain);
       addEventListener("load", () => {
         state = "ready";
-        setTimeout(showNotice, 8000);
         open();
       });
     `;
