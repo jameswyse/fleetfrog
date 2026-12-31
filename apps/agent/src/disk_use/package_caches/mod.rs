@@ -133,12 +133,14 @@ async fn clean_reviewed(scanner: &Scanner, tool: Tool, stamp: &str, stop: &Cance
     {
         return Outcome::Skipped { message };
     }
-    if tool == Tool::Go
-        && in_background(stop, move |stop| folders::check_go(&program.root, stop))
-            .await
-            .is_none()
+    match in_background(stop, move |stop| {
+        Some(folders::check_contents(&program, stop))
+    })
+    .await
     {
-        return skipped(CHANGED);
+        Some(Ok(())) => {}
+        Some(Err(message)) => return Outcome::Skipped { message },
+        None => return skipped(CHANGED),
     }
     let Some(program) = programs::resolve(tool, stop).await else {
         return skipped(CHANGED);

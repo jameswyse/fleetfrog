@@ -85,7 +85,7 @@ fn a_go_cache_needs_the_marker_and_contains_only_build_artifacts_in_its_buckets(
         folders::measure(&program, &stop).unwrap().bytes
     );
     fs::write(program.root.join("ab/notes"), "keep").unwrap();
-    assert!(folders::check_go(&program.root, &stop).is_none());
+    assert!(folders::check_contents(&program, &stop).is_err());
     assert!(folders::measure(&program, &stop).is_none());
     fs::write(program.root.join("README"), "other project").unwrap();
     assert!(!folders::safe(&program));
@@ -104,7 +104,12 @@ fn rejects_a_redirected_root_a_nested_repo_and_overlapping_locations() {
     assert!(folders::measure(&program, &stop).is_none());
     program.others[0] = home.path("new/pnpm").into();
     fs::create_dir_all(program.root.join("files/nested/.git")).unwrap();
-    assert!(folders::measure(&program, &stop).is_none());
+    fs::write(
+        program.root.join("files/nested/.git/HEAD"),
+        "ref: refs/heads/main",
+    )
+    .unwrap();
+    assert!(folders::measure(&program, &stop).unwrap().blocked.is_some());
 }
 
 #[test]
@@ -223,6 +228,7 @@ async fn prune_after_an_install_while_pnpm_exec_node_is_running() {
     fs::write(program.root.join("index.db"), [7; 8192]).unwrap();
     fs::create_dir_all(program.root.join("files/new")).unwrap();
     fs::write(program.root.join("files/new/package"), [0; 4096]).unwrap();
+    assert!(folders::check_contents(&program, &stop).is_ok());
     let result = run_if_ready(
         program,
         &cache.stamp,
@@ -232,4 +238,105 @@ async fn prune_after_an_install_while_pnpm_exec_node_is_running() {
     .await;
     assert!(matches!(result, Outcome::Cleaned), "{result:?}");
     assert!(PathBuf::from(home.path("pruned")).exists());
+}
+
+#[test]
+fn pnpm_checkout_added_after_review_blocks_cleanup() {
+    for (name, file) in [
+        ("cache/pnpm/metadata-v1.3/registry/basket", false),
+        ("cache/pnpm/metadata-ff-v1.3/registry/basket", true),
+        (
+            "pnpm/store/v11/links/@/plum/1.0.0/hash/node_modules/basket",
+            true,
+        ),
+        ("pnpm/store/v11/files/aa", false),
+        ("pnpm/store/v11/crates/plum/1.0.0/hash", false),
+        ("pnpm/store/v11/python-envs/plum/env-abc", true),
+        ("pnpm/store/v11/dir-clone-cache/content/aa/hash", true),
+        ("cache/pnpm/dlx/test/1", false),
+        ("pnpm/package-manager-store/v11/links/test", true),
+        ("pnpm/package-manager-store/v11/files/ab", false),
+    ] {
+        let home = Sandbox::new();
+        let program = fixture(&home, Tool::Pnpm);
+        let stop = Cancel::new();
+        fs::create_dir_all(&program.others[0]).unwrap();
+        fs::create_dir_all(&program.others[1]).unwrap();
+        let reviewed = folders::measure(&program, &stop).unwrap();
+        let checkout = PathBuf::from(home.path(name));
+        fs::create_dir_all(&checkout).unwrap();
+        if file {
+            fs::write(checkout.join(".git"), "gitdir: elsewhere").unwrap();
+        } else {
+            fs::create_dir(checkout.join(".git")).unwrap();
+            fs::write(checkout.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
+        }
+        fs::write(checkout.join("notes"), "keep").unwrap();
+        assert_eq!(folders::stamp(&program), Some(reviewed.stamp));
+        let message = folders::measure(&program, &stop).unwrap().blocked.unwrap();
+        assert_eq!(
+            folders::check_contents(&program, &stop),
+            Err(message.clone())
+        );
+        assert!(message.contains(checkout.to_str().unwrap()), "{message}");
+        assert!(message.contains("Move"));
+        assert!(message.contains("scan again"));
+    }
+}
+
+#[test]
+fn a_real_pnpm_store_with_a_new_metadata_checkout_requires_moving_the_repo() {
+    let Some(pnpm) = std::env::var_os("npm_execpath") else {
+        return;
+    };
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let cache = &program.others[0];
+    let store = program.root.parent().unwrap();
+    let stop = Cancel::new();
+    let run = |args: &[&str]| {
+        let output = std::process::Command::new(&pnpm)
+            .current_dir(&program.home)
+            .env_clear()
+            .env("HOME", &program.home)
+            .env("PNPM_HOME", home.path("pnpm"))
+            .env("PNPM_CONFIG_STORE_DIR", store)
+            .env("PNPM_CONFIG_CACHE_DIR", cache)
+            .env("PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS", "false")
+            .env("PNPM_CONFIG_OFFLINE", "true")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(PathBuf::from(run(&["store", "path"])), program.root);
+    assert_eq!(PathBuf::from(run(&["config", "get", "cacheDir"])), *cache);
+    fs::write(program.root.join("index.db"), []).unwrap();
+    fs::create_dir_all(cache).unwrap();
+    run(&["store", "prune"]);
+    let reviewed = folders::measure(&program, &stop).unwrap();
+    let repo = cache.join("metadata-v1.3/registry/plum");
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
+    fs::write(repo.join("notes"), "keep").unwrap();
+    assert!(folders::ready(&program, &reviewed.stamp, &stop));
+    let message = folders::check_contents(&program, &stop).unwrap_err();
+    assert!(message.contains(repo.to_str().unwrap()));
+    fs::rename(&repo, home.path("plum")).unwrap();
+    folders::check_contents(&program, &stop).unwrap();
+    run(&["store", "prune"]);
+    assert_eq!(fs::read_to_string(home.path("plum/notes")).unwrap(), "keep");
+}
+
+#[test]
+fn partial_git_metadata_in_a_published_crate_does_not_block_cleanup() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let stop = Cancel::new();
+    let marker = program.root.join("crates/plum/1.0.0/hash/.git");
+    fs::create_dir_all(marker.join("refs/heads")).unwrap();
+    fs::write(marker.join("refs/heads/docs"), "partial").unwrap();
+    assert!(folders::measure(&program, &stop).unwrap().blocked.is_none());
+    folders::check_contents(&program, &stop).unwrap();
 }

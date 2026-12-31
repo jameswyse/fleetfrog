@@ -3,7 +3,7 @@ use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{Cache, Tool, programs::Program};
 use crate::cancel::Cancel;
@@ -20,7 +20,7 @@ fn dedicated(home: &Path, root: &Path) -> bool {
             .to_str()
             .is_some_and(|path| !path.chars().any(char::is_control))
         && root.ancestors().take_while(|p| *p != home).all(|p| {
-            matches!(p.join(".git").try_exists(), Ok(false))
+            matches!(has_git_marker(p), Ok(false))
                 && match p.symlink_metadata() {
                     Ok(info) => {
                         info.is_dir()
@@ -50,6 +50,7 @@ fn walk(
     root: &Path,
     tool: Tool,
     stop: &Cancel,
+    blocked: &mut Option<String>,
     mut count: impl FnMut(u64, Option<u64>),
 ) -> Option<()> {
     let info = root.symlink_metadata().ok()?;
@@ -74,12 +75,28 @@ fn walk(
         let mut valid = true;
         folder
             .list(|entry| {
+                if let Entry::Folder(name) | Entry::File { name, .. } = &entry
+                    && name == ".git"
+                {
+                    if tool == Tool::Go {
+                        valid = false;
+                        return ControlFlow::Break(());
+                    }
+                    match has_git_marker(&current) {
+                        Ok(true) => {
+                            blocked.get_or_insert_with(|| move_checkout(&current));
+                        }
+                        Ok(false) => {}
+                        Err(_) => {
+                            valid = false;
+                            return ControlFlow::Break(());
+                        }
+                    }
+                }
                 match entry {
                     Entry::Unreadable => valid = false,
                     Entry::Folder(name) => {
-                        if name == ".git" {
-                            valid = false;
-                        } else if tool == Tool::Pnpm
+                        if tool == Tool::Pnpm
                             || (top && name.to_str().is_some_and(bucket))
                             || (!top
                                 && !executable
@@ -92,10 +109,9 @@ fn walk(
                         }
                     }
                     Entry::File { name, size } => {
-                        if name == ".git"
-                            || (top
-                                && (current.join(&name).is_symlink()
-                                    || (tool == Tool::Go && name.to_str().is_some_and(bucket))))
+                        if top
+                            && (current.join(&name).is_symlink()
+                                || (tool == Tool::Go && name.to_str().is_some_and(bucket)))
                         {
                             valid = false;
                         }
@@ -197,8 +213,68 @@ pub(super) fn safe(program: &Program) -> bool {
     }
 }
 
-pub(super) fn check_go(root: &Path, stop: &Cancel) -> Option<()> {
-    walk(root, Tool::Go, stop, |_, _| {})
+fn move_checkout(path: &Path) -> String {
+    format!(
+        "Move the repo at {} out of the pnpm cache, then scan again.",
+        path.display()
+    )
+}
+
+fn has_git_marker(folder: &Path) -> std::io::Result<bool> {
+    let marker = folder.join(".git");
+    match marker.symlink_metadata() {
+        Ok(info) if info.is_dir() => marker.join("HEAD").try_exists(),
+        Ok(info) => Ok(info.is_file()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn pnpm_checkout(
+    store: &Path,
+    others: &[PathBuf],
+    stop: &Cancel,
+) -> std::io::Result<Option<PathBuf>> {
+    let files = [store.join("files"), others[1].join("v11/files")];
+    let mut pending = vec![store.to_owned()];
+    for path in others {
+        if path.try_exists()? {
+            pending.push(path.to_owned());
+        }
+    }
+    while let Some(folder) = pending.pop() {
+        let buckets = files.contains(&folder);
+        for entry in fs::read_dir(&folder)? {
+            if stop.is_cancelled() {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let entry = entry?;
+            if entry.file_name() == ".git" && has_git_marker(&folder)? {
+                return Ok(Some(folder));
+            }
+            if entry.file_type()?.is_dir() {
+                let path = entry.path();
+                if !buckets {
+                    pending.push(path);
+                } else if has_git_marker(&path)? {
+                    return Ok(Some(path));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn check_contents(program: &Program, stop: &Cancel) -> Result<(), String> {
+    match program.tool {
+        Tool::Go => walk(&program.root, Tool::Go, stop, &mut None, |_, _| {})
+            .ok_or_else(|| super::CHANGED.into()),
+        Tool::Pnpm => match pnpm_checkout(&program.root, &program.others, stop) {
+            Ok(None) => Ok(()),
+            Ok(Some(repo)) => Err(move_checkout(&repo)),
+            Err(_) => Err(super::CHANGED.into()),
+        },
+    }
 }
 
 pub(super) fn ready(program: &Program, reviewed: &str, stop: &Cancel) -> bool {
@@ -210,20 +286,26 @@ pub(super) fn ready(program: &Program, reviewed: &str, stop: &Cancel) -> bool {
 
 pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
     let before = stamp(program)?;
-    let blocked = program.blocked();
+    let mut blocked = program.blocked();
     if blocked.is_none() && !safe(program) {
         return None;
     }
     let mut bytes = 0;
     let mut seen = HashSet::new();
-    walk(&program.root, program.tool, stop, |size, shared| {
-        if shared.is_none_or(|id| seen.insert(id)) {
-            bytes += size;
-        }
-    })?;
+    walk(
+        &program.root,
+        program.tool,
+        stop,
+        &mut blocked,
+        |size, shared| {
+            if shared.is_none_or(|id| seen.insert(id)) {
+                bytes += size;
+            }
+        },
+    )?;
     for path in &program.others {
         if path.try_exists().ok()? {
-            walk(path, program.tool, stop, |_, _| {})?;
+            walk(path, program.tool, stop, &mut blocked, |_, _| {})?;
         }
     }
     if before != stamp(program)? {
