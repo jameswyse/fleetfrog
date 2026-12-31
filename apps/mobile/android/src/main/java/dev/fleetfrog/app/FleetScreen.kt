@@ -214,7 +214,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
             if (!split) toolbar()
         }) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
-                if (model.busy && fleet == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (model.busy && fleet == null) LoadingBar(Modifier.fillMaxWidth())
                 model.problem?.let {
                     Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                     if (fleet != null) Text("Last updated " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(fleet.loaded)),
@@ -385,7 +385,7 @@ private fun Meter(title: String, value: Double, note: String? = null) {
         }
         LinearProgressIndicator(progress = { value.toFloat().coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
-            color = if (value >= 0.9) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+            color = if (value >= 0.9) MaterialTheme.colorScheme.tertiary else sectionColor("green"), drawStopIndicator = {},
             trackColor = MaterialTheme.colorScheme.surfaceVariant)
         if (note != null) Text(note, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

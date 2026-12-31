@@ -37,6 +37,11 @@ fun sectionColor(color: String?): Color = when (color) {
 }
 
 @Composable
+fun LoadingBar(modifier: Modifier = Modifier) {
+    LinearProgressIndicator(modifier, color = sectionColor("green"), trackColor = MaterialTheme.colorScheme.surfaceVariant)
+}
+
+@Composable
 fun Pond(modifier: Modifier, face: Int = R.drawable.frog_wink, pull: Float = 0f, refreshing: Boolean = false) {
     val progress = remember { Animatable(0f) }
     val motion = android.animation.ValueAnimator.areAnimatorsEnabled()

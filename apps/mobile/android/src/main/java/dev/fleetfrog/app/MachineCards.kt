@@ -135,7 +135,7 @@ fun SandboxDetails(item: Sandbox, stale: Boolean) {
         }
     }
     if (item.currency != null && (item.hourly != null || item.monthly != null)) {
-        SectionTitle("Estimated cost · " + item.currency.currencyCode, 0.dp)
+        SectionTitle(item.provider.costLabel + " · " + item.currency.currencyCode, 0.dp)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 item.monthly?.let { Text(sandboxPrice(it, item.currency, hourly = false) + " this month") }

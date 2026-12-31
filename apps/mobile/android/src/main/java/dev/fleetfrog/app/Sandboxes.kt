@@ -19,6 +19,7 @@ class SandboxProvider(json: JSONObject) {
     val name = json.getString("name")
     val readAt = instant(json.text("readAt"))
     val failure = json.text("failure")
+    val costLabel = if (id == "fly") "Estimated cost" else "Cost"
     val sandboxes = json.items("sandboxes") { Sandbox(it, this) }
 }
 
