@@ -158,6 +158,7 @@ export class AgentRpcs extends RpcGroup.make(
   }),
   Rpc.make("Report", { payload: { report: ScanReport } }),
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
+  Rpc.make("BeginArchiveDeletion", { payload: { runId: RunId }, success: Schema.Boolean }),
   Rpc.make("RegisterArchive", {
     payload: { runId: RunId, record: SharedRecord },
     success: Schema.Boolean,

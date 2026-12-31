@@ -85,6 +85,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "a test may open a window")]
     fn leaves_out_a_folder_given_a_drive_letter() {
         let folder = std::env::temp_dir();
         let subst = |arguments: &[&std::ffi::OsStr]| {

@@ -12,11 +12,14 @@ import java.util.UUID
 enum class Screen(val label: String, val path: String) {
     Fleet("Fleet", "/fleet"),
     Usage("Usage", "/usage"),
-    Sessions("Sessions", "/sessions"),
     Projects("Projects", "/projects"),
     Pulls("PRs", "/pull-requests");
 
     val title get() = if (this == Pulls) "Pull requests" else label
+
+    companion object {
+        fun last(saved: String?) = entries.firstOrNull { it.name == saved } ?: Fleet
+    }
 }
 
 fun agentName(tool: String) = Dashboard.agents.optString(tool, tool.replaceFirstChar { it.uppercase() })
@@ -173,7 +176,6 @@ class WorkPage(json: JSONObject, screen: Screen) {
             val totals = Totals(json)
             listOf(totals) + totals.agents.map { Agent(it, totals) } + json.items("plans") { Plan(it, duplicates) }
         }
-        Screen.Sessions -> json.items("sessions", ::Session)
         Screen.Projects -> json.items("projects", ::Project).sortedBy { entry -> groups.indexOfFirst { it.id == entry.group }.let { if (it < 0) groups.size else it } }
         Screen.Pulls -> json.items("rows", ::Pull)
         Screen.Fleet -> error("Use the fleet reader")

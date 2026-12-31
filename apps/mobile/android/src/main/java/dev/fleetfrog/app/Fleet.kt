@@ -62,7 +62,7 @@ class Disk(json: JSONObject) {
     val name = json.getString("name")
     val total = json.getDouble("totalBytes")
     val free = json.getDouble("freeBytes")
-    val share = if (total > 0) 1 - free / total else 0.0
+    val share = if (total > 0) 1 - free / total else null
 }
 
 class Review(json: JSONObject) {

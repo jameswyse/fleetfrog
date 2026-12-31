@@ -163,6 +163,9 @@ pub enum ActionRequest {
         path: String,
         fingerprint: String,
     },
+    DeleteArchive {
+        record: Box<crate::actions::shared::Record>,
+    },
     RestoreArchive {
         path: String,
         record: Box<crate::actions::shared::Record>,
@@ -215,6 +218,9 @@ impl ActionRequest {
     /// trash ids that are UUIDs, since an id names a folder in the trash.
     pub fn is_valid(&self) -> bool {
         match self {
+            ActionRequest::DeleteArchive { record } => {
+                crate::config::is_uuid(&record.id) && crate::config::is_uuid(&record.share)
+            }
             ActionRequest::DeleteBranches { branches, .. } => !branches.is_empty(),
             ActionRequest::DropStashes { stashes, .. } => !stashes.is_empty(),
             ActionRequest::Restore {
@@ -344,6 +350,9 @@ pub enum ActionResult {
         path: Option<String>,
         branch: Option<String>,
     },
+    ArchiveDeleted {
+        already_gone: bool,
+    },
     Purged,
 }
 
@@ -424,6 +433,8 @@ pub struct AgentCapabilities {
     pub sends_project_files: bool,
     #[serde(default)]
     pub shared_archive: bool,
+    #[serde(default)]
+    pub deletes_archives: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar_visible: Option<bool>,
 }
@@ -1645,6 +1656,9 @@ pub enum AgentRequest {
     },
     Advertise {
         capabilities: AgentCapabilities,
+    },
+    BeginArchiveDeletion {
+        run_id: String,
     },
     RegisterArchive {
         run_id: String,

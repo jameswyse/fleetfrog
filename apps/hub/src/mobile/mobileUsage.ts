@@ -27,11 +27,11 @@ const periodQuery = HttpServerRequest.schemaSearchParams(
   }).check(Schema.makeFilter(({ from, to }) => from <= to)),
 );
 
-const summary = ({ total, uncounted }: UsageReport) => ({
+const summary = ({ total, claudeUsageMayBeIncompleteBefore }: UsageReport) => ({
   tokens: totalTokens(total),
   cost: total.cost,
   unpriced: total.unpriced,
-  uncounted,
+  claudeUsageMayBeIncompleteBefore,
 });
 
 export const usagePeriod = Effect.fnUntraced(function* (
@@ -71,6 +71,7 @@ export const usagePeriod = Effect.fnUntraced(function* (
         from,
         to,
         ...summary(current),
+        uncounted: current.uncounted,
         previous: { ...before, ...summary(previous) },
         groups: current.groups.map((group) => ({
           id: group.id,

@@ -38,6 +38,10 @@ pub fn config_directory() -> String {
 
 #[cfg(windows)]
 pub fn config_directory() -> String {
+    if let Some(places) = crate::windows_service::serving() {
+        return places.settings();
+    }
+
     paths::env("FLEETFROG_CONFIG_DIR").unwrap_or_else(|| {
         let settings = paths::env("LOCALAPPDATA")
             .unwrap_or_else(|| format!("{}\\AppData\\Local", paths::home()));
@@ -108,8 +112,11 @@ pub fn check_pairing() -> Result<(), ConfigUnavailable> {
 
 /// The saved pairing, or None before the machine is paired.
 pub fn load_agent_config() -> Result<Option<AgentConfig>, ConfigUnavailable> {
-    let file = config_path();
-    let Some(text) = read_optional(&file)? else {
+    load_pairing(&config_path())
+}
+
+pub fn load_pairing(file: &str) -> Result<Option<AgentConfig>, ConfigUnavailable> {
+    let Some(text) = read_optional(file)? else {
         return Ok(None);
     };
 
@@ -118,7 +125,7 @@ pub fn load_agent_config() -> Result<Option<AgentConfig>, ConfigUnavailable> {
         .filter(|config| is_uuid(&config.machine_id))
         .map(Some)
         .ok_or(ConfigUnavailable {
-            path: file,
+            path: file.to_string(),
             message: "The saved pairing is not valid.".into(),
         })
 }
@@ -151,12 +158,16 @@ pub fn save_agent_config(config: &AgentConfig) -> Result<(), ConfigUnavailable> 
         path: file.clone(),
         message: describe_io(&error),
     };
-    let json = serde_json::to_string(config).expect("the pairing encodes as JSON");
-
     create_private_folder(&directory).map_err(unavailable)?;
     // Creating it leaves alone a directory that already exists.
     make_folder_private(&directory).map_err(unavailable)?;
-    replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
+    replace_private(&file, pairing_file(config).as_bytes()).map_err(unavailable)
+}
+
+pub fn pairing_file(config: &AgentConfig) -> String {
+    let json = serde_json::to_string(config).expect("the pairing encodes as JSON");
+
+    format!("{json}\n")
 }
 
 #[cfg(test)]

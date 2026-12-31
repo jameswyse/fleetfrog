@@ -111,6 +111,7 @@ const askedToDo = {
   RemoveWorktree: (name) => `remove the worktree ${name}`,
   UpdateService: (name) => `change the service ${name}`,
   CleanContainers: (name) => `delete ${name}`,
+  DeleteArchive: (name) => `permanently delete ${name} from the shared archive`,
   EmptyTrash: (name) => `permanently delete ${name}`,
   ChangeSettings: lowercaseFirst,
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,

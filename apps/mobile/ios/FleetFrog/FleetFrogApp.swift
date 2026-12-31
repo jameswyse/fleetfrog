@@ -70,7 +70,8 @@ struct HubScreen: View {
     @State private var address = ""
     @State private var leaving = false
     @State private var revealing = false
-    @State private var tab = "Fleet"
+    @State private var tab = UserDefaults.standard.string(forKey: "lastTab") ?? "Fleet"
+    @State private var accountOpen = false
     @State private var lastWidgetRequest = 0
 
     var body: some View {
@@ -81,49 +82,50 @@ struct HubScreen: View {
                     address = hub.origin
                     connect()
                 }
-                TabView(selection: $tab) {
-                    Tab("Fleet", systemImage: "desktopcomputer", value: "Fleet") {
-                        FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil) {
-                            Menu("Hubs", systemImage: "person.crop.circle") {
+                AppTabs(selection: $tab) {
+                    FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil)
+                } work: { work in
+                    WorkScreen(hub: hub, work: work, reconnect: reconnect)
+                        .id(work == .usage ? widgetRefresh : 0)
+                }
+                .environment(\.accountOpen, $accountOpen)
+                .sheet(isPresented: $accountOpen) {
+                    NavigationStack {
+                        List {
+                            Section("Hubs") {
                                 ForEach(hubs) { choice in
-                                    Button(choice.origin, systemImage: choice == hub ? "checkmark" : "network") {
+                                    Button {
+                                        accountOpen = false
                                         save { try store.select(choice) }
+                                    } label: {
+                                        HStack {
+                                            Text(choice.origin).foregroundStyle(Color.ink)
+                                            Spacer()
+                                            if choice == hub { Image(systemName: "checkmark") }
+                                        }
                                     }
+                                    .accessibilityAddTraits(choice == hub ? .isSelected : [])
                                 }
                                 Button("Add hub", systemImage: "plus") {
+                                    accountOpen = false
                                     address = ""
                                     adding = true
                                 }
-                                Button(
-                                    "Sign out", systemImage: "rectangle.portrait.and.arrow.right",
-                                    role: .destructive
-                                ) {
-                                    Task { await signOut(hub) }
-                                }
                             }
-                            .disabled(busy)
-                        }
-                    }
-                    ForEach(Work.allCases, id: \.self) { work in
-                        Tab(value: work.rawValue) {
-                            WorkScreen(hub: hub, work: work, reconnect: reconnect)
-                                .id(work == .usage ? widgetRefresh : 0)
-                        } label: {
-                            Label {
-                                Text(work.rawValue)
-                            } icon: {
-                                if work == .pulls, let icon = Art.image("mark_git_pull_request") {
-                                    Image(uiImage: (icon.preparingThumbnail(of: CGSize(width: 27, height: 27)) ?? icon).withTintColor(UIColor(Color.linkBlue), renderingMode: .alwaysTemplate))
-                                        .renderingMode(.template)
-                                } else {
-                                    Image(systemName: work.icon)
-                                }
+                            Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                                accountOpen = false
+                                Task { await signOut(hub) }
                             }
                         }
+                        .disabled(busy)
+                        .navigationTitle("Account")
+                        .toolbar { Button("Done") { accountOpen = false } }
                     }
+                    .presentationDetents([.medium, .large])
                 }
-                .tabViewStyle(.sidebarAdaptable)
-                .tint(Color.linkBlue)
+                .onChange(of: tab) { _, value in
+                    UserDefaults.standard.set(value, forKey: "lastTab")
+                }
                 .background(Color.shore.ignoresSafeArea())
                 .id(hub)
                 .opacity(revealing ? 0 : 1)
@@ -131,6 +133,7 @@ struct HubScreen: View {
                 .onAppear { initial = nil }
                 .onChange(of: widgetRefresh, initial: true) { _, value in
                     if value != lastWidgetRequest {
+                        accountOpen = false
                         lastWidgetRequest = value
                         tab = Work.usage.rawValue
                     }
@@ -208,7 +211,7 @@ struct HubScreen: View {
                 } catch {
                     throw HubError.storage
                 }
-                if !reduce && !landing.isEmpty && initial?.hub == hub && hubs.first == hub {
+                if tab == "Fleet" && !reduce && !landing.isEmpty && initial?.hub == hub && hubs.first == hub {
                     withAnimation(.easeOut(duration: 0.12)) { leaving = true }
                     try? await Task.sleep(for: .milliseconds(125))
                 }
