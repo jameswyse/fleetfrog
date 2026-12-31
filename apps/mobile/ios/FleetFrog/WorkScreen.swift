@@ -1,5 +1,17 @@
 import SwiftUI
 
+struct RefreshProblem: View {
+    let problem: String?
+    @Environment(\.refresh) private var refresh
+
+    var body: some View {
+        if let problem {
+            Text(problem)
+            Button("Try again") { Task { await refresh?() } }
+        }
+    }
+}
+
 struct WorkScreen: View {
     let hub: Hub
     let work: Work
@@ -271,11 +283,12 @@ struct WorkScreen: View {
         case .usage(let usage):
             if let agent = usage.agents.first(where: { $0.id == selection || (selection == nil && width == .regular) }) {
                 List {
+                    RefreshProblem(problem: problem)
                     Section("Last 7 days") {
                         WeeklyChart(usage: usage, agent: agent, cost: $cost, selected: $day)
                         LabeledContent("Sessions", value: agent.sessions.formatted())
                     }.listRowBackground(Color.card)
-                    if let error = recentSessions.problem {
+                    if problem == nil, let error = recentSessions.problem {
                         Text(error)
                         Button("Try again") { Task { await loadSessions(agent.tool) } }
                     }
@@ -286,6 +299,7 @@ struct WorkScreen: View {
                     .task(id: "\(agent.id)/\(generation)") { await loadSessions(agent.tool) }
             } else if let plan = selected(usage.plans) {
                 List {
+                    RefreshProblem(problem: problem)
                     Section {
                         ForEach(plan.windows.indices, id: \.self) { index in
                             LimitRow(title: plan.windows[index].title, window: plan.windows[index], tool: plan.tool)
@@ -307,7 +321,7 @@ struct WorkScreen: View {
             }
         case .pulls(let pulls):
             if let pull = selected(pulls.rows) {
-                PullDetail(hub: hub, pull: pull).id(pull.id).refreshable { await load() }
+                PullDetail(hub: hub, pull: pull, problem: problem).id(pull.id).refreshable { await load() }
             }
         }
     }

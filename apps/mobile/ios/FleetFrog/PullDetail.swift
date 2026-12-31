@@ -56,6 +56,7 @@ extension Pulls.Pull {
 struct PullDetail: View {
     let hub: Hub
     let pull: Pulls.Pull
+    let problem: String?
     @Environment(\.horizontalSizeClass) private var width
     @State private var scrolled = false
 
@@ -73,6 +74,7 @@ struct PullDetail: View {
 
     var body: some View {
         List {
+            RefreshProblem(problem: problem)
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(pull.title).font(.title2.bold()).onScrollVisibilityChange { scrolled = !$0 }

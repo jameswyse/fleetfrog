@@ -165,25 +165,31 @@ struct FleetScreen<HubMenu: View>: View {
                     ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
                 }
             case .requests:
-                List(fleet.requests) { item in
-                    Button { review(item) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.name).foregroundStyle(.primary)
-                            Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                List {
+                    RefreshProblem(problem: problem)
+                    ForEach(fleet.requests) { item in
+                        Button { review(item) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.name).foregroundStyle(.primary)
+                                Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }.navigationTitle("Waiting for you").refreshable { await refresh() }
             case .alerts:
-                List(fleet.alerts) { alert in
-                    let summary = VStack(alignment: .leading, spacing: 4) {
-                        Text(alert.title).font(.headline)
-                        Text(alert.detail).foregroundStyle(.secondary)
-                    }
-                    if let id = alert.machineId, fleet.machines.contains(where: { $0.id == id }) {
-                        Button { self.selection = .machine(id) } label: { summary }.tint(.primary)
-                    } else {
-                        summary
+                List {
+                    RefreshProblem(problem: problem)
+                    ForEach(fleet.alerts) { alert in
+                        let summary = VStack(alignment: .leading, spacing: 4) {
+                            Text(alert.title).font(.headline)
+                            Text(alert.detail).foregroundStyle(.secondary)
+                        }
+                        if let id = alert.machineId, fleet.machines.contains(where: { $0.id == id }) {
+                            Button { self.selection = .machine(id) } label: { summary }.tint(.primary)
+                        } else {
+                            summary
+                        }
                     }
                 }.navigationTitle("Alerts").refreshable { await refresh() }
             case nil:

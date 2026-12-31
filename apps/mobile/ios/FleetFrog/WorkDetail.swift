@@ -40,6 +40,8 @@ struct SessionScreen: View {
     @State private var scrolled = false
     @State private var titleHeight: CGFloat = 0
     @State private var moving = false
+    @State private var pulled = false
+    @State private var refreshing = false
     @State private var position = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -95,7 +97,7 @@ struct SessionScreen: View {
                         }
                     }
                     if !earlier, let problem { Text(problem) }
-                    if loading && !earlier && !latest {
+                    if loading && !earlier && !latest && !refreshing {
                         ProgressView()
                     } else if next != nil {
                         Button(!earlier && problem != nil ? "Try again" : "Read more") {
@@ -118,7 +120,25 @@ struct SessionScreen: View {
                 }.scrollTargetLayout().frame(maxWidth: 650).padding(20).padding(.trailing, width == .regular ? 38 : 0).frame(maxWidth: .infinity)
             }
             .background(Color.shore)
-            .onScrollPhaseChange { _, phase in moving = phase != .idle }
+            .scrollBounceBehavior(.always, axes: .vertical)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top <= -80
+            } action: { _, ready in pulled = ready }
+            .onScrollPhaseChange { old, phase in
+                moving = phase != .idle
+                if old == .interacting && pulled && !loading {
+                    Task { await refresh() }
+                }
+            }
+            .overlay(alignment: .top) {
+                if pulled && !loading { ProgressView().padding() }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if refreshing {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8).background(Color.shore)
+                }
+            }
+            .accessibilityAction(named: "Refresh") { Task { await refresh() } }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 titleHeight > 0 && geometry.contentOffset.y + geometry.contentInsets.top >= 20 + titleHeight
             } action: { _, hidden in scrolled = hidden }
@@ -151,7 +171,6 @@ struct SessionScreen: View {
             } message: {
                 Text(jumpError ?? "")
             }
-            .refreshable { await refresh() }
             .onChange(of: phase) { _, phase in
                 if phase == .active { Task { await refresh() } }
             }
@@ -234,6 +253,8 @@ struct SessionScreen: View {
 
     private func refresh() async {
         guard !loading else { return }
+        refreshing = true
+        defer { refreshing = false }
         earlier = false
         refreshError = nil
         let start = turns.last?.id ?? 0
@@ -276,9 +297,14 @@ struct SessionScreen: View {
                     canJump = page.canJump == true
                     break
                 }
-                if latest { turns = section }
-                else if backwards { turns = joined(section, turns) }
-                else { turns = joined(turns, section) }
+                if latest {
+                    turns = section
+                    refreshError = nil
+                } else if backwards {
+                    turns = joined(section, turns)
+                } else {
+                    turns = joined(turns, section)
+                }
                 canJump = page.canJump == true
                 if latest || !backwards { next = page.next }
                 if backwards { previous = page.previous }

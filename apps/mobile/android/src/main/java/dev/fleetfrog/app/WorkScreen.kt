@@ -119,6 +119,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     var page by rememberSaveable { mutableIntStateOf(0) }
     var refresh by rememberSaveable { mutableIntStateOf(0) }
     var timer by remember { mutableIntStateOf(0) }
+    var lastTimer by remember { mutableIntStateOf(0) }
     var result by remember(page) { mutableStateOf<WorkPage?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -134,6 +135,8 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
             model.usageReading = null
             opened = widgetRefresh
         }
+        val polling = timer != lastTimer
+        lastTimer = timer
         loading = result == null || refresh != lastRefresh
         lastRefresh = refresh
         if (loading) problem = null
@@ -150,7 +153,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                 if (totals?.current?.dollars == null) cost = false
                 model.saveLimits(hub, data)
             }
-            refreshedDetail++
+            if (!polling || model.usageReading == null) refreshedDetail++
             if (screen == Screen.Usage && selection != null && data.rows.none { it.id == selection }) model.usageReading = null
             if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
