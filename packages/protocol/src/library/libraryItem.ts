@@ -311,6 +311,7 @@ export const LibraryTrash = Schema.Array(
     versions: Count,
     trashedAt: Schema.String,
     erasedAfter: Schema.String,
+    usedByOtherVersions: Schema.optionalKey(Schema.Boolean),
     folder: Schema.NullOr(Schema.Struct({ keepTogether: Schema.Boolean, files: Count })),
   }),
 );

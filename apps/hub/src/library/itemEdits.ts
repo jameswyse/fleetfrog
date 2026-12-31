@@ -53,10 +53,12 @@ const editLibrary = <A, E, R>(
     }),
   );
 
-const findItem = Effect.fnUntraced(function* (tree: LibraryTree, id: string) {
+const findItem = Effect.fnUntraced(function* (tree: LibraryTree, id: string, restoring = false) {
   const item = yield* tree.find(id);
 
-  return item && !item.released && (!item.isFolder || item.keepTogether)
+  return item &&
+    !item.released &&
+    (!item.isFolder || item.keepTogether || (restoring && item.trashed))
     ? item
     : yield* new LibraryItemMissing();
 });
@@ -291,7 +293,7 @@ export const trash = Effect.fn("Library.trash")(({ item: id, version }: LibraryT
 export const restore = Effect.fn("Library.restore")(({ item: id, version }: LibraryTarget) =>
   editLibrary((tree) =>
     Effect.gen(function* () {
-      const item = yield* findItem(tree, id);
+      const item = yield* findItem(tree, id, version === null);
 
       if (version !== null) {
         yield* changeVersion(tree, item, { version, trashed: false }).pipe(

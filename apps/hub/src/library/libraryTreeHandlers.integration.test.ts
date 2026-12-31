@@ -340,6 +340,14 @@ test(
           folder: { keepTogether: false, files: 1 },
         },
       ]);
+      yield* dashboard("RestoreToLibrary", { item: plans, version: null });
+      assert.match(
+        yield* dashboard("LibraryFolder", {
+          in: { folder: plans },
+          sort: { by: "name", descending: false },
+        }),
+        { entries: [{ id: beds.id }] },
+      );
     }),
   ),
 );
@@ -515,6 +523,134 @@ test(
       assert.equal((yield* Effect.flip(read(id, 2)))._tag, "LibraryFileMissing");
       assert.match(yield* read(folder.id, 3), { text: pond["index.html"] });
       assert.deepEqual((yield* limited.client("SearchLibrary", { text: "Private" })).entries, []);
+    }),
+  ),
+);
+
+test(
+  "1.6 saves, moves, reads and lists prefer a nested path over a flat folder with a dash",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { save, organize, editor, project } = yield* setup;
+      const outer = randomUUID();
+      yield* organize(
+        { _tag: "CreateFolder", id: randomUUID(), name: "Photos-2026", in: { project } },
+        { _tag: "CreateFolder", id: outer, name: "Photos", in: { project } },
+        { _tag: "CreateFolder", id: randomUUID(), name: "2026", in: { folder: outer } },
+      );
+      const folder = "Photos/2026";
+
+      const first = yield* save(
+        { "a.md": "A" },
+        { to: { _tag: "New", title: "A", project, folder } },
+      );
+
+      const second = yield* save({ "b.md": "B" }, { to: { _tag: "New", title: "B", project } });
+      yield* editor.client("EditLibraryItem", { item: second.item, folder });
+
+      for (const { item } of [first, second]) {
+        assert.match(yield* editor.client("LibraryItem", { item }), { folder });
+      }
+
+      const listed = yield* editor.client("LibraryItems", {
+        folders: [folder],
+        sort: { by: "saved", descending: true },
+      });
+
+      assert.deepEqual(
+        listed.items.map(({ item }) => item).toSorted(),
+        [first.item, second.item].toSorted(),
+      );
+    }),
+  ),
+);
+
+test(
+  "changing, clearing and undoing the start page preserves each earlier website",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard, project } = yield* setup;
+
+      const { folder, files } = yield* saveFiles(
+        { ...pond, "map.html": "Map" },
+        {
+          into: { create: { name: "Site", in: { project } } },
+          keepTogether: true,
+        },
+      );
+
+      const map = files.find(({ name }) => name === "map.html");
+      assert(folder && map);
+      const { id } = folder;
+
+      const check = Effect.fnUntraced(function* (path: string, version?: number) {
+        const requested = version === undefined ? {} : { version };
+        assert.match(yield* dashboard("OpenFromLibrary", { id, ...requested }), {
+          shown: { lead: path },
+        });
+        assert.match(yield* dashboard("LibraryItem", { item: id, ...requested }), {
+          shown: { lead: { path } },
+        });
+      });
+
+      yield* organize({ _tag: "SetFolder", id, opensTo: map.id });
+      yield* check("map.html");
+      const { change } = yield* organize({ _tag: "SetFolder", id, opensTo: null });
+      yield* check("index.html");
+      yield* dashboard("UndoInLibrary", { change: randomUUID(), undo: change });
+      yield* check("map.html");
+      yield* check("index.html", 1);
+      yield* check("map.html", 2);
+      yield* check("index.html", 3);
+    }),
+  ),
+);
+
+test(
+  "Trash warns only when erasure removes files from surviving folder versions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard, project } = yield* setup;
+
+      const { folder, files } = yield* saveFiles(
+        { ...pond, "map.html": "Map" },
+        {
+          into: { create: { name: "Site", in: { project } } },
+          keepTogether: true,
+        },
+      );
+
+      const [home, css] = files;
+      assert(folder && home && css);
+      const plans = randomUUID();
+      const styles = randomUUID();
+      yield* organize(
+        { _tag: "CreateFolder", id: plans, name: "Plans", in: { project } },
+        { _tag: "CreateFolder", id: styles, name: "Styles", in: { folder: plans } },
+        { _tag: "Move", id: css.id, to: { folder: styles } },
+        { _tag: "Move", id: home.id, to: { project } },
+      );
+      yield* saveFiles({ "index.html": "New" }, {}, { "index.html": { id: home.id, version: 1 } });
+      yield* saveFiles(
+        { "index.html": "Latest" },
+        {},
+        { "index.html": { id: home.id, version: 2 } },
+      );
+      yield* organize(
+        { _tag: "Trash", id: plans },
+        { _tag: "Trash", id: home.id, version: 1 },
+        { _tag: "Trash", id: home.id, version: 2 },
+        { _tag: "Trash", id: folder.id },
+      );
+      const trash = yield* dashboard("LibraryTrash", {});
+
+      const entry = (item: string, version: number | null = null) =>
+        trash.find((row) => row.item === item && row.version === version);
+
+      assert.match(entry(plans), { usedByOtherVersions: true });
+      assert.match(entry(home.id, 1), { usedByOtherVersions: true });
+      assert.match(entry(home.id, 2), { usedByOtherVersions: false });
+      assert.match(entry(folder.id), { usedByOtherVersions: false });
     }),
   ),
 );

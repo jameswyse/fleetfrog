@@ -343,3 +343,71 @@ test(
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
+
+test(
+  "erasing and expiring a folder save keeps file versions saved separately before and after moving in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const plans = yield* newFolder("Plans");
+
+      const {
+        files: [file],
+      } = yield* save({ "a.txt": "Before" }, { into: { folder: plans } });
+
+      assert(file);
+      yield* organize({ _tag: "Move", id: file.id, to: { folder: site } });
+
+      for (const [version, body] of [
+        [1, "Inside"],
+        [2, "Latest"],
+      ] as const) {
+        yield* save(
+          { "a.txt": body },
+          { details: { "a.txt": { replaces: { id: file.id, version } } } },
+        );
+      }
+
+      yield* organize(
+        { _tag: "Trash", id: site, version: 1 },
+        { _tag: "Trash", id: site, version: 2 },
+      );
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      yield* age;
+      yield* eraseExpired;
+      assert.deepEqual(
+        yield* sql`select body from library_versions where item_id=${file.id} and not released order by number`,
+        [{ body: "Before" }, { body: "Inside" }, { body: "Latest" }],
+      );
+      assert.deepEqual(yield* waiting, []);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "erasing a folder save leaves a separately saved file in the Trash until its own expiry",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const plans = yield* newFolder("Plans");
+
+      const {
+        files: [file],
+      } = yield* save({ "a.txt": "Before" }, { into: { folder: plans } });
+
+      assert(file);
+      yield* organize({ _tag: "Move", id: file.id, to: { folder: site } });
+      yield* saveItem(
+        { "other.txt": "Other" },
+        { _tag: "Version", item: site, expectedVersion: 1 },
+      );
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* waiting, []);
+      yield* age;
+      yield* eraseExpired;
+      assert.deepEqual(yield* waiting, ["Before"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);

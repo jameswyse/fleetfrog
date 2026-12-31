@@ -92,7 +92,7 @@ export const itemFolder = Effect.fnUntraced(function* (
   }
 
   const name = nameFromTitle(folder, null);
-  const found = ordinaryFolder(tree, base.id, name) ?? findPath(tree, base.id, folder.split("/"));
+  const found = findPath(tree, base.id, folder.split("/")) ?? ordinaryFolder(tree, base.id, name);
 
   if (found) {
     return found;
@@ -121,7 +121,6 @@ const placeSet = Effect.fnUntraced(function* (
     folder,
     [...existing].flatMap(([path, file]) => (wanted.has(path) ? [] : file)),
   );
-  yield* removeEmptyFolders(tree, folder.id);
   const placed: string[] = [];
 
   for (const file of files) {
@@ -142,6 +141,8 @@ const placeSet = Effect.fnUntraced(function* (
       tree.addVersion(item, contentsOf(file));
     }
   }
+
+  yield* removeEmptyFolders(tree, folder.id);
 
   const { kind: shown, lead } = yield* describeFiles(
     Array.map(files, ({ path }) => path),

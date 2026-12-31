@@ -8,7 +8,15 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
 import { openFromLibrary } from "./openEntry.ts";
-import { limitedTo, orchard, organize, owner, undo, upgradedLibrary } from "./testTree.ts";
+import {
+  limitedTo,
+  orchard,
+  organize,
+  owner,
+  saveItem,
+  undo,
+  upgradedLibrary,
+} from "./testTree.ts";
 
 interface OldSave {
   readonly files: Readonly<Record<string, string>>;
@@ -32,8 +40,10 @@ interface OldItem {
 
 const website = randomUUID();
 const grew = randomUUID();
+const loose = randomUUID();
 
 const items: readonly OldItem[] = [
+  { id: loose, title: "Notes", trashed: false, saves: [{ files: { "notes.md": "Separate" } }] },
   { id: website, title: "Site", trashed: false, saves: site },
   { id: randomUUID(), title: "Thrown away", trashed: true, saves: site },
   {
@@ -146,7 +156,7 @@ test(
   "a limited client reads the same old saves after the upgrade, before and after the first clean-up",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.equal(readBefore.length, 5);
+      assert.equal(readBefore.length, 6);
       assert.deepEqual(yield* readNow, readBefore);
 
       yield* eraseExpired;
@@ -335,6 +345,35 @@ test(
 
       yield* deleteFirstSave;
       assert.deepEqual(yield* trashedLeftOut, []);
+    }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
+  ),
+);
+
+test(
+  "erasing an upgraded folder save frees its own files but keeps a migrated file that joined later",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* eraseExpired;
+      yield* organize({ _tag: "Move", id: loose, to: { folder: grew } });
+      yield* saveItem(
+        { "notes.md": "Revised" },
+        { _tag: "Version", item: loose, expectedVersion: 1 },
+      );
+
+      for (const version of [1, 3]) {
+        yield* organize({ _tag: "Trash", id: grew, version });
+        yield* eraseFromLibrary({ item: grew, version });
+      }
+
+      const remaining = yield* keptFiles;
+      assert.deepEqual(
+        remaining.filter(({ file }) => file === loose).map(({ body }) => body),
+        ["Separate", "Revised"],
+      );
+      assert.equal(
+        remaining.some(({ body }) => body === "One"),
+        false,
+      );
     }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
   ),
 );
