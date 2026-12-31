@@ -146,7 +146,7 @@ struct ReposSection: View {
 
 @available(macOS 14, *)
 struct SessionsSection: View {
-    let model: SettingsModel
+    @Bindable var model: SettingsModel
     let shown: Shown
 
     var body: some View {
@@ -162,7 +162,7 @@ struct SessionsSection: View {
             )
             ForEach(shown.leftOut, id: \.self) { folder in
                 LabeledContent {
-                    Button("Remove") { model.choose(.shareAgain(folder)) }
+                    Button("Remove") { model.askToShare(folder) }
                         .accessibilityLabel("Remove \(folder)")
                 } label: {
                     Label {
@@ -183,10 +183,16 @@ struct SessionsSection: View {
                 Button("Add folder…", systemImage: "plus", action: chooseFolders)
                     .disabled(shown.unreadableLeftOut != nil)
             }
+            .alert("Share sessions from “\((model.folderToShare as NSString).lastPathComponent)”?", isPresented: $model.isAskingAboutFolder) {
+                Button("Cancel", role: .cancel) {}
+                Button("Share sessions") { model.choose(.shareAgain(model.folderToShare)) }
+            } message: {
+                Text("\((model.folderToShare as NSString).abbreviatingWithTildeInPath)\n\nPast and future sessions from this folder can be sent to the hub.")
+            }
         } header: {
             Text("Folders to leave out")
         } footer: {
-            Text("Coding agent sessions in these folders stay on this Mac.")
+            Text("Sessions from these folders aren't sent to the hub, but any already collected stay there.")
         }
     }
 

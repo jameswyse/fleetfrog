@@ -11,6 +11,7 @@ use crate::menu_bar::{LIMIT_TOOLS, Mood, colour_icon, mono_icon, tool_mark};
 
 const CHECK_CLOSED_EVERY: Duration = Duration::from_millis(50);
 static IS_OPEN: AtomicBool = AtomicBool::new(false);
+static IS_CLOSED_FOR_GOOD: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
     fn fleetfrog_open_settings();
@@ -18,11 +19,16 @@ unsafe extern "C" {
 }
 
 pub fn open(_: MainThreadMarker) {
+    if IS_CLOSED_FOR_GOOD.load(Ordering::Relaxed) {
+        return;
+    }
+
     IS_OPEN.store(true, Ordering::Relaxed);
     unsafe { fleetfrog_open_settings() };
 }
 
-pub fn close() {
+pub fn close_for_good() {
+    IS_CLOSED_FOR_GOOD.store(true, Ordering::Relaxed);
     DispatchQueue::main().exec_async(|| unsafe { fleetfrog_close_settings() });
 
     while is_open() {

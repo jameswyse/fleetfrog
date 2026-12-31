@@ -80,13 +80,13 @@ impl Tier {
     pub fn explanation(self) -> &'static str {
         match self {
             Tier::Repositories => {
-                "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos, those work again too."
+                "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
             }
             Tier::Git => {
                 "Fetch, pull, clone, switch branches and stash changes. These actions can change working files."
             }
             Tier::Cleanup => {
-                "Archive repos, delete repos, branches, stashes and worktrees, clear build files and discard changes when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees and build files don't."
+                "Archive repos, delete repos, branches, stashes and worktrees, discard changes and clear build files and package caches when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees, build files and caches don't."
             }
             Tier::Update => {
                 "The hub can install signed updates and restart the agent. It does this by itself only if automatic updates are on."
@@ -108,7 +108,7 @@ impl Tier {
                 "Let your other linked machines write or replace files in the folders you choose."
             }
             Tier::Management => {
-                "Hub admins can change these permissions, including allowing repo and container clean-up. They can also see excluded and shared folders."
+                "Hub admins can change these permissions, including allowing repo and container clean-up. They can also see and change excluded and shared folders."
             }
             Tier::T3Projects => {
                 "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them."

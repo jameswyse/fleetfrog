@@ -367,7 +367,7 @@ impl SettingsWindow {
         );
         sheet.left(
             &sheet.label(
-                "or Docker volumes. They can also see excluded and shared folders.",
+                "or Docker volumes, and see and change excluded and shared folders.",
                 11.0,
                 false,
                 true,

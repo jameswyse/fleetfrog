@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-pub use window::{close, is_open, open};
+pub use window::{close_for_good, is_open, open};
 
 use crate::client::views::agent_name;
 use crate::local_settings::Change;

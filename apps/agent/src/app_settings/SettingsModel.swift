@@ -90,6 +90,8 @@ final class SettingsModel {
     private(set) var shown: Shown?
     var pane: Pane? = .general
     var isAskingAboutManagement = false
+    var isAskingAboutFolder = false
+    private(set) var folderToShare = ""
     private(set) var problem: String?
     var hasProblem: Bool {
         get { problem != nil }
@@ -113,6 +115,11 @@ final class SettingsModel {
             if waiting == 0 { shown = answer }
             if let problem = answer.problem { self.problem = problem }
         }
+    }
+
+    func askToShare(_ folder: String) {
+        folderToShare = folder
+        isAskingAboutFolder = true
     }
 
     private func expect(_ choice: Choice) {

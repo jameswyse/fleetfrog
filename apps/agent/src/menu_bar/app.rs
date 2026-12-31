@@ -758,7 +758,7 @@ fn stay_with_agent(build: &Build) {
             && introduce(&agent, build).is_ok()
         {
             if !follow(agent) {
-                app_settings::close();
+                app_settings::close_for_good();
                 break;
             }
 
