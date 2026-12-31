@@ -42,6 +42,7 @@ const everyWord = (sql: SqlClient.SqlClient, text: string, searched: Statement.F
 const inNames = (sql: SqlClient.SqlClient, text: string) =>
   sql`(${everyWord(sql, text, sql`concat_ws(' ',i.title,i.description)`)} or i.id in (
     select v.item_id from library_changes c join library_versions v on v.change_id=c.id
+      and v.trashed_at is null and not v.released
     where c.note is not null and ${everyWord(sql, text, sql`c.note`)}))`;
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;

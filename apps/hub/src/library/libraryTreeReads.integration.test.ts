@@ -10,6 +10,7 @@ import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { markOpened, openFromLibrary, recordOpened } from "./openEntry.ts";
+import { organizeLibrary } from "./organizeLibrary.ts";
 import { searchLibrary } from "./searchLibrary.ts";
 import {
   asAgent,
@@ -1231,6 +1232,88 @@ test(
       yield* organize({ _tag: "Archive", id: old });
       assert.deepEqual((yield* search({ text: "medlars" })).names, []);
       assert.deepEqual((yield* search({ text: "apples" })).names, ["Site"]);
+    }),
+  ),
+);
+
+test(
+  "a limited client reads a save's note only while it can open something that save made",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      const elsewhere = yield* newFolder("Elsewhere", { in: { project: barn } });
+
+      const { files } = yield* save(
+        { "well.md": "Deep", "gate.md": "Shut" },
+        { into: { folder: site }, note: "Drew the hidden well" },
+      );
+
+      const well = files.find(({ name }) => name === "well.md");
+      const gate = files.find(({ name }) => name === "gate.md");
+      assert(well && gate);
+
+      const notes = (id: string) =>
+        readHistory({ id }).pipe(
+          Effect.map(({ changes }) => changes.flatMap(({ note }) => note ?? [])),
+        );
+
+      const limitedNotes = (id: string) => notes(id).pipe(limitedTo(orchard));
+      const found = search({ text: "hidden well" }).pipe(limitedTo(orchard));
+      const said = ["Drew the hidden well"];
+
+      yield* organize({ _tag: "Move", id: well.id, to: { folder: elsewhere } });
+      assert.deepEqual(yield* limitedNotes(site), said);
+      assert.deepEqual((yield* found).names, ["Site"]);
+
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      assert.deepEqual(yield* limitedNotes(gate.id), said);
+      assert.deepEqual((yield* found).names, []);
+
+      yield* organize({ _tag: "Move", id: gate.id, to: { folder: elsewhere } });
+      assert.deepEqual(yield* limitedNotes(site), []);
+      assert.deepEqual(yield* notes(site), said);
+
+      yield* organize({ _tag: "Archive", id: site });
+      assert.equal((yield* found).archived, 0);
+      yield* organize({ _tag: "Unarchive", id: site });
+
+      yield* organize({ _tag: "Restore", id: site, version: 1 });
+      assert.deepEqual(yield* limitedNotes(site), said);
+      assert.deepEqual((yield* found).names, ["Site"]);
+
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* limitedNotes(site), []);
+    }),
+  ),
+);
+
+test(
+  "a limited client reads the note of a tidy-up while its history shows what the tidy-up did there",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      const beds = yield* newFolder("Beds", { in: { project: orchard } });
+      const elsewhere = yield* newFolder("Elsewhere", { in: { project: barn } });
+      const gate = yield* fileIn({ folder: beds }, "gate.md");
+
+      const { change } = yield* organizeLibrary({
+        change: randomUUID(),
+        steps: [{ _tag: "Move", id: gate, to: { folder: site } }],
+        note: "Put the gate away",
+      });
+
+      const note = readHistory({ id: site }).pipe(
+        Effect.map(({ changes }) => changes.find((entry) => entry.change === change)?.note),
+      );
+
+      yield* fileIn({ folder: site }, "path.md");
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      assert.equal(yield* note.pipe(limitedTo(orchard)), "Put the gate away");
+
+      yield* organize({ _tag: "Move", id: gate, to: { folder: elsewhere } });
+      assert.equal((yield* note.pipe(limitedTo(orchard))) ?? null, null);
+      assert.equal(yield* note, "Put the gate away");
     }),
   ),
 );
