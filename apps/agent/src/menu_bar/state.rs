@@ -12,6 +12,7 @@ use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
 use super::supervisor;
 use crate::cancel::Cancel;
+use crate::installed_app;
 use crate::log;
 use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert, MenuBarReset};
 use crate::time::Utc;
@@ -46,6 +47,7 @@ pub struct State {
     pub alerts: Option<Vec<MenuBarAlert>>,
     pub resets: Option<Vec<MenuBarReset>>,
     pub hub_address: String,
+    pub trying_app_update: bool,
     last_heard: Option<Utc>,
     unreachable_since: Option<Instant>,
     work: Vec<(u64, Work)>,
@@ -68,7 +70,8 @@ impl State {
             management: crate::management::enabled(),
             icon: self.settings.icon,
             hub: self.hub(),
-            activity: describe_work(&self.work),
+            activity: describe_work(&self.work)
+                .or_else(|| self.trying_app_update.then(|| "Finishing an update".into())),
             machine: self.machine.clone(),
             limits: self.limits.clone(),
             refreshing: self.hub() == HubState::Connected
@@ -195,6 +198,9 @@ impl MenuBar {
         menu_bar.update(|state| {
             state.settings = settings::load();
             state.hub_address = hub_address.into();
+            state.trying_app_update = installed
+                .as_deref()
+                .is_some_and(|program| installed_app::around(program).is_some());
         });
 
         let supervisor = tokio::spawn(supervisor::supervise(

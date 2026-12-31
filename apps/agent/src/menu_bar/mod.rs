@@ -1,3 +1,4 @@
+mod agent_socket;
 mod app;
 mod application;
 mod drawing;
@@ -18,6 +19,6 @@ mod status_item;
 mod supervisor;
 mod wording;
 
-pub use app::{open_notification, run};
+pub use app::{open, run};
 pub use application::{is_application, uninstall, write_unsigned_app, write_unsigned_menu_bar};
 pub use state::MenuBar;
