@@ -13,7 +13,7 @@ import { nodeServer } from "../http/nodeServer.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { withConnectionTiming } from "../hubTracing.ts";
 import { MachineStore } from "../machines/machineStore.ts";
-import { AgentCertificate } from "../pairing/agentCertificate.ts";
+import { AgentCertificate, agentTlsOptions } from "../pairing/agentCertificate.ts";
 import { sentTokenHash } from "../pairing/agentTokens.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
@@ -72,10 +72,7 @@ export const AgentServer = Layer.unwrap(
     const config = yield* HubConfig;
     const { tls } = yield* AgentCertificate;
 
-    const server =
-      tls === null
-        ? createHttpServer()
-        : createHttpsServer({ cert: tls.certificatePem, key: tls.privateKeyPem });
+    const server = tls === null ? createHttpServer() : createHttpsServer(agentTlsOptions(tls));
 
     return HttpRouter.serve(AgentRoutes, {
       disableLogger: true,

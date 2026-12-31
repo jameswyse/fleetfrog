@@ -10,17 +10,10 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { tokenChallenge } from "../client/oauth/cliMachine.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { AgentCertificate } from "./agentCertificate.ts";
 import { PairingOffers } from "./pairingOffers.ts";
+import { TestAgentCertificate } from "./testAgentCertificate.ts";
 
-const TestOffers = PairingOffers.layer.pipe(
-  Layer.provide([
-    testHubConfig(),
-    Layer.succeed(AgentCertificate)({
-      tls: { certificatePem: "unused", privateKeyPem: "unused", fingerprint: "AB:CD" },
-    }),
-  ]),
-);
+const TestOffers = PairingOffers.layer.pipe(Layer.provide([testHubConfig(), TestAgentCertificate]));
 
 describe("PairingOffers", () => {
   test(
@@ -29,13 +22,14 @@ describe("PairingOffers", () => {
       Effect.gen(function* () {
         const offers = yield* PairingOffers;
 
-        const { code, certificateFingerprint } = yield* offers.create({
+        const { code, certificateFingerprint, postQuantumFingerprint } = yield* offers.create({
           kind: "NewMachine",
           createdBy: null,
           settings: { purpose: null, features: { repositories: true, sessions: true } },
         });
 
         assert.equal(certificateFingerprint, "AB:CD");
+        assert.equal(postQuantumFingerprint, "12:34");
         yield* offers.redeem(code);
         assert.equal((yield* offers.redeem(code).pipe(Effect.flip))._tag, "InvalidPairingCode");
       }).pipe(Effect.provide(TestOffers)),

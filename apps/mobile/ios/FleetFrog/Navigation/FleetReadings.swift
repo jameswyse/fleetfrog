@@ -18,25 +18,61 @@ struct MachineSample: Decodable {
     let receivedBytesPerSecond, sentBytesPerSecond: Double?
 }
 
-struct MachineReadout {
-    let sample: MachineSample?
-    let snapshot: MachineSample?
+struct MachineChart {
+    let range: ClosedRange<Date>
+    let samples: [MachineSample]
+    let peak: Double?
 
-    init(samples: [MachineSample], snapshot: MachineSample?, focus: Date?, gap: TimeInterval) {
-        guard let focus else {
-            self.snapshot = snapshot
-            sample = samples.last
-            return
-        }
-        self.snapshot = nil
-        sample = samples.compactMap { sample -> (MachineSample, TimeInterval)? in
+    func selected(at focus: Date, gap: TimeInterval) -> MachineSample? {
+        samples.compactMap { sample -> (MachineSample, TimeInterval)? in
             guard let date = instant(sample.at), abs(date.timeIntervalSince(focus)) <= gap / 2 else { return nil }
             return (sample, abs(date.timeIntervalSince(focus)))
         }.min { $0.1 < $1.1 }?.0
     }
+}
+
+struct MachineReadout {
+    let samples: [MachineSample]
+    let snapshot: MachineSample?
+    let live: Bool
+
+    static func latest(baseline: MachineSample?, stream: MachineSample?) -> MachineSample? {
+        guard let stream, let at = instant(stream.at) else { return baseline }
+        if let time = instant(baseline?.at), time > at { return baseline }
+        return stream
+    }
 
     func value(_ key: KeyPath<MachineSample, Double?>) -> Double? {
-        snapshot?[keyPath: key] ?? sample?[keyPath: key]
+        if live || samples.isEmpty { return samples.last?[keyPath: key] ?? snapshot?[keyPath: key] }
+        let values = samples.compactMap { $0[keyPath: key] }
+        guard !values.isEmpty else { return snapshot?[keyPath: key] }
+        return values.reduce(0, +) / Double(values.count)
+    }
+
+    func chart(_ key: KeyPath<MachineSample, Double?>, until: Date, length: TimeInterval) -> MachineChart {
+        let range = until.addingTimeInterval(-length)...until
+        guard !live, let peak = samples.compactMap({ $0[keyPath: key] }).max() else {
+            return MachineChart(range: range, samples: samples, peak: nil)
+        }
+        guard var snapshot, let value = snapshot[keyPath: key], let at = instant(snapshot.at), at > range.lowerBound else {
+            return MachineChart(range: range, samples: samples, peak: peak)
+        }
+        let latest = min(at, until)
+        if at > until { snapshot.at = until.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+        var plotted = samples
+        if let last = instant(plotted.last?.at), last > latest, last.timeIntervalSince(latest) <= 10 {
+            plotted.removeLast()
+        }
+        if let index = plotted.lastIndex(where: { (instant($0.at) ?? .distantPast) <= latest }) {
+            if instant(plotted[index].at) == latest {
+                plotted[index] = snapshot
+            } else {
+                plotted.insert(snapshot, at: index + 1)
+            }
+        } else {
+            plotted.insert(snapshot, at: 0)
+        }
+        return MachineChart(range: range, samples: plotted, peak: max(peak, value))
     }
 }
 
