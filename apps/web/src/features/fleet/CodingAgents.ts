@@ -1,5 +1,5 @@
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { agentUpdateAvailable } from "@fleetfrog/protocol/domain/agentUpdate";
 
 import { FactTable } from "./FactTable.ts";
 import { currentUsage } from "./fleetView.ts";
@@ -58,7 +58,7 @@ export function CodingAgents<M>(
         "Not known yet",
         machine.codingAgents === null &&
           muted.children(
-            agentBehindHub(machine, hubVersion)
+            agentUpdateAvailable(machine, hubVersion)
               ? "Update the FleetFrog agent to see the rest"
               : "Waiting for the FleetFrog agent’s first check",
           ),

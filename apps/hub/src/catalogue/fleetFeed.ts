@@ -12,6 +12,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -20,6 +21,7 @@ import { githubPullPath } from "@fleetfrog/protocol/domain/github";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 
+import { waitingForRelease } from "../agents/agentRelease.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { fleetReading, GithubReadings } from "../github/githubReadings.ts";
@@ -187,9 +189,10 @@ export class FleetFeed extends Context.Service<
       const hubVersion = agentUpdates.targetVersion;
 
       const read = Effect.fnUntraced(function* (fresh?: boolean) {
-        const { records, online, latest, fromGithub, fromTailscale, ...settings } =
+        const { records, online, latest, agentRelease, fromGithub, fromTailscale, ...settings } =
           yield* Effect.all({
             records: machines.all,
+            agentRelease: SubscriptionRef.get(agentUpdates.release),
             online: sessions.online,
             latest: SubscriptionRef.get(release.latest),
             fromGithub: SubscriptionRef.get(github),
@@ -212,7 +215,11 @@ export class FleetFeed extends Context.Service<
             return [
               id,
               {
-                machine,
+                machine:
+                  waitingForRelease(agentRelease, machine.info) &&
+                  agentBehindHub(machine, hubVersion)
+                    ? { ...machine, waitingForRelease: true as const }
+                    : machine,
                 checkouts: machine.features.repositories
                   ? yield* checkouts.onMachine(id, fresh)
                   : noCheckouts,
@@ -308,6 +315,7 @@ export class FleetFeed extends Context.Service<
       yield* Stream.mergeAll(
         [
           sessions.changes.pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(agentUpdates.release).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(release.latest).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(github).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(tailscale).pipe(Stream.as(undefined)),

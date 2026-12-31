@@ -1,23 +1,29 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Exit, Layer, Scope } from "effect";
+import { NodeFileSystem } from "@effect/platform-node";
+import { DateTime, Effect, Exit, FileSystem, Layer, Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
+import { agentsToUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { laptop, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../activity/activityStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
+import { hubVersion } from "../hubBuild.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -208,5 +214,79 @@ test(
         agents.map(() => ({ event: "AgentUpdateStarted" as const, by: fleetFrog })),
       );
     }).pipe(Effect.provide(hub)),
+  ),
+);
+
+test(
+  "waits for the release before asking an agent to update",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const dataDirectory = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
+      let requests = 0;
+      let published = false;
+
+      const releases = Layer.succeed(FetchHttpClient.Fetch, (url) => {
+        if (
+          !(url instanceof URL) ||
+          url.href !==
+            `https://api.github.com/repos/jameswyse/fleetfrog/releases/tags/v${hubVersion}`
+        ) {
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }
+
+        requests++;
+
+        return Promise.resolve(
+          published
+            ? Response.json({
+                tag_name: `v${hubVersion}`,
+                draft: false,
+                assets: [
+                  "SHA256SUMS",
+                  "SHA256SUMS.sig",
+                  "fleetfrog-macos-aarch64",
+                  "fleetfrog-linux-aarch64",
+                  "fleetfrog-linux-x86_64",
+                ].map((name) => ({ name, state: "uploaded", size: 1 })),
+              })
+            : new Response(null, { status: 404 }),
+        );
+      });
+
+      const scenario = Effect.gen(function* () {
+        const { pass, agents } = yield* setUp;
+        const feed = yield* FleetFeed;
+        const mobile = mobileFleet({ owner: UserId.make(randomUUID()), role: "admin" });
+        assert.deepEqual(yield* pass(3), [null, null, null]);
+        assert.equal(
+          (yield* mobile).machines.some((machine) => machine.outdated),
+          false,
+        );
+        assert.equal(requests, 2);
+        assert.deepEqual(agentsToUpdate(yield* feed.current("admin")), []);
+        published = true;
+        assert.deepEqual(yield* pass(2), ["Updating", null, null]);
+        assert.equal(agentsToUpdate(yield* feed.current("admin")).length, 2);
+        assert.equal(
+          (yield* mobile).machines.every((machine) => machine.outdated),
+          true,
+        );
+        yield* agents[0].leave;
+        yield* agents[0].comeBack(hubVersion);
+        assert.deepEqual(yield* pass(3), [null, "Updating", null]);
+        assert.equal(requests, 3);
+      });
+
+      yield* scenario.pipe(
+        Effect.provide(
+          HubServices.pipe(
+            Layer.provide([
+              testHubConfig({ demo: true, checkForReleases: true, dataDirectory }),
+              releases,
+            ]),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   ),
 );

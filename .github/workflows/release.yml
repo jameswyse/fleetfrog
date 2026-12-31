@@ -177,6 +177,7 @@ jobs:
         with:
           context: .
           file: apps/hub/Dockerfile
+          build-args: FLEETFROG_RELEASE=1
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
