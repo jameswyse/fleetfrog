@@ -24,6 +24,7 @@ export const Session = Schema.TaggedUnion({
   NotSetUp: {},
   SignedOut: { methods: SignInMethods },
   SignedIn: {
+    mobileNotifications: Schema.optionalKey(Schema.Boolean),
     methods: SignInMethods,
     tailscaleLogin: Schema.optionalKey(Schema.String),
     ownsTailscaleLogin: Schema.optionalKey(Schema.Boolean),

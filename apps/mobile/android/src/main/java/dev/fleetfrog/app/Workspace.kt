@@ -1,0 +1,106 @@
+package dev.fleetfrog.app
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun HubMenu(model: FleetModel, refresh: () -> Unit) {
+    var showing by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ showing = true }) {
+            Image(painterResource(R.drawable.frog_wink), "Hubs and account", Modifier.size(36.dp))
+        }
+        DropdownMenu(showing, { showing = false }) {
+            model.hubs.forEach { hub ->
+                val current = hub === model.hubs.first()
+                DropdownMenuItem(text = { Text(hub.origin) },
+                    leadingIcon = if (current) { { Icon(Icons.Default.Check, "Current hub") } } else null,
+                    onClick = { showing = false; if (!current) model.switch(hub) })
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("Refresh") }, onClick = { showing = false; refresh() })
+            DropdownMenuItem(text = { Text("Add hub") }, onClick = { showing = false; model.addHub(true) })
+            DropdownMenuItem(text = { Text("Sign out") }, onClick = { showing = false; model.signOut() })
+        }
+    }
+}
+
+@Composable
+private fun TabIcon(screen: Screen, selected: Boolean) {
+    val resource = when (screen) {
+        Screen.Fleet -> if (selected) R.drawable.fleet_selected else R.drawable.fleet
+        Screen.Usage -> if (selected) R.drawable.usage_selected else R.drawable.usage
+        Screen.Projects -> if (selected) R.drawable.projects_selected else R.drawable.projects
+        Screen.Pulls -> if (selected) R.drawable.pulls_selected else R.drawable.pulls
+    }
+    Icon(painterResource(resource), null)
+}
+
+@Composable
+private fun TabLabel(screen: Screen, selected: Boolean) {
+    Text(screen.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+}
+
+@Composable
+fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
+    val screen = model.screen
+    var readingSession by remember(screen) { mutableStateOf(false) }
+    var widgetRefresh by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(model.usageRequest) {
+        if (model.usageRequest > 0) {
+            model.navigate(Screen.Usage)
+            widgetRefresh++
+            model.consumedUsage()
+        }
+    }
+    if (model.expired) {
+        FleetBrowser(model, open)
+        return
+    }
+    val tabs = rememberSaveableStateHolder()
+    val green = sectionColor("green")
+    val surface = MaterialTheme.colorScheme.surfaceContainer
+    BackHandler(screen != Screen.Fleet) { model.navigate(Screen.Fleet) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rail = maxWidth >= 840.dp
+        Row {
+            if (rail) NavigationRail(containerColor = surface) {
+                Screen.entries.forEach { item ->
+                    NavigationRailItem(selected = screen == item, onClick = { model.navigate(item) },
+                        colors = NavigationRailItemDefaults.colors(selectedIconColor = green,
+                            selectedTextColor = green, indicatorColor = Color.Transparent),
+                        icon = { TabIcon(item, screen == item) }, label = { TabLabel(item, screen == item) })
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) {
+                    tabs.SaveableStateProvider(screen.name) {
+                        if (screen == Screen.Fleet) FleetBrowser(model, open)
+                        else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
+                    }
+                }
+                if (!rail && !readingSession) NavigationBar(containerColor = surface) {
+                    Screen.entries.forEach { item ->
+                        NavigationBarItem(selected = screen == item, onClick = { model.navigate(item) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = green,
+                                selectedTextColor = green, indicatorColor = Color.Transparent),
+                            icon = { TabIcon(item, screen == item) }, label = { TabLabel(item, screen == item) })
+                    }
+                }
+            }
+        }
+    }
+}

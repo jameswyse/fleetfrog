@@ -61,6 +61,7 @@ import {
   saveDecision,
 } from "./approvalRequests.ts";
 import { cleanupReport } from "./cleanupReport.ts";
+import { OpenReviews } from "./openReviews.ts";
 import { PersonalDeletion } from "./personalDeletions.ts";
 import { prepareSetting } from "./prepareSetting.ts";
 import { ArchiveDeletion, findArchiveDeletion } from "./reviewArchiveDeletion.ts";
@@ -945,6 +946,7 @@ export const approvals = Effect.gen(function* () {
     ),
     watch: Effect.fnUntraced(function* (id: string) {
       const { owner, role, projects } = yield* requireOwner;
+      yield* OpenReviews.use((reviews) => reviews.watch(owner, id));
 
       yield* checkFolder(yield* findRequest(owner, id), true);
 

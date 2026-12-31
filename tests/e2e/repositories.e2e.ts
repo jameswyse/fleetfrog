@@ -7,6 +7,7 @@ import { expect } from "e2e";
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import {
+  actionConfirmation,
   actionResult,
   cleanupEntry,
   selectedWorkingTree,
@@ -248,7 +249,7 @@ test("[deterministic] switching a dirty checkout preserves the changes in a stas
     .getByRole("button", { name: /main/ })
     .click();
   await switchBranch(screen, "feature/e2e");
-  const dialog = screen.getByRole("dialog", { name: "Switch to feature/e2e?" });
+  const dialog = await actionConfirmation(screen, "Switch to feature/e2e?");
 
   await expect(dialog.getByRole("radio", { name: /Stash them/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Stash and switch" }).click();
@@ -273,7 +274,7 @@ test("[deterministic] switching can discard the changes into the trash instead",
     .getByRole("button", { name: /main/ })
     .click();
   await switchBranch(screen, "feature/e2e");
-  const dialog = screen.getByRole("dialog", { name: "Switch to feature/e2e?" });
+  const dialog = await actionConfirmation(screen, "Switch to feature/e2e?");
 
   await dialog.getByRole("radio", { name: /Discard them/ }).check();
   await expect(dialog).toContainText("go to the Trash");
@@ -322,7 +323,8 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     .click();
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
-  await screen.getByRole("button", { name: "Use a local folder instead" }).click();
+  const shared = await actionConfirmation(screen, /^Archive archive-project from /);
+  await shared.getByRole("button", { name: "Use a local folder instead" }).click();
   const dialog = screen.getByRole("dialog", { name: "Archive archive-project on E2E machine?" });
 
   await expect(dialog).toContainText("1 linked worktree");
@@ -507,7 +509,7 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
     .click();
   await screen.getByRole("button", { name: "More actions for this checkout" }).click();
   await screen.getByRole("button", { name: "Archive…", exact: true }).click();
-  const review = screen.getByRole("dialog");
+  const review = await actionConfirmation(screen, /^Archive shared-copy from /);
   await expect(review).toContainText("ignored.txt");
   await review.getByRole("button", { name: "Save to shared archive" }).click();
   await expect.poll(() => existsSync(path.join(fixtures.projects, "shared-copy"))).toBe(false);
