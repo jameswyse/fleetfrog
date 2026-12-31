@@ -11,6 +11,7 @@ import { dateOnly } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
+import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { TrashTarget } from "@fleetfrog/protocol/domain/action";
 import { ActionRun, type RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
@@ -84,29 +85,36 @@ function entryDetails<M>(
 
   if (item._tag === "Branch") {
     return [
-      h.p.class("font-mono text-[0.8125rem] font-medium break-all").children(item.branch.name),
+      h.div.children(
+        h.p.class("font-mono text-[0.8125rem] font-medium break-all").children(item.branch.name),
+        h.p
+          .class("truncate text-xs text-ink-muted")
+          .children(`${item.branch.sha.slice(0, 7)} ${item.branch.subject}`),
+      ),
       where,
-      h.p
-        .class("truncate text-xs text-ink-muted")
-        .children(`${item.branch.sha.slice(0, 7)} ${item.branch.subject}`),
     ];
   }
 
   const { checkout } = item;
 
   return [
-    h.p.class("text-sm font-medium").children(entry.repositoryLabel),
-    where,
-    h.p.class("font-mono text-xs break-all text-ink-muted").children(checkout.originalPath),
-    checkout.lastCommit !== null &&
-      h.p
-        .class("truncate text-xs text-ink-muted")
-        .children(
-          checkout.branch !== null && h.span.class("font-mono").children(checkout.branch),
-          " ",
-          checkout.lastCommit.subject,
-        ),
-    problem !== null && h.p.class("text-xs text-danger").children(`Couldn't delete it. ${problem}`),
+    h.div.children(
+      h.p.class("text-sm font-medium").children(entry.repositoryLabel),
+      h.p.class("font-mono text-xs break-all text-ink-muted").children(checkout.originalPath),
+      checkout.lastCommit !== null &&
+        h.p
+          .class("truncate text-xs text-ink-muted")
+          .children(
+            checkout.branch !== null && h.span.class("font-mono").children(checkout.branch),
+            " ",
+            checkout.lastCommit.subject,
+          ),
+    ),
+    h.div.children(
+      where,
+      problem !== null &&
+        h.p.class("text-xs text-danger").children(`Couldn't delete it. ${problem}`),
+    ),
   ];
 }
 
@@ -187,25 +195,25 @@ const TrashRow = Html.component({
       const purgeBlocked = machineBlocker(entry.machine, "Purge");
       const icon = { Branch: GitBranch, Stash: Archive, Checkout: FolderGit2 }[entry.item._tag];
 
-      return h.li.class("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3").children(
+      return h.li.class(recoveryRow).children(
         Icon(h, icon, "text-ink-muted"),
-        h.div
-          .class("min-w-0 flex-1 wrap-anywhere max-md:basis-48")
-          .children(entryDetails(h, { entry, keptUntil, problem })),
-        run !== undefined
-          ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
-          : h.div.class("flex flex-wrap items-center gap-2").children(
-              blocked === null
-                ? Button(h, {
-                    disabled: pending,
-                    onPress: RowMessage.RequestedRestore(),
-                  }).children("Restore")
-                : h.span.class("text-sm text-ink-muted").children(blocked),
-              purgeBlocked === null &&
-                Button(h, { tone: "quiet", onPress: RowMessage.RequestedPurge() }).children(
-                  "Delete permanently",
-                ),
-            ),
+        h.div.class(recoveryDetails).children(entryDetails(h, { entry, keptUntil, problem })),
+        h.div.class(recoveryActions).children(
+          run !== undefined
+            ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
+            : [
+                blocked === null
+                  ? Button(h, {
+                      disabled: pending,
+                      onPress: RowMessage.RequestedRestore(),
+                    }).children("Restore")
+                  : h.span.class("text-sm text-ink-muted").children(blocked),
+                purgeBlocked === null &&
+                  Button(h, { tone: "quiet", onPress: RowMessage.RequestedPurge() }).children(
+                    "Delete permanently",
+                  ),
+              ],
+        ),
       );
     },
   })
