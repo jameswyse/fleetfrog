@@ -93,13 +93,20 @@ export const limitedTo = (project: string) =>
     containerCleanup: Effect.void,
   });
 
-export const treeLibrary = Layer.mergeAll(
-  AuditLog.layer,
-  LibrarySettingsStore.layer,
-  asOwner,
-  folderStorage.pipe(Layer.provideMerge(libraryDirectory)),
-  Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
-).pipe(Layer.provideMerge(upgradedTestDatabase("0174_libraryTree", seed)));
+export const upgradedLibrary = <E>(earlier: Effect.Effect<void, E, SqlClient.SqlClient>) =>
+  Layer.mergeAll(
+    AuditLog.layer,
+    LibrarySettingsStore.layer,
+    asOwner,
+    folderStorage.pipe(Layer.provideMerge(libraryDirectory)),
+    Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
+  ).pipe(
+    Layer.provideMerge(
+      upgradedTestDatabase("0174_libraryTree", seed.pipe(Effect.andThen(earlier))),
+    ),
+  );
+
+export const treeLibrary = upgradedLibrary(Effect.void);
 
 const receiveAll = Effect.fnUntraced(function* (
   started: Effect.Success<ReturnType<typeof saveToLibrary | typeof startItemSave>>,
