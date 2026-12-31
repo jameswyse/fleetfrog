@@ -96,7 +96,10 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
   const sql = yield* SqlClient.SqlClient;
 
   const onlyForFolder = sql`(exists (select 1 from library_changes c
-      where c.id=v.change_id and c.item_id=erased.item_id)
+      where c.id=v.change_id and c.item_id=erased.item_id
+        and not exists (
+          select 1 from library_change_steps s join library_changes later on later.id=s.change_id
+          where s.item_id=c.item_id and s.after @> '{"keepTogether":true}' and later.sequence>c.sequence))
     or exists (select 1 from library_change_steps s
       where s.change_id=v.change_id and s.item_id=v.item_id and s.after->>'copiedFor'=erased.item_id::text))
     and not ${versionListed(sql, sql`v.id`, sql`erased.id`)}`;

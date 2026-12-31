@@ -664,3 +664,69 @@ test(
     }),
   ),
 );
+
+for (const revert of ["RestoreVersion", "TrashFromLibrary"] as const) {
+  test(
+    `${revert} restores the previous website's opening page in both read APIs`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { saveFiles, organize, dashboard, project } = yield* setup;
+
+        const { folder, files } = yield* saveFiles(
+          { "index.html": "Home", "second.html": "Second" },
+          { into: { create: { name: "Site", in: { project } } }, keepTogether: true },
+        );
+
+        const [, second] = files;
+        assert(folder && second);
+        const { id } = folder;
+        yield* organize({ _tag: "SetFolder", id, opensTo: second.id });
+
+        if (revert === "RestoreVersion") {
+          yield* organize({ _tag: "RestoreVersion", id, version: 1 });
+        } else {
+          yield* dashboard("TrashFromLibrary", { item: id, version: 2 });
+        }
+
+        assert.match(yield* dashboard("OpenFromLibrary", { id }), {
+          shown: { version: 3, lead: "index.html" },
+        });
+        const opened = yield* dashboard("LibraryItem", { item: id });
+        assert.equal(opened.shown.lead.path, "index.html");
+      }),
+    ),
+  );
+}
+
+test(
+  "restoring a website opens the restored copy of a page that moved away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard, project } = yield* setup;
+
+      const { folder, files } = yield* saveFiles(
+        { "index.html": "Home", "second.html": "Second" },
+        {
+          into: { create: { name: "Site", in: { project } } },
+          keepTogether: true,
+          opensTo: "second.html",
+        },
+      );
+
+      const [home, second] = files;
+      assert(folder && home && second);
+      const { id } = folder;
+      yield* organize(
+        { _tag: "SetFolder", id, opensTo: home.id },
+        { _tag: "Move", id: second.id, to: { project } },
+      );
+      yield* organize({ _tag: "RestoreVersion", id, version: 1 });
+
+      const { entry, shown } = yield* dashboard("OpenFromLibrary", { id });
+      const copy = shown?.files.find(({ path }) => path === "second.html");
+      assert(copy?.id && copy.id !== second.id);
+      assert.equal(entry.folder?.opensTo, copy.id);
+      assert.equal(shown?.lead, "second.html");
+    }),
+  ),
+);

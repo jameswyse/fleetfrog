@@ -25,6 +25,7 @@ const decodeListed = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       path: Schema.String,
+      lead: Schema.Boolean,
       file: Schema.NullOr(Schema.String),
       version: Schema.NullOr(Schema.String),
     }),
@@ -248,10 +249,10 @@ export const restoreFolder = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const listed = yield* sql`select path,file_id as file,file_version_id as version
-    from library_folder_files where version_id=${save} order by position`.pipe(
-    Effect.flatMap(decodeListed),
-  );
+  const listed = yield* sql`select f.path,f.file_id as file,f.file_version_id as version,
+      (f.position=v.lead) is true as lead
+    from library_folder_files f join library_versions v on v.id=f.version_id
+    where f.version_id=${save} order by f.position`.pipe(Effect.flatMap(decodeListed));
 
   yield* tree.load(listed.flatMap(({ file }) => file ?? []));
   const inFolder = yield* tree.filesUnder(folder.id);
@@ -272,8 +273,9 @@ export const restoreFolder = Effect.fnUntraced(function* (
   );
 
   const paths = new Map<string, string>();
+  let opensTo: string | null = null;
 
-  for (const { path, file: id, version } of listed) {
+  for (const { path, file: id, version, lead } of listed) {
     if (version === null) {
       continue;
     }
@@ -302,6 +304,10 @@ export const restoreFolder = Effect.fnUntraced(function* (
     }
 
     paths.set(placed.id, path);
+
+    if (lead) {
+      opensTo = placed.id;
+    }
   }
 
   yield* removeEmptyFolders(tree, folder.id);
@@ -312,6 +318,10 @@ export const restoreFolder = Effect.fnUntraced(function* (
     if (file) {
       yield* tree.requireName(file);
     }
+  }
+
+  if (kind === "website") {
+    tree.change(folder, { opensTo });
   }
 
   tree.touch(folder.id, { paths, kind, saved: true });

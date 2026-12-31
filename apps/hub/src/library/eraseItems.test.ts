@@ -411,3 +411,76 @@ test(
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
+
+for (const removal of ["erasure", "expiry"] as const) {
+  test(
+    `a file saved before Keep together survives ${removal} of the first folder version`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const folder = yield* newFolder("Plans");
+
+        const {
+          files: [file],
+        } = yield* save({ "a.txt": "Before" }, { into: { folder } });
+
+        assert(file);
+
+        yield* organize({ _tag: "SetFolder", id: folder, keepTogether: true });
+        yield* save(
+          { "a.txt": "After" },
+          { details: { "a.txt": { replaces: { id: file.id, version: 1 } } } },
+        );
+        yield* organize({ _tag: "Trash", id: folder, version: 1 });
+
+        if (removal === "erasure") {
+          yield* eraseFromLibrary({ item: folder, version: 1 });
+        } else {
+          yield* age;
+          yield* eraseExpired;
+        }
+
+        assert.deepEqual(
+          yield* sql`select body from library_versions where item_id=${file.id} and not released order by number`,
+          [{ body: "Before" }, { body: "After" }],
+        );
+        assert.deepEqual(yield* waiting, []);
+      }).pipe(Effect.provide(treeLibrary)),
+    ),
+  );
+}
+
+test(
+  "a file version made by a kept folder goes with the last snapshot that uses it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const folder = yield* newFolder("Plans", { keepTogether: true });
+      yield* save({ "a.txt": "First" }, { into: { folder } });
+      yield* save({ "b.txt": "Other" }, { into: { folder } });
+      yield* save({ "a.txt": "Latest" }, { into: { folder, version: 2 } });
+
+      for (const version of [1, 2]) {
+        yield* organize({ _tag: "Trash", id: folder, version });
+        yield* eraseFromLibrary({ item: folder, version });
+        assert.deepEqual(yield* waiting, version === 1 ? [] : ["First"]);
+      }
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "undoing the switch to an ordinary folder keeps files saved while it was ordinary",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const folder = yield* newFolder("Plans", { keepTogether: true });
+      const { change } = yield* organize({ _tag: "SetFolder", id: folder, keepTogether: false });
+      yield* save({ "a.txt": "Before" }, { into: { folder } });
+      yield* undo(change, { agreed: true });
+      yield* save({ "a.txt": "After" }, { into: { folder, version: 1 } });
+
+      yield* organize({ _tag: "Trash", id: folder, version: 1 });
+      yield* eraseFromLibrary({ item: folder, version: 1 });
+      assert.deepEqual(yield* waiting, []);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
