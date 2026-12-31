@@ -37,12 +37,12 @@ private fun Checks(result: String?) {
         "partial" -> Triple(null, "Actions incomplete", MaterialTheme.colorScheme.onSurfaceVariant)
         "skipped" -> Triple(null, "Actions skipped", MaterialTheme.colorScheme.onSurfaceVariant)
         "none" -> Triple(null, "No Actions runs", MaterialTheme.colorScheme.onSurfaceVariant)
-        "needs-access", "unavailable" -> Triple(null, "Checks unavailable", MaterialTheme.colorScheme.onSurfaceVariant)
+        null -> Triple(null, "No checks reported", MaterialTheme.colorScheme.onSurfaceVariant)
         "SUCCESS" -> Triple(R.drawable.mark_circle_check, "Checks passed", sectionColor("green"))
         "FAILURE", "ERROR" -> Triple(R.drawable.mark_circle_x, "Checks failed", sectionColor("red"))
         "EXPECTED" -> Triple(R.drawable.mark_clock, "Checks pending", MaterialTheme.colorScheme.onSurfaceVariant)
         "PENDING" -> Triple(R.drawable.mark_clock, "Checks running", MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> return
+        else -> Triple(null, "Checks unavailable", MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.size(16.dp), tint = color)
@@ -54,7 +54,7 @@ private fun Checks(result: String?) {
 private fun PullState(entry: Pull) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(entry.state, Modifier.alignByBaseline(), color = pullColor(entry), style = MaterialTheme.typography.labelLarge)
+        Text(entry.headline, Modifier.alignByBaseline(), color = pullColor(entry), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             entry.additions?.let { Text("+" + it, style = MaterialTheme.typography.labelLarge, color = sectionColor("green")) }
             entry.deletions?.let { Text("−" + it, style = MaterialTheme.typography.labelLarge, color = sectionColor("red")) }
@@ -116,7 +116,7 @@ fun PullDetail(entry: Pull, open: (Uri) -> Unit, onScroll: (Boolean) -> Unit, re
         PullState(entry)
         if (entry.stale) Text(entry.readAt?.let { "Last checked " + age(it) } ?: "Reading out of date", color = sectionColor("amber"))
         entry.mergeStatus?.let { PullSection("Merge status", open = open) { Text(it) } }
-        if (entry.checkResults.isNotEmpty()) PullSection("Checks", entry.checksUrl, open) {
+        PullSection("Checks", entry.checksUrl, open) {
             entry.checkResults.forEach { Checks(it) }
         }
         val team = entry.reviewers

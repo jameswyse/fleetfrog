@@ -203,7 +203,8 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                 problem?.let { Retry(it) { refresh++ } }
                 if (data == null && detailed != true) return@Column
                 Row(Modifier.fillMaxSize()) {
-                    if (!detail) LazyColumn(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), state = scroll,
+                    if (!detail) LazyColumn(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(),
+                        state = if (data == null) rememberLazyListState() else scroll,
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                         if (screen == Screen.Pulls && detailed == true) item {
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -216,10 +217,12 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                             }
                         }
                         if (data == null) return@LazyColumn
-                        val notice = pullNotice(screen == Screen.Pulls && data.partial, rows.isEmpty())
+                        val emptyPage = data.rows.isEmpty()
+                        val notice = pullNotice(screen == Screen.Pulls && data.partial, emptyPage)
                         if (notice != null) item { Note(notice) }
-                        if (rows.isEmpty() && notice == null) item {
+                        if (rows.isEmpty() && (notice == null || !emptyPage)) item {
                             Note(when {
+                                search.isNotBlank() && detailed == false && data.total > data.rows.size -> "No matches on this page"
                                 search.isNotBlank() -> "No matches"
                                 detailed == true && filter == PullFilter.Review -> "No review requests"
                                 detailed == true && filter == PullFilter.Blocked -> "No blocked pull requests"
