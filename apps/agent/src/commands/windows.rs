@@ -31,7 +31,7 @@ fn pair(arguments: &[String]) -> ExitCode {
     };
     let Some(invite) = decode_pairing_string(pairing_string) else {
         return report_failure(
-            "That is not a FleetFrog pairing string. Copy the command again from the dashboard.",
+            "That is not a FleetFrog pairing string. Copy only the word that starts with ffp1_ from the command in the dashboard.",
         );
     };
     let agent_url = invite.agent_url.clone();
@@ -101,7 +101,7 @@ fn run() -> ExitCode {
     match stopped {
         AgentStopped::Stopped => ExitCode::SUCCESS,
         AgentStopped::NotPaired => report_failure(
-            "This computer isn't paired yet. Add a machine in the dashboard and run the command it shows.",
+            "This computer isn't paired yet. Add a machine in the dashboard, copy the word that starts with ffp1_ from its command and run `.\\fleetfrog.exe agent pair <pairing-string>`.",
         ),
         AgentStopped::MachineRemoved => {
             report_failure("This computer was removed from the hub. Pair it again to reconnect.")
