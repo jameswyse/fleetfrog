@@ -60,7 +60,7 @@ import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { BrowserPairingRoutes } from "../pairing/browserPairingRoutes.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { configuredStore } from "../projects/projectStore.ts";
+import { configuredStore, ProjectStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
@@ -353,6 +353,7 @@ function* serveInstallation(
     readActivity,
     auth: Context.get(context, AuthSettingsStore),
     feed: Context.get(context, FleetFeed),
+    projectStore: Context.get(context, ProjectStore),
     signIn,
     users,
     sessions,

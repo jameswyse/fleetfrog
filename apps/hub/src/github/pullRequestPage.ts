@@ -503,6 +503,7 @@ export function pullRequestPage(
 
       if (
         query &&
+        query !== `${path} #${pr.number}` &&
         ![
           path,
           ...group.aliases,

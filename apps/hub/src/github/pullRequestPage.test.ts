@@ -87,13 +87,13 @@ function pageFromAgents(
 }
 
 test("pull request filters run before paging and the total includes every match", () => {
-  const pulls = Array.from({ length: 256 }, (_, i) => pull(i + 1));
+  const pulls = Array.from({ length: 256 }, (_, i) => pull(256 - i));
   const fleet = buildFleet(testFleet([testMachine(laptop), [copy(pulls, 0)]]));
 
-  const read = (page: number) =>
+  const read = (page: number, query = "") =>
     pullRequestPage(
       fleet,
-      { filter: "all", page, machine: null, query: "", repositories: null },
+      { filter: "all", page, machine: null, query, repositories: null },
       null,
       null,
       {
@@ -109,6 +109,12 @@ test("pull request filters run before paging and the total includes every match"
     );
 
   const pages = [read(0), read(1), read(2), read(3)];
+  const match = read(0, "Orchard/Pump #16");
+
+  assert(!pages[0]?.rows.some(({ number }) => number === 16));
+  assert.equal(match.total, 1);
+  assert.equal(match.rows[0]?.number, 16);
+  assert.equal(read(0, "orchard/pump #17").total, 0);
 
   assert.deepEqual(
     pages.map(({ rows }) => rows.length),

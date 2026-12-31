@@ -3,7 +3,8 @@ import { HttpRouter, HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { GithubPath } from "@fleetfrog/protocol/domain/github";
 import {
   HistoryRead,
   HistoryTool,
@@ -31,7 +32,7 @@ import { countOpenProblems, readRankedProblems } from "../projects/projectProble
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { mobileBlocks, mobileTitle } from "./mobileMarkdown.ts";
-import { problemPage } from "./mobileProblems.ts";
+import { problemBlocks, problemPage } from "./mobileProblems.ts";
 import {
   copyId,
   defaultBranches,
@@ -367,8 +368,7 @@ export const problems = Effect.gen(function* () {
     problems: page.problems.map(
       ({ problemId, title, description, workaround, reports, reportedAt }) => ({
         reportedAt,
-        descriptionBlocks: description ? (mobileBlocks(description).blocks ?? []) : [],
-        workaroundBlocks: workaround ? (mobileBlocks(workaround).blocks ?? []) : [],
+        ...problemBlocks(description, workaround),
         id: problemId,
         title,
         description: description ?? null,
@@ -403,9 +403,28 @@ function blocked(row: PullRequestRow) {
 export function partialPullRequests(
   result: ReturnType<typeof pullRequestPage>,
   repositories: ReadonlyArray<string> | null,
+  fleet: Fleet,
+  ignored: ReadonlyArray<string>,
 ) {
   if (repositories?.length === 0) {
     return false;
+  }
+
+  if (repositories) {
+    const active = new Set<string>(fleet.repositories.map(({ key }) => key));
+    const prefix = "remote:github.com/";
+
+    for (const key of repositories) {
+      if (active.has(key) || !key.startsWith(prefix)) {
+        continue;
+      }
+
+      const path = key.slice(prefix.length).toLowerCase();
+
+      if (Schema.is(GithubPath)(path) && !ignored.includes(path.split("/")[0] ?? "")) {
+        return true;
+      }
+    }
   }
 
   return (
@@ -446,7 +465,11 @@ const pullPage = Effect.fnUntraced(function* (
     },
   );
 
-  return { fleet, page: result, partial: partialPullRequests(result, repositories) };
+  return {
+    fleet,
+    page: result,
+    partial: partialPullRequests(result, repositories, fleet, settings?.ignored ?? []),
+  };
 });
 
 export const overview = Effect.gen(function* () {

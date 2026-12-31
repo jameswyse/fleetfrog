@@ -271,32 +271,27 @@ export const MobileProjectsV1 = Schema.Struct({
   ),
 });
 
-export const MobileProblemsV1 = Schema.Struct({
-  links: Schema.Array(
-    Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.String }),
-  ),
-  problems: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      title: Schema.String,
-      description: text,
-      workaround: text,
-      reportedAt: Schema.String,
-      descriptionBlocks: Schema.Array(MobileBlock),
-      workaroundBlocks: Schema.Array(MobileBlock),
-      reports: Schema.Int,
-    }),
-  ),
-  more: Schema.Int,
-});
-
-export const MobileProblemV1 = Schema.Struct({
+const problem = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   description: text,
   workaround: text,
   reportedAt: Schema.String,
+  descriptionBlocks: Schema.Array(MobileBlock),
+  workaroundBlocks: Schema.Array(MobileBlock),
   reports: Schema.Int,
+});
+
+export const MobileProblemsV1 = Schema.Struct({
+  links: Schema.Array(
+    Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.String }),
+  ),
+  problems: Schema.Array(problem),
+  more: Schema.Int,
+});
+
+export const MobileProblemV1 = Schema.Struct({
+  ...problem.fields,
   status: Schema.Literals(["open", "fixed", "dismissed"]),
 });
 

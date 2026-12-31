@@ -614,11 +614,15 @@ describe("DemoFleet", () => {
           const overview = await read(base + "/overview", MobileProjectOverviewV1);
           assert.equal(overview.counts.repositories, project.repositories);
           assert.equal(overview.counts.openProblems, project.problems);
-          assert.equal(overview.openProblem?.id, details.problems[0]?.id);
+          assert.deepEqual(
+            overview.openProblem,
+            details.problems[0] ? { ...details.problems[0], status: "open" } : null,
+          );
           const all = await read(base + "/problems", MobileProblemPageV1);
           assert.equal(all.total, overview.counts.problems);
           const opened = await read(base + "/problems?status=open", MobileProblemPageV1);
           assert.equal(opened.total, project.problems);
+          assert.deepEqual(opened.rows[0] ?? null, overview.openProblem);
           assert(opened.rows.every(({ status }) => status === "open"));
           const fixes = await read(base + "/workarounds", MobileProblemPageV1);
           assert.equal(fixes.total, overview.counts.workarounds);
@@ -806,6 +810,8 @@ describe("DemoFleet", () => {
           assert(features.includes("notifications"));
           assert(features.includes("liveReadings"));
           assert(features.includes("usagePeriods"));
+          assert(features.includes("projectPages"));
+          assert(features.includes("pullRequestDetails"));
           assert.equal((await request("/notifications")).status, 401);
           assert.equal((await request("/notifications", { method: "POST" })).status, 401);
 
