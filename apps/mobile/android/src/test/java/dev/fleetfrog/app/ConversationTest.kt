@@ -1,11 +1,27 @@
 package dev.fleetfrog.app
 
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationTest {
     private fun step(ordinal: Int) = Step(ordinal, "read", "File", false)
+
+    @Test fun returningToAReadingFetchesNewMessagesFromTheVisibleTurnOnce() = runBlocking {
+        val session = Session(JSONObject("""{"id":"00000000-0000-4000-8000-000000000001","tool":"codex","machine":"Fern"}"""))
+        val reading = Reading(session)
+        val requests = mutableListOf<Int>()
+        suspend fun load(from: Int): Conversation {
+            requests.add(from)
+            return Conversation((from..requests.size).map(::step), null, null, false)
+        }
+        reading.refresh(1, 0, ::load)
+        reading.refresh(1, 1, ::load)
+        reading.refresh(2, 1, ::load)
+        assertEquals(listOf(0, 1), requests)
+        assertEquals(listOf(0, 1, 2), reading.conversation.value.messages.map { it.ordinal })
+    }
 
     @Test fun refreshingTheLatestPageKeepsEarlierTurnsAndAddsNewOnes() = runBlocking {
         val first = step(501)

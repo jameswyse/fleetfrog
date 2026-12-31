@@ -1,6 +1,7 @@
 import { Effect, Option, Schema, Stream } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import {
   ContainerSnapshot,
   Inventory,
@@ -41,7 +42,7 @@ export const checkContainerUpdates = Effect.fn("Containers.checkUpdates")(functi
     !reportsContainers(capabilities) ||
     !capabilities.allowedTiers.includes("container-control")
   ) {
-    return "Allow container collection and control on the machine first.";
+    return `Turn on ${quotedPermission("containers")} and ${quotedPermission("container-control")} on the machine first.`;
   }
 
   const sent = yield* sessions.send(

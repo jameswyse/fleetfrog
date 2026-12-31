@@ -83,6 +83,12 @@ Every 10 minutes the agent looks for each coding agent's program and [reads its 
 
 On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/supervisor.rs), so its windows, drawing and any crash stay out of the agent. It closes once the icon is hidden and notifications are off. macOS only lets an app send notifications, so the menu bar is `FleetFrog.app`, which holds a copy of the agent's binary. A released agent [downloads the signed app](../../apps/agent/src/menu_bar/application.rs) from its own version's release, and checks it as it checks an update. An agent built from source, or a named instance, writes the app itself and signs it on the Mac. Either way the app is in the agent's config folder and is replaced after each update. The copy has its own build ID, because macOS can use that ID to decide which program may reach the local network. The agent [opens it](../../apps/agent/src/menu_bar/launch.rs) as macOS opens any app, which keeps it out of the background limits the agent runs under, and they talk over a socket. The agent sends it everything to draw as JSON lines and gets clicks back the same way. Only the agent reads from the hub and saves the settings. The hub learns whether the icon shows from the agent's capabilities.
 
+The agent can also [run from `FleetFrog.app` itself](../../apps/agent/src/installed_app.rs), which then holds the agent, the menu bar and the commands in one program. It works out from its own path whether it does. An app downloads `FleetFrog.zip` to update, tries the new version beside the installed one, then swaps the two apps in one step. If the app is missing for a minute, the agent removes its launch agent and stops. Releases don't publish this app yet.
+
+This app connects to its agent through [`app.sock`](../../apps/agent/src/menu_bar/agent_socket.rs) in the agent's config folder, whether the agent or a person opened it. The agent accepts one app at a time, and only the app it runs from at the same version, so a second copy or an earlier version quits. If the agent stops, the app tries to reconnect for 10 seconds, which covers a restart, then quits. An app a person opened, or one with its Settings window open, stays and shows that the agent isn't running. The agent gives an open app 2 seconds to reconnect before it opens one.
+
+Opening this app shows its [Settings window](../../apps/agent/src/app_settings/mod.rs), except when the agent opens it. The views are SwiftUI, which `build.rs` compiles into the agent's binary. The window works the same with the agent stopped, because it reads and saves the files the commands use. It asks for the current settings every second, passes each choice back as JSON and tells the agent to read the menu bar settings again after changing them. The agent ignores permission changes sent over its socket.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ### How the agent is built
@@ -93,16 +99,30 @@ The agent has three parts, so a build for another system can start small and add
 | ---------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Core             | Pairs, stays connected and reports the machine's readings. Every build has it                              | [`connection.rs`](../../apps/agent/src/connection.rs), [`core_protocol.rs`](../../apps/agent/src/core_protocol.rs), [`pairing.rs`](../../apps/agent/src/pairing.rs) and [`usage.rs`](../../apps/agent/src/usage.rs) |
 | System functions | Ask the operating system for something the core needs, such as a private file, the disks or the CPU's load | `files`, `disks` and `machine`, with the Windows version of each in its own `windows.rs`. Short readings, such as [`cpu_usage.rs`](../../apps/agent/src/cpu_usage.rs), keep every system's version in one file      |
-| Features         | Everything else, such as repositories, sessions and updates                                                | [`features.rs`](../../apps/agent/src/features.rs) starts them and handles the hub's commands. A build without features uses [`features/absent.rs`](../../apps/agent/src/features/absent.rs) in its place            |
+| Features         | Everything else, such as repositories, sessions and updates                                                | [`features.rs`](../../apps/agent/src/features.rs) starts them and handles the hub's commands. Windows uses [`features/windows.rs`](../../apps/agent/src/features/windows.rs) in its place                           |
 
-The core calls only what both `features` files offer, and never names a feature. [`main.rs`](../../apps/agent/src/main.rs) lists the modules that each system compiles. Windows has the core and no features.
+The core calls only what both `features` files offer, and never names a feature. [`main.rs`](../../apps/agent/src/main.rs) lists the modules that each system compiles. Windows has the core, and updates as its only feature.
 
 To bring a feature to Windows:
 
 1. Move the feature's modules out of the `unix` list in `main.rs`, and its crates out of the `cfg(unix)` dependencies in `Cargo.toml`. The compiler then names each system call that needs a Windows version.
-2. Give Windows its own `features/windows.rs`, based on `absent.rs`, that starts the feature and handles its commands.
+2. Start the feature and handle its commands in `features/windows.rs`.
 3. Add the feature to `supports` in [`machine/windows.rs`](../../apps/agent/src/machine/windows.rs) and its abilities to `capabilities`. The hub and dashboard then offer it for that machine without a change.
 4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
+
+On Windows, `agent install` sets up [a service](../../apps/agent/src/windows_service/setup.rs) that runs `agent service` under an account of its own, `NT SERVICE\FleetFrogAgent`, with no administrator rights. Services can't draw on anyone's screen. The program, the pairing and the log are in `C:\Program Files\FleetFrog`. In that folder the service can write only to `log`, and only administrators and the updater can change the program. Ordinary users can read the log but not the pairing.
+
+The hub can replace its ML-DSA certificate, so the service has to save the fingerprint of the new one. `agent install` copies the fingerprint from pairing into `settings`, where the service can only read it. The service saves later ones to `log\hub-certificate.json` and uses that file first. The updater can read it but not change it.
+
+Only `agent install` and `agent uninstall` ask for approval. They start the same program again as an administrator and learn the result from [its exit code](../../apps/agent/src/windows_service/setup.rs). The service writes whether the hub accepted it to `log\connection`, which `agent status` reads.
+
+The frog near the clock is [a separate program](../../apps/agent/src/windows_tray/tray.rs), `fleetfrog-tray.exe`, which `fleetfrog.exe` carries inside it and writes out when it is installed or updated. It is separate because the service can't draw and starting `fleetfrog.exe` would open a terminal. It runs as whoever is signed in, from the time they sign in, and the agent works the same without it. Every 3 seconds it asks Windows whether the service is running and reads `log\connection`. It puts itself back after Explorer restarts, starts again when its file is replaced, and closes once the service is removed, so nothing else needs to reach into people's sessions to control it. The Mac and Windows frogs share [their drawing](../../apps/agent/src/frog.rs).
+
+[The updater](../../apps/agent/src/windows_updater/mod.rs) is a second service, `FleetFrogUpdater`, with its own account and no administrator rights. It runs only during an update and when the PC starts. The agent can start it and pass it a version number, and nothing else. The updater downloads that release into `C:\Program Files\FleetFrog`, where neither the agent nor ordinary users can write, and checks its signatures there. It refuses a version that isn't newer. It gives the running program [a second name](../../apps/agent/src/windows_updater/swap.rs), renames the new one over the first and starts the agent. That leaves a `fleetfrog.exe` to start even after a power cut. If Windows refuses, the updater renames the running program away first.
+
+The updater keeps the previous version until the new one has stayed connected for two minutes. The agent [records that itself](../../apps/agent/src/features/windows.rs) once its heartbeats to the hub on one connection span them, so a new version that hangs can't pass. To tell a bad version from a missing hub, it [connects to the hub itself](../../apps/agent/src/windows_updater/trial.rs) without the machine's key. The previous version comes back if the new one stops, or if the hub answers the updater for ten minutes and the agent still can't stay connected. The updater ends a new agent that doesn't answer Windows' request to stop. Each agent [lets it do only that](../../apps/agent/src/windows_service/services.rs) to its process. While the hub doesn't answer, the updater waits. It doesn't start an update unless both the agent and the updater can reach the hub. If the PC restarts before the two minutes are up, the updater puts the previous version back when Windows starts.
+
+A program started on Windows can open a window over a game, so [`clippy.toml`](../../apps/agent/clippy.toml) refuses `Command::new` in the Windows build. Start one with `CREATE_NO_WINDOW` from a single shared function, and allow the lint only there.
 
 A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).
 
@@ -129,6 +149,17 @@ An agent that only reports a machine's stats needs four messages. [A test](../..
 
 `Connect` stays open and carries the hub's commands. This agent only has to read `Configure`, and can ignore everything in it. It can also send `ReportLiveUsage` when `Configure` asks for live readings, if its capabilities include `reportsLiveUsage`.
 
+### Approving a machine in the browser
+
+`fleetfrog agent pair <hub-address>` gets its pairing code from the browser instead of from someone pasting it. [`pairing/browser.rs`](../../apps/agent/src/pairing/browser.rs) holds the agent's side as calls that a Mac app can use too.
+
+1. The agent asks `GET /pair/browser` whether the hub can do this. It listens on a free port on `127.0.0.1` and opens `/fleet/connect` with the machine's name, that port, a random `state` and the hash of a secret it keeps.
+2. An admin approves the request. The dashboard calls `ApproveMachine`, which returns a code that works once, for a minute, and only with that secret. Connected clients can't call it. It also returns the machine's ID, chosen before a new machine pairs, so the page knows which one to wait for.
+3. The page sends the browser to `127.0.0.1` with the code, its `state` and the hub's address. The link can choose only the port, so the code never leaves the computer the browser is on. The agent ignores an answer with another `state` or from another hub.
+4. The agent sends the code and its secret to `POST /pair/browser`, gets an ordinary pairing code back, and pairs with it.
+
+The hub keeps approvals in memory, so restarting it cancels them.
+
 ## Saves and sessions
 
 An agent often doesn't know its own session ID. When it saves a problem or a Library item, the hub's reply includes a receipt. FleetFrog later finds that receipt in the collected session, and links the two. If two unrelated sessions hold the same receipt, it doesn't link either. Without a receipt, it looks for [the text the agent wrote](sessions.md#what-a-session-saved).
@@ -139,7 +170,7 @@ The Library is one tree of folders and files, in `library_items`. Each file has 
 
 Every change goes through `writeChange` in [`apps/hub/src/library`](../../apps/hub/src/library). It writes the items, their versions and the folder's list in one transaction, along with what each item was before, which is what undo reads. Undo is refused once a later change has touched the same items, unless that change has been undone or only pinned them. An undo never puts anything into another project, even one it was in before, because people there would see what has happened to it since. It refuses the whole change and says where the item was, so the dashboard can offer an ordinary move, which names the clients that gain access. Reads go through `openLibrary`, which returns the folders and items this person or client can open. It also works out which of them are archived or in the Trash because a folder above them is.
 
-Only leaving the Trash after 30 days, or deleting for good, removes a version or a folder's list. When a folder's version goes, the older file versions that only it listed go too. So does a file that a save or restore of that folder left out, once nothing else needs it. `left_out_of` in `library_items` records that folder. A file someone put in the Trash themselves stays for its own 30 days.
+Only leaving the Trash after 30 days, or deleting for good, removes a version or a folder's list. When a folder's version goes, the older file versions that only it listed go too. So does a file that a save or restore of that folder left out, once nothing else needs it. `left_out_of` in `library_items` records that folder. A client limited to some projects sees a file in a folder's old save if it can open the file now, or if that same folder left it out. It never sees a version that's in the Trash. `filesIn` in `openLibrary.ts` decides this for every read. A file someone put in the Trash themselves stays for its own 30 days.
 
 FleetFrog 1.6's calls work on the same tree. To them, a file or a kept-together folder is an item, and the folders between it and its project are one folder name with slashes.
 

@@ -312,13 +312,18 @@ test(
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
       const at = "2026-09-01T10:00:00.000Z";
 
+      const shared = [
+        { kind: "user", at, body: "Private planting notes" },
+        { kind: "assistant", at, body: "Plant the beans" },
+      ];
+
       const [session, copy] = yield* record([
-        { at, events: [{ kind: "user", at, body: "Private planting notes" }] },
-        { at },
+        { at, events: [...shared, { kind: "assistant", at, body: "Water them" }] },
+        { at, events: shared },
       ]);
 
       assert(copy);
-      yield* sql`update history_sessions set copy_of=${session} where session=${copy}`;
+      yield* hub.copyFinder.findCopies;
       const area = "delete-session";
       const action = "DeleteSession";
 
@@ -369,7 +374,8 @@ test(
       yield* setSessionAccess(owner, editor.id, false);
       assert(waiting(yield* page.approve(requestId, next.revision)).problem);
       yield* setSessionAccess(owner, editor.id, true);
-      yield* page.approve(requestId, next.revision);
+      yield* hub.copyFinder.findCopies;
+      assert.equal((yield* page.approve(requestId, next.revision))._tag, "Finished");
       assert.deepEqual(yield* sql`select 1 from history_sessions where not purged`, []);
       assert.equal(
         (yield* history.append(machineId, {

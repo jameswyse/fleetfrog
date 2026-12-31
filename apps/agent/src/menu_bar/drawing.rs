@@ -11,18 +11,15 @@ use objc2_foundation::{
     NSAffineTransform, NSArray, NSDictionary, NSPoint, NSRect, NSSize, NSString,
 };
 
-const FACE: &str = "M25 53C18 39 23 19 38 14C54 8 68 19 73 33C78 32 84 32 90 34C97 19 108 12 121 15C139 19 144 38 136 55C150 66 153 80 143 94C130 111 104 117 81 117C57 117 31 112 17 98C4 86 9 68 25 53Z";
-const LEFT_EYE: &str = "M39 34L52 44L39 54";
-const RIGHT_EYE: &str = "M105 50L125 50";
-const SMILE: &str = "M45 78C63 95 96 98 117 79";
-const FACE_WIDTH: f64 = 158.0;
-const FACE_MIDDLE: f64 = 79.5;
-const FACE_FLOOR: f64 = 122.0;
+use crate::frog::{
+    self, FACE, FACE_FLOOR, FACE_MIDDLE, FACE_WIDTH, LEFT_EYE, Paint, RIGHT_EYE, SMILE, Stroke,
+};
 
 const TRIANGLE: &str = "M8.7 1.6C9.5 0.2 11.5 0.2 12.3 1.6L20.6 15.9C21.4 17.3 20.4 19 18.8 19L2.2 19C0.6 19 -0.4 17.3 0.4 15.9Z";
 const EXCLAMATION: &str = "M10.5 6L10.5 11.6M10.5 15.2L10.5 15.3";
 const ALERT_YELLOW: u32 = 0xffd21f;
 
+pub const TOOL_MARK: NSSize = NSSize::new(16.0, 16.0);
 pub const ICON_SIZE: NSSize = NSSize::new(22.0, 20.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,11 +30,14 @@ pub enum Mood {
 }
 
 impl Mood {
-    fn paint(self) -> (Retained<NSColor>, Retained<NSColor>) {
+    fn paint(self) -> Paint {
         match self {
-            Mood::Well => (hex(0x78df3e), hex(0x073e30)),
-            Mood::Alert => (hex(ALERT_YELLOW), hex(0x4a3200)),
-            Mood::Unreachable => (hex(0xff5b4f), hex(0x4d0b0b)),
+            Mood::Well => frog::WELL,
+            Mood::Alert => Paint {
+                fill: ALERT_YELLOW,
+                ink: 0x4a3200,
+            },
+            Mood::Unreachable => frog::UNREACHABLE,
         }
     }
 }
@@ -54,26 +54,19 @@ pub fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
 
 pub fn path(data: &str) -> Retained<NSBezierPath> {
     let path = NSBezierPath::bezierPath();
-    let mut rest = data;
+    let point = |[x, y]: frog::Point| NSPoint::new(x, y);
 
-    while let Some(command) = rest.chars().next() {
-        let end = rest[1..]
-            .find(|letter: char| letter.is_ascii_uppercase())
-            .map_or(rest.len(), |at| at + 1);
-        let numbers: Vec<f64> = rest[1..end]
-            .split_whitespace()
-            .filter_map(|number| number.parse().ok())
-            .collect();
-        let point = |at: usize| NSPoint::new(numbers[at], numbers[at + 1]);
-
-        match command {
-            'M' => path.moveToPoint(point(0)),
-            'L' => path.lineToPoint(point(0)),
-            'C' => path.curveToPoint_controlPoint1_controlPoint2(point(4), point(0), point(2)),
-            _ => path.closePath(),
+    for stroke in frog::strokes(data) {
+        match stroke {
+            Stroke::Move(to) => path.moveToPoint(point(to)),
+            Stroke::Line(to) => path.lineToPoint(point(to)),
+            Stroke::Curve(from, towards, to) => path.curveToPoint_controlPoint1_controlPoint2(
+                point(to),
+                point(from),
+                point(towards),
+            ),
+            Stroke::Close => path.closePath(),
         }
-
-        rest = &rest[end..];
     }
 
     path.setLineCapStyle(NSLineCapStyle::Round);
@@ -117,9 +110,15 @@ fn draw_frog(area: NSRect, scale: f64, line: f64, ink: &NSColor, fill: Option<&N
 }
 
 pub fn draw_colour_frog(area: NSRect, line: f64, mood: Mood) {
-    let (fill, ink) = mood.paint();
+    let Paint { fill, ink } = mood.paint();
 
-    draw_frog(area, area.size.width / FACE_WIDTH, line, &ink, Some(&fill));
+    draw_frog(
+        area,
+        area.size.width / FACE_WIDTH,
+        line,
+        &hex(ink),
+        Some(&hex(fill)),
+    );
 }
 
 pub fn image(size: NSSize, draw: impl Fn(NSRect) + 'static) -> Retained<NSImage> {
@@ -234,6 +233,14 @@ fn arc(start: f64, end: f64) -> Retained<NSBezierPath> {
         end,
     );
     arc
+}
+
+pub fn tool_mark(tool: &'static str) -> Retained<NSImage> {
+    image(TOOL_MARK, move |_| {
+        let dark = is_dark(&NSAppearance::currentDrawingAppearance());
+
+        draw_tool_mark(tool, NSPoint::ZERO, TOOL_MARK.width, &brand(tool, dark));
+    })
 }
 
 pub fn draw_bar(area: NSRect, color: &NSColor) {

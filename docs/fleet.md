@@ -37,9 +37,46 @@ Pairing again keeps the machine's permissions. If dashboard management is on, ad
 
 The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
+### Add a computer that already has FleetFrog
+
+If you installed `fleetfrog` for its commands, you can add the computer without a pairing code. Use the address you open the dashboard at:
+
+```sh
+fleetfrog agent pair https://hub.example.com
+fleetfrog agent install
+```
+
+Your browser opens the hub. Sign in as an admin, check the computer's name and choose **Add**. To give the computer the name, settings and history of a machine that's already in Fleet, choose **Reconnect a machine** first. Its coding sessions then go to the account that already gets that machine's sessions, which may not be yours. Approve a request within 10 minutes, and only if you started it yourself on that computer.
+
+Over SSH or on a computer with no browser, use a pairing code instead.
+
+If the hub's address starts with `http://`, use a pairing code instead, or add `--insecure` if something else encrypts the connection, such as Tailscale.
+
+### Add a Windows PC
+
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
+
+1. In the dashboard, choose **Add machine** and create a pairing code.
+2. Within 10 minutes, open PowerShell on the PC and run the Windows command. It downloads the agent and installs it.
+3. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed for Windows. If **Smart App Control** is on, it blocks the agent for the same reason.
+
+The agent now runs in the background and starts with the PC, before anyone signs in. You can delete `fleetfrog.exe` from your user folder.
+
+A frog near the clock shows how it's going. It's green when the agent is connected, red when it can't reach the hub for a few minutes, and grey with its eyes closed when the agent has stopped. Windows 11 hides new icons, so choose the arrow near the clock to find it, and drag it to the taskbar to keep it in view.
+
+To see whether it's running and where its log is, open PowerShell and run:
+
+```powershell
+& "$env:ProgramFiles\FleetFrog\fleetfrog.exe" agent status
+```
+
+To remove it, run the same command with `uninstall` in place of `status`, then remove the machine in the dashboard.
+
 ### If it doesn't appear or stays offline
 
-Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+
+When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
 If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
@@ -52,13 +89,18 @@ If pairing fails on a Mac or the agent log says `No route to host`, macOS may ha
 
 ### Compare coding agent and developer tool versions
 
-On an online machine, **Running processes** counts recognised coding agent executables under the same user account as FleetFrog. It updates once a minute and includes idle processes. Agents running under a generic name such as `node` can be missed. The agent sends only the count, and changes to it never trigger alerts.
-
 A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare tool versions** there to see which machines are behind the newest version you have. The comparison includes Node.js, pnpm, Git and the Docker CLI when the agent can read their versions. It checks these tools when it connects and coding agents every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
+
+You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, including emptying the Trash. Work already running may finish. To bring them back, allow them again:
+
+```sh
+fleetfrog agent deny repositories
+fleetfrog agent allow repositories
+```
 
 ### See FleetFrog in a Mac's menu bar
 
@@ -167,11 +209,15 @@ Update the agent on both machines. Choose a dedicated folder that contains only 
 fleetfrog agent files --send ~/Builds --receive
 ```
 
-The first time you add a folder, the command creates a transfer group. Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+The first machine you link prints a linking code. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
 
 ```sh
 fleetfrog agent files --join --receive
 ```
+
+To link another machine later, run `fleetfrog agent files --code` on any linked machine to see the code again. Machines linked with version 1.6 or earlier didn't save it. If none of yours has it, run `fleetfrog agent files --new` on one and link the others again with the new code.
+
+To unlink a machine, run `fleetfrog agent files --unlink` on it. It stops sharing its transfer folders. The others stay linked to each other, and the code still works.
 
 Run `fleetfrog agent files` without options to list the folders you've allowed.
 
@@ -197,30 +243,38 @@ fleetfrog agent deny receive
 
 ### Who can read the files
 
-The agents use mutual TLS 1.3 for end-to-end encryption. When a machine joins, it makes its own key and uses the group code to sign a certificate for its FleetFrog machine ID. It keeps that machine's key and the group's public certificate, then discards the code. Both agents check the other's certificate against the group and the expected machine ID.
+The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read. It never sends that file to the hub, and it removes linking codes from the coding agent sessions it collects. Both agents check that the other's certificate was signed with the same code and names the expected machine.
 
-The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another member or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a member an attacker controls.
+Transfers use hybrid X25519 and ML-KEM-768 key exchange, so someone who records one now can't decrypt it later with a quantum computer. New linking codes and the certificates they sign use ML-DSA-65. A code from version 1.6 or earlier still uses Ed25519, including for machines you link with it now, until you create a new code.
 
-Anyone with the code, including someone controlling a machine while you join it, can impersonate any member. If you lose a machine or the code, run `fleetfrog agent files --new` on a trusted machine and join the others again with the new code. Existing folder permissions stay in place.
+The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another linked machine or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a linked machine an attacker controls.
+
+Anyone with the code, including someone controlling a linked machine, can impersonate any of them. Unlinking a machine doesn't cancel its copy of the code. If a machine is lost or sold, first remove it in **Fleet**. Then, or if someone else sees the code, run `fleetfrog agent files --new` on a machine you trust and link the others again with the new code. Existing folder permissions stay in place.
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. Docker inventory, container control, container clean-up and both file transfer permissions are off by default.
+You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions and syncing projects to T3 Code are off by default. **Clean up repos and package caches** is on by default.
 
-| Permission          | What it allows                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------- |
-| `git`               | Fetch, pull, clone, switch branches and stash                                               |
-| `cleanup`           | Archive, move to the trash and delete                                                       |
-| `update`            | Update the agent to the hub's version                                                       |
-| `containers`        | Read the local Docker inventory                                                             |
-| `container-control` | Control containers, read logs and update services. Requires `containers`.                   |
-| `container-cleanup` | Delete stopped containers and unused Docker resources. Requires `containers`.               |
-| `send`              | Send files from locally allowed folders to a machine in the transfer group                  |
-| `receive`           | Receive files in locally allowed folders from a machine in the transfer group               |
-| `sessions`          | Collect coding agent sessions, their T3 Code titles and [plan limits](limits.md)            |
-| `management`        | Let the hub change permissions, see and edit session exclusions and remove transfer folders |
+| Permission                                | In commands         | What it allows                                                                                                                                                                                             |
+| ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Show repos**                            | `repositories`      | Report Git repos and their status. `git` and `cleanup` need it.                                                                                                                                            |
+| **Perform Git actions**                   | `git`               | Fetch, pull, clone, switch branches and stash changes                                                                                                                                                      |
+| **Clean up repos and package caches**     | `cleanup`           | Archive repos, delete repos, branches, stashes and worktrees, clear build files and package caches, discard changes and empty the Trash. Removed worktrees, build files and package caches skip the Trash. |
+| **Let the hub update FleetFrog**          | `update`            | Install signed updates and restart the agent                                                                                                                                                               |
+| **Share AI coding sessions**              | `sessions`          | Send coding agent sessions, their T3 Code titles, tool versions and [plan limits](limits.md) to the hub                                                                                                    |
+| **Show containers**                       | `containers`        | Report container names, images, ports and status                                                                                                                                                           |
+| **Control containers**                    | `container-control` | Read logs, start, stop or restart containers and replace services. Requires `containers`.                                                                                                                  |
+| **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                                                      |
+| **Send files**                            | `send`              | Send files from the folders you choose to your other linked machines                                                                                                                                       |
+| **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                                            |
+| **Sync projects to T3 Code**              | `t3-projects`       | Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask                                                                                                                       |
+| **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                                                       |
 
-Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
+Measuring and cleaning package caches require both **Show repos** and **Clean up repos and package caches**.
+
+Pruning the pnpm store can break package links in untracked projects or projects outside the folders FleetFrog scans until you run `pnpm install` there again.
+
+Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
 
 In **Settings › Agents**, a signed-in admin can change permissions, session exclusions and transfer settings on connected machines that allow management. Only the machine can add transfer folders. Turning off a transfer direction keeps the folders for next time. Removing the last folder turns that direction off.
 
@@ -238,6 +292,14 @@ The hub can never send its own commands. It can only ask for the actions above, 
 
 - Linux: `$XDG_STATE_HOME/fleetfrog/actions.log`, usually `~/.local/state/fleetfrog/actions.log`
 - macOS: `~/Library/Logs/FleetFrog/actions.log`
+
+### How the agent reaches T3 Code
+
+With **Sync projects to T3 Code** on, the agent signs in to the T3 Code server on the same machine through T3's own `t3` command. The sign-in lasts five minutes at most, and the agent ends it when it finishes. It never deletes projects, threads or files.
+
+T3 Code's coding agents can read and change every folder in a project. The agent adds repos it has found itself, but the hub names any other folder. Leave this off if you don't trust the hub with that choice.
+
+With T3 Connect on, `t3` gives only the server's public address. The agent then reads the local address from `server-runtime.json` in T3 Code's data folder, and checks that both addresses reach the same server before it signs in.
 
 ### Limit where the agent can clone
 
@@ -262,13 +324,13 @@ Only new clones use these rules. Fetch and pull for existing repos stay the same
 
 ## Update an agent
 
-Each agent should run the same version as the hub. When some are behind, update them all from the alerts bell in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
+Each agent should run the same version as the hub. When some are behind, update them all from the alerts bell in the header or the button at the top of Fleet. To update one, use its settings or, on Linux or a Mac, run `fleetfrog update` on it.
 
 To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
-Before the new agent starts, it reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
+Before it switches to the new agent, FleetFrog checks that it runs and that the computer can reach the hub. If a check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
 
-Agents newer than 1.4.0 keep the previous version until the new one has stayed connected for two minutes. If the new agent crashes, the computer restarts or the agent keeps disconnecting for ten minutes, the previous version comes back. FleetFrog waits for you to retry that version.
+Agents newer than 1.4.0 keep the previous version until the new one has stayed connected for two minutes. If the new agent crashes, the computer restarts or the agent keeps disconnecting for ten minutes, the previous version comes back. FleetFrog waits for you to retry that version, except after a restart on Windows.
 
 ## Reconnect or remove a machine
 

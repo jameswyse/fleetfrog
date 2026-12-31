@@ -19,7 +19,8 @@ Install:
 
 - Git and Docker
 - [pnpm](https://pnpm.io/installation) 12.30.1, as its standalone build and not through Corepack
-- a C compiler and linker, such as `build-essential` on Debian and Ubuntu or the Xcode Command Line Tools on macOS
+- a C compiler and linker, such as `build-essential` on Debian and Ubuntu
+- on a Mac, the Xcode Command Line Tools, which include the C and Swift compilers
 
 Then run `pnpm install` at the repository root. It downloads the Node and Rust versions the repository pins. Use `pnpm exec node` to run scripts. If that shows an older version after an upgrade, run `pnpm install --force` once.
 
@@ -61,12 +62,12 @@ The hub listens only on your own computer. To pair another machine, replace `hub
 
 ### Pair an agent
 
-Build the agent, then create a pairing code in **Fleet › Add machine**. Copy only the word that starts with `ffp1_`.
+Build the agent, then pair it with the dashboard's address and approve it in your browser. Over SSH, create a pairing code in **Fleet › Add machine** and use the word that starts with `ffp1_` instead of the address.
 
 ```sh
 pnpm build --filter=@fleetfrog/agent
 export FLEETFROG_INSTANCE=dev
-apps/agent/dist/fleetfrog agent pair <pairing-string>
+apps/agent/dist/fleetfrog agent pair http://localhost:5173
 apps/agent/dist/fleetfrog agent run
 ```
 
@@ -115,3 +116,5 @@ Docker can't see the commit, so pass it when you build the hub's image:
 ```sh
 docker build -f apps/hub/Dockerfile --build-arg FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9 --dirty) .
 ```
+
+A hub you build from source checks GitHub for its version's agent downloads before it offers updates. While any are missing, it checks again every two minutes. If the hub can't reach GitHub, hits a rate limit or has [release checks turned off](../hosting.md#turn-off-the-check-for-new-versions), agents can still update using their own connections. The published hub image skips this check.

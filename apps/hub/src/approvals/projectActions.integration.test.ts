@@ -356,7 +356,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const {
-        database,
+        copyFinder,
         editor,
         owner,
         reader,
@@ -371,11 +371,20 @@ test(
       yield* setSessionAccess(owner, editor.id, true);
       yield* limitReader([otherProject]);
       const at = "2026-09-01T10:00:00.000Z";
-      const log = { at, events: [{ at, kind: "user", body: "Check the pump" }] };
-      const [session, copy, unassigned] = yield* record([log, log, { ...log, project: null }]);
+
+      const shared = [
+        { kind: "user", at, body: "Check the pump" },
+        { kind: "assistant", at, body: "Check the seal" },
+      ];
+
+      const [session, copy, unassigned] = yield* record([
+        { at, events: [...shared, { kind: "assistant", at, body: "Run the pump" }] },
+        { at, events: shared },
+        { at, events: shared, project: null },
+      ]);
+
       assert(copy && unassigned);
-      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
-      yield* sql`update history_sessions set copy_of=${session} where session in (${copy},${unassigned})`;
+      yield* copyFinder.findCopies;
 
       const ask = change(
         "move-session",
@@ -386,6 +395,7 @@ test(
 
       const move = yield* review(yield* ask);
       assert.match(move.shown.findings, { moveReview: { title: "Check the pump", copies: 2 } });
+      yield* copyFinder.findCopies;
       assert.equal((yield* move.approve)._tag, "Finished");
       const read = (id: typeof session) => reader.client("Session", { session: id, from: 0 });
       assert.equal((yield* Effect.flip(read(session)))._tag, "Denied");

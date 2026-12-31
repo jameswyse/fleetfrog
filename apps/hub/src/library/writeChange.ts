@@ -60,6 +60,7 @@ const stateFields = [
   "archive",
   "trashed",
   "released",
+  "leftOutOf",
   "pageStorage",
 ] as const satisfies ReadonlyArray<keyof ItemState>;
 
@@ -113,7 +114,7 @@ export function differences({ items, originals }: LibraryTree): readonly Differe
 
     const fields = stateFields.filter((field) => !sameState(original[field], item[field]));
 
-    return fields.length === 0 && original.leftOutOf === item.leftOutOf
+    return fields.length === 0
       ? []
       : {
           id,

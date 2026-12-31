@@ -48,12 +48,15 @@ jobs:
             apps/agent/target
           key: agent-windows-${{ matrix.architecture }}-${{ hashFiles('apps/agent/Cargo.toml', 'apps/agent/Cargo.lock', 'apps/agent/rust-toolchain.toml', 'apps/agent/.cargo/config.toml') }}
       - run: rustup toolchain install
-      - run: cargo clippy --locked --bin fleetfrog -- --deny warnings
+      - run: cargo clippy --locked --bins -- --deny warnings
       - if: ${{ !cancelled() }}
-        run: cargo clippy --locked --bin fleetfrog --profile test -- --deny warnings
+        run: cargo clippy --locked --bins --profile test -- --deny warnings
       - if: ${{ !cancelled() }}
-        run: cargo test --locked --bin fleetfrog
-      - run: FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9) cargo build --release --locked --bin fleetfrog
+        run: cargo test --locked --bins
+      - run: |
+          export FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9) FLEETFROG_RELEASE=1
+          cargo build --release --locked --bin fleetfrog-tray
+          FLEETFROG_TRAY=target/release/fleetfrog-tray.exe cargo build --release --locked --bin fleetfrog
       - run: target/release/fleetfrog.exe --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

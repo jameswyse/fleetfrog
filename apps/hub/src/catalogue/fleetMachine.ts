@@ -9,7 +9,14 @@ import type { OnlineAgent } from "../agents/agentSessions.ts";
 import type { MachineRecord } from "../machines/machineStore.ts";
 
 export function fleetMachine(
-  { rootStatuses, lastPermissions, lastSeenAt, tailscaleNode, ...record }: MachineRecord,
+  {
+    rootStatuses,
+    lastPermissions,
+    lastSeenAt,
+    tailscaleNode,
+    allowsT3Projects,
+    ...record
+  }: MachineRecord,
   agent: OnlineAgent | undefined,
   tailscaleDevices: ReadonlyMap<TailscaleNodeId, TailscaleDevice>,
 ): Machine {
@@ -19,11 +26,13 @@ export function fleetMachine(
 
   return {
     ...record,
+    ...(allowsT3Projects !== null && { allowsT3Projects }),
     connection:
       agent === undefined
         ? Connection.cases.Offline.make({ lastSeenAt, ...(lastPermissions && { lastPermissions }) })
         : Connection.cases.Online.make({ since: agent.since, capabilities: agent.capabilities }),
     discoveryRoots: discoveryRoots.map((path) => statuses.get(path) ?? { path, status: null }),
+    trash: record.allowsRepositories ? record.trash : [],
     archiveFolder,
     archiveFolderStatus: archive?.status ?? null,
     ...(archive?.resolvedPath && { resolvedArchiveFolder: archive.resolvedPath }),

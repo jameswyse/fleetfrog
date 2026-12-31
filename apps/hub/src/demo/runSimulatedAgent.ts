@@ -30,7 +30,8 @@ import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
-import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
+import { answerDemoThread, demoT3CodeVersion } from "./demoT3Code.ts";
+import { demoT3Projects, hasDemoT3Code, startingT3Projects } from "./demoT3Projects.ts";
 import { demoTransfers } from "./demoTransfers.ts";
 import {
   machineInfo,
@@ -46,6 +47,7 @@ import type { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import type { ActionRequest, AgentCapabilities, Tier } from "@fleetfrog/protocol/domain/action";
 import type { RunId } from "@fleetfrog/protocol/domain/activity";
 import type { T3ThreadAnswer } from "@fleetfrog/protocol/domain/t3Code";
+import type { T3ProjectsReply, T3ProjectsRequest } from "@fleetfrog/protocol/domain/t3Projects";
 
 import type { DemoWorld, SimMachine } from "./demoWorld.ts";
 
@@ -65,6 +67,7 @@ const capabilities: AgentCapabilities = {
   checksCleanup: true,
   clearsRebuildable: true,
   sharedArchive: true,
+  deletesArchives: true,
   checksGitState: true,
   checksDiscard: true,
   fastForwardsBranches: true,
@@ -133,6 +136,23 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   let revision = randomUUID();
   let menuBarVisible = true;
 
+  const permissions = {
+    repositories: true,
+    "t3-projects": hasDemoT3Code(machine.spec.key) && machine.spec.key !== "studio",
+  };
+
+  const t3Projects = demoT3Projects(startingT3Projects(machine));
+
+  const answerT3Projects = (request: T3ProjectsRequest): T3ProjectsReply => {
+    if (!permissions["t3-projects"]) {
+      return { _tag: "Unavailable", reason: "NotAllowed" };
+    }
+
+    return hasDemoT3Code(machine.spec.key)
+      ? t3Projects(request)
+      : { _tag: "Unavailable", reason: "NotInstalled" };
+  };
+
   const advertised = (): AgentCapabilities => ({
     ...capabilities,
     reportsContainers: true,
@@ -143,6 +163,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     checksContainerUpdates: true,
     allowedTiers: [...tiers],
     ...(!old && {
+      permissions: { ...permissions },
       settings: {
         revision,
         hasSend: Boolean(folders.send.length),
@@ -196,6 +217,23 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       yield* Effect.sleep(pause);
 
       const plan = planAction({ world, machine, request, now: yield* DateTime.now });
+
+      if (
+        request._tag === "DeleteArchive" &&
+        !(yield* send(client.BeginArchiveDeletion({ runId })))
+      ) {
+        yield* update(
+          runId,
+          ActionUpdate.cases.Finished.make({
+            outcome: ActionOutcome.cases.Failed.make({
+              message: "Refresh the shared archive and try again.",
+            }),
+            output: [],
+          }),
+        );
+
+        return;
+      }
 
       if (plan.outcome._tag === "Succeeded" && plan.outcome.result._tag === "SharedArchived") {
         const confirmed = yield* send(
@@ -502,7 +540,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
           switch (operation._tag) {
             case "Permission":
-              if (operation.allow) {
+              if (operation.tier === "repositories" || operation.tier === "t3-projects") {
+                permissions[operation.tier] = operation.allow;
+              } else if (operation.allow) {
                 tiers.add(operation.tier);
               } else {
                 tiers.delete(operation.tier);
@@ -547,6 +587,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
+      T3Projects: ({ requestId, request }) =>
+        send(client.ReportT3Projects({ requestId, reply: answerT3Projects(request) })),
       Inspect: ({ requestId, path, worktree, sharedArchive }) =>
         send(
           client.ReportInspection({
@@ -556,6 +598,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
               : inspect(machine, { path, worktree }),
           }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
+      MeasurePackageCaches: () => Effect.void,
+      StopMeasuringPackageCaches: () => Effect.void,
+      CleanPackageCache: () => Effect.void,
       MeasureDiskUse: ({ requestId }) =>
         DateTime.now.pipe(
           Effect.flatMap((now) => {
@@ -596,10 +641,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     Effect.flatMap((now) =>
       send(
         client.ReportUsage({
-          usage: {
-            ...sampleUsage(machine.spec, now),
-            runningCodingAgents: machine.spec.key === "studio" ? 3 : 0,
-          },
+          usage: sampleUsage(machine.spec, now),
         }),
       ),
     ),

@@ -138,7 +138,7 @@ pub(super) fn check_access() -> Result<(), &'static str> {
     if load_policy().is_ok_and(|p| p.allows(Tier::Containers) && p.allows(Tier::ContainerControl)) {
         Ok(())
     } else {
-        Err("Allow container control on the machine first.")
+        Err("Turn on “Control containers” on the machine first.")
     }
 }
 

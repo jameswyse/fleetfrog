@@ -197,3 +197,23 @@ test(
     }).pipe(Effect.provide(LiveUsage.layer)),
   ),
 );
+
+test(
+  "an unchanged live feed sends an empty heartbeat after fifteen seconds",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const live = yield* LiveUsage;
+      const received = yield* live.watch.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
+
+      yield* TestClock.adjust("15 seconds");
+      const batches = yield* Fiber.join(received);
+      assert.deepEqual(
+        batches.map(({ at, changed }) => [at.epochMilliseconds, changed]),
+        [
+          [0, []],
+          [15000, []],
+        ],
+      );
+    }).pipe(Effect.provide(LiveUsage.layer)),
+  ),
+);

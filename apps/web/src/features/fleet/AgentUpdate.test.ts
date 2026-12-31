@@ -19,6 +19,11 @@ import { offline, machine, fleet, controlledHub, unconfirmed } from "./testFleet
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
+test("an older agent has no update notice until its download is available", () => {
+  assert.equal(describeAgentUpdate({ ...machine, waitingForRelease: true }, fleet), null);
+  assert.equal(describeAgentUpdate(machine, fleet)?.state, "available");
+});
+
 test("a fleet update skips disconnected machines", () => {
   const story = Story.start(UpdateAllAgents, { fleet: { ...fleet, machines: [machine, offline] } })
     .send(UpdateAllAgentsMessage.RequestedUpdateAll())

@@ -11,6 +11,7 @@ import { LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -26,7 +27,7 @@ import { actionStart, batchResults, StartBatch, startBatch } from "../actions/St
 import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
 import { UnavailableCheckout } from "../repositories/UnavailableCheckout.ts";
 import { archivedCheckouts, planUnarchive } from "./archiveAvailability.ts";
-import { ArchiveLabel, archiveRow, archiveDetails } from "./ArchiveLabel.ts";
+import { ArchiveLabel } from "./ArchiveLabel.ts";
 import { SharedArchive, usesSharedArchive } from "./SharedArchive.ts";
 
 const Entry = Schema.Struct({ machine: Machine, label: Schema.String, checkout: Checkout });
@@ -80,70 +81,75 @@ const ArchivedRow = Html.component({
       const { placement } = checkout;
       const worktrees = linkedWorktrees(checkout);
 
-      return h.li.class(archiveRow).children(
-        Icon(h, Archive, "mt-0.5 text-ink-muted"),
+      return h.li.class(recoveryRow).children(
+        Icon(h, Archive, "text-ink-muted max-md:mt-0.5"),
         h.div
-          .class(archiveDetails)
+          .class(recoveryDetails)
           .children(
-            ArchiveLabel(h, label, checkout.path, machine, machineLabel(machine)),
-            h.p.class("font-mono text-xs break-all text-ink-muted").children(checkout.path),
-            worktrees.length > 0 &&
-              h.p
-                .class("text-xs text-ink-muted")
-                .children(`With ${plural(worktrees.length, "linked worktree")}`),
-            h.p
-              .class("text-xs text-ink-muted")
+            h.div
+              .class("space-y-0.5")
               .children(
-                placement._tag === "Archive" &&
-                  placement.archivedAt !== null &&
-                  h.span.children(
-                    "Archived ",
-                    RelativeTime(h, { key: "archived", props: { at: placement.archivedAt } }),
-                    lastCommit !== null && " · ",
-                  ),
-                lastCommit !== null &&
-                  h.span.children(
-                    "last commit ",
-                    RelativeTime(h, { key: "commit", props: { at: lastCommit.committedAt } }),
-                    git?.head._tag === "Branch" &&
-                      h.span.children(" on ", h.span.class("font-mono").children(git.head.name)),
-                  ),
+                ArchiveLabel(h, label, checkout.path, machine, machineLabel(machine)),
+                h.p.class("font-mono text-xs break-all text-ink-muted").children(checkout.path),
+                worktrees.length > 0 &&
+                  h.p
+                    .class("text-xs text-ink-muted")
+                    .children(`With ${plural(worktrees.length, "linked worktree")}`),
               ),
-            !checkout.unavailable &&
-              plan._tag === "Ready" &&
-              h.p
-                .class("text-xs text-ink-muted")
-                .children(
-                  "Unarchives to ",
-                  h.span.class("font-mono break-all").children(plan.destination),
+            h.div
+              .class("space-y-0.5 text-xs text-ink-muted")
+              .children(
+                h.p.children(
+                  placement._tag === "Archive" &&
+                    placement.archivedAt !== null &&
+                    h.span.children(
+                      "Archived ",
+                      RelativeTime(h, { key: "archived", props: { at: placement.archivedAt } }),
+                      lastCommit !== null && " · ",
+                    ),
+                  lastCommit !== null &&
+                    h.span.children(
+                      "last commit ",
+                      RelativeTime(h, { key: "commit", props: { at: lastCommit.committedAt } }),
+                      git?.head._tag === "Branch" &&
+                        h.span.children(" on ", h.span.class("font-mono").children(git.head.name)),
+                    ),
                 ),
-          ),
-        checkout.unavailable &&
-          UnavailableCheckout(h, {
-            key: checkout.path,
-            props: { machineId: machine.id, path: checkout.path, scannedAt: checkout.scannedAt },
-          }),
-        run !== undefined &&
-          h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`),
-        !checkout.unavailable &&
-          run === undefined &&
-          plan._tag === "Blocked" &&
-          h.span.class("text-sm text-ink-muted").children(plan.reason),
-        !checkout.unavailable &&
-          run === undefined &&
-          h.div.class("flex flex-wrap gap-2").children(
-            plan._tag === "Ready" &&
-              Button(h, { disabled: pending, onPress: Message.RequestedUnarchive() }).children(
-                "Unarchive",
+                !checkout.unavailable &&
+                  plan._tag === "Ready" &&
+                  h.p.children(
+                    "Unarchives to ",
+                    h.span.class("font-mono break-all").children(plan.destination),
+                  ),
               ),
-            Button(h, {
-              tone: "quiet",
-              disabled: trashBlocked !== null,
-              onPress: Message.RequestedTrash(),
-            })
-              .attr("title", trashBlocked ?? undefined)
-              .children("Move to the trash…"),
           ),
+        h.div.class(recoveryActions).children(
+          checkout.unavailable &&
+            UnavailableCheckout(h, {
+              key: checkout.path,
+              props: { machineId: machine.id, path: checkout.path, scannedAt: checkout.scannedAt },
+            }),
+          run !== undefined &&
+            h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`),
+          !checkout.unavailable &&
+            run === undefined &&
+            plan._tag === "Blocked" &&
+            h.span.class("text-sm text-ink-muted").children(plan.reason),
+          !checkout.unavailable &&
+            run === undefined && [
+              plan._tag === "Ready" &&
+                Button(h, { disabled: pending, onPress: Message.RequestedUnarchive() }).children(
+                  "Unarchive",
+                ),
+              Button(h, {
+                tone: "quiet",
+                disabled: trashBlocked !== null,
+                onPress: Message.RequestedTrash(),
+              })
+                .attr("title", trashBlocked ?? undefined)
+                .children("Move to the trash…"),
+            ],
+        ),
         trashing !== null &&
           TrashCheckoutDialog(h, {
             key: "trash",
@@ -183,58 +189,63 @@ export const ArchivePage = Html.component({
       title: "Archive",
       parents: [{ label: "Repos", href: AppRoute.Repositories.href() }],
       content: [
-        h.div.class("mx-auto w-full max-w-4xl").children(
-          shared &&
-            (Arr.isReadonlyArrayNonEmpty(machines)
-              ? SharedArchive(h, {
-                  key: "shared",
-                  props: {
-                    machines,
-                    sources: fleet?.machines ?? [],
-                    count: fleet?.sharedArchiveCount ?? 0,
-                  },
-                })
-              : h.p
-                  .attr("role", "status")
-                  .class("mb-6 text-sm text-ink-muted")
-                  .children(
-                    "Shared archive offline. Connect a machine with the share mounted and Clean up allowed.",
-                  )),
-          fleet
-            ? h.section.attr("aria-labelledby", "archived-checkouts").children(
-                h.div
-                  .class(titleHeading)
-                  .children(
-                    h.h2
-                      .attr("id", "archived-checkouts")
-                      .class("text-base font-semibold")
-                      .children("Local archives"),
+        shared &&
+          (Arr.isReadonlyArrayNonEmpty(machines)
+            ? SharedArchive(h, {
+                key: "shared",
+                props: {
+                  machines,
+                  sources: fleet?.machines ?? [],
+                  repositories: fleet?.repositories ?? [],
+                  deleting: active.flatMap(({ request }) =>
+                    request._tag === "DeleteArchive" ? [request.record.id] : [],
                   ),
-                entries.length === 0
-                  ? h.p
-                      .key("empty")
-                      .class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`)
-                      .children(empty)
-                  : h.ul
-                      .key("entries")
-                      .class(sectionBody)
-                      .children(
-                        entries.map(({ repository, machine, checkout }) =>
-                          ArchivedRow(h, {
-                            key: `${machine.id}:${checkout.path}`,
-                            props: {
-                              entry: { label: repository.label, machine, checkout },
-                              run: active.find(
-                                (run) => run.machineId === machine.id && run.path === checkout.path,
-                              ),
-                            },
-                          }),
-                        ),
+                  count: fleet?.sharedArchiveCount ?? 0,
+                },
+              })
+            : h.p
+                .attr("role", "status")
+                .class("mb-6 text-sm text-ink-muted")
+                .children(
+                  "Shared archive offline. Connect a machine with the share mounted and Clean up allowed.",
+                )),
+        fleet
+          ? h.section.attr("aria-labelledby", "archived-checkouts").children(
+              h.div
+                .class(titleHeading)
+                .children(
+                  h.h2
+                    .attr("id", "archived-checkouts")
+                    .class("text-base font-semibold")
+                    .children("Local archives"),
+                ),
+              entries.length === 0
+                ? h.p
+                    .key("empty")
+                    .class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`)
+                    .children(empty)
+                : h.ul
+                    .key("entries")
+                    .class(sectionBody)
+                    .children(
+                      entries.map(({ repository, machine, checkout }) =>
+                        ArchivedRow(h, {
+                          key: `${machine.id}:${checkout.path}`,
+                          props: {
+                            entry: { label: repository.label, machine, checkout },
+                            run: active.find(
+                              (run) =>
+                                run.request._tag !== "DeleteArchive" &&
+                                run.machineId === machine.id &&
+                                run.path === checkout.path,
+                            ),
+                          },
+                        }),
                       ),
-              )
-            : waitingForHub(h, h.queries.hub, "page", "Repositories"),
-        ),
+                    ),
+            )
+          : waitingForHub(h, h.queries.hub, "page", "Repositories"),
       ],
-    });
+    }).class("mx-auto w-full max-w-repositories wrap-anywhere");
   },
 });

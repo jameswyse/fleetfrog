@@ -4,6 +4,7 @@ import { Clock, Deferred, Duration, Effect, Equal, Option, Schema, Struct } from
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -56,7 +57,7 @@ function inspectionProblem(machine: Machine) {
 
   return blocker._tag === "MachineOffline"
     ? `${machineLabel(machine)} is offline. Reconnect it first.`
-    : `${machineLabel(machine)} doesn't allow cleanup actions, which an inspection needs.`;
+    : `An inspection needs ${quotedPermission("cleanup")}, which is turned off on ${machineLabel(machine)}.`;
 }
 
 export function inspectableCopies(

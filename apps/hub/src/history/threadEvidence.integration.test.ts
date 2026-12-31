@@ -56,7 +56,7 @@ test(
 );
 
 test(
-  "a generic plan checks each copied send without reading every tool call in the session",
+  "a generic plan checks copied sends without scanning unrelated messages or tool calls",
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -74,7 +74,7 @@ test(
         select owner,session,i,'call-'||i,
           md5(case when session=any(${copies}::uuid[]) then i::text else session::text||i end),started_at
         from history_sessions cross join lateral generate_series(1,
-          case when session=any(${copies}::uuid[]) then 100 else 4 end) i`;
+          case when session=any(${copies}::uuid[]) then 100 else 10 end) i`;
       yield* sql`insert into history_activity(owner,session,event,reader,source,kind,key,details)
         select owner,session,i,1,'log','tool','call-'||i,'{"outcome":"ok"}'
         from history_sessions cross join lateral generate_series(1,
@@ -83,10 +83,11 @@ test(
 
       const update = updateThreads(owner, { changed: copies, reread: [], evidence: [] });
 
-      const callsRead = sql`select (seq_tup_read+idx_tup_fetch)::integer as read
-        from pg_stat_xact_user_tables where relid='history_activity'::regclass`.pipe(
-        Effect.map(([calls]) => Number(calls?.read)),
-      );
+      const rowsRead = (table: string) =>
+        sql`select (seq_tup_read+idx_tup_fetch)::integer as read
+          from pg_stat_xact_user_tables where relid=${table}::regclass`.pipe(
+          Effect.map(([stats]) => Number(stats?.read)),
+        );
 
       yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -95,10 +96,13 @@ test(
           }
 
           yield* sql`set local plan_cache_mode=force_generic_plan`;
-          const before = yield* callsRead;
+          const callsBefore = yield* rowsRead("history_activity");
+          const evidenceBefore = yield* rowsRead("history_thread_evidence");
           yield* update;
-          const read = (yield* callsRead) - before;
-          assert(read > 0 && read < 1000, `${read} activity rows read for 500 sends`);
+          const calls = (yield* rowsRead("history_activity")) - callsBefore;
+          const evidence = (yield* rowsRead("history_thread_evidence")) - evidenceBefore;
+          assert(calls > 0 && calls < 1000, `${calls} activity rows read for 500 sends`);
+          assert(evidence > 0 && evidence < 3000, `${evidence} evidence rows read for 500 sends`);
         }),
       );
     }).pipe(Effect.provide(TestDatabase)),

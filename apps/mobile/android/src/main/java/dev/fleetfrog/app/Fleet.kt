@@ -10,6 +10,7 @@ fun <T> JSONObject.items(key: String, parse: (JSONObject) -> T): List<T> {
 }
 
 class FleetGroup(json: JSONObject) {
+    val icon = json.text("icon")
     val id = json.getString("id")
     val name = json.getString("name")
     val color = json.text("color")
@@ -42,11 +43,6 @@ class Machine(json: JSONObject) {
     val name = json.getString("name")
     val groupId = json.text("groupId")
     val picture = json.text("picture")
-    val runningAgents = json.number("runningAgents")?.toInt()
-    val repoProblems = json.number("repoProblems")?.toInt()
-    val repositories = if (json.has("repositories")) json.items("repositories") {
-        it.getString("label") to it.getString("reason")
-    } else emptyList()
     val hostname = json.getString("hostname")
     val os = json.getString("os")
     val agent = json.getString("agent")
@@ -67,7 +63,7 @@ class Disk(json: JSONObject) {
     val name = json.getString("name")
     val total = json.getDouble("totalBytes")
     val free = json.getDouble("freeBytes")
-    val share = if (total > 0) 1 - free / total else 0.0
+    val share = if (total > 0) 1 - free / total else null
 }
 
 class Review(json: JSONObject) {

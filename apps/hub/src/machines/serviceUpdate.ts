@@ -4,6 +4,7 @@ import { DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import {
   protectedContainers,
@@ -46,7 +47,7 @@ export const makeServiceUpdates = Effect.fnUntraced(function* (
     }
 
     if (!reportsContainers(caps) || !caps.allowedTiers.includes("container-control")) {
-      return { problem: "Allow container control on the machine first." };
+      return { problem: `Turn on ${quotedPermission("container-control")} on the machine first.` };
     }
 
     const [snapshot] = yield* readContainers(sql, [id]);

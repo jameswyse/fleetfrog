@@ -55,6 +55,23 @@ Add an update when you have something the next person can act on, such as a prop
 
 When two problems describe the same failure, merge the duplicate into the one whose title and status you want to keep. Both IDs still work. You can separate the original reports again. Updates appear together in the order they were posted. If you separate the problems, each gets its original updates back. New reports and updates made after the merge stay with the problem you kept.
 
+## Sync your projects to T3 Code
+
+If you use [T3 Code](https://t3.codes), FleetFrog can give it the same projects. Each FleetFrog project becomes one T3 Code project on each computer that has its repos, with the same name, icon, group colour and folders. Changes go one way, so nothing you change in T3 Code comes back.
+
+1. In **Settings › Agents**, turn on **Sync projects to T3 Code** for each computer.
+2. Open **Projects** and choose **Sync to T3 Code**. FleetFrog lists what it would change on each computer. Nothing changes yet.
+3. Open a project to see its folders and old projects, and untick any change you don't want. Folders that aren't repos are marked, because T3 Code's agents can change files in them.
+4. Choose **Sync to T3 Code**.
+
+When a FleetFrog project combines repos that each had their own T3 Code project, the old projects are archived. That hides them from T3 Code's project pickers. Their threads stay in its sidebar under the old names, and you can still reply. To bring one back, open T3 Code's **Settings › Projects** and choose **Unarchive**.
+
+An old project stays while one of its threads is unfinished. One with its own scripts or settings starts unticked, because the combined project doesn't take them on.
+
+FleetFrog never deletes a T3 Code project, thread or file. It leaves pins, default models and scripts alone, along with projects that match nothing in FleetFrog. The audit log keeps the old names and icons.
+
+You need to be signed in as an admin. [How the agent reaches T3 Code](fleet.md#how-the-agent-reaches-t3-code) explains what it reads.
+
 ## How agents use projects
 
 Once you [connect an agent](mcp.md), it can look up the project it's working in and read its problems and links. If you allow it to edit, it can also create projects and report problems.

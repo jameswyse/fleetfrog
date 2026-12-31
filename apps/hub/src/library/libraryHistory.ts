@@ -160,15 +160,19 @@ export const readHistory = Effect.fn("Library.history")(function* ({
           or (own.after->>'pinned')::boolean<>i.pinned
           or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`)}))
       ) and not exists (
-        select 1 from library_change_steps own join items i on i.id=own.item_id
+        select 1 from library_change_steps own left join items i on i.id=own.item_id
           left join folders was on was.id=(own.before->>'parent')::uuid
           cross join lateral (select case when own.before->'parent' is null then i.project
-            else was.project end as project) back
+            else was.project end as project,coalesce(i.project,(select project from folders
+              where id=i.last_folder and not i.is_folder and (i.trashed_at is not null
+                or i.released))) as now) back
         where own.change_id=c.id and own.before is not null
+          and (i.id is not null or own.before->>'removed' is not null)
           and own.before->'released' is distinct from 'true'
           and (own.before->>'parent' is null or was.id is not null)
           and (back.project is distinct from own.project_before
-            or back.project is not null and back.project is distinct from i.project)
+            or i.id is not null and back.project is not null
+              and back.project is distinct from back.now)
       ) and not exists (
         select 1 from library_versions own where own.change_id=c.id and (
           exists (${laterSteps(sql, sequence, sql`own.item_id`)})

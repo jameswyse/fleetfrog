@@ -3,14 +3,15 @@ import { HttpRouter, HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { GithubPath } from "@fleetfrog/protocol/domain/github";
 import {
   HistoryRead,
   HistoryTool,
-  ProjectId,
   SessionId,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { TimeZoneName, totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { UserStore } from "../auth/userStore.ts";
@@ -31,11 +32,23 @@ import { countOpenProblems, readRankedProblems } from "../projects/projectProble
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { mobileBlocks, mobileTitle } from "./mobileMarkdown.ts";
+import { problemBlocks, problemPage } from "./mobileProblems.ts";
+import {
+  copyId,
+  defaultBranches,
+  projectLinks,
+  pageNumber,
+  projectPath,
+  readProject,
+} from "./mobileProjects.ts";
+
+import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
+import type { PullRequestRow } from "@fleetfrog/protocol/dashboard/pullRequests";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
 import type { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 
-function history<A, E>(
+export function history<A, E>(
   read: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient | CurrentCaller>,
 ) {
   return SqlClient.SqlClient.use((sql) =>
@@ -320,8 +333,6 @@ export const projects = Effect.gen(function* () {
   };
 });
 
-const projectPath = HttpRouter.schemaPathParams(Schema.Struct({ projectId: ProjectId }));
-
 export const problems = Effect.gen(function* () {
   const input = yield* projectPath.pipe(Effect.option);
 
@@ -357,8 +368,7 @@ export const problems = Effect.gen(function* () {
     problems: page.problems.map(
       ({ problemId, title, description, workaround, reports, reportedAt }) => ({
         reportedAt,
-        descriptionBlocks: description ? (mobileBlocks(description).blocks ?? []) : [],
-        workaroundBlocks: workaround ? (mobileBlocks(workaround).blocks ?? []) : [],
+        ...problemBlocks(description, workaround),
         id: problemId,
         title,
         description: description ?? null,
@@ -372,108 +382,231 @@ export const problems = Effect.gen(function* () {
 
 const pullRequestQuery = HttpServerRequest.schemaSearchParams(
   Schema.Struct({
-    page: Schema.optionalKey(
-      Schema.FiniteFromString.check(
-        Schema.isInt(),
-        Schema.isBetween({ minimum: 0, maximum: 1000000 }),
-      ),
-    ),
+    page: pageNumber,
+    q: Schema.optionalKey(Schema.String),
+    filter: Schema.optionalKey(Schema.Literals(["all", "review", "blocked"])),
   }),
 );
 
-export const pullRequests = Effect.gen(function* () {
-  const input = yield* pullRequestQuery.pipe(Effect.option);
+function blocked(row: PullRequestRow) {
+  return (
+    row.checks === "FAILURE" ||
+    row.checks === "ERROR" ||
+    row.actions === "failed" ||
+    row.reviewDecision === "CHANGES_REQUESTED" ||
+    row.mergeStateStatus === "BLOCKED" ||
+    row.mergeStateStatus === "BEHIND" ||
+    row.mergeStateStatus === "DIRTY"
+  );
+}
 
-  if (Option.isNone(input)) {
-    return null;
+export function partialPullRequests(
+  result: ReturnType<typeof pullRequestPage>,
+  repositories: ReadonlyArray<string> | null,
+  fleet: Fleet,
+  ignored: ReadonlyArray<string>,
+) {
+  if (repositories?.length === 0) {
+    return false;
   }
 
+  if (repositories) {
+    const active = new Set<string>(fleet.repositories.map(({ key }) => key));
+    const prefix = "remote:github.com/";
+
+    for (const key of repositories) {
+      if (active.has(key) || !key.startsWith(prefix)) {
+        continue;
+      }
+
+      const path = key.slice(prefix.length).toLowerCase();
+
+      if (Schema.is(GithubPath)(path) && !ignored.includes(path.split("/")[0] ?? "")) {
+        return true;
+      }
+    }
+  }
+
+  return (
+    !result.connected ||
+    Boolean(result.transferred?.length) ||
+    result.limited ||
+    result.stale > 0 ||
+    result.failed ||
+    result.partial > 0 ||
+    result.unavailable > 0 ||
+    Boolean(result.pending)
+  );
+}
+
+const pullPage = Effect.fnUntraced(function* (
+  project: SavedProject | null,
+  { page = 0, q = "", filter = "all" }: Effect.Success<typeof pullRequestQuery>,
+) {
   const { owner, role } = yield* CurrentCaller;
   const fleet = yield* FleetFeed.use((feed) => feed.current(role));
   const viewer = yield* UserStore.use((users) => Stream.runHead(users.githubViewer(owner)));
   const settings = yield* GithubStore.use((github) => SubscriptionRef.get(github.connection));
   const readings = yield* readAndRefreshGithub;
+  const repositories = project?.links.map(({ key }) => RepositoryKey.make(key)) ?? null;
 
-  const page = pullRequestPage(
+  const result = pullRequestPage(
     fleet,
-    { query: "", filter: "all", machine: null, page: input.value.page ?? 0, repositories: null },
+    { query: q, filter: "all", machine: null, page, repositories },
     Option.getOrNull(viewer),
     settings,
     readings,
     yield* DateTime.now,
-    { demo: (yield* HubConfig).demo, watched: true },
+    {
+      demo: (yield* HubConfig).demo,
+      watched: true,
+      include: (row) =>
+        filter === "all" || (filter === "review" ? row.section === "review" : blocked(row)),
+    },
   );
-
-  const linked = yield* history((reader) =>
-    SqlClient.SqlClient.use((sql) => withPullRequestSessions(sql, reader, page)),
-  );
-
-  const order = { review: 0, opened: 1, other: 2 };
-  const rows = linked.rows.toSorted((a, b) => order[a.section] - order[b.section]);
 
   return {
-    rows: rows.map(
-      ({
-        label,
-        number,
-        title,
-        author,
-        branch,
-        checks,
-        actions,
-        draft,
-        stale,
-        section,
-        url,
-        status,
-        additions,
-        deletions,
-        updatedAt,
-        copies,
-      }) => ({
-        status,
-        additions,
-        deletions,
-        updatedAt: updatedAt && DateTime.formatIso(updatedAt),
-        copies: copies.map(({ name, parked, unavailable, awaitingScan, lastSession }) => ({
-          machine: name,
-          state: unavailable
-            ? "Unavailable"
-            : awaitingScan
-              ? "Waiting for a scan"
-              : checkoutState(parked),
-          session: lastSession
-            ? {
-                id: lastSession.session,
-                tool: lastSession.tool,
-                title: lastSession.title && mobileTitle(lastSession.title),
-                activeAt: DateTime.formatIso(lastSession.activeAt),
-                machine: name,
-              }
-            : null,
-        })),
-        label,
-        number,
-        title,
-        author,
-        branch,
-        checks,
-        ...(actions && { actions }),
-        draft,
-        stale,
-        section,
-        url: /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/u.test(url) ? url : null,
-      }),
-    ),
-    total: page.total,
-    partial:
-      !page.connected ||
-      Boolean(page.transferred?.length) ||
-      page.limited ||
-      page.stale > 0 ||
-      page.failed ||
-      page.partial > 0 ||
-      page.unavailable > 0 ||
-      Boolean(page.pending),
+    fleet,
+    page: result,
+    partial: partialPullRequests(result, repositories, fleet, settings?.ignored ?? []),
   };
 });
+
+export const overview = Effect.gen(function* () {
+  const path = yield* projectPath.pipe(Effect.option);
+
+  if (Option.isNone(path)) {
+    return null;
+  }
+
+  const { projectId } = path.value;
+  const project = yield* readProject(projectId);
+
+  const {
+    rows,
+    problems: totalProblems,
+    openProblems,
+    workarounds,
+  } = yield* problemPage(projectId, "open", 0, 1);
+
+  const { page, partial } = yield* pullPage(project, {});
+
+  return {
+    links: projectLinks(project),
+    counts: {
+      repositories: project.links.length,
+      pullRequests: partial ? null : page.total,
+      problems: totalProblems,
+      openProblems,
+      workarounds,
+    },
+    pullRequestsPartial: partial,
+    openProblem: rows[0] ?? null,
+  };
+});
+
+export const pullRequests = (scope: "all" | "project") =>
+  Effect.gen(function* () {
+    const input = yield* pullRequestQuery.pipe(Effect.option);
+
+    if (Option.isNone(input)) {
+      return null;
+    }
+
+    const scoped = scope === "project";
+    const route = scoped ? yield* projectPath.pipe(Effect.option) : Option.none();
+
+    if (scoped && Option.isNone(route)) {
+      return null;
+    }
+
+    const project = Option.isSome(route) ? yield* readProject(route.value.projectId) : null;
+    const details = scoped || input.value.q !== undefined || input.value.filter !== undefined;
+    const { page, fleet, partial } = yield* pullPage(project, input.value);
+    const defaultBranch = defaultBranches(fleet);
+
+    const linked = yield* history((reader) =>
+      SqlClient.SqlClient.use((sql) => withPullRequestSessions(sql, reader, page)),
+    );
+
+    const order = { review: 0, opened: 1, other: 2 };
+    const rows = linked.rows.toSorted((a, b) => order[a.section] - order[b.section]);
+
+    return {
+      rows: rows.map(
+        ({
+          repository,
+          createdAt,
+          readAt,
+          comments,
+          reviewDecision,
+          mergeStateStatus,
+          reviewers,
+          label,
+          number,
+          title,
+          author,
+          branch,
+          checks,
+          actions,
+          draft,
+          stale,
+          section,
+          url,
+          status,
+          additions,
+          deletions,
+          updatedAt,
+          copies,
+        }) => ({
+          ...(details && {
+            repository,
+            defaultBranch: defaultBranch(repository),
+            openedAt: createdAt && DateTime.formatIso(createdAt),
+            readAt: DateTime.formatIso(readAt),
+            comments,
+            reviewDecision,
+            mergeStateStatus,
+            reviewers,
+          }),
+          status,
+          additions,
+          deletions,
+          updatedAt: updatedAt && DateTime.formatIso(updatedAt),
+          copies: copies.map(
+            ({ machine, path, name, parked, unavailable, awaitingScan, lastSession }) => ({
+              ...(details && { id: copyId(machine, path), machineId: machine }),
+              machine: name,
+              state: unavailable
+                ? "Unavailable"
+                : awaitingScan
+                  ? "Waiting for a scan"
+                  : checkoutState(parked),
+              session: lastSession
+                ? {
+                    id: lastSession.session,
+                    tool: lastSession.tool,
+                    title: lastSession.title && mobileTitle(lastSession.title),
+                    activeAt: DateTime.formatIso(lastSession.activeAt),
+                    machine: name,
+                  }
+                : null,
+            }),
+          ),
+          label,
+          number,
+          title,
+          author,
+          branch,
+          checks,
+          ...(actions && { actions }),
+          draft,
+          stale,
+          section,
+          url: /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/u.test(url) ? url : null,
+        }),
+      ),
+      total: page.total,
+      partial,
+    };
+  });

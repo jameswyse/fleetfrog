@@ -5,13 +5,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::{self, AuditEntry};
 use crate::config;
+use crate::local_settings::{Change, STALE};
 use crate::policy::{self, AgentPolicy};
 use crate::protocol::Tier;
 use crate::{private_folders, transfer::access};
 
-pub const WARNING: &str = "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders.";
+pub const WARNING: &str = "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.";
 const LOCAL: &str = "This machine doesn't allow dashboard management.";
-const STALE: &str = "The settings changed. Check them and try again.";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -99,35 +99,51 @@ pub fn snapshot() -> Result<(AgentPolicy, Option<Status>), config::ConfigUnavail
     ))
 }
 
-fn authorised(policy: &AgentPolicy, operation: &Operation) -> Result<(), String> {
-    match operation {
-        Operation::Permission {
-            tier: Tier::Management,
-            ..
-        } => Err("Only the machine can change dashboard management.".into()),
-        _ if !policy.allows(Tier::Management) => Err(LOCAL.into()),
-        Operation::Permission {
-            tier: Tier::ContainerControl | Tier::ContainerCleanup,
-            allow: true,
-        } if !policy.allows(Tier::Containers) => Err("Turn on container inventory first.".into()),
-        _ => Ok(()),
-    }
-}
-
 fn check(expected: &str, operation: &Operation) -> Result<(), String> {
+    if let Operation::Permission {
+        tier: Tier::Management,
+        ..
+    } = operation
+    {
+        return Err("Only the machine can change dashboard management.".into());
+    }
     let policy = policy::load_policy().map_err(|e| e.message)?;
-    authorised(&policy, operation)?;
+    if !policy.allows(Tier::Management) {
+        return Err(LOCAL.into());
+    }
     if expected != revision() {
         return Err(STALE.into());
     }
     Ok(())
 }
 
-fn set(tier: Tier, allow: bool) -> Result<(), String> {
-    let tiers = [tier];
-    let (on, off): (&[Tier], &[Tier]) = if allow { (&tiers, &[]) } else { (&[], &tiers) };
-    policy::change_locked(on, off).map_err(|e| e.message)?;
-    Ok(())
+fn folders() -> Result<Folders, String> {
+    let settings = access::configured()?;
+    let paths = |tier| {
+        settings
+            .iter()
+            .flat_map(|s| s.roots(tier))
+            .map(|r| r.path.clone())
+            .collect()
+    };
+    Ok(Folders {
+        excluded: private_folders::load().map_err(|e| e.message)?.paths(),
+        send: paths(Tier::Send),
+        receive: paths(Tier::Receive),
+    })
+}
+
+fn change(operation: &Operation) -> Result<Option<Change>, String> {
+    Ok(Some(match operation {
+        Operation::Folders => return Ok(None),
+        Operation::Permission { tier, allow } => Change::permission(*tier, *allow)?,
+        Operation::Exclude { path } => Change::exclude(path)?,
+        Operation::Include { path } => Change::Include { path: path.clone() },
+        Operation::RemoveTransferFolder { path, receive } => Change::RemoveTransferFolder {
+            path: path.clone(),
+            tier: if *receive { Tier::Receive } else { Tier::Send },
+        },
+    }))
 }
 
 pub fn apply(
@@ -135,89 +151,14 @@ pub fn apply(
     actor: String,
     operation: Operation,
 ) -> Result<Option<Folders>, String> {
-    let prepared = match &operation {
-        Operation::Exclude { path } => {
-            check(expected, &operation)?;
-            if !path.starts_with('/')
-                || path.contains('\0')
-                || crate::paths::resolve("/", path) != *path
-                || !private_folders::is_folder_or_missing(path)
-            {
-                return Err("Enter a full folder path on this machine.".into());
-            }
-            if private_folders::is_missing(path).map_err(|_| {
-                "The agent couldn't check this folder. Check the permissions on its parent folders."
-            })? {
-                return Err("Folder not found. Check the path. If the drive is disconnected, run fleetfrog agent deny sessions <folder> on the machine.".into());
-            }
-            Some(private_folders::named(path))
-        }
-        Operation::Permission {
-            tier: tier @ (Tier::Send | Tier::Receive),
-            allow: true,
-        } => {
-            check(expected, &operation)?;
-            let settings = access::read()?;
-            if settings.roots(*tier).is_empty() {
-                return Err("Add a transfer folder on the machine first.".into());
-            }
-            for root in settings.roots(*tier) {
-                root.open()?;
-            }
-            None
-        }
-        _ => None,
-    };
+    check(expected, &operation)?;
+    let change = change(&operation)?;
     let _lock = policy::lock_policy().map_err(|e| e.message)?;
     check(expected, &operation)?;
-    match &operation {
-        Operation::Folders => {
-            let settings = if std::path::Path::new(&access::file())
-                .try_exists()
-                .map_err(|e| e.to_string())?
-            {
-                Some(access::read()?)
-            } else {
-                None
-            };
-            let paths = |tier| {
-                settings
-                    .iter()
-                    .flat_map(|s| s.roots(tier))
-                    .map(|r| r.path.clone())
-                    .collect()
-            };
-            return Ok(Some(Folders {
-                excluded: private_folders::load().map_err(|e| e.message)?.paths(),
-                send: paths(Tier::Send),
-                receive: paths(Tier::Receive),
-            }));
-        }
-        Operation::Permission { tier, allow } => set(*tier, *allow)?,
-        Operation::Exclude { .. } => {
-            if !private_folders::keep_locked(prepared.ok_or(STALE)?).map_err(|e| e.message)? {
-                return Err("This path is already listed. If it points somewhere else, exclude the new destination too.".into());
-            }
-        }
-        Operation::Include { path } => private_folders::remove_exclusion_locked(path)?,
-        Operation::RemoveTransferFolder { path, receive } => {
-            let tier = if *receive { Tier::Receive } else { Tier::Send };
-            let mut settings = access::read()?;
-            if !settings.roots(tier).iter().any(|r| r.path == *path) {
-                return Err(STALE.into());
-            }
-            if let Some(root) = settings.covering_parent(tier, path) {
-                return Err(format!(
-                    "This folder is also shared through {}. Remove that folder first.",
-                    root.path
-                ));
-            }
-            settings.remove(tier, path)?;
-            if settings.roots(tier).is_empty() {
-                set(tier, false)?;
-            }
-        }
-    }
+    let Some(change) = change else {
+        return folders().map(Some);
+    };
+    change.save_locked()?;
     *CURRENT.lock().unwrap() = None;
     audit::write(AuditEntry::DashboardChange { actor, operation });
     Ok(None)
@@ -369,7 +310,7 @@ mod tests {
         .unwrap();
         let folder = crate::paths::join(&crate::paths::home(), "Transfers");
         std::fs::create_dir(&folder).unwrap();
-        access::setup(&["--new".into(), "--receive".into(), folder]).unwrap();
+        access::set_up(access::Group::New, &[(Tier::Receive, folder)]).unwrap();
         let folders = change(Operation::Folders).unwrap().unwrap();
         assert_eq!(folders.receive.len(), 1);
         change(deny(Tier::Receive)).unwrap();
@@ -387,12 +328,10 @@ mod tests {
         let dist = crate::paths::join(&project, "dist");
         std::fs::create_dir(&dist).unwrap();
         std::fs::write(crate::paths::join(&project, "package.json"), "{}").unwrap();
-        access::setup(&[
-            "--send".into(),
-            project.clone(),
-            "--send".into(),
-            dist.clone(),
-        ])
+        access::set_up(
+            access::Group::Current,
+            &[(Tier::Send, project.clone()), (Tier::Send, dist.clone())],
+        )
         .unwrap();
         change(Operation::RemoveTransferFolder {
             path: dist,
@@ -416,9 +355,11 @@ mod tests {
             .is_err()
         );
         assert!(
-            std::fs::read_to_string(audit::audit_log_path())
+            audit::SAVED_IN_TESTS
+                .lock()
                 .unwrap()
-                .contains("admin")
+                .iter()
+                .any(|line| line.contains("admin"))
         );
     }
 }

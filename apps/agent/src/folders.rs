@@ -23,12 +23,12 @@ pub fn create_repository_folder(
     let (tier, turned_off) = if roots.iter().any(|root| root == path) {
         (
             Tier::Git,
-            "Git actions are turned off on this machine, and they include creating repository folders.",
+            "“Perform Git actions” is turned off on this machine. It includes creating repository folders.",
         )
     } else if archive_folder == Some(path) {
         (
             Tier::Cleanup,
-            "Cleanup actions are turned off on this machine, and they include creating the Archive folder.",
+            "“Clean up repos and package caches” is turned off on this machine. It includes creating the Archive folder.",
         )
     } else {
         return failed(format!(

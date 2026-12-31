@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use objc2_foundation::NSBundle;
 
 use crate::config::config_directory;
+use crate::installed_app;
 use crate::instance;
 use crate::process::run_tool;
-use crate::update::{UPDATES_ITSELF, released_file};
+use crate::update::{UPDATES_ITSELF, released_file, unpack};
 use crate::version::{AGENT_VERSION, agent_build};
 
 const LAUNCH_SERVICES: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -17,12 +18,32 @@ const MACH_O_64: u32 = 0xfeed_facf;
 const MACH_O_HEADER: usize = 32;
 const LC_UUID: u32 = 0x1b;
 const UUID_LENGTH: usize = 16;
+const MENU_BAR_UUID_CHANGE: u8 = 0xff;
+const INSTALLED_APP_UUID_CHANGE: u8 = 0x0f;
 
-pub fn is_application() -> bool {
-    NSBundle::mainBundle().bundleIdentifier().is_some()
+pub fn running_identifier() -> Option<String> {
+    NSBundle::mainBundle()
+        .bundleIdentifier()
+        .map(|identifier| identifier.to_string())
 }
 
-pub fn identifier() -> String {
+pub fn is_application() -> bool {
+    running_identifier().is_some()
+}
+
+pub fn is_installed_app() -> bool {
+    running_identifier().is_some_and(|identifier| installed_app::is_identifier(&identifier))
+}
+
+pub fn take_instance_from_bundle() {
+    if let Some(identifier) = running_identifier()
+        && let Some(name) = installed_app::instance_in(&identifier)
+    {
+        instance::take_from_bundle(name);
+    }
+}
+
+fn identifier() -> String {
     instance::named("net.fleetfrog.menu-bar")
 }
 
@@ -58,6 +79,10 @@ pub async fn uninstall() -> std::io::Result<()> {
 }
 
 pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
+    if let Some(application) = installed_app::around(agent) {
+        return Ok(application.into());
+    }
+
     let application = path();
     let contents = Contents::of(agent)?;
 
@@ -93,10 +118,21 @@ pub async fn prepare(agent: &Path) -> Result<PathBuf, String> {
     Ok(application)
 }
 
-pub fn write_unsigned(application: &Path) -> Result<(), String> {
+pub fn write_unsigned_menu_bar(application: &Path) -> Result<(), String> {
+    write_unsigned(application, Contents::of)
+}
+
+pub fn write_unsigned_app(application: &Path) -> Result<(), String> {
+    write_unsigned(application, Contents::of_installed_app)
+}
+
+fn write_unsigned(
+    application: &Path,
+    contents_of: fn(&Path) -> Result<Contents, String>,
+) -> Result<(), String> {
     let agent = std::env::current_exe().map_err(|error| error.to_string())?;
 
-    Contents::of(&agent)?
+    contents_of(&agent)?
         .write(application)
         .map_err(|error| error.to_string())
 }
@@ -109,11 +145,31 @@ struct Contents {
 impl Contents {
     fn of(agent: &Path) -> Result<Self, String> {
         let mut program = std::fs::read(agent).map_err(|error| error.to_string())?;
-        let properties = properties(take_new_uuid(&mut program)?);
+        let source: String =
+            crate::hex(&take_new_uuid(&mut program, MENU_BAR_UUID_CHANGE)?).collect();
 
         Ok(Self {
             program,
-            properties,
+            properties: properties(
+                &identifier(),
+                env!("CARGO_PKG_VERSION"),
+                ("FleetFrogAgent", &source),
+            ),
+        })
+    }
+
+    fn of_installed_app(agent: &Path) -> Result<Self, String> {
+        let mut program = std::fs::read(agent).map_err(|error| error.to_string())?;
+
+        take_new_uuid(&mut program, INSTALLED_APP_UUID_CHANGE)?;
+
+        Ok(Self {
+            program,
+            properties: properties(
+                &installed_app::identifier(),
+                AGENT_VERSION,
+                ("LSMinimumSystemVersion", "14.0"),
+            ),
         })
     }
 
@@ -123,7 +179,7 @@ impl Contents {
     }
 
     fn write(&self, application: &Path) -> std::io::Result<()> {
-        let executable = application.join("Contents/MacOS/FleetFrog");
+        let executable = installed_app::program_in(application);
 
         for part in ["Contents/MacOS", "Contents/Resources"] {
             std::fs::create_dir_all(application.join(part))?;
@@ -134,25 +190,6 @@ impl Contents {
         std::fs::write(&executable, &self.program)?;
         std::fs::set_permissions(executable, PermissionsExt::from_mode(0o755))
     }
-}
-
-async fn unpack(archive: &[u8], folder: &Path) -> Result<(), String> {
-    let file = folder.join(SIGNED_APPLICATION);
-
-    std::fs::write(&file, archive).map_err(|error| error.to_string())?;
-    run_tool(
-        "/usr/bin/ditto",
-        "/",
-        &[
-            "-x",
-            "-k",
-            &file.to_string_lossy(),
-            &folder.to_string_lossy(),
-        ],
-    )
-    .await
-    .map(drop)
-    .map_err(|error| error.message)
 }
 
 async fn sign_on_this_mac(application: &Path) -> Result<(), String> {
@@ -182,16 +219,14 @@ fn remove(application: &Path) -> std::io::Result<()> {
     }
 }
 
-fn properties(source: [u8; UUID_LENGTH]) -> String {
-    let source: String = crate::hex(&source).collect();
-
+fn properties(identifier: &str, build: &str, (key, value): (&str, &str)) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>{}</string>
+  <string>{identifier}</string>
   <key>CFBundleName</key>
   <string>{}</string>
   <key>CFBundleExecutable</key>
@@ -203,22 +238,20 @@ fn properties(source: [u8; UUID_LENGTH]) -> String {
   <key>CFBundleShortVersionString</key>
   <string>{}</string>
   <key>CFBundleVersion</key>
-  <string>{}</string>
-  <key>FleetFrogAgent</key>
-  <string>{source}</string>
+  <string>{build}</string>
+  <key>{key}</key>
+  <string>{value}</string>
   <key>LSUIElement</key>
   <true/>
 </dict>
 </plist>
 "#,
-        identifier(),
         name(),
         agent_build(),
-        env!("CARGO_PKG_VERSION"),
     )
 }
 
-fn take_new_uuid(program: &mut [u8]) -> Result<[u8; UUID_LENGTH], String> {
+fn take_new_uuid(program: &mut [u8], change: u8) -> Result<[u8; UUID_LENGTH], String> {
     let word = |program: &[u8], at: usize| {
         program
             .get(at..at + 4)
@@ -241,7 +274,7 @@ fn take_new_uuid(program: &mut [u8]) -> Result<[u8; UUID_LENGTH], String> {
             let mut original = [0; UUID_LENGTH];
 
             original.copy_from_slice(uuid);
-            uuid[UUID_LENGTH - 1] ^= 0xff;
+            uuid[UUID_LENGTH - 1] ^= change;
             return Ok(original);
         }
 
@@ -259,12 +292,21 @@ mod tests {
     #[test]
     fn the_application_never_shares_the_agents_uuid() {
         let agent = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-        let mut copy = agent.clone();
-        let original = take_new_uuid(&mut copy).unwrap();
-        let changed = agent.iter().zip(&copy).filter(|(a, b)| a != b).count();
+        let uuid_after = |change| {
+            let mut copy = agent.clone();
+            let original = take_new_uuid(&mut copy, change).unwrap();
+            let changed = agent.iter().zip(&copy).filter(|(a, b)| a != b).count();
+            let uuid = take_new_uuid(&mut copy, change).unwrap();
 
-        assert_eq!(changed, 1);
-        assert_ne!(take_new_uuid(&mut copy).unwrap(), original);
+            assert_eq!(changed, 1);
+            assert_ne!(uuid, original);
+            uuid
+        };
+
+        assert_ne!(
+            uuid_after(MENU_BAR_UUID_CHANGE),
+            uuid_after(INSTALLED_APP_UUID_CHANGE)
+        );
     }
 
     #[tokio::test]
@@ -277,7 +319,7 @@ mod tests {
         let contents = Contents::of(&agent).unwrap();
         let other = Contents {
             program: Vec::new(),
-            properties: properties([0; UUID_LENGTH]),
+            properties: String::new(),
         };
 
         contents.write(&built).unwrap();
@@ -301,7 +343,7 @@ mod tests {
             .unwrap();
 
         let application = unpacked.join("FleetFrog.app");
-        let program = application.join("Contents/MacOS/FleetFrog");
+        let program = installed_app::program_in(&application);
 
         assert!(contents.are_in(&application));
         assert!(!other.are_in(&application));
