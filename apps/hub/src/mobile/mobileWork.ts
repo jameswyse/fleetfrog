@@ -47,7 +47,7 @@ import type { PullRequestRow } from "@fleetfrog/protocol/dashboard/pullRequests"
 import type { HistoryReader } from "../history/visibleHistory.ts";
 import type { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 
-function history<A, E>(
+export function history<A, E>(
   read: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient | CurrentCaller>,
 ) {
   return SqlClient.SqlClient.use((sql) =>

@@ -21,8 +21,12 @@ import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import {
   MobileFleetV1,
+  MobileLiveV1,
+  MobileSandboxesV1,
   MobileReadingsV1,
   MobileUsageV1,
+  MobileUsagePeriodV1,
+  MobileLimitsV1,
   MobileSessionsV1,
   MobileConversationV1,
   MobileProjectsV1,
@@ -32,6 +36,7 @@ import {
   MobileProblemsV1,
   MobilePullRequestsV1,
 } from "@fleetfrog/protocol/dashboard/mobileV1";
+import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -114,8 +119,14 @@ const demoTest = <A, E>(
     demo.contextEffect.pipe(Effect.flatMap((context) => run().pipe(Effect.provide(context)))),
   );
 
+const decodeUsage = Schema.decodeUnknownSync(MobileUsageV1);
 const decodeAccess = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }));
 
+const decodeFeatures = Schema.decodeUnknownSync(
+  Schema.Struct({ features: Schema.Array(Schema.String) }),
+);
+
+const decodeLive = Schema.decodeUnknownSync(Schema.fromJsonString(MobileLiveV1));
 const decodeSnapshot = Schema.decodeUnknownSync(MobileFleetV1);
 
 const openDashboard = Effect.gen(function* () {
@@ -313,6 +324,11 @@ describe("DemoFleet", () => {
           const request = (path: string, options: RequestInit = {}) =>
             fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
 
+          const discovery = await fetch(`${url}/mobile/v1`, { signal });
+          const features = decodeFeatures(await discovery.json()).features;
+          assert(features.includes("liveReadings"));
+          assert(features.includes("sandboxes"));
+
           const verifier = randomBytes(32).toString("base64url");
           const challenge = createHash("sha256").update(verifier).digest("base64url");
           const state = randomBytes(32).toString("base64url");
@@ -401,20 +417,139 @@ describe("DemoFleet", () => {
           assert(laptop !== undefined);
           const history = await read(`machines/${laptop.id}/day`, MobileReadingsV1);
           assert.greaterThan(history.readings.length, 0);
+          const sample = history.readings[0];
+          assert(sample);
+          assert.deepEqual(Object.keys(sample).toSorted(), [
+            "at",
+            "cpu",
+            "gpu",
+            "memory",
+            "temperature",
+          ]);
+          const detailed = await read(`machines/${laptop.id}/day?network=1`, MobileReadingsV1);
+          assert(
+            detailed.readings.some(
+              (reading) =>
+                reading.receivedBytesPerSecond !== undefined &&
+                reading.sentBytesPerSecond !== undefined,
+            ),
+          );
           assert.equal(laptop.repoProblems, laptop.repositories.length);
           assert.greaterThan(laptop.repositories.length, 0);
           assert.equal((await request(`machines/${laptop.id}/year`, { headers })).status, 404);
           const usage = await read("usage", MobileUsageV1);
           assert.greaterThan(usage.daily.length, 0);
           assert.greaterThan(usage.tokens, 0);
-          const local = await read("usage?timeZone=Australia%2FBrisbane", MobileUsageV1);
+          const brisbane = await request("usage?timeZone=Australia%2FBrisbane", { headers });
+          const raw = await brisbane.json();
+          const local = decodeUsage(raw);
+
+          assert.deepEqual(raw, local);
           assert.greaterThan(local.tokens, 0);
           assert(local.daily.every(({ day }) => day <= local.through));
           assert(local.previous.tokens >= 0);
+          assert.deepEqual(Object.keys(local).toSorted(), [
+            "agents",
+            "cost",
+            "daily",
+            "plans",
+            "previous",
+            "sessions",
+            "through",
+            "tokens",
+            "uncounted",
+            "unpriced",
+          ]);
+
+          assert.deepEqual(Object.keys(local.agents[0] ?? {}).toSorted(), [
+            "cost",
+            "sessions",
+            "tokens",
+            "tool",
+            "unpriced",
+          ]);
+          assert.deepEqual(Object.keys(local.daily[0] ?? {}).toSorted(), [
+            "cost",
+            "day",
+            "tokens",
+            "tool",
+            "unpriced",
+          ]);
+          assert.deepEqual(Object.keys(local.previous).toSorted(), ["cost", "tokens", "unpriced"]);
+          assert.deepEqual(Object.keys(local.plans[0] ?? {}).toSorted(), [
+            "account",
+            "plan",
+            "readAt",
+            "tool",
+            "windows",
+          ]);
+          assert.deepEqual(Object.keys(local.plans[0]?.windows[0] ?? {}).toSorted(), [
+            "minutes",
+            "name",
+            "remaining",
+            "resetsAt",
+          ]);
+
+          const period = "usage/period?timeZone=Australia%2FBrisbane";
+          const dates = `&from=${addDays(local.through, -6)}&to=${local.through}`;
+
+          for (const by of ["agent", "project", "model"]) {
+            const report = await read(period + dates + "&by=" + by, MobileUsagePeriodV1);
+            assert.equal(report.tokens, local.tokens);
+            assert.equal(report.cost, local.cost);
+            assert.equal(report.unpriced, local.unpriced);
+            assert.equal(report.previous.tokens, local.previous.tokens);
+            assert.equal(report.previous.from, addDays(local.through, -13));
+            assert.equal(report.previous.to, addDays(local.through, -7));
+            assert.equal(
+              report.groups.reduce((sum, item) => sum + item.tokens, 0),
+              report.tokens,
+            );
+            assert.equal(
+              report.series.reduce((sum, item) => sum + item.tokens, 0),
+              report.tokens,
+            );
+            assert(report.groups.some((item) => item.label));
+          }
+
+          const single = await read(
+            "usage/period?timeZone=GMT%2B05%3A30&by=model&from=2024-03-01&to=2024-03-01",
+            MobileUsagePeriodV1,
+          );
+
+          assert.equal(single.previous.from, "2024-02-29");
+          assert.equal(single.previous.to, "2024-02-29");
+
+          for (const query of [
+            dates,
+            dates + "&by=branch",
+            "&by=model&from=2026-02-29&to=2026-03-01",
+            "&by=project&from=2026-04-02&to=2026-04-01",
+          ]) {
+            assert.equal((await request(period + query, { headers })).status, 404);
+          }
+
           const older = await read("usage?timeZone=Asia%2FCalcutta", MobileUsageV1);
           const kolkata = await read("usage?timeZone=Asia%2FKolkata", MobileUsageV1);
           assert.deepEqual(older.daily, kolkata.daily);
           assert.equal((await request("usage?timeZone=Unknown", { headers })).status, 404);
+          const limits = await read("limits", MobileLimitsV1);
+          const again = await read("limits", MobileLimitsV1);
+          const codex = limits.plans.find(({ tool }) => tool === "codex");
+          const weekly = codex?.windows.find(({ name }) => name === null);
+
+          assert.equal(codex?.provider, "Codex");
+          assert(weekly?.startsAt && weekly.resetsAt);
+          assert.equal(weekly.remaining, 24);
+          assert.equal(Date.parse(weekly.resetsAt) - Date.parse(weekly.startsAt), 7 * 86_400_000);
+          assert(weekly.pace?.runsOutAt);
+          assert.lessThan(Date.parse(weekly.pace.runsOutAt), Date.parse(weekly.resetsAt));
+          assert.deepEqual(
+            limits.plans.map(({ id }) => id),
+            again.plans.map(({ id }) => id),
+          );
+          assert.equal(new Set(limits.plans.map(({ id }) => id)).size, limits.plans.length);
+
           const recent = await read("sessions", MobileSessionsV1);
           const [first] = recent.sessions;
           assert(first !== undefined);
@@ -440,6 +575,10 @@ describe("DemoFleet", () => {
 
           assert.equal((await request("projects/" + randomUUID(), { headers })).status, 404);
           const otherAccount = { headers: { authorization: "Bearer " + secret } };
+          const otherLimits = await request("limits", otherAccount);
+          assert.deepEqual(await otherLimits.json(), { plans: [] });
+          const otherUsage = await request(period + dates + "&by=project", otherAccount);
+          assert.match(await otherUsage.json(), { groups: [], series: [], tokens: 0 });
           assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);
           assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
           const base = "projects/" + project.id;
@@ -574,7 +713,38 @@ describe("DemoFleet", () => {
           );
           assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
           assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
+          assert.equal((await request("live")).status, 401);
+          assert.equal((await request("sandboxes", otherAccount)).status, 404);
+          const sandboxes = await read("sandboxes", MobileSandboxesV1);
+          assert.deepEqual(sandboxes, { count: 0, providers: [] });
+          const live = await request("live", { headers });
+          assert.equal(live.status, 200);
+          assert.equal(live.headers.get("fleetfrog-expires-at"), expiresAt);
+          assert(live.headers.get("content-type")?.includes("application/x-ndjson"));
+          assert(live.body);
+          const stream = live.body.pipeThrough(new TextDecoderStream()).getReader();
+          let pending = "";
+          let received = false;
+
+          while (!received) {
+            const part = await stream.read();
+            assert(!part.done);
+            const lines = (pending + part.value).split("\n");
+            pending = lines.pop() ?? "";
+
+            for (const line of lines) {
+              const batch = decodeLive(line);
+              assert(
+                batch.changed.every(({ machineId }) =>
+                  snapshot.machines.some(({ id }) => id === machineId),
+                ),
+              );
+              received ||= batch.changed.some(({ cpu, stopped }) => !stopped && cpu !== null);
+            }
+          }
+
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);
+          await stream.closed;
           assert.equal((await request("fleet", { headers })).status, 401);
         });
       }),
