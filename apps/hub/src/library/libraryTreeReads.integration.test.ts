@@ -8,7 +8,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
-import { commentOnLibrary } from "./libraryComments.ts";
+import { commentOnLibrary, readComments } from "./libraryComments.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { markOpened, openFromLibrary, recordOpened } from "./openEntry.ts";
 import { searchLibrary } from "./searchLibrary.ts";
@@ -663,6 +663,53 @@ test(
       yield* check(plans, { [unmade]: true });
       const { change: remade } = yield* undo(unmade);
       yield* check(plans, { [unmade]: false, [remade]: true });
+    }),
+  ),
+);
+
+test(
+  "a limited client cannot read or find comments on a trashed version through a kept folder",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      const into = { folder: site };
+      const id = yield* fileIn(into, "index.html", "Original");
+      yield* commentOnLibrary({ id, action: "add", text: "Fix the masthead" });
+      yield* save(
+        { "index.html": "Revised" },
+        { into, details: { "index.html": { replaces: { id, version: 1 } } } },
+      );
+      yield* commentOnLibrary({ id, action: "add", text: "Check the footer" });
+
+      const limited = limitedTo(orchard);
+
+      const versions = readComments({ id }).pipe(
+        Effect.map((rows) => rows.map((row) => row.version)),
+      );
+
+      const visible = Effect.gen(function* () {
+        const { shown } = yield* openFromLibrary({ id: site, version: 1 });
+
+        return {
+          paths: shown?.files.map((file) => file.path),
+          comments: yield* versions,
+          outside: (yield* search({ text: "masthead" })).names,
+          inside: (yield* search({ text: "masthead", in: into })).names,
+        };
+      }).pipe(limited);
+
+      const before = yield* visible;
+      assert.deepEqual(before, {
+        paths: ["index.html"],
+        comments: [1, 2],
+        outside: ["Site"],
+        inside: ["index.html"],
+      });
+      const trashed = yield* organize({ _tag: "Trash", id, version: 1 });
+      assert.deepEqual(yield* visible, { paths: [], comments: [2], outside: [], inside: [] });
+      assert.deepEqual(yield* versions, [1, 2]);
+      yield* undo(trashed.change);
+      assert.deepEqual(yield* visible, before);
     }),
   ),
 );

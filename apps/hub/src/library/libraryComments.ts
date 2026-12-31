@@ -17,7 +17,7 @@ import { transaction } from "../persistence/transaction.ts";
 import { libraryEditor, libraryReader } from "./libraryAccess.ts";
 import { describeAuthor } from "./libraryAuthors.ts";
 import { lockLibrary } from "./libraryTree.ts";
-import { hasVersions, openLibrary } from "./openLibrary.ts";
+import { hasVersions, openLibrary, visibleComments } from "./openLibrary.ts";
 
 const decodeComments = Schema.decodeUnknownEffect(Schema.Array(LibraryComment));
 
@@ -67,7 +67,7 @@ export const readComments = Effect.fn("Library.comments")(function* ({
       ${isoTime(sql, sql`c.resolved_at`)} as "resolvedAt",
       ${editor} and ${mine} as "canEdit",${editor}::boolean as "canResolve",
       ${editor} and (${owner} or ${mine}) as "canDelete"
-    from items i left join library_comments c on c.item_id=i.id
+    from items i left join ${visibleComments(sql, reader)} c on c.item_id=i.id
     where i.id=${id} and not i.in_trash order by c.written_at,c.id`;
 
   if (!rows.length) {
