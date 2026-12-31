@@ -74,6 +74,7 @@ struct Performance: View {
     @State private var retry = 0
 
     private var period: Period { choice ?? (live != nil && machine.online ? .live : .day) }
+    private var stacked: Bool { size >= .xxxLarge }
     private var samples: [MachineSample] { period == .live ? frozen ?? live ?? [] : history?.readings ?? [] }
 
     private var baseline: MachineSample? {
@@ -105,11 +106,16 @@ struct Performance: View {
             Section {
                 if !machine.online {
                     Label {
-                        if selected == nil, let date = instant(machine.sampledAt) {
-                            let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
-                            Text("Offline · Last reading \(age)")
-                        } else {
+                        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 4))
+                        layout {
                             Text("Offline")
+                            if let date = instant(machine.sampledAt) {
+                                let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
+                                Text("\(stacked ? "" : "· ")Last reading \(age)")
+                                    .font(stacked ? .footnote : .body)
+                                    .opacity(selected == nil ? 1 : 0)
+                                    .accessibilityHidden(selected != nil)
+                            }
                         }
                     } icon: {
                         Image(systemName: "wifi.slash").foregroundStyle(Color.warning)
@@ -161,16 +167,28 @@ struct Performance: View {
         }
         let latest = readout.snapshot?[keyPath: active.key]
         let label = focus != nil || period == .live ? active.rawValue : (chart.peak == nil ? "Last " : "Average ") + active.nameInSentence
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        let timestamp = focus == nil ? frozen?.last?.at : selected?.at
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 14) {
             layout {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(label).font(.subheadline).foregroundStyle(.secondary)
+                    Group {
+                        if let at = instant(timestamp) {
+                            let time = Date.FormatStyle.dateTime.hour().minute()
+                            Text("\(label) · \(at, format: period == .live ? time.second() : time.weekday())")
+                        } else {
+                            Text(label)
+                        }
+                    }
+                    .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    .lineLimit(stacked ? 2 : 1, reservesSpace: true)
+                    .minimumScaleFactor(0.7)
                     Text(active.display(value(active))).font(.title.bold()).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                if !size.isAccessibilitySize { Spacer() }
+                if !stacked { Spacer() }
                 if let peak = chart.peak {
-                    VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                    VStack(alignment: stacked ? .leading : .trailing, spacing: 4) {
                         if let latest { Text("Last \(active.display(latest))") }
                         Text("Peak \(active.display(peak))")
                     }.font(.subheadline).monospacedDigit()
@@ -182,12 +200,12 @@ struct Performance: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            if machine.online, focus == nil, let date = instant(readout.snapshot?.at),
+            if machine.online, let date = instant(readout.snapshot?.at),
                (samples.isEmpty && readout.snapshot?[keyPath: active.key] != nil) || (period != .live && date.timeIntervalSinceNow < -180) {
                 let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
                 Text("Last reading \(age)").font(.footnote).foregroundStyle(.secondary)
-            } else if let at = instant(focus == nil ? samples.last?.at : selected?.at), focus != nil || frozen != nil {
-                Text(at, format: .dateTime.weekday().hour().minute().second()).font(.footnote)
+                    .opacity(selected == nil ? 1 : 0)
+                    .accessibilityHidden(selected != nil)
             }
             if loadingHistory {
                 ProgressView().frame(maxWidth: .infinity)
@@ -196,7 +214,7 @@ struct Performance: View {
             } else if !failed && period != .live {
                 Text("No readings in this period").foregroundStyle(.secondary)
             }
-            let columns = size.isAccessibilitySize ? 1 : 2
+            let columns = stacked ? 1 : 2
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(Array(stride(from: 0, to: metrics.count, by: columns)), id: \.self) { start in
                     GridRow {
@@ -214,6 +232,7 @@ struct Performance: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.rawValue).font(.footnote).foregroundStyle(.secondary)
                 Text(item.display(value)).font(.headline).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(item == active ? Color.pond(0xdaf2d8, 0x264831) : Color.shore, in: .rect(cornerRadius: 14))

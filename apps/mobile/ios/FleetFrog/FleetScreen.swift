@@ -258,9 +258,17 @@ struct FleetScreen: View {
                 ForEach(fleet.requests) { item in
                     Button { review(item) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(item.name).foregroundStyle(.primary)
-                            Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text(item.name).foregroundStyle(Color.linkBlue)
+                            let context = [item.machine, item.client].compactMap { $0 }.joined(separator: " · ")
+                            Group {
+                                if item.action != item.name {
+                                    let action = Text(item.action).foregroundStyle(Color(uiColor: .label))
+                                    Text("\(action)\(context.isEmpty ? "" : " · " + context)")
+                                } else if !context.isEmpty {
+                                    Text(context)
+                                }
+                            }
+                            .font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
                         }
                     }
                 }

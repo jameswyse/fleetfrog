@@ -64,9 +64,13 @@ struct WorkScreen: View {
                 }
             }
             .id(loadedQuery)
-            .overlay(alignment: .top) {
-                if page != nil, loadedQuery != pullQuery, problem == nil {
-                    SearchProgress().id(pullQuery)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if detailedPulls {
+                    Color.shore.frame(height: 20).overlay {
+                        if page != nil, loadedQuery != pullQuery, problem == nil {
+                            SearchProgress().id(pullQuery)
+                        }
+                    }
                 }
             }
             .modifier(WorkSearch(query: $search, enabled: work != .usage))
@@ -403,8 +407,7 @@ private struct SearchProgress: View {
     var body: some View {
         ProgressView()
             .controlSize(.small)
-            .padding(8)
-            .background(.regularMaterial, in: Circle())
+            .accessibilityLabel("Searching pull requests")
             .opacity(visible ? 1 : 0)
             .accessibilityHidden(!visible)
             .allowsHitTesting(false)
