@@ -11,7 +11,7 @@ import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { phoneWidth } from "../overview/phoneDetails.ts";
-import { orchard, studio, workshop } from "../sessions/testSessions.ts";
+import { orchard, studio, studioPicture, workshop } from "../sessions/testSessions.ts";
 import { filesFromInput } from "./adding/chosenFiles.ts";
 import { droppedFiles } from "./adding/droppedFiles.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
@@ -47,6 +47,51 @@ const twoVersions = [
 ] as const;
 
 const report = (text: string) => ({ text, items: twoVersions });
+
+test(
+  "each ancestor in a Library folder path links to its own level",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const items = [
+        savedItem(1, {
+          title: "Tide schedule",
+          kind: "document",
+          project: orchard,
+          folder: "Tides/Forecasts",
+          files: [savedFile("tides.md")],
+        }),
+      ];
+
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(996) } }),
+        { items },
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: { ...saved.library, layout: "grid" as const },
+      }));
+      yield* TestHost.settle;
+
+      const inPath = Locator.inside(HtmlLocator.role("navigation", { name: "Folder path" }));
+
+      for (const [name, href] of [
+        ["Folders", "/library?browse=folders"],
+        ["Projects", "/library?browse=projects"],
+        ["Orchard", `/library?directory=${itemId(998)}`],
+        ["Tides", `/library?directory=${itemId(997)}`],
+      ] as const) {
+        const crumb = play.root.get(link(name).pipe(inPath));
+        assert.equal(crumb.attrs?.href, href);
+        assert.equal(Locator.textOf(crumb), name);
+      }
+
+      yield* play
+        .expect(link("Back to folders"))
+        .toHaveAttribute("href", `/library?directory=${itemId(997)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "Previous and Next step through the list you searched and filtered",
@@ -135,7 +180,9 @@ test(
       yield* play.expect(link("Valve sizes")).toHaveText(/Workshop PC/u);
 
       yield* play.expect(link("Valve plan")).toHaveText(/Studio/u);
-      assert.equal(Locator.textOf(play.root.get(link("Valve notes"))).split("Executor").length, 2);
+      assert(play.root.query(studioPicture.pipe(Locator.inside(link("Valve plan")))));
+      const notes = Locator.textOf(play.root.get(link("Valve notes")));
+      assert(!notes.replaceAll("Saved by Executor", "").includes("Executor"));
       yield* follow(link("Valve plan"));
       yield* play.expect(Locator.text("FleetFrog CLI on Studio")).toExist();
       assert(!play.root.query(link("Which pump suits the orchard?")));
@@ -280,7 +327,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(AppRoute.Library({ search: { browse: "folders" } }));
+      const emptyProjects = button("Show empty projects");
+
       assert.equal(play.root.get(button("Projects")).attrs?.["aria-expanded"], "true");
+      assert(play.root.query(Locator.tag("svg").pipe(Locator.inside(emptyProjects))));
       yield* play.expect(button("Orchard")).toBeAbsent();
       yield* play.click(button("Show empty projects"));
       yield* play.click(button("Orchard"));
@@ -289,6 +339,82 @@ test(
       yield* play.expect(link("Pump report")).toExist();
       yield* play.click(button("Orchard"));
       yield* play.expect(link("Pump report")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the Library Folders list header shows and changes its sort",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { browse: "folders" } }),
+      );
+
+      const sort = button("Folders, sorted ascending");
+
+      yield* play.click(sort);
+      yield* TestHost.settle;
+      yield* play.expect(button("Folders, sorted descending")).toExist();
+      assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).library.sort, {
+        by: "title",
+        descending: true,
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Folder columns keep Details and Updated on and let files show their creation date",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { browse: "folders" } }),
+      );
+
+      const created = HtmlLocator.role("checkbox", { name: "Created" });
+
+      yield* play.click(button("View options"));
+      assert(HtmlLocator.checked(play.root.get(HtmlLocator.role("checkbox", { name: "Updated" }))));
+      yield* play.change(created, { checked: true });
+      yield* play.click(button("Apply"));
+      yield* TestHost.settle;
+      const library = (yield* SubscriptionRef.get(preferences.state)).library;
+
+      assert(library.hiddenColumns.includes("created"));
+      assert(library.folderHiddenColumns);
+      assert(library.folderHiddenColumns.includes("files"));
+      assert(!library.folderHiddenColumns.includes("created"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project folder's menu links to the project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const items = [
+        savedItem(1, {
+          title: "Tide schedule",
+          kind: "document",
+          project: orchard,
+          folder: "Tides",
+          files: [savedFile("tides.md")],
+        }),
+      ];
+
+      const { play } = yield* openPage(AppRoute.Library({ search: { browse: "projects" } }), {
+        items,
+      });
+
+      yield* play.fire(button("Actions for Orchard"), "contextmenu", {
+        x: 0,
+        y: 0,
+        pointerType: "mouse",
+      });
+      const action = play.root.get(HtmlLocator.role("menuitem", { name: "Open project" }));
+
+      assert.equal(action.attrs?.href, `/projects/${orchard}`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1106,6 +1232,70 @@ test(
 );
 
 test(
+  "shortened standalone text and Markdown link back to the Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const route = AppRoute.LibraryItem({
+        params: { item: itemId(1) },
+        search: { standalone: true },
+      });
+
+      for (const path of ["log.txt", "log.md"]) {
+        const { play } = yield* openPage(route, {
+          items: [
+            savedItem(1, {
+              title: "Survey log",
+              kind: "document",
+              files: [savedFile(path, 600_000)],
+            }),
+          ],
+          text: "Readings collected at the harbour.",
+        });
+
+        assert.equal(play.root.get(link("Open in Library")).attrs?.href, `/library/${itemId(1)}`);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a standalone tab links back to the Library when the preview cannot open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const route = AppRoute.LibraryItem({
+        params: { item: itemId(1) },
+        search: { standalone: true },
+      });
+
+      const source = yield* openPage(route, {
+        ...website,
+        page: () => SavedPage.cases.NeedsHttps.make({}),
+      });
+
+      assert.equal(
+        source.play.root.get(link("Open in Library")).attrs?.href,
+        `/library/${itemId(1)}`,
+      );
+
+      const binary = yield* openPage(route, {
+        items: [
+          savedItem(1, {
+            title: "Measurements",
+            kind: "file",
+            files: [savedFile("measurements.bin")],
+          }),
+        ],
+      });
+
+      assert.equal(
+        binary.play.root.get(link("Open in Library")).attrs?.href,
+        `/library/${itemId(1)}`,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "trying a file again says so when it has gone missing",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1257,6 +1447,39 @@ const openUnsortedGrid = Effect.fnUntraced(function* () {
 });
 
 const guides = AppRoute.Library.href({ search: { directory: itemId(998) } });
+
+test(
+  "a grid reloads its loaded pages when pinning moves the first page boundary",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const file = (index: number, title: string, pinned = false) =>
+        savedItem(index, { title, kind: "document", pinned, files: [savedFile("note.md")] });
+
+      const a = file(1, "Calibration");
+      const b = file(2, "Depth chart");
+      const c = file(3, "Tide table");
+
+      const { play, preferences, change } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(999) } }),
+        { items: [a, b, c], pageSize: 1 },
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: { ...saved.library, layout: "grid" as const },
+      }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* play.expect(link("Depth chart")).toExist();
+
+      yield* change([a, b, file(3, "Tide table", true)]);
+      yield* play.expect(link("Tide table")).toExist();
+      yield* play.expect(link("Calibration")).toExist();
+      yield* play.expect(link("Depth chart")).toBeAbsent();
+      assert.equal(play.root.all(link("Tide table")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "the cached grid and its path stay together until the next folder arrives after a trip to Recent",
@@ -1458,6 +1681,7 @@ test(
         "project",
         "machine",
         "size",
+        "created",
         "saved",
       ]);
     }).pipe(Effect.provide(TestHost.layer())),

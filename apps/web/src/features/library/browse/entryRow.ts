@@ -1,8 +1,20 @@
-import { Ellipsis, Folder, FolderOpen, Layers, Pin, LoaderCircle } from "lucide";
+import {
+  Ellipsis,
+  Eye,
+  FilePenLine,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  Layers,
+  LoaderCircle,
+  MessageSquare,
+  Pin,
+} from "lucide";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -29,15 +41,20 @@ export const columns = [
   { column: "machine", label: "Machine" },
   { column: "files", label: "Files" },
   { column: "size", label: "Size" },
+  { column: "created", label: "Created" },
   { column: "saved", label: "Date" },
 ] as const;
 
 export const sorts = [
   { by: "title", label: "Name" },
-  { by: "saved", label: "Date" },
+  { by: "saved", label: "Updated" },
   { by: "size", label: "Size" },
 ] as const;
 export type Activity = Pick<LibraryRecent[number], "at" | "why">;
+
+export const listRowSpacing = "gap-3 ps-3 md:gap-3.5 md:ps-6 max-xs:gap-1";
+export const treeRowSpacing = "library-tree-row gap-2.5 max-xs:gap-1";
+export const treeIconSize = (compact: boolean) => (compact ? "size-5" : "size-6");
 
 const activity = (entry: Entry, recent?: Activity) => {
   if (recent?.why === "opened") {
@@ -67,6 +84,68 @@ const activity = (entry: Entry, recent?: Activity) => {
   return data.version > 1 ? `Updated by ${who}` : `Saved by ${who}`;
 };
 
+export const listColumns = (paths: boolean) =>
+  columns.map((column) => {
+    if (!paths && column.column === "version") {
+      return { ...column, label: "Details" };
+    }
+
+    if (!paths && column.column === "saved") {
+      return { ...column, label: "Updated" };
+    }
+
+    return column;
+  });
+
+export function entryColumns(view: LibraryView, paths: boolean) {
+  const priority = [
+    ["saved", 7, "w-28"],
+    ["project", 9, "w-36"],
+    ["version", 10, "w-40"],
+    ["created", 6, "w-24"],
+    ["machine", 6, "w-24"],
+    ["files", 4, "w-16"],
+    ["size", 4, "w-16"],
+  ] as const;
+
+  const breakpoints = [
+    [36, "@xl:block", "@xl:hidden"],
+    [40, "@[40rem]:block", "@[40rem]:hidden"],
+    [44, "@[44rem]:block", "@[44rem]:hidden"],
+    [48, "@3xl:block", "@3xl:hidden"],
+    [52, "@[52rem]:block", "@[52rem]:hidden"],
+    [56, "@4xl:block", "@4xl:hidden"],
+    [60, "@[60rem]:block", "@[60rem]:hidden"],
+    [64, "@5xl:block", "@5xl:hidden"],
+    [68, "@[68rem]:block", "@[68rem]:hidden"],
+    [72, "@6xl:block", "@6xl:hidden"],
+    [76, "@[76rem]:block", "@[76rem]:hidden"],
+    [80, "@7xl:block", "@7xl:hidden"],
+    [84, "@[84rem]:block", "@[84rem]:hidden"],
+  ] as const;
+
+  const nameWidth = 12;
+  const rowChrome = paths ? 13 : 19;
+  const gap = paths ? 0.875 : 0.625;
+  let needed = nameWidth + rowChrome;
+
+  const fitted = priority.flatMap(([column, size, width]) => {
+    if (view.hiddenColumns.includes(column)) {
+      return [];
+    }
+
+    needed += size + gap;
+    const [, show, hide] = breakpoints.find(([minimum]) => minimum >= needed) ?? [];
+
+    return [{ column, width: ["shrink-0", width, show].join(" "), show, hide }];
+  });
+
+  return shownColumns(listColumns(paths), view).map((info) => ({
+    ...info,
+    ...fitted.find(({ column }) => column === info.column),
+  }));
+}
+
 export function entryRow<M>(
   h: Html.H<M>,
   entry: Entry,
@@ -76,6 +155,7 @@ export function entryRow<M>(
     loading?: boolean;
     warm?: M | null;
     places: SessionPlaces;
+    machines: readonly PicturedMachine[];
     project: string | null;
     area: MenuArea<M>;
     open: boolean;
@@ -103,18 +183,20 @@ export function entryRow<M>(
     session ??
     (paths && entry.opens ? entry.opens.name : options.fullName ? entry.name : nameOf(entry));
 
-  const at = instant(recent?.at ?? archived?.at ?? entry.changedAt);
+  const at = instant(recent?.at ?? (paths ? archived?.at : undefined) ?? entry.changedAt);
 
-  const time = (prefix: string) =>
-    at && RelativeTime(h, { key: prefix + key, props: { at, format: "short" } });
+  const time = (prefix: string, date = at) =>
+    date && RelativeTime(h, { key: prefix + key, props: { at: date, format: "short" } });
 
   const isProject = projectFolder(entry);
-  const { icon, group } = projectOf(places, entry.project);
+  const { name: projectName, icon, group } = projectOf(places, entry.project);
   const color = group?.color ?? "blue";
 
   const location =
     path.slice(0, entry.opens && paths ? -1 : undefined).join(" / ") ||
     (isProject ? "Projects" : "");
+
+  const locationLabel = location || (entry.project ? projectName : "Unsorted");
 
   const detail = archived?.replacement
     ? `Replaced by ${archived.replacement.title}`
@@ -130,24 +212,47 @@ export function entryRow<M>(
 
   const summary = folder ? amount : activity(entry);
 
-  const subtitle =
-    folder?.keepTogether && match?.path
-      ? match.path
-      : grid && !(paths && location)
-        ? summary
-        : location;
+  const matchedPath = folder?.keepTogether && match?.path;
+  const subtitle = matchedPath || (grid && !(paths && location) ? summary : location);
+  const activityLabel = activity(entry, recent);
+  const visibleColumns = entryColumns(view, paths || grid);
+  const locationColumn = visibleColumns.find(({ column }) => column === "project");
+  const activityColumn = visibleColumns.find(({ column }) => column === "version");
+  const hideDate = visibleColumns.find(({ column }) => column === "saved")?.hide ?? "@xl:hidden";
 
-  const caption = h.span
-    .class(
-      grid ? "mt-1 flex text-[0.8125rem]" : "flex text-xs leading-4 max-xs:flex-wrap @3xl:hidden",
-    )
+  const gridCaption =
+    grid &&
+    h.span
+      .class("mt-1 flex text-[0.8125rem]")
+      .children(
+        h.span.class("truncate").children(subtitle),
+        recent &&
+          at &&
+          h.span
+            .class("relative shrink-0 whitespace-pre")
+            .children(subtitle && " · ", time("subtitle-")),
+      );
+
+  const listDate =
+    !grid &&
+    recent &&
+    at &&
+    h.span
+      .class("relative shrink-0 whitespace-nowrap text-xs", hideDate)
+      .children(time("subtitle-"));
+
+  const listCaption = h.span
+    .class("flex gap-x-2 text-xs leading-4 max-xs:flex-wrap")
     .children(
-      h.span.class("truncate").children(subtitle),
-      recent &&
-        at &&
+      (subtitle || recent) &&
         h.span
-          .class("relative shrink-0 whitespace-pre", !grid && "@xl:hidden")
-          .children(subtitle && " · ", time("subtitle-")),
+          .class("truncate", matchedPath ? "@4xl:hidden" : (locationColumn?.hide ?? "@4xl:hidden"))
+          .children(subtitle || locationLabel),
+      recent &&
+        activityLabel &&
+        activityColumn &&
+        h.span.class("truncate", activityColumn.hide).children(activityLabel),
+      !compact && listDate,
     );
 
   const picked = (id: string, className: string) =>
@@ -156,17 +261,50 @@ export function entryRow<M>(
       .class("group-mark inline-flex shrink-0 align-text-bottom")
       .children(PickedIcon(h, { key: id, icon, fallback: "project", className }));
 
+  const machine = data?.source?.machine ?? data?.reportedOrigin?.machine ?? null;
+
+  const machineName = data?.source
+    ? places.machines.get(data.source.machine)
+    : data?.reportedOrigin && reportedMachine(data.reportedOrigin, places.machines);
+
+  const activityIcon = recent
+    ? {
+        opened: Eye,
+        shown: MessageSquare,
+        saved: contents && contents.version > 1 ? FilePenLine : FilePlus2,
+      }[recent.why]
+    : contents && kinds[contents.kind].icon;
+
+  const withIcon = (mark: ReturnType<typeof Icon<M>> | ReturnType<typeof picked>, text: string) =>
+    h.span
+      .class("flex min-w-0 items-center gap-1.5")
+      .children(mark, h.span.class("truncate").children(text));
+
   const cells = {
-    project: location && [entry.project && picked("project-" + key, "size-4 me-2"), location],
-    version: tree ? summary : activity(entry, recent),
-    machine: data?.source
-      ? places.machines.get(data.source.machine)
-      : data?.reportedOrigin
-        ? reportedMachine(data.reportedOrigin, places.machines)
-        : null,
+    project:
+      entry.id !== "projects" &&
+      withIcon(
+        entry.project && !isProject
+          ? picked("project-" + key, "size-4")
+          : Icon(h, Folder, "size-4"),
+        locationLabel,
+      ),
+    version: tree
+      ? summary
+      : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activityLabel),
+    machine:
+      machineName &&
+      MachineLabel(h, {
+        key,
+        id: machine,
+        name: machineName,
+        machines: options.machines,
+        layout: "cell",
+      }),
     files: folder ? amount : null,
     size: contents && formatBytes(contents.size),
     saved: time("time-"),
+    created: entry.createdAt && time("created-", instant(entry.createdAt)),
   };
 
   const filePicture =
@@ -183,23 +321,14 @@ export function entryRow<M>(
       ? picked("icon-" + key, size)
       : (filePicture ?? Icon(h, open ? FolderOpen : Folder, size));
 
-  const treeSize = compact ? "size-5 rounded-sm" : "size-6 rounded";
+  const treeSize = treeIconSize(compact) + (compact ? " rounded-sm" : " rounded");
   const rowSize = compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md";
   const gridSize = tile ? "size-6" : "aspect-[5/3] w-full border-b border-line bg-canvas";
-
-  const widths = {
-    project: paths ? "basis-[21cqw] @min-[96rem]:basis-[22cqw] @3xl:block" : "",
-    version: tree ? "basis-[24cqw] shrink-0 @2xl:block" : "basis-[17cqw] @2xl:block",
-    saved: "basis-[12cqw] shrink-0 @xl:min-w-20 @xl:block",
-    size: "basis-20 @5xl:block",
-    files: "basis-20 @5xl:block",
-    machine: "basis-24 @5xl:block",
-  };
 
   const destination =
     !folder || entry.id === "projects" ? undefined : virtual ? "project/" + entry.id : entry.id;
 
-  const menu = (!virtual || entry.id === "projects") && !session;
+  const menu = !session;
 
   const badge = [
     pinned && Icon(h, Pin, "size-3.5 shrink-0"),
@@ -216,6 +345,7 @@ export function entryRow<M>(
       )
       .children(label),
     (!grid || tile) && badge,
+    compact && listDate,
     inline &&
       detail &&
       h.span
@@ -248,8 +378,8 @@ export function entryRow<M>(
           ? "h-19 gap-2 ps-2 text-sm max-xs:h-auto max-xs:min-h-19"
           : "flex-col text-[0.9375rem]"
         : tree
-          ? "library-tree-row gap-2.5"
-          : "gap-3 ps-3 md:gap-3.5 md:ps-6",
+          ? treeRowSpacing
+          : listRowSpacing,
       !grid && "max-xs:h-auto max-xs:min-h-11 max-xs:py-1 max-xs:gap-1",
       !grid &&
         (compact
@@ -284,24 +414,23 @@ export function entryRow<M>(
           .class("absolute start-2 top-2 flex gap-1 rounded bg-surface p-1.5 shadow-sm")
           .children(badge),
       h.span
-        .class(
-          "min-w-0",
-          grid && !tile ? "h-22 w-full px-3.5 py-3" : "flex-1",
-          !grid && paths && "@2xl:min-w-[26cqw]",
-        )
+        .class("min-w-0", grid && !tile ? "h-22 w-full px-3.5 py-3" : "flex-1")
         .children(
           title,
           grid
-            ? caption
+            ? gridCaption
             : paths && [
                 detail &&
                   !compact &&
                   h.span
-                    .class("hidden truncate text-[0.8125rem] leading-[1.375] @3xl:block")
+                    .class(
+                      "hidden truncate text-[0.8125rem] leading-[1.375]",
+                      !matchedPath && locationColumn
+                        ? (activityColumn?.show ?? locationColumn.show)
+                        : "@4xl:block",
+                    )
                     .children(detail),
-                (!compact || (folder?.keepTogether && match?.path)) &&
-                  (subtitle || recent) &&
-                  caption,
+                (!compact || matchedPath) && listCaption,
               ],
         ),
       h.span
@@ -310,14 +439,12 @@ export function entryRow<M>(
         .children(
           pinned && h.span.class("sr-only").children("Pinned"),
           folder?.keepTogether && h.span.class("sr-only").children("Kept together"),
-          shownColumns(columns, view)
-            .filter(({ column }) => !tree || column === "version" || column === "saved")
-            .map(({ column }) =>
-              h.span
-                .key(column)
-                .class("hidden min-w-0 truncate text-[0.8125rem]", widths[column])
-                .children(cells[column]),
-            ),
+          visibleColumns.map(({ column, width }) =>
+            h.span
+              .key(column)
+              .class("hidden min-w-0 truncate text-[0.8125rem]", width)
+              .children(cells[column]),
+          ),
         ),
     );
 

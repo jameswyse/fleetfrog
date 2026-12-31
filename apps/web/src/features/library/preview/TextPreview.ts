@@ -38,7 +38,11 @@ const Shown = Schema.Struct({
 
 export const TextPreview = Html.component({
   name: "TextPreview",
-  props: Schema.Struct({ file: PreviewFile, place: PreviewPlace }),
+  props: Schema.Struct({
+    file: PreviewFile,
+    place: PreviewPlace,
+    standaloneFrom: Schema.optionalKey(Schema.String),
+  }),
   model: Schema.Struct({ shown: Schema.NullOr(Shown) }),
   message: Message,
   events: Events,
@@ -80,7 +84,7 @@ export const TextPreview = Html.component({
       Measured: ($, measured) => $.emit(measured),
     },
     view: (h, { shown }) => {
-      const { file, place } = h.props;
+      const { file, place, standaloneFrom } = h.props;
       const text = withPrevious(h.queries.text, shown?.text ?? null);
 
       if (shown === null) {
@@ -115,7 +119,7 @@ export const TextPreview = Html.component({
                     "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
                   )
                   .children(...pieces, shown.text.slice(changes.at(-1)?.to ?? 0)),
-            cutNotice(h, file.size, place),
+            cutNotice(h, file.size, place, standaloneFrom),
           ),
       );
     },

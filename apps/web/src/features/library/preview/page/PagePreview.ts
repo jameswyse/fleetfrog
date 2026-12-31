@@ -4,7 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AppWindow } from "lucide";
 
-import { previewFailure, previewLoading, previewNotice } from "../previewNotice.ts";
+import { openInLibrary, previewFailure, previewLoading, previewNotice } from "../previewNotice.ts";
 import { PreviewPlace } from "../previewPlace.ts";
 import { OpenPage } from "./OpenPage.ts";
 import { PageFrame } from "./PageFrame.ts";
@@ -23,6 +23,7 @@ export const PagePreview = Html.component({
     title: Schema.String,
     fileName: Schema.String,
     place: PreviewPlace,
+    standaloneFrom: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Null,
   message: Message,
@@ -43,7 +44,7 @@ export const PagePreview = Html.component({
       Measured: ($, measured) => $.emit(measured),
     },
     view: (h) => {
-      const { source, title, fileName, place } = h.props;
+      const { source, title, fileName, place, standaloneFrom } = h.props;
       const { page } = h.queries;
 
       if (AsyncResult.isFailure(page)) {
@@ -60,6 +61,7 @@ export const PagePreview = Html.component({
           AppWindow,
           fileName,
           "Web pages only open when FleetFrog’s address starts with https. You can still read the source.",
+          standaloneFrom ? openInLibrary(h, standaloneFrom) : null,
         );
       }
 

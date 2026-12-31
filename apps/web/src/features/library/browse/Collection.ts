@@ -3,9 +3,10 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, FolderOpen } from "lucide";
+import { Archive, ArrowDownWideNarrow, ArrowUpNarrowWide, Folder, FolderOpen } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import {
@@ -15,6 +16,7 @@ import {
   ContextMenuChange,
   OpenContextMenu,
   type MenuArea,
+  type MenuSections,
 } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { keepRowFocus } from "#/ui/keepRowFocus.ts";
@@ -42,8 +44,9 @@ import { describeFailure } from "../libraryFailure.ts";
 import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
 import { dragSource } from "./drag.ts";
 import { Request, projectFolder, type Entry } from "./entry.ts";
-import { entryMenu } from "./entryMenu.ts";
-import { entryRow, sorts } from "./entryRow.ts";
+import { entryListHeader } from "./entryListHeader.ts";
+import { entryMenu, openProject } from "./entryMenu.ts";
+import { entryRow, sorts, treeIconSize, treeRowSpacing } from "./entryRow.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
 import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
 
@@ -85,6 +88,8 @@ const Message = UiSchema.TaggedEnum({
   Toggled: { id: Schema.String },
   Menu: { change: ContextMenuChange },
   More: {},
+  MoreGrid: { cursors: Schema.Array(EntryCursor) },
+  GridUpdated: {},
   Prepare: { id: Schema.String, place: LibraryPlace, preview: Schema.Boolean },
   Ready: { id: Schema.String, problem: Schema.NullOr(Schema.String) },
   Loaded: { page: LibraryFolderPage },
@@ -95,13 +100,67 @@ type Message = typeof Message.Type;
 
 type Content = View.Content<
   Message,
-  FolderPage | Folders | Found | LiveProjects | Recent | Today | PrepareFolder
+  FolderPage | Folders | Found | LiveProjects | Recent | Today | PrepareFolder | MachineIcons
 >;
 
 export const folderSort = ({ sort }: LibraryView) => ({
   by: ({ title: "name", size: "size", saved: "changed", files: "changed" } as const)[sort.by],
   descending: sort.descending,
 });
+
+const sameCursor = (a: EntryCursor, b: EntryCursor) =>
+  a.id === b.id && a.rank === b.rank && a.key === b.key;
+
+type GridPage<E> = {
+  readonly args: { readonly after?: EntryCursor };
+  readonly result: AsyncResult.AsyncResult<typeof LibraryFolderPage.Type, E>;
+};
+
+function gridListing<E>(
+  first: typeof LibraryFolderPage.Type | null,
+  pages: readonly GridPage<E>[],
+) {
+  let next = first?.next ?? null;
+  const cursors: EntryCursor[] = [];
+  const entries: Entry[] = [];
+  const results: GridPage<E>["result"][] = [];
+  let loading = false;
+
+  for (const { args, result } of pages) {
+    if (!next || !args.after || !sameCursor(next, args.after)) {
+      break;
+    }
+
+    results.push(result);
+
+    if (!AsyncResult.isSuccess(result)) {
+      loading = true;
+      break;
+    }
+
+    cursors.push(args.after);
+    entries.push(...result.value.entries);
+    next = result.value.next;
+  }
+
+  return { next, cursors, entries, results, loading };
+}
+
+function restoreGridPages<E>(
+  wanted: number,
+  first: typeof LibraryFolderPage.Type | null,
+  pages: readonly GridPage<E>[],
+) {
+  if (!wanted) {
+    return null;
+  }
+
+  const grid = gridListing(first, pages);
+
+  return grid.next && !grid.loading && grid.cursors.length < wanted
+    ? [...grid.cursors, grid.next]
+    : null;
+}
 
 const feedback = notice("library-folder");
 
@@ -119,6 +178,8 @@ export const Collection = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenContextMenu),
     more: Schema.Boolean,
+    gridCursors: Schema.Array(EntryCursor),
+    gridPageCount: Schema.Int,
     opening: Schema.Array(Schema.String),
     previous: Schema.NullOr(LibraryFolderPage),
   }),
@@ -129,6 +190,7 @@ export const Collection = Html.component({
     toasts: { provider: ToastProvider, optional: true },
   },
   queries: {
+    machineIcons: { query: MachineIcons, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     recent: {
@@ -162,10 +224,27 @@ export const Collection = Html.component({
               owner,
               ...(source._tag === "Folder" && { in: source.place, archived: source.archived }),
               sort: folderSort(view),
+              ...(view.layout === "grid" &&
+                source._tag === "Folder" && { keptTogetherAsFiles: true as const }),
               ...(after && { after }),
             }
           : undefined;
       },
+    },
+    gridPages: {
+      queryMany: FolderPage,
+      onChange: () => Message.GridUpdated(),
+      args: ({ props: { owner, scope, view }, model }) =>
+        view.layout === "grid" && scope._tag === "Folder"
+          ? model.gridCursors.map((after) => ({
+              owner,
+              in: scope.place,
+              archived: scope.archived,
+              sort: folderSort(view),
+              keptTogetherAsFiles: true as const,
+              after,
+            }))
+          : [],
     },
     found: {
       query: Found,
@@ -176,7 +255,21 @@ export const Collection = Html.component({
     },
   },
 }).make({
-  init: () => ({ menu: null, more: false, opening: [], previous: null }),
+  init: () => ({
+    menu: null,
+    more: false,
+    gridCursors: [],
+    gridPageCount: 0,
+    opening: [],
+    previous: null,
+  }),
+  onPropsChange: (props, previous) =>
+    props.scope._tag !== previous.scope._tag ||
+    props.view.layout !== previous.view.layout ||
+    props.view.sort.by !== previous.view.sort.by ||
+    props.view.sort.descending !== previous.view.sort.descending
+      ? Message.MoreGrid({ cursors: [] })
+      : undefined,
   update: {
     Prepare: ($, { id, place, preview }) => {
       if ($.model.opening.includes(id)) {
@@ -190,6 +283,7 @@ export const Collection = Html.component({
         in: place,
         archived: false,
         sort: folderSort(view),
+        ...(view.layout === "grid" && { keptTogetherAsFiles: true as const }),
         preview,
       });
 
@@ -198,7 +292,24 @@ export const Collection = Html.component({
       );
     },
     Ordered: ($, { ids }) => $.send(OpenLibraryList, RecentOrder({ ids })),
-    Loaded: ($, { page }) => ($.props.after ? $ : $.evolve({ previous: page })),
+    Loaded: ($, { page }) => {
+      if ($.props.after) {
+        return $;
+      }
+
+      const gridCursors = restoreGridPages($.model.gridPageCount, page, $.queries.gridPages);
+
+      return $.evolve({ previous: page, ...(gridCursors && { gridCursors }) });
+    },
+    GridUpdated: ($) => {
+      const gridCursors = restoreGridPages(
+        $.model.gridPageCount,
+        loadedValue($.queries.folder),
+        $.queries.gridPages,
+      );
+
+      return gridCursors ? $.evolve({ gridCursors }) : $;
+    },
     Ready: ($, { id, problem }) => {
       if (!$.model.opening.includes(id)) {
         return $;
@@ -217,6 +328,7 @@ export const Collection = Html.component({
     Toggled: ($, { id }) => $.emit(Events.Toggled({ id })),
     Menu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
     More: ($) => $.evolve({ more: true }),
+    MoreGrid: ($, { cursors }) => $.evolve({ gridCursors: cursors, gridPageCount: cursors.length }),
     Retry: ($) => $.run(retryTree.make({})),
   },
   view: (h, { menu, more, opening, previous }) => {
@@ -226,16 +338,28 @@ export const Collection = Html.component({
       return Collection(h, { key, props, onEmit: (event) => event });
     }
 
-    const { view, project, scope: requested, depth, after, dragging, base } = h.props;
+    const { view: savedView, project, scope: requested, depth, after, dragging, base } = h.props;
+    const projectsOnly = requested._tag === "Root" && requested.projects;
+
+    const view = projectsOnly
+      ? {
+          ...savedView,
+          hiddenColumns: [...savedView.hiddenColumns, "size" as const],
+          sort:
+            savedView.sort.by === "size"
+              ? { by: "title" as const, descending: false }
+              : savedView.sort,
+        }
+      : savedView;
+
     const grid = view.layout === "grid";
     const frame = grid ? "" : shell;
 
-    const heading = grid
-      ? "flex min-h-9 items-center text-sm font-semibold text-ink-muted"
-      : header;
+    const heading = "flex min-h-9 items-center text-sm font-semibold text-ink-muted";
 
     const hint = view.compact ? "library-tight min-h-9 text-sm" : "min-h-12 text-[0.9375rem]";
     const places = loadedPlaces(h.queries.projects) ?? noPlaces;
+    const machines = loadedValue(h.queries.machineIcons) ?? [];
     const day = loadedValue(h.queries.day);
     const found = requested._tag === "Search" ? loadedValue(h.queries.found) : null;
     const scope = found ? requested : (base ?? requested);
@@ -261,7 +385,16 @@ export const Collection = Html.component({
       expanded,
     };
 
-    const results = [h.queries.recent, h.queries.folder, h.queries.found, h.queries.roots];
+    const pages = gridListing(currentPage, h.queries.gridPages);
+
+    const results = [
+      h.queries.recent,
+      h.queries.folder,
+      h.queries.found,
+      h.queries.roots,
+      ...pages.results,
+    ];
+
     const error = failureOf(...results);
 
     if (error !== undefined) {
@@ -285,6 +418,7 @@ export const Collection = Html.component({
 
     const entries: Entry[] = recent?.flatMap((row) => row.entries) ?? [
       ...(folder?.entries ?? found?.entries ?? []),
+      ...pages.entries,
     ];
 
     const projects: Entry[] = [];
@@ -339,7 +473,8 @@ export const Collection = Html.component({
       entries.push(...projects, ...empty);
     }
 
-    const next = scope._tag === "Search" ? found?.next : currentPage?.next;
+    const pagedGrid = grid && scope._tag === "Folder" && requested._tag === "Folder";
+    const next = scope._tag === "Search" ? found?.next : pagedGrid ? pages.next : currentPage?.next;
 
     const projectsFolder = {
       id: "projects",
@@ -365,6 +500,28 @@ export const Collection = Html.component({
     const paths = Boolean(recent) || Boolean(found);
     const archivedKey = "archived-" + (folder?.folder?.id ?? project ?? "");
     const toggle = (id: string) => Message.Toggled({ id });
+
+    const toggleRow = (
+      id: string,
+      label: string,
+      icon: typeof Folder,
+      level: number,
+      open: boolean,
+    ) =>
+      h.button
+        .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+        .on("click", toggle(id))
+        .class(
+          "group flex items-center text-start text-accent-text",
+          grid ? "min-h-11 gap-2 text-sm" : treeRowSpacing,
+          !grid && hint,
+          !grid && "max-xs:min-h-11",
+        )
+        .style({ "--level": String(Math.min(level, 8)) })
+        .children(
+          Icon(h, icon, grid ? "size-5" : treeIconSize(view.compact)),
+          h.span.class("group-hover:underline").children(label),
+        );
 
     const layout = grid
       ? view.smallTiles
@@ -414,6 +571,7 @@ export const Collection = Html.component({
           project,
           area,
           places,
+          machines,
           paths,
           fullName,
           open,
@@ -458,8 +616,22 @@ export const Collection = Html.component({
       const rows = (list: readonly Entry[]) =>
         h.ul.class(layout).children(list.map((entry) => row(entry)));
 
-      const section = (title: string, body: Content) =>
-        h.section.key(title).class(frame).children(h.h2.class(heading).children(title), body);
+      const section = (title: string, body: Content, showColumns = true, sortable = false) =>
+        h.section
+          .key(title)
+          .class(frame)
+          .children(
+            grid
+              ? h.h2.class(heading).children(title)
+              : entryListHeader(h, {
+                  title,
+                  view,
+                  paths,
+                  showColumns,
+                  ...(sortable && { onSort: (sort) => Message.Sorted({ sort }) }),
+                }),
+            body,
+          );
 
       const emptyText = h.div
         .class(
@@ -504,25 +676,44 @@ export const Collection = Html.component({
 
       if (recent) {
         return recent.length
-          ? [...Map.groupBy(recent, (r) => period(r.at))].map(([date, items]) =>
+          ? [...Map.groupBy(recent, (r) => period(r.at))].map(([date, items], index) =>
               section(
                 date,
                 h.ul.class(layout).children(items.map((item) => row(item.entries[0], item))),
+                index === 0,
               ),
             )
           : emptyText;
       }
 
+      const morePages =
+        pagedGrid && next
+          ? Message.MoreGrid({ cursors: [...pages.cursors, next] })
+          : Message.More();
+
       const continuation =
         next &&
-        (more
-          ? nested(JSON.stringify(["next", view.sort, next]), { ...childProps, scope, after: next })
-          : h.button
-              .attr("type", "button")
-              .onMount(nearEnd({}).pipe(Mount.map(() => Message.More())))
-              .on("click", Message.More())
-              .class("min-h-11 w-full text-sm text-accent-text")
-              .children("Show more"));
+        (() => {
+          if (pages.loading) {
+            return PanelLoading(h, "Loading folders…");
+          }
+
+          if (more && !pagedGrid) {
+            return nested(JSON.stringify(["next", view.sort, next]), {
+              ...childProps,
+              scope,
+              after: next,
+            });
+          }
+
+          return h.button
+            .key(JSON.stringify(next))
+            .attr("type", "button")
+            .onMount(nearEnd({}).pipe(Mount.map(() => morePages)))
+            .on("click", morePages)
+            .class("min-h-11 w-full text-sm text-accent-text")
+            .children("Show more");
+        })();
 
       if (scope._tag === "Root") {
         const local = entries.filter((e) => !projectFolder(e));
@@ -553,65 +744,71 @@ export const Collection = Html.component({
           h.ul.class(layout).children(visible.map((e) => row(e, undefined, e.id === e.project))),
           empty.length > 0 &&
             !dragging &&
-            h.button
-              .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
-              .class(
-                grid
-                  ? "min-h-11 text-sm text-accent-text"
-                  : "library-hint text-accent-text hover:underline",
-                !grid && hint,
-              )
-              .style({ "--level": scope.projects ? "0" : "1" })
-              .on("click", toggle("empty"))
-              .children(all ? "Hide empty projects" : "Show empty projects"),
+            toggleRow(
+              "empty",
+              all ? "Hide empty projects" : "Show empty projects",
+              all ? FolderOpen : Folder,
+              scope.projects ? 0 : 1,
+              all,
+            ),
         );
 
+        const listHeader = grid
+          ? h.div.class(header, "justify-between max-xs:flex-wrap").children(
+              "Folders",
+              h.div.class("flex items-center gap-1 font-normal").children(
+                h.select
+                  .attr("aria-label", "Sort folders by")
+                  .class("h-9 rounded bg-transparent px-1 hover:bg-fill-hover")
+                  .value(view.sort.by === "files" ? "saved" : view.sort.by)
+                  .on("change", ({ value }) => {
+                    const by = sorts.find((x) => x.by === value)?.by ?? "title";
+
+                    return Message.Sorted({ sort: { by, descending: by !== "title" } });
+                  })
+                  .children(
+                    sorts.map(({ by, label }) =>
+                      h.option.key(by).attr("value", by).children(label),
+                    ),
+                  ),
+                h.button
+                  .attrs({
+                    type: "button",
+                    "aria-label": view.sort.descending ? "Sort ascending" : "Sort descending",
+                  })
+                  .on(
+                    "click",
+                    Message.Sorted({
+                      sort: { ...view.sort, descending: !view.sort.descending },
+                    }),
+                  )
+                  .class("grid size-9 place-items-center rounded hover:bg-fill-hover")
+                  .children(
+                    Icon(h, view.sort.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide),
+                  ),
+              ),
+            )
+          : entryListHeader(h, {
+              title: "Folders",
+              view,
+              paths: false,
+              onSort: (sort) => Message.Sorted({ sort }),
+            });
+
         return scope.projects
-          ? section("Projects", listed)
+          ? section("Projects", listed, true, true)
           : h.section
               .attr("aria-label", "Folders")
               .class(frame)
               .children(
-                h.div.class(heading, "justify-between max-xs:flex-wrap").children(
-                  "Folders",
-                  h.div.class("flex items-center gap-1 font-normal").children(
-                    h.select
-                      .attr("aria-label", "Sort folders by")
-                      .class("h-9 rounded bg-transparent px-1 hover:bg-fill-hover")
-                      .value(view.sort.by === "files" ? "saved" : view.sort.by)
-                      .on("change", ({ value }) => {
-                        const by = sorts.find((x) => x.by === value)?.by ?? "title";
-
-                        return Message.Sorted({ sort: { by, descending: by !== "title" } });
-                      })
-                      .children(
-                        sorts.map(({ by, label }) =>
-                          h.option.key(by).attr("value", by).children(label),
-                        ),
-                      ),
-                    h.button
-                      .attrs({
-                        type: "button",
-                        "aria-label": view.sort.descending ? "Sort ascending" : "Sort descending",
-                      })
-                      .on(
-                        "click",
-                        Message.Sorted({
-                          sort: { ...view.sort, descending: !view.sort.descending },
-                        }),
-                      )
-                      .class("grid size-9 place-items-center rounded hover:bg-fill-hover")
-                      .children(
-                        Icon(h, view.sort.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide),
-                      ),
-                  ),
-                ),
+                listHeader,
                 h.div.class(layout).children(
                   entryRow(h, projectsFolder, {
                     view,
                     area,
                     project,
                     places,
+                    machines,
                     paths: false,
                     open: show,
                     toggle: grid ? null : toggle("projects"),
@@ -628,6 +825,10 @@ export const Collection = Html.component({
 
       const pinned = scope._tag === "Search" && scope.filter.pinned;
 
+      const byPin = pages.entries.length
+        ? entries.toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
+        : entries;
+
       const split =
         grid &&
         scope._tag === "Folder" &&
@@ -638,8 +839,8 @@ export const Collection = Html.component({
         ? h.div
             .class("space-y-3")
             .children(
-              section("Folders", rows(entries.filter((e) => e.folder && !e.folder.keepTogether))),
-              section("Files", rows(entries.filter((e) => !e.folder || e.folder.keepTogether))),
+              section("Folders", rows(byPin.filter((e) => e.folder && !e.folder.keepTogether))),
+              section("Files", rows(byPin.filter((e) => !e.folder || e.folder.keepTogether))),
             )
         : null;
 
@@ -651,7 +852,7 @@ export const Collection = Html.component({
             ? [...Map.groupBy(entries, (entry) => entry.path.join(" / ") || "Folders")].map(
                 ([name, list]) => section(name, rows(list)),
               )
-            : rows(entries));
+            : rows(byPin));
 
       const archive = folder?.archived ?? found?.archived ?? 0;
 
@@ -669,20 +870,13 @@ export const Collection = Html.component({
           archive > 0 &&
           scope._tag === "Folder" &&
           !scope.archived && [
-            h.button
-              .attrs({
-                type: "button",
-                "aria-expanded": expanded.includes(archivedKey) ? "true" : "false",
-              })
-              .on("click", toggle(archivedKey))
-              .class(
-                grid
-                  ? "min-h-11 text-sm text-accent-text"
-                  : "library-hint text-accent-text hover:underline",
-                !grid && hint,
-              )
-              .style({ "--level": String(Math.min(depth, 8)) })
-              .children(`${archive} archived`),
+            toggleRow(
+              archivedKey,
+              `${archive} archived`,
+              Archive,
+              depth,
+              expanded.includes(archivedKey),
+            ),
             expanded.includes(archivedKey) &&
               nested("archive", {
                 ...childProps,
@@ -700,32 +894,47 @@ export const Collection = Html.component({
         ? h.section
             .attr("aria-label", folder?.folder?.name ?? "Files")
             .class(frame)
-            .children(body)
+            .children(
+              !grid &&
+                entryListHeader(h, {
+                  title: "Name",
+                  view,
+                  paths: false,
+                  onSort: (sort) => Message.Sorted({ sort }),
+                }),
+              body,
+            )
         : section(scope._tag === "Search" && scope.filter.archived ? "Archive" : "Results", body);
+    };
+
+    const menuSections = (): MenuSections<Message> => {
+      if (current === projectsFolder) {
+        return [
+          [
+            { kind: "link", href: projectLink, label: "Open folder", icon: Icon(h, FolderOpen) },
+            openInNewTab(h, projectLink),
+          ],
+        ];
+      }
+
+      if (!current) {
+        return [];
+      }
+
+      if (current.id === current.project) {
+        return [[openProject(h, current.project)]];
+      }
+
+      return entryMenu(h, current, project, (request) => Message.Requested({ request }), {
+        canDownload: h.props.canDownload,
+      });
     };
 
     return ContextMenu(h, {
       key: "entries",
       label: "Actions for " + (current?.name ?? "file"),
       open: menu,
-      sections:
-        current === projectsFolder
-          ? [
-              [
-                {
-                  kind: "link",
-                  href: projectLink,
-                  label: "Open folder",
-                  icon: Icon(h, FolderOpen),
-                },
-                openInNewTab(h, projectLink),
-              ],
-            ]
-          : current
-            ? entryMenu(h, current, project, (request) => Message.Requested({ request }), {
-                canDownload: h.props.canDownload,
-              })
-            : [],
+      sections: menuSections(),
       onChange: (change) => Message.Menu({ change }),
       view: (area) =>
         h.div

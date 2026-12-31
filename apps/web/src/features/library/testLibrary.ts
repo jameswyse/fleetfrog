@@ -857,26 +857,30 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
         const by = ({ name: "title", size: "size", changed: "saved" } as const)[sort.by];
 
-        const rows = yield* matching({
+        const rows = (yield* matching({
           sort: { by, descending: sort.descending },
           ...(archived && { archived }),
           ...("project" in place && { projects: [place.project] }),
-        });
+        })).toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 
         const start = after ? rows.findIndex((row) => row.item === after.id) + 1 : 0;
         const page = rows.slice(start, start + pageSize);
         const last = page.at(-1);
+
+        const nestedLevel =
+          "folder" in place ? nested.findIndex((_, i) => itemId(997 - i) === place.folder) : -1;
 
         return {
           folder:
             "folder" in place
               ? {
                   id: place.folder,
-                  name: place.folder === itemId(999) ? "Unsorted" : "Guides",
+                  name:
+                    nested[nestedLevel] ?? (place.folder === itemId(999) ? "Unsorted" : "Guides"),
                   description: null,
-                  parent: null,
-                  project: null,
-                  path: [],
+                  parent: nestedLevel >= 0 ? itemId(998 - nestedLevel) : null,
+                  project: nestedLevel >= 0 ? orchard : null,
+                  path: nestedLevel >= 0 ? ["Orchard", ...nested.slice(0, nestedLevel)] : [],
                   pinned: false,
                   changedAt: "2026-01-03T00:00:00.000Z",
                   opened: null,
@@ -888,7 +892,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           archived: 0,
           next:
             last && start + pageSize < rows.length
-              ? { id: last.item, rank: 0, key: order[by](last) }
+              ? { id: last.item, rank: last.pinned ? 0 : 2, key: order[by](last) }
               : null,
         };
       }),

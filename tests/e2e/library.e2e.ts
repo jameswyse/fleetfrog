@@ -85,6 +85,208 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] the Projects folder has a way back in lists and grids",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library?browse=projects`);
+    const crumbs = screen.getByRole("navigation", { name: "Folder path" });
+
+    for (const layout of ["Small grid", "Compact"]) {
+      await chooseLayout(screen, layout);
+      await expect(crumbs.getByRole("link", { name: "Folders", exact: true })).toBeVisible();
+      await expect(crumbs.getByRole("heading", { name: "Projects" })).toBeVisible();
+      await link(screen, "Back to folders").click();
+      await expect(browser).toHaveURL(/browse=folders$/);
+      await browser.goto(`${fleet.url}/library?browse=projects`);
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] all Library columns leave room for names and stay aligned",
+  async ({ fleet, browser, screen }) => {
+    const folders = ["Field work", "Surveys", "March"];
+
+    for (const [level, name] of folders.entries()) {
+      await browser.goto(`${fleet.url}/library?browse=folders`);
+
+      if (level === 0) {
+        await button(screen, "Add").click();
+        await button(screen, "New folder").click();
+      } else {
+        for (const parent of folders.slice(0, level - 1)) {
+          await button(screen, parent).click();
+        }
+
+        await button(screen, `Actions for ${folders[level - 1]}`).click();
+        await screen.getByRole("menuitem", { name: "New folder" }).click();
+      }
+
+      const dialog = screen.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      await dialog.getByRole("button", { name: "Create folder" }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    const title = "Harbour measurements";
+    await addItem(
+      { fleet, browser, screen },
+      title,
+      { "measurements.md": "High tide at 4 pm." },
+      folders.join(" / "),
+    );
+    const item = await itemIdFromAddress(browser);
+    const missing: string[] = [];
+
+    await browser.setViewport({ width: 600, height: 800 });
+    await browser.goto(`${fleet.url}/library`);
+
+    for (const layout of ["Regular", "Compact"]) {
+      await chooseLayout(screen, layout);
+      await expect(link(screen, title)).toBeVisible();
+
+      for (const width of [600, 760, 900, 1120]) {
+        await browser.setViewport({ width, height: 800 });
+
+        const shown = await browser.evaluate<{
+          date: number;
+          location: number;
+          activity: number;
+        }>(`(() => {
+          const row = document.querySelector('[data-entry="${item}"]');
+          const visible = (element) => element.getBoundingClientRect().width > 0;
+          const text = Array.from(row.querySelectorAll("span"))
+            .filter((element) => !element.querySelector("span") && visible(element))
+            .map((element) => element.textContent.trim());
+
+          return {
+            date: Array.from(row.querySelectorAll("time")).filter(visible).length,
+            location: text.filter((label) => label === ${JSON.stringify(folders.join(" / "))}).length,
+            activity: text.filter((label) => label === "Opened" || label.startsWith("Saved by ")).length,
+          };
+        })()`);
+
+        if (
+          shown.date !== 1 ||
+          (layout === "Regular" && (shown.location !== 1 || shown.activity !== 1))
+        ) {
+          missing.push(`${layout} at ${width}px: ${JSON.stringify(shown)}`);
+        }
+      }
+
+      await browser.setViewport({ width: 600, height: 800 });
+    }
+
+    assert.deepEqual(missing, []);
+
+    for (const tree of [false, true]) {
+      await browser.setViewport({ width: 1680, height: 800 });
+      await browser.goto(tree ? `${fleet.url}/library?browse=folders` : `${fleet.url}/library`);
+      await chooseLayout(screen, "Compact");
+      await button(screen, "View options").click();
+      const dialog = screen.getByRole("dialog", { name: "View options" });
+      const details = dialog.getByRole("switch", { name: "More details" });
+
+      if ((await details.isVisible()) && (await details.getAttribute("aria-checked")) === "false") {
+        await details.click();
+      }
+
+      const show = dialog.getByRole("button", { name: "Show all", exact: true });
+
+      if (await show.isVisible()) {
+        await show.click();
+      }
+
+      await button(screen, "Apply").click();
+
+      if (tree) {
+        for (const folder of folders) {
+          const control = button(screen, folder);
+
+          if ((await control.getAttribute("aria-expanded")) !== "true") {
+            await control.click();
+          }
+        }
+      }
+
+      await expect(link(screen, title)).toBeVisible();
+
+      for (const width of [1120, 920, 1680]) {
+        await browser.setViewport({ width, height: 800 });
+
+        const measured = await browser.evaluate<{
+          nameWidth: number;
+          header: readonly number[];
+          row: readonly number[];
+        }>(`(() => {
+            const row = document.querySelector('[data-entry="${item}"]');
+            const nameCell = row.querySelector("a").children[1];
+            const heading = row.closest("section").querySelector("h2").parentElement;
+            const positions = (cells) =>
+              Array.from(cells, (cell) => cell.getBoundingClientRect())
+                .filter(({ width }) => width > 1)
+                .map(({ left }) => left);
+
+            return {
+              nameWidth: nameCell.getBoundingClientRect().width,
+              header: positions(heading.children).slice(1),
+              row: positions(row.querySelector('[id^="about-"]').children),
+            };
+          })()`);
+
+        assert(
+          measured.nameWidth >= 192,
+          `${tree ? "Folders" : "Recent"} at ${width}px: ${measured.nameWidth}px for the name`,
+        );
+        assert.equal(measured.row.length, measured.header.length);
+
+        if (width >= 1120) {
+          assert(measured.row.length > 0);
+        }
+
+        assert(
+          measured.row.every(
+            (left, index) => Math.abs(left - (measured.header[index] ?? Infinity)) < 1,
+          ),
+        );
+
+        if (width === 1680) {
+          assert.equal(measured.row.length, 7);
+        }
+      }
+
+      await browser.setViewport({ width: 1120, height: 800 });
+      await button(screen, "View options").click();
+      await dialog.getByRole("button", { name: "Hide all", exact: true }).click();
+      await dialog.getByRole("checkbox", { name: "Machine", exact: true }).check();
+      await button(screen, "Apply").click();
+      await expect(screen.getByText("Machine", { exact: true })).toBeVisible();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an empty folder kept together opens its file list in a new tab",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library?browse=folders`);
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Tide logs");
+    await dialog.getByRole("switch", { name: "Keep together" }).click();
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+
+    await button(screen, "Actions for Tide logs").click();
+    const open = screen.getByRole("menuitem", { name: "Open in new tab" });
+    const address = await open.getAttribute("href");
+    assert(address !== null && address.includes("standalone=true"));
+    await browser.goto(fleet.url + address);
+    await expect(screen.getByRole("heading", { name: "Tide logs" })).toBeVisible();
+    await expect(screen.getByText("This folder is empty.")).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] filters from a Library link can be removed separately or cleared together",
   async ({ fleet, screen, browser }) => {
     const valves = "Engineering/Installation/Specifications/Valves";
@@ -352,9 +554,7 @@ testOwner(
     await browser.goto(`${fleet.url}/library`);
     await link(screen, "Folders").click();
     await expect(folder).toBeVisible();
-    await expect(screen.getByRole("combobox", { name: "Sort folders by" })).toHaveValue("title");
-
-    await expect(button(screen, "Sort descending")).toBeVisible();
+    await expect(button(screen, "Folders, sorted ascending")).toBeVisible();
 
     for (const layout of ["Small grid", "Big grid"]) {
       await chooseLayout(screen, layout);
@@ -491,6 +691,46 @@ testOwner(
       "Field plans v1/site.css",
     ]);
     assert.equal((await zip.get("Field plans v1/index.html").content()).toString(), home);
+  },
+);
+
+testOwner(
+  "[deterministic] a Library website opens alone in a new tab with the same sandbox",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Harbour prototype", {
+      "index.html": '<h1>Harbour map</h1><a href="tides.html">Tides</a>',
+      "tides.html": "<h1>Tide chart</h1>",
+    });
+
+    const item = await itemIdFromAddress(browser);
+    const normal = await browser.url();
+    const iframe = 'iframe[title="Harbour prototype: index.html"]';
+
+    await expect(
+      browser.frameLocator(iframe).getByRole("heading", { name: "Harbour map" }),
+    ).toBeVisible();
+    const standalone = await link(screen, "Open in new tab").getAttribute("href");
+
+    assert.equal(standalone, `/library/${item}?standalone=true`);
+
+    const chromiumBrowser = await chromium.launch();
+
+    try {
+      const page = await chromiumBrowser.newPage();
+      await page.context().addCookies(await browser.cookies(fleet.url));
+      await page.goto(normal);
+      const sandbox = await page.locator(iframe).getAttribute("sandbox");
+      assert(sandbox !== null);
+      await page.goto(fleet.url + standalone);
+      await page.frameLocator(iframe).getByRole("heading", { name: "Harbour map" }).waitFor();
+      assert.equal(await page.title(), "Harbour prototype");
+      assert.equal(await page.locator(iframe).getAttribute("sandbox"), sandbox);
+      assert.equal(await page.getByRole("link", { name: "Download", exact: true }).count(), 0);
+      await page.frameLocator(iframe).getByRole("link", { name: "Tides" }).click();
+      await page.frameLocator(iframe).getByRole("heading", { name: "Tide chart" }).waitFor();
+    } finally {
+      await chromiumBrowser.close();
+    }
   },
 );
 

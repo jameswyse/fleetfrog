@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { itemId, listing, savedFile, savedItem, testEntry } from "../testLibrary.ts";
-import { FolderHeader } from "./FolderHeader.ts";
+import { FolderHeader, folderAncestors } from "./FolderHeader.ts";
 
 const entry = {
   id: itemId(1),
@@ -27,6 +27,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const props = {
+        ancestors: folderAncestors(entry, null),
         entry,
         preview: true,
         trashed: false,

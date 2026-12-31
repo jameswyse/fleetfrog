@@ -64,7 +64,7 @@ const search = (input: LibraryTreeRead["Search"]) =>
   );
 
 test(
-  "a folder lists folders before files with pins first, a page at a time, and counts what's archived",
+  "a folder lists pins, then folders, then files a page at a time, and counts what's archived",
   libraryTest(() =>
     Effect.gen(function* () {
       const project = { project: orchard };
@@ -84,9 +84,9 @@ test(
         folder: { name: "Orchard", project: orchard, folder: { files: 3, archived: 1 } },
         archived: 1,
         entries: [
+          { name: "z.md", pinned: true, folder: null },
           { name: "Beds", folder: { files: 0 }, contents: null },
           { name: "Tools", description: "What to take", folder: { files: 1 }, path: ["Orchard"] },
-          { name: "z.md", pinned: true, folder: null },
         ],
       });
       assert(first.next);
@@ -128,12 +128,15 @@ test(
 
       yield* sql`update library_items set changed_at=case id when ${old} then '2026-01-01'
         when ${recent} then '2026-03-01' when ${trashed} then '2026-06-01'
-        else '2025-01-01' end::timestamptz`;
+        else '2025-01-01' end::timestamptz, created_at='2024-01-01T00:00:00Z'`;
 
-      const dates = (yield* readFolders()).map(({ name, changedAt }) => [
-        name,
-        changedAt.slice(0, 7),
-      ]);
+      const folders = yield* readFolders();
+      const details = yield* readFolder({ in: { folder: beds }, sort: byName });
+
+      assert(folders.every(({ createdAt }) => createdAt?.startsWith("2024-01-01")));
+      assert(details.entries.every(({ createdAt }) => createdAt?.startsWith("2024-01-01")));
+
+      const dates = folders.map(({ name, changedAt }) => [name, changedAt.slice(0, 7)]);
 
       assert.deepEqual(dates, [
         ["Orchard", "2026-03"],

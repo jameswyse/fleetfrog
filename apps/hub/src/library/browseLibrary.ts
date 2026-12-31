@@ -44,6 +44,7 @@ export const readFolders = Effect.fn("Library.folders")(function* () {
     select i.id,i.title as name,i.description,i.parent_id as parent,i.project,i.pinned,
       i.keep_together as "keepTogether",${opensTo(sql)} as "opensTo",
       i.in_archive as archived,coalesce(n.files,0) as files,
+      ${isoTime(sql, sql`i.created_at`)} as "createdAt",
       ${isoTime(sql, sql`coalesce(n.changed_at,i.changed_at)`)} as "changedAt"
     from items i left join ${countFiles(sql, sql`select id from folders`)} n on n.id=i.id
     where i.is_folder and not i.in_trash
@@ -84,9 +85,13 @@ export const readFolder = Effect.fn("Library.folder")(function* (
         order by number desc limit 1) v ${totalsOf(sql, reader, sql`v.id`)}),0)`,
   }[sort.by];
 
+  const ordinaryFolder = input.keptTogetherAsFiles
+    ? sql`i.is_folder and not i.keep_together`
+    : sql`i.is_folder`;
+
   const rank = activeByName
     ? sql`0`
-    : sql`case when i.is_folder then 0 else 2 end+(not i.pinned)::integer`;
+    : sql`case when i.pinned then 0 when ${ordinaryFolder} then 1 else 2 end`;
 
   const { page, next } = yield* readPage(
     tables,

@@ -1337,7 +1337,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 
 .library-tree-row {
-  padding-inline-start: calc(15px + var(--level) * var(--tree-step));
+  padding-inline-start: calc(15px + var(--level, 0) * var(--tree-step));
 }
 
 .library-hint {
