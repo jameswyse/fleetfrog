@@ -53,9 +53,9 @@ export function PathBar<M, R = never>(
                 h.a
                   .attr("href", level.href)
                   .class(
-                    "inline-flex min-h-11 min-w-0 items-center text-ink-muted hover:text-ink hover:underline",
+                    "group inline-flex min-h-11 min-w-0 items-center text-ink-muted hover:text-ink",
                   )
-                  .children(h.span.class("truncate").children(level.name)),
+                  .children(h.span.class("truncate group-hover:underline").children(level.name)),
                 separator,
               ),
           ),
