@@ -43,6 +43,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import { pairingPagePath, PairingRequest } from "@fleetfrog/protocol/pairing/browserPairing";
 import { ClosedAs, ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 const auditLog = {
@@ -384,6 +385,7 @@ export const AppRoute = Route.union({
       compare,
     },
   }),
+  ConnectMachine: Route.make(pairingPagePath, { search: PairingRequest.fields }),
   Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
   RetiredVersions: Route.make("/fleet/versions"),
   Machine: Route.make("/fleet/:machineId", {
@@ -449,6 +451,7 @@ export const titles = {
   SetUp: "Set up your account",
   MobileSignIn: "Connect the app",
   ClientSignIn: "Connect a client",
+  ConnectMachine: "Add a machine",
   Approval: "Approve a request",
   History: "Sessions",
   Sessions: "Sessions",

@@ -132,7 +132,7 @@ function pairingStatus({ _tag }: typeof Pairing.Type) {
   }
 }
 
-function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
+export function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
   if (again === undefined) {
     return now.find(({ id }) => !before.some((machine) => machine.id === id));
   }
@@ -273,7 +273,7 @@ function startingHelp({ info }: Machine) {
     : "If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.";
 }
 
-function pairedStatus(h: Html.H<typeof PairMessage.Type>, machine: Machine) {
+export function pairedStatus<M>(h: Html.H<M>, machine: Machine) {
   return [
     h.span.class("font-semibold").children(machineLabel(machine)),
     machine.connection._tag === "Online"

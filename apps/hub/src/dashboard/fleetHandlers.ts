@@ -1,4 +1,4 @@
-import { DateTime, Effect, Equal, Stream } from "effect";
+import { DateTime, Effect, Equal, Redacted, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -12,6 +12,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { logProblem } from "@fleetfrog/protocol/domain/containerLogs";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -46,7 +47,6 @@ import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 
 import type { SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
-import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
@@ -367,6 +367,28 @@ export const FleetHandlers = FleetRpcs.toLayer(
             machineId,
             createdBy: yield* viewerId,
           });
+        }).pipe(rpcStorage),
+      ApproveMachine: ({ challenge, target }) =>
+        Effect.gen(function* () {
+          const createdBy = yield* viewerId;
+
+          if (!Schema.is(MachineId)(target)) {
+            const code = yield* offers.approve(
+              { kind: "NewMachine", createdBy, settings: target },
+              challenge,
+            );
+
+            return { code: Redacted.make(code) };
+          }
+
+          yield* machines.find(target);
+
+          const code = yield* offers.approve(
+            { kind: "KnownMachine", createdBy, machineId: target },
+            challenge,
+          );
+
+          return { code: Redacted.make(code) };
         }).pipe(rpcStorage),
     };
   }),

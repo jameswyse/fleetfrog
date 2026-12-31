@@ -2,10 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { Context, DateTime, Duration, Effect, Layer } from "effect";
 
-import { AgentEndpoint } from "@fleetfrog/protocol/dashboard/rpcs";
+import { AgentEndpoint, MachineAlreadyApproved } from "@fleetfrog/protocol/dashboard/rpcs";
 import { pairingCodeLifetimeMinutes } from "@fleetfrog/protocol/pairing/pairingString";
 import { InvalidPairingCode } from "@fleetfrog/protocol/pairing/rpcs";
 
+import { sameSecret } from "../auth/sameSecret.ts";
+import { tokenChallenge } from "../client/oauth/cliMachine.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { AgentCertificate } from "./agentCertificate.ts";
 import { readTailnetAgentUrl } from "./readTailnetAgentUrl.ts";
@@ -17,8 +19,10 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { PairingExchange } from "@fleetfrog/protocol/pairing/browserPairing";
 
 const offerLifetime = Duration.minutes(pairingCodeLifetimeMinutes);
+const approvalLifetime = Duration.minutes(1);
 
 export type PairingTarget = { readonly createdBy: UserId | null } & (
   | { readonly kind: "NewMachine"; readonly settings: NewMachineSettings }
@@ -43,6 +47,13 @@ export class PairingOffers extends Context.Service<
       target: PairingTarget,
     ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
     readonly redeem: (code: string) => Effect.Effect<PairingTarget, InvalidPairingCode>;
+    readonly approve: (
+      target: PairingTarget,
+      challenge: string,
+    ) => Effect.Effect<string, TailscaleServeUnavailable | MachineAlreadyApproved>;
+    readonly exchange: (
+      exchange: typeof PairingExchange.Type,
+    ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable | InvalidPairingCode>;
   }
 >()("fleetfrog/PairingOffers") {
   static readonly layer = Layer.effect(this)(
@@ -53,6 +64,16 @@ export class PairingOffers extends Context.Service<
       const offers = new Map<
         string,
         { readonly target: PairingTarget; readonly expiresAt: DateTime.Utc }
+      >();
+
+      const approvals = new Map<
+        string,
+        {
+          readonly target: PairingTarget;
+          readonly codeHash: string | null;
+          readonly codeExpiresAt: DateTime.Utc;
+          readonly forgetAt: DateTime.Utc;
+        }
       >();
 
       const endpoint = Effect.gen(function* () {
@@ -100,15 +121,17 @@ export class PairingOffers extends Context.Service<
         return { pairing, activate };
       });
 
+      const create = Effect.fn("PairingOffers.create")(function* (target: PairingTarget) {
+        const code = randomBytes(16).toString("base64url");
+        const { pairing, activate } = yield* prepare(target, hashCode(code));
+        yield* activate;
+
+        return { ...pairing, code };
+      });
+
       return {
         prepare,
-        create: Effect.fn("PairingOffers.create")(function* (target) {
-          const code = randomBytes(16).toString("base64url");
-          const { pairing, activate } = yield* prepare(target, hashCode(code));
-          yield* activate;
-
-          return { ...pairing, code };
-        }),
+        create,
         redeem: Effect.fn("PairingOffers.redeem")((code) =>
           DateTime.now.pipe(
             Effect.flatMap((now) => {
@@ -123,6 +146,49 @@ export class PairingOffers extends Context.Service<
             }),
           ),
         ),
+        approve: Effect.fn("PairingOffers.approve")(function* (target, challenge) {
+          yield* endpoint;
+          const now = yield* DateTime.now;
+
+          for (const [key, { forgetAt }] of approvals) {
+            if (DateTime.isLessThan(forgetAt, now)) {
+              approvals.delete(key);
+            }
+          }
+
+          if (approvals.has(challenge)) {
+            return yield* new MachineAlreadyApproved();
+          }
+
+          const code = randomBytes(32).toString("base64url");
+
+          approvals.set(challenge, {
+            target,
+            codeHash: hashCode(code),
+            codeExpiresAt: DateTime.addDuration(now, approvalLifetime),
+            forgetAt: DateTime.addDuration(now, offerLifetime),
+          });
+
+          return code;
+        }),
+        exchange: Effect.fn("PairingOffers.exchange")(function* ({ code, verifier }) {
+          const now = yield* DateTime.now;
+          const challenge = tokenChallenge(verifier);
+          const approval = approvals.get(challenge);
+
+          if (
+            approval === undefined ||
+            approval.codeHash === null ||
+            !sameSecret(approval.codeHash, hashCode(code)) ||
+            DateTime.isLessThan(approval.codeExpiresAt, now)
+          ) {
+            return yield* new InvalidPairingCode();
+          }
+
+          approvals.set(challenge, { ...approval, codeHash: null });
+
+          return yield* create(approval.target);
+        }),
       };
     }),
   );

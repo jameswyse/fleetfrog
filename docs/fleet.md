@@ -37,9 +37,26 @@ Pairing again keeps the machine's permissions. If dashboard management is on, ad
 
 The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
+### Add a computer that already has FleetFrog
+
+If you installed `fleetfrog` for its commands, you can add the computer without a pairing code. Use the address you open the dashboard at:
+
+```sh
+fleetfrog agent pair https://hub.example.com
+fleetfrog agent install
+```
+
+Your browser opens the hub. Sign in as an admin, check the computer's name and choose **Add**. To give the computer the name, settings and history of a machine that's already in Fleet, choose **Reconnect a machine** first. Approve a request within 10 minutes, and only if you started it yourself on that computer.
+
+Over SSH or on a computer with no browser, use a pairing code instead.
+
+If the hub's address starts with `http://`, this works on your own network and over Tailscale. Anywhere else, use HTTPS.
+
 ### If it doesn't appear or stays offline
 
 Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+
+When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
 If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 

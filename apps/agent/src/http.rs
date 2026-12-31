@@ -30,37 +30,42 @@ const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
 /// GitHub sends a release download through one redirect, to its storage host.
 const MAXIMUM_REDIRECTS: usize = 5;
 
-/// Opens a connection to the URL's host, with TLS when `tls` is given.
-pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result<Stream, String> {
-    let host = url
-        .host_str()
-        .ok_or_else(|| format!("{url} has no host"))?
-        .to_string();
+/// Connects to the URL's host before any TLS, so the caller can check which address answered.
+pub async fn connect(url: &Url) -> Result<TcpStream, String> {
+    let host = url.host_str().ok_or_else(|| format!("{url} has no host"))?;
     let port = url
         .port_or_known_default()
         .ok_or_else(|| format!("{url} has no port"))?;
-    let bare = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_string();
-    let timed_out = || format!("Timed out connecting to {bare}");
-    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((bare.as_str(), port)))
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((bare, port)))
         .await
-        .map_err(|_| timed_out())?
+        .map_err(|_| timed_out(bare))?
         .map_err(|error| error.to_string())?;
 
     let _ = tcp.set_nodelay(true);
 
+    Ok(tcp)
+}
+
+fn timed_out(host: &str) -> String {
+    format!("Timed out connecting to {host}")
+}
+
+/// Opens a connection to the URL's host, with TLS when `tls` is given.
+pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result<Stream, String> {
+    let tcp = connect(url).await?;
+
     match tls {
         None => Ok(Box::pin(tcp)),
         Some(config) => {
+            let host = url.host_str().unwrap_or("");
             let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
             let stream = tokio::time::timeout(
                 CONNECT_TIMEOUT,
-                connector.connect(tls::server_name(&host)?, tcp),
+                connector.connect(tls::server_name(host)?, tcp),
             )
             .await
-            .map_err(|_| timed_out())?
+            .map_err(|_| timed_out(host))?
             .map_err(|error| describe_tls_error(&error))?;
 
             Ok(Box::pin(stream))
@@ -112,13 +117,12 @@ async fn in_time<T>(reading: impl Future<Output = std::io::Result<T>>) -> Result
 
 /// Sends a request, asking the server to close the connection once it has responded.
 async fn send_head(
+    mut stream: Stream,
     url: &Url,
-    tls: Option<rustls::ClientConfig>,
     method: &str,
     headers: &[(&str, &str)],
     size: u64,
 ) -> Result<BufReader<Stream>, String> {
-    let mut stream = open_stream(url, tls).await?;
     let host = match url.port() {
         Some(port) => format!("{}:{port}", url.host_str().unwrap_or("")),
         None => url.host_str().unwrap_or("").to_string(),
@@ -154,7 +158,18 @@ async fn send(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> Result<BufReader<Stream>, String> {
-    let mut reader = send_head(url, tls, method, headers, body.len() as u64).await?;
+    send_over(open_stream(url, tls).await?, url, method, headers, body).await
+}
+
+/// Sends a request over a connection that's already open.
+pub(crate) async fn send_over(
+    stream: Stream,
+    url: &Url,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Result<BufReader<Stream>, String> {
+    let mut reader = send_head(stream, url, method, headers, body.len() as u64).await?;
     in_time(reader.get_mut().write_all(body)).await?;
     in_time(reader.get_mut().flush()).await?;
     Ok(reader)
@@ -199,8 +214,8 @@ async fn upload_from(
     let headers = [("Upload-Offset", value.as_str())];
     let mut left = size - offset;
     let mut reader = send_head(
+        open_stream(url, tls).await?,
         url,
-        tls,
         "PUT",
         if offset == 0 { &[] } else { &headers },
         left,
@@ -321,7 +336,7 @@ async fn read_exactly(
     Ok(())
 }
 
-async fn read_body(
+pub(crate) async fn read_body(
     reader: &mut (impl AsyncBufRead + Unpin),
     head: &Head,
 ) -> Result<Vec<u8>, String> {

@@ -61,12 +61,12 @@ The hub listens only on your own computer. To pair another machine, replace `hub
 
 ### Pair an agent
 
-Build the agent, then create a pairing code in **Fleet › Add machine**. Copy only the word that starts with `ffp1_`.
+Build the agent, then pair it with the dashboard's address and approve it in your browser. Over SSH, create a pairing code in **Fleet › Add machine** and use the word that starts with `ffp1_` instead of the address.
 
 ```sh
 pnpm build --filter=@fleetfrog/agent
 export FLEETFROG_INSTANCE=dev
-apps/agent/dist/fleetfrog agent pair <pairing-string>
+apps/agent/dist/fleetfrog agent pair http://localhost:5173
 apps/agent/dist/fleetfrog agent run
 ```
 

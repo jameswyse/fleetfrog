@@ -7,6 +7,7 @@ import { LoginPage } from "#/features/account/LoginPage.ts";
 import { SetUpPage } from "#/features/account/SetUpPage.ts";
 import { ApprovalPage } from "#/features/approvals/ApprovalPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
+import { ConnectMachinePage } from "#/features/connectMachine/ConnectMachinePage.ts";
 import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
@@ -210,6 +211,13 @@ export const App = Html.component({
       const user = state._tag === "SignedIn" ? state.user : null;
 
       return ClientSignInPage(h, { key: user?.id ?? "open", props: { route, user } });
+    }
+
+    if (route._tag === "ConnectMachine" && state._tag !== "Unreachable") {
+      return ConnectMachinePage(h, {
+        key: route.search.challenge,
+        props: { route, mayAdd: state._tag === "Open" || state.user.role === "admin" },
+      });
     }
 
     if (route._tag === "Approval" && state._tag !== "Unreachable") {
