@@ -198,7 +198,9 @@ Use IDs from search results. Preview the whole change, check the destinations, t
 fleetfrog library organize --preview --steps '[{"action":"move","id":"FILE_ID","in":"FOLDER_ID"},{"action":"pin","id":"FILE_ID","pinned":true}]'
 ```
 
-To create a folder in the same batch, start with a `create` step. Give it a new UUID as `id`, a `name` and its parent's ID as `in`. Use that new ID in later steps. To undo a batch, pass the change ID to `fleetfrog library organize --undo`.
+To create a folder in the same batch, start with a `create` step. Give it a new UUID as `id`, a `name` and its parent's ID as `in`. Use that new ID in later steps.
+
+To undo a batch, pass the change ID to `fleetfrog library organize --undo`. If that would move anything into another project, the whole batch stays as it is. Check the suggested destinations and preview only the moves you want. Moving a folder includes its contents. For items in the Trash, replace `move` with `restore` in the suggested command. For archived items, use `unarchive`. Check who would gain access before applying the change.
 
 Use `archive` for work that's out of date and `unarchive` to bring it back. Use `trash` to move a file, folder or version to the Trash for 30 days. Find it with `fleetfrog library search --scope trash` and use `restore` to bring it back. For a single version, include its `version` in the step. Deleting anything for good needs approval in the dashboard.
 

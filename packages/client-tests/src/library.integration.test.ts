@@ -1052,6 +1052,58 @@ test(
   ),
 );
 
+const organize = (steps: readonly Schema.JsonObject[]) => [
+  "library",
+  "organize",
+  "--steps",
+  JSON.stringify(steps),
+];
+
+test(
+  "a refused undo names the destination for a move back into another project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, cli, refusal } = yield* clients;
+      const orchard = crypto.randomUUID();
+      const barn = crypto.randomUUID();
+      const beds = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      const change = crypto.randomUUID();
+
+      yield* client("Create", {
+        projectId: orchard,
+        commandId: crypto.randomUUID(),
+        name: "Orchard",
+      });
+      yield* client("Create", { projectId: barn, commandId: crypto.randomUUID(), name: "Barn" });
+
+      yield* cli(
+        ...organize([
+          { action: "create", id: beds, name: "Beds", project: orchard },
+          { action: "create", id, name: "Seeds", in: beds },
+        ]),
+      );
+      yield* cli(...organize([{ action: "move", id, project: barn }]), "--change", change);
+      const error = yield* refusal("library", "organize", "--undo", change);
+
+      assert.match(JSON.parse(error.trim().split("\n").at(-1) ?? ""), {
+        reason: "InAnotherProject",
+        entries: [
+          {
+            id,
+            name: "Seeds",
+            project: "Orchard",
+            to: { folder: beds, path: ["Orchard", "Beds"] },
+          },
+        ],
+      });
+      assert.contains(error, "new readers");
+      yield* cli(...organize([{ action: "move", id, in: beds }]), "--preview");
+      assert.match(JSON.parse(yield* cli("library", "show", id)), { project: barn });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
 test(
   "Keep together needs agreement on an existing folder and cannot be set on the project folder",
   liveEffect(() =>
@@ -1065,13 +1117,6 @@ test(
       const id = crypto.randomUUID();
       const create = { action: "create", id, project: projectId, name: "Plants" };
       const settings = { action: "settings", id, keepTogether: true };
-
-      const organize = (steps: readonly Schema.JsonObject[]) => [
-        "library",
-        "organize",
-        "--steps",
-        JSON.stringify(steps),
-      ];
 
       yield* cli(...organize([create, settings]), "--preview");
       yield* cli(...organize([create]));

@@ -140,18 +140,21 @@ fn entries(page: &mut Page, items: &[Value]) -> Option<()> {
     Some(())
 }
 
+fn folder_path(folder: &Value) -> String {
+    folder["path"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
 pub fn refusal(page: &mut Page, problem: &Value) {
     match problem["reason"].as_str() {
         Some("NeedsPlace") => {
             for folder in problem["folders"].as_array().into_iter().flatten() {
-                let path = folder["path"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(" / ");
-                page.title(path);
+                page.title(folder_path(folder));
                 if let Some(text) = folder["description"].as_str() {
                     page.prose(2, Tone::Plain, text, None);
                 }
@@ -172,6 +175,22 @@ pub fn refusal(page: &mut Page, problem: &Value) {
         Some("OutOfDate") => {
             if let Some(files) = problem["files"].as_array() {
                 entries(page, files);
+            }
+        }
+        Some("InAnotherProject") => {
+            for item in problem["entries"].as_array().into_iter().flatten() {
+                let to = &item["to"];
+                let steps =
+                    serde_json::json!([{"action":"move","id":item["id"],"in":to["folder"]}]);
+                let name = item["name"].as_str().unwrap_or_default();
+                page.title(format!("{name} → {}", folder_path(to)));
+                page.hint(
+                    "Preview this move",
+                    format!(
+                        "fleetfrog library organize --preview --steps {}",
+                        shell_word(&steps.to_string())
+                    ),
+                );
             }
         }
         Some("ChangedSince" | "DeletedSince") => {

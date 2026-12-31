@@ -3071,6 +3071,24 @@ fn shows_docker_image_usage_separately_from_individual_sizes() {
 }
 
 #[test]
+fn library_undo_offers_a_preview_for_the_suggested_destination() {
+    let screen = plain(100);
+    let mut page = Page::new(&screen);
+    library::refusal(
+        &mut page,
+        &json!({"reason":"InAnotherProject", "entries":[{
+            "id":"file-1","name":"Beds.md","project":"Orchard",
+            "to":{"folder":"folder-2","path":["Orchard","Planting"]}
+        }]}),
+    );
+    let shown = page.finish();
+    assert!(shown.contains("Beds.md → Orchard / Planting"), "{shown}");
+    assert!(shown.contains("organize --preview --steps"), "{shown}");
+    assert!(shown.contains(r#""id":"file-1""#), "{shown}");
+    assert!(shown.contains(r#""in":"folder-2""#), "{shown}");
+}
+
+#[test]
 fn library_undo_names_every_affected_item_even_after_an_id_is_gone() {
     for reason in ["DeletedSince", "ChangedSince"] {
         let screen = plain(80);

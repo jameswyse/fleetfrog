@@ -263,6 +263,8 @@ function refusalMessage(reason: LibraryRefused["reason"]) {
       return "These files or folders changed since that batch. Review their history before organising them again.";
     case "DeletedSince":
       return "You can't undo this change because a file, folder or version it affected no longer exists.";
+    case "InAnotherProject":
+      return `Undo can't move items into another project. Nothing changed. Check the destinations, then preview only the moves you want in library-organize with id and "in": to.folder. Use restore from Trash or unarchive for archived items. Ask the person first if the preview lists new readers.`;
     case "OutOfDate":
       return "Nothing was saved. Read the newer versions listed here, include their changes and retry with a new save ID.";
     case "NeedsAgreement":
