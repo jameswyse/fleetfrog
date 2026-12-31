@@ -39,7 +39,7 @@ const editLibrary = <A, E, R>(
       const tree = yield* openTree(caller.owner);
       const result = yield* edit(tree, grant);
 
-      if (tree.originals.size > 0 || tree.versionsMoved.size > 0) {
+      if (tree.originals.size > 0 || tree.versionsFlipped.size > 0) {
         yield* writeChange(tree, {
           id: randomUUID(),
           kind: "organize",

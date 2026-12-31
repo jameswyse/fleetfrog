@@ -9,6 +9,7 @@ import { isoTime } from "../history/sessionHeader.ts";
 import {
   describeArchived,
   filesIn,
+  hasPreview,
   hasVersions,
   marks,
   openLibrary,
@@ -108,7 +109,7 @@ export const describeEntries = Effect.fnUntraced(function* (
       case when not i.is_folder then ${folderOpeningTo(sql)} end as opens,
       case when v.id is not null then json_build_object(${describeContents(sql, { author })},
         'excerpt',left(l.body,${excerptLength}),
-        'preview',exists (select 1 from library_previews where version_id=v.id)) end as contents,
+        'preview',${hasPreview(sql, reader, sql`v.id`)}) end as contents,
       case when l.path is not null then json_build_object('path',l.path,'size',l.size) end as lead
     from wanted w join items i on i.id=w.id
       left join ${countFiles(sql, sql`select id from wanted`)} n on n.id=i.id

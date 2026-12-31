@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { LibrarySaving } from "@fleetfrog/protocol/library/libraryChanges";
@@ -21,7 +21,7 @@ const decodePage = Schema.decodeUnknownEffect(SavedPage);
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 
-const site = {
+const pond = {
   "index.html": '<link rel="stylesheet" href="css/site.css"><h1>Pond</h1>',
   "css/site.css": "h1 { color: green }",
 };
@@ -33,8 +33,13 @@ const setup = Effect.gen(function* () {
   const saveFiles = Effect.fnUntraced(function* (
     contents: Contents,
     options: Omit<SaveToLibrary, "files" | "save">,
+    replaced: Readonly<Record<string, { readonly id: string; readonly version: number }>> = {},
   ) {
-    const [first, ...rest] = describe(contents);
+    const [first, ...rest] = Array.map(describe(contents), (file) => {
+      const replaces = replaced[file.path];
+
+      return { ...file, ...(replaces && { replaces }) };
+    });
 
     let reply = yield* editor.client("SaveToLibrary", {
       save: randomUUID(),
@@ -86,7 +91,7 @@ test(
     Effect.gen(function* () {
       const { saveFiles, openPage, status, organize, create, grant, owner, project } = yield* setup;
 
-      const { folder } = yield* saveFiles(site, {
+      const { folder } = yield* saveFiles(pond, {
         into: { create: { name: "Pond site", in: { project } } },
         keepTogether: true,
       });
@@ -136,7 +141,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { saveFiles, openPage, request, download, project } = yield* setup;
-      const { files } = yield* saveFiles(site, { into: { project } });
+      const { files } = yield* saveFiles(pond, { into: { project } });
       const [index] = files;
       assert(index);
 
@@ -147,11 +152,11 @@ test(
           headers: { "sec-fetch-dest": "empty" },
         });
 
-        assert.equal(yield* Effect.promise(() => response.text()), site["index.html"]);
+        assert.equal(yield* Effect.promise(() => response.text()), pond["index.html"]);
       }
 
       const file = yield* download({ item: index.id, version: 1 }, "css/site.css");
-      assert.equal(yield* Effect.promise(() => file.text()), site["index.html"]);
+      assert.equal(yield* Effect.promise(() => file.text()), pond["index.html"]);
       assert.match(file.headers.get("content-disposition") ?? "", /filename="index\.html"/u);
       assert.equal((yield* download({ item: index.id, version: 2 }, "index.html")).status, 404);
     }),
@@ -200,14 +205,20 @@ test(
         { _tag: "Trash", id: plans },
       );
       assert.match(yield* dashboard("LibraryTrash", {}), [
-        { item: plans, title: "Plans", size: 4, folder: { keepTogether: false, files: 1 } },
+        {
+          item: plans,
+          title: "Plans",
+          path: [],
+          size: 4,
+          folder: { keepTogether: false, files: 1 },
+        },
       ]);
     }),
   ),
 );
 
 test(
-  "a limited client loses an old save's preview and main file when that file leaves its projects",
+  "a limited client loses an old save's preview when any file it shows leaves its projects",
   liveEffect(() =>
     Effect.gen(function* () {
       const { saveFiles, status, organize, dashboard, create, grant, owner, project } =
@@ -240,9 +251,96 @@ test(
 
       assert.deepEqual(yield* seen, { preview: 200, shown: ["index.html", true] });
       yield* organize({ _tag: "Move", id: css.id, to: { project: elsewhere } });
-      assert.deepEqual(yield* seen, { preview: 200, shown: ["index.html", true] });
+      assert.deepEqual(yield* seen, { preview: 404, shown: ["index.html", false] });
       yield* organize({ _tag: "Move", id: main.id, to: { project: elsewhere } });
       assert.deepEqual(yield* seen, { preview: 404, shown: ["z.css", false] });
+    }),
+  ),
+);
+
+test(
+  "the top level lists folders like any other, and the Trash says where a folder was",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard, grant, owner, project } = yield* setup;
+      const sort = { by: "name", descending: false } as const;
+      yield* saveFiles({ "Beds.md": "Beds" }, { into: { project } });
+
+      const { folder: site } = yield* saveFiles(pond, {
+        into: { create: { name: "Pond site", in: null } },
+        agreed: true,
+      });
+
+      assert(site);
+      const [plans, old] = [randomUUID(), randomUUID()];
+      yield* organize(
+        { _tag: "CreateFolder", id: plans, name: "Plans", in: null },
+        { _tag: "CreateFolder", id: old, name: "Old", in: { folder: plans } },
+        { _tag: "Archive", id: plans },
+      );
+
+      const top = yield* dashboard("LibraryFolder", { sort });
+      assert.match(top, { folder: null, archived: 1, next: null });
+      assert.deepEqual(
+        top.entries.map(({ name, contents }) => [name, contents?.version]),
+        [
+          ["Orchard", undefined],
+          ["Pond site", 1],
+        ],
+      );
+
+      const first = yield* dashboard("LibraryFolder", { sort, limit: 1 });
+      assert(first.next);
+      assert.match(yield* dashboard("LibraryFolder", { sort, after: first.next }), {
+        entries: [{ id: site.id }],
+        next: null,
+      });
+      assert.match(yield* dashboard("LibraryFolder", { sort, archived: true }), {
+        entries: [{ id: plans }],
+      });
+
+      const limited = yield* grant(owner, "read", [project]);
+      const seen = yield* limited.client("LibraryFolder", { sort });
+      assert.deepEqual(
+        seen.entries.map(({ name }) => name),
+        ["Orchard"],
+      );
+
+      yield* organize({ _tag: "Unarchive", id: plans });
+      yield* organize({ _tag: "Trash", id: old });
+      assert.match(yield* dashboard("LibraryTrash", {}), [{ item: old, path: ["Plans"] }]);
+    }),
+  ),
+);
+
+test(
+  "putting a folder's version in the Trash never shows a client a version saved in another project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard, create, grant, owner, project } = yield* setup;
+
+      const { folder, files } = yield* saveFiles(pond, {
+        into: { create: { name: "Pond site", in: { project } } },
+        keepTogether: true,
+      });
+
+      const index = files.find(({ name }) => name === "index.html");
+      assert(folder && index);
+      const elsewhere = randomUUID();
+      yield* create(elsewhere);
+      const limited = yield* grant(owner, "read", [project]);
+      const { id } = index;
+      yield* organize({ _tag: "Move", id, to: { project: elsewhere } });
+      yield* saveFiles({ "index.html": "Private" }, {}, { "index.html": { id, version: 1 } });
+      yield* organize({ _tag: "Trash", id });
+      yield* dashboard("TrashFromLibrary", { item: folder.id, version: 2 });
+
+      const read = (item: string, version: number) =>
+        limited.client("ReadLibraryFile", { item, version, path: "index.html" });
+
+      assert.equal((yield* Effect.flip(read(id, 2)))._tag, "LibraryFileMissing");
+      assert.match(yield* read(folder.id, 3), { text: pond["index.html"] });
+      assert.deepEqual((yield* limited.client("SearchLibrary", { text: "Private" })).entries, []);
     }),
   ),
 );

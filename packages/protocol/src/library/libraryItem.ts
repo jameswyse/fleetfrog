@@ -304,6 +304,7 @@ export const LibraryTrash = Schema.Array(
   Schema.Struct({
     ...LibraryTarget.fields,
     title: Schema.String,
+    path: Schema.Array(Schema.String),
     kind: LibraryKindName,
     project: Project,
     size: Count,

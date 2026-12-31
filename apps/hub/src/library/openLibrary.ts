@@ -92,6 +92,14 @@ export const totalsOf = (
     from ${filesIn(sql, reach, version)} f
   ) t`;
 
+export const hasPreview = (
+  sql: Sql,
+  reach: Pick<LibraryReach, "projects">,
+  version: Statement.Fragment,
+) => sql`(exists (select 1 from library_previews where version_id=${version}) and not exists (
+    select 1 from library_folder_files where version_id=${version} and position not in (
+      select f.position from ${filesIn(sql, reach, version)} f)))`;
+
 export const folderInProject = (sql: Sql) =>
   sql`case when i.project is not null then nullif(array_to_string(i.names[2:],'/'),'') end`;
 
