@@ -298,7 +298,7 @@ export const restoreFolder = Effect.fnUntraced(function* (
       checksums.get(placed.versionId) === checksums.get(version);
 
     if (!hasContents) {
-      tree.addVersion(placed, { from: "Version", version });
+      tree.addVersion(placed, { from: "Version", version, copiedFor: folder.id });
     }
 
     paths.set(placed.id, path);

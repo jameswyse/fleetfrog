@@ -23,7 +23,7 @@ const decodeSteps = Schema.decodeUnknownEffect(
       name: Schema.String,
       project: Schema.NullOr(Schema.String),
       before: Schema.NullOr(Before),
-      after: State,
+      after: Schema.Struct({ ...State.fields, copiedFor: Schema.optionalKey(Schema.String) }),
     }),
   ),
 );
@@ -307,7 +307,10 @@ const reverseSaves = Effect.fnUntraced(function* (
         return { id, name: labelOf(item) };
       }
 
-      tree.addVersion(item, { from: "Version", version: earlier.id });
+      const copiedFor = steps.find((step) => step.id === id && step.after.copiedFor)?.after
+        .copiedFor;
+
+      tree.addVersion(item, { from: "Version", version: earlier.id, copiedFor });
 
       return null;
     }),
@@ -381,9 +384,13 @@ export const undoChange = Effect.fnUntraced(function* (
     return yield* refuse({ _tag: "NotInThisState", id: change });
   }
 
-  const everyStep = yield* sql`select item_id as id,name,project_before as project,before,after
+  const recordedSteps = yield* sql`select item_id as id,name,project_before as project,before,after
     from library_change_steps
     where change_id=${change} order by position`.pipe(Effect.flatMap(decodeSteps));
+
+  const everyStep = recordedSteps.filter(
+    ({ after }) => after.copiedFor === undefined || Object.keys(after).length > 1,
+  );
 
   const steps = everyStep.filter(({ before }) => before?.removed === undefined);
 
@@ -411,7 +418,7 @@ export const undoChange = Effect.fnUntraced(function* (
 
   const created = steps.filter(bringsBack);
   const createdIds = new Set(created.map(({ id }) => id));
-  yield* refuseChanged(yield* reverseSaves(tree, change, steps));
+  yield* refuseChanged(yield* reverseSaves(tree, change, recordedSteps));
 
   yield* remakeFolders(tree, everyStep);
 

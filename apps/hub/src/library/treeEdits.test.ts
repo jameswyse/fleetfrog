@@ -8,6 +8,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
 import { keepProjectFolder } from "./keepProjectFolder.ts";
+import { openFromLibrary } from "./openEntry.ts";
 import { organizeLibrary } from "./organizeLibrary.ts";
 import {
   barn,
@@ -730,7 +731,7 @@ test(
 );
 
 test(
-  "deleting a folder's version for good takes older contents of a file that a later save left out",
+  "a left-out file loses the version made by the folder but keeps its own save until expiry",
   inLibrary(
     Effect.gen(function* () {
       const site = yield* newFolder("Site", { keepTogether: true });
@@ -746,7 +747,12 @@ test(
 
       yield* organize({ _tag: "Trash", id: site, version: 2 });
       yield* eraseFromLibrary({ item: site, version: 2 });
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+      assert.deepEqual(yield* contentsOf(a.id), ["A2"]);
+      yield* age;
+      yield* eraseExpired;
       assert.deepEqual(yield* inTrash, []);
+      assert.deepEqual(yield* contentsOf(a.id), []);
     }),
   ),
 );
@@ -985,3 +991,72 @@ test(
     }),
   ),
 );
+
+test(
+  "restoring a file in the same batch as trashing an older folder save keeps the file's own version",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A1" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+      yield* organize(
+        { _tag: "RestoreVersion", id: a.id, version: 1 },
+        { _tag: "Trash", id: site, version: 1 },
+      );
+      yield* update("a.txt", "A4", a.id, 3);
+      yield* organize({ _tag: "Trash", id: site, version: 3 });
+      yield* eraseFromLibrary({ item: site, version: 3 });
+      assert.deepEqual(yield* contentsOf(a.id), ["A1", "A2", "A1", "A4"]);
+    }),
+  ),
+);
+
+for (const source of ["folder", "file", "unknown"] as const) {
+  test(
+    `erasure and expiry after restore and undo with ${source} as the source of the file versions`,
+    inLibrary(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const site = yield* newFolder("Site", { keepTogether: true });
+        const { files } = yield* save({ "a.txt": "A1" }, keptIn(site));
+        const [a] = files;
+        assert(a);
+        yield* update("a.txt", "A2", a.id, 1);
+
+        const { change } = yield* organize(
+          { _tag: "RestoreVersion", id: source === "file" ? a.id : site, version: 1 },
+          { _tag: "Describe", id: a.id, description: "Draft" },
+        );
+
+        if (source === "unknown") {
+          yield* sql`update library_change_steps set after=after-'copiedFor'
+            where change_id=${change} and item_id=${a.id}`;
+        }
+
+        yield* undo(change);
+        yield* update("a.txt", "A5", a.id, 4);
+        assert.deepEqual(yield* contentsOf(a.id), ["A1", "A2", "A1", "A2", "A5"]);
+        yield* organize(
+          { _tag: "Trash", id: site, version: 3 },
+          { _tag: "Trash", id: site, version: 4 },
+        );
+        yield* eraseFromLibrary({ item: site, version: 3 });
+        yield* age;
+        yield* eraseExpired;
+
+        if (source !== "folder") {
+          for (const version of [3, 4]) {
+            const { shown } = yield* openFromLibrary({ id: a.id, version });
+            assert.match(shown, { version, files: [{ deleted: false }] });
+            yield* organize({ _tag: "Trash", id: a.id, version });
+            yield* eraseFromLibrary({ item: a.id, version });
+          }
+        }
+
+        assert.deepEqual(yield* contentsOf(a.id), ["A1", "A2", "A5"]);
+      }),
+    ),
+  );
+}

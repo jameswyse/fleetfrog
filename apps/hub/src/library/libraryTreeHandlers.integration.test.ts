@@ -569,39 +569,43 @@ test(
   "changing, clearing and undoing the start page preserves each earlier website",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { saveFiles, organize, dashboard, project } = yield* setup;
+      const { save, organize, dashboard, project } = yield* setup;
 
-      const { folder, files } = yield* saveFiles(
-        { ...pond, "map.html": "Map" },
-        {
-          into: { create: { name: "Site", in: { project } } },
-          keepTogether: true,
-        },
+      const { item: id } = yield* save(
+        { "guide.md": "Guide", "home.html": "Home", "map.html": "Map" },
+        { to: { _tag: "New", title: "Site", project }, kind: "website" },
       );
 
-      const map = files.find(({ name }) => name === "map.html");
-      assert(folder && map);
-      const { id } = folder;
+      const { entries } = yield* dashboard("LibraryFolder", {
+        in: { folder: id },
+        sort: { by: "name", descending: false },
+      });
+
+      const map = entries.find(({ name }) => name === "map.html");
+      assert(map);
 
       const check = Effect.fnUntraced(function* (path: string, version?: number) {
         const requested = version === undefined ? {} : { version };
         assert.match(yield* dashboard("OpenFromLibrary", { id, ...requested }), {
           shown: { lead: path },
         });
-        assert.match(yield* dashboard("LibraryItem", { item: id, ...requested }), {
-          shown: { lead: { path } },
-        });
+        const opened = yield* dashboard("LibraryItem", { item: id, ...requested });
+        assert.equal(opened.shown.lead.path, path);
+        assert.equal(
+          opened.versions.find((v) => v.version === opened.shown.version)?.kind,
+          "website",
+        );
       });
 
       yield* organize({ _tag: "SetFolder", id, opensTo: map.id });
       yield* check("map.html");
       const { change } = yield* organize({ _tag: "SetFolder", id, opensTo: null });
-      yield* check("index.html");
+      yield* check("home.html");
       yield* dashboard("UndoInLibrary", { change: randomUUID(), undo: change });
       yield* check("map.html");
-      yield* check("index.html", 1);
+      yield* check("home.html", 1);
       yield* check("map.html", 2);
-      yield* check("index.html", 3);
+      yield* check("home.html", 3);
     }),
   ),
 );
