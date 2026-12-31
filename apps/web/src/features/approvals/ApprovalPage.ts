@@ -12,6 +12,7 @@ import { copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { Approval, type WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
 import { ApprovalFields } from "@fleetfrog/protocol/dashboard/settingApproval";
+import { Platform } from "@fleetfrog/protocol/domain/machine";
 import { User } from "@fleetfrog/protocol/domain/user";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
@@ -102,6 +103,7 @@ export class LiveApproval extends Query.StreamService<LiveApproval>()("web/LiveA
 function pairingCommand(
   { endpoint, certificateFingerprint, hubVersion }: PairingDetails,
   code: string,
+  platform: Platform | null,
 ) {
   const agentUrl =
     endpoint._tag === "DashboardHost"
@@ -111,19 +113,34 @@ function pairingCommand(
   return addMachineCommand(
     hubVersion,
     encodePairingString({ code, agentUrl, certificateFingerprint }),
+    platform,
   );
+}
+
+function platformPairedAgain(
+  { findings }: WaitingApproval,
+  fleet: Parameters<typeof currentFleet>[0],
+) {
+  if (findings?._tag !== "ChangeSettings" || findings.change._tag !== "ReconnectMachine") {
+    return null;
+  }
+
+  const { machineId } = findings.change.input;
+
+  return currentFleet(fleet)?.machines.find(({ id }) => id === machineId)?.info.platform ?? null;
 }
 
 export class Decide extends Command.Service<Decide>()("web/DecideApproval", {
   args: {
     id: Schema.String,
     createToken: Schema.optionalKey(Schema.Literal(true)),
+    platform: Schema.optionalKey(Platform),
     approve: Schema.NullOr(Schema.Struct({ revision: Schema.String, ...ApprovalFields })),
   },
   success: ApprovalMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(Hub, (hub) => ({ id, approve, createToken }) => {
+    Effect.map(Hub, (hub) => ({ id, approve, createToken, platform }) => {
       const token = createToken
         ? btoa(String.fromCharCode(...randomBytes(32)))
             .replaceAll("+", "-")
@@ -150,7 +167,9 @@ export class Decide extends Command.Service<Decide>()("web/DecideApproval", {
                   approval._tag === "Finished" &&
                   (approval.tokenCreated || approval.pairing) && {
                     token: Redacted.make(
-                      approval.pairing ? pairingCommand(approval.pairing, token) : token,
+                      approval.pairing
+                        ? pairingCommand(approval.pairing, token, platform ?? null)
+                        : token,
                     ),
                   }),
               }),
@@ -850,6 +869,7 @@ export const ApprovalPage = Html.component({
       ConfirmedLoss: ($) => $.evolve({ confirmedLoss: !$.model.confirmedLoss }),
       Approved: ($, { _tag: _, ...fields }) => {
         const { latest, reviewed, sending } = $.model;
+        const platform = reviewed && platformPairedAgain(reviewed, $.queries.fleet);
 
         return latest?._tag === "Waiting" &&
           latest.problem === null &&
@@ -860,6 +880,7 @@ export const ApprovalPage = Html.component({
               Decide.make({
                 id: $.props.id,
                 approve: { revision: reviewed.revision, ...fields },
+                ...(platform && { platform }),
                 ...(reviewed.findings?._tag === "ChangeSettings" &&
                   ["CreateToken", "PairMachine", "ReconnectMachine"].includes(
                     reviewed.findings.change._tag,

@@ -614,7 +614,9 @@ export const ContainersPage = Html.component({
             h.div
               .class("rounded-lg border border-line bg-surface px-4 py-3")
               .children(
-                addMachines(h, all, h.props.admin),
+                all.length === 0 && fleet.machines.length > 0
+                  ? h.p.children("The agents on your machines don't report containers.")
+                  : addMachines(h, all, h.props.admin),
                 all.some((host) => host.status === "Update") &&
                   h.p.class("text-ink-muted").children("Update older agents first."),
               ),

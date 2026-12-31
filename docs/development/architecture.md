@@ -110,9 +110,11 @@ A system that this code can't be compiled for needs its own small agent, which s
 
 Some agents do less than others. An agent lists its features in `supports`, part of the machine details it sends when it pairs and connects: `repositories`, `sessions`, `containers`, `disk-use`, `files` and `updates`. An agent that leaves the list out has all six. A feature added later is off unless the agent names it.
 
-The hub stores the list with the machine, so it also applies while the machine is offline. It never works out what an agent can do from its operating system. Ask [`agentFeature.ts`](../../packages/protocol/src/domain/agentFeature.ts), which also says which feature each permission belongs to. The dashboard leaves out pages, switches and permissions for a feature the agent doesn't have. The hub turns repositories and sessions off for that machine and refuses to turn them on.
+The hub stores the list with the machine, so it also applies while the machine is offline. It never works out what an agent can do from its operating system. Ask [`agentFeature.ts`](../../packages/protocol/src/domain/agentFeature.ts), which also says which feature each permission belongs to. The dashboard leaves out pages, switches and permissions for a feature the agent doesn't have.
 
-`supports` says what the program can do. `capabilities`, sent with each connection, says what it can do now, such as which permissions its owner allows.
+`supports` says what the program can do. A machine's permissions, which it sends in `capabilities` with each connection, say what its owner allows. FleetFrog offers a feature only when both say yes.
+
+Repositories and sessions also have a switch for each machine in the dashboard. A machine uses the feature only when it's both chosen and supported, which [`machineFeatures.ts`](../../apps/hub/src/machines/machineFeatures.ts) works out. The hub keeps the choice while the agent doesn't support the feature.
 
 ### The smallest agent
 

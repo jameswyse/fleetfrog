@@ -16,6 +16,7 @@ import {
   batchTier,
   canCancel,
 } from "@fleetfrog/protocol/domain/activity";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
@@ -65,6 +66,7 @@ import {
   planGit,
   readGit,
   unavailable,
+  reportsNoRepositories,
 } from "./gitActions.ts";
 import { machineRemovalActions, RemoveMachine } from "./machineRemovalActions.ts";
 import { revisionOf } from "./settingActions.ts";
@@ -681,6 +683,7 @@ export const fleetActions = Effect.gen(function* () {
             ...machineTarget(machine),
             lastDiscoveryAt: machine.lastDiscoveryAt?.toJSON() ?? null,
             lastStatusAt: machine.lastStatusAt?.toJSON() ?? null,
+            blocked: supports(machine, "repositories") ? null : reportsNoRepositories,
           },
           revision: machineRevision(machine),
           inputs: inputsFor("Rescan"),
@@ -915,6 +918,10 @@ export const fleetActions = Effect.gen(function* () {
 
         if (!machine || machineRevision(machine) !== revision) {
           return yield* new ActionChanged();
+        }
+
+        if (!supports(machine, "repositories")) {
+          return yield* blockedAction(reportsNoRepositories);
         }
 
         if (machine.connection._tag === "Offline") {
