@@ -21,6 +21,7 @@ import { hasPhrase, matchedText, phrasePattern, runSearch } from "../history/sea
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { clientLabel, libraryReader } from "./libraryAccess.ts";
+import { versionSource } from "./libraryAuthors.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 import {
   describeArchived,
@@ -69,30 +70,6 @@ const decodeRows = Schema.decodeUnknownEffect(
     }),
   ),
 );
-
-export const versionReceipt = (sql: SqlClient.SqlClient) => ({
-  owner: sql`c.owner`,
-  key: sql`'library:'||c.item_id||':'||c.id`,
-  written: writtenKey(sql, sql`c.id`),
-  at: sql`c.started_at`,
-});
-
-export const versionSource = Effect.fnUntraced(function* () {
-  const caller = yield* CurrentCaller;
-  const sql = yield* SqlClient.SqlClient;
-
-  const { source, reported } = yield* receiptSource(caller, versionReceipt(sql));
-  const origin = reported("c");
-  const label = clientLabel(sql, caller, sql`c.saved_by`);
-
-  return {
-    source,
-    machine: sql`coalesce((${source})->>'machine',${reported("c", false)}->>'machine')`,
-    fields: sql`'source',${source},'reportedOrigin',${origin},'savedByLabel',${label}`,
-    author: sql`json_build_object('client',c.saved_by,'clientLabel',${label},
-      'source',${source},'reportedOrigin',${origin})`,
-  };
-});
 
 const describeArchiver = Effect.fnUntraced(function* () {
   const caller = yield* CurrentCaller;

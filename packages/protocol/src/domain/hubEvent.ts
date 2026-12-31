@@ -59,6 +59,7 @@ const credentialReplaced = { replaced: Schema.optionalKey(Schema.Literal(true)) 
 
 export const ApprovalAction = Schema.Literals([
   "Discard",
+  "DeleteLibraryComment",
   "DeleteLibraryItem",
   "DeleteProject",
   "DeleteRecord",

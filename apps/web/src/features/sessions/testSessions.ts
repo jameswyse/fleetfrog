@@ -358,6 +358,9 @@ export const noLibrary = {
 };
 
 const noLibraryTree = LibraryTreeRpcs.toLayer({
+  LibraryAuthors: unexpected,
+  LibraryComments: unexpected,
+  CommentOnLibrary: unexpected,
   LibraryFolders: unexpected,
   LibraryFolder: unexpected,
   RecentInLibrary: unexpected,

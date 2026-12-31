@@ -56,7 +56,13 @@ import {
   UndoInLibrary,
 } from "../library/libraryChanges.ts";
 import {
+  CommentOnLibrary,
+  LibraryComment,
+  LibraryCommentResult,
+} from "../library/libraryComments.ts";
+import {
   LibraryFolderPage,
+  LibraryMaker,
   LibraryFolders,
   LibraryFound,
   LibraryHistory,
@@ -656,6 +662,17 @@ const saveRefused = [
 const changeRefused = Schema.Union([Conflict, LibraryRefused, ProjectsUnavailable]);
 
 export const LibraryTreeRpcs = RpcGroup.make(
+  Rpc.make("LibraryAuthors", { payload: {}, success: Schema.Array(LibraryMaker) }),
+  Rpc.make("LibraryComments", {
+    payload: { id: LibraryTreeRead.Entry.fields.id },
+    success: Schema.Array(LibraryComment),
+    error: LibraryItemMissing,
+  }),
+  Rpc.make("CommentOnLibrary", {
+    payload: CommentOnLibrary,
+    success: LibraryCommentResult,
+    error: Schema.Union([LibraryItemMissing, LibraryVersionMissing, InvalidAction]),
+  }),
   Rpc.make("LibraryFolders", { payload: {}, success: LibraryFolders }),
   Rpc.make("LibraryFolder", {
     payload: LibraryTreeRead.Folder,

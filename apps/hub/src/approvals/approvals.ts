@@ -69,7 +69,11 @@ import { buildClearance } from "./reviewBuildFiles.ts";
 import { reviewContainerCleanup } from "./reviewContainerCleanup.ts";
 import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
-import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
+import {
+  findLibraryItem,
+  findLibraryVersion,
+  reviewCommentDeletion,
+} from "./reviewLibraryDeletion.ts";
 import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
 import { findProject, findRecord } from "./reviewProjectDeletion.ts";
 import { reviewServiceUpdate } from "./reviewServiceUpdate.ts";
@@ -280,6 +284,10 @@ export const approvals = Effect.gen(function* () {
         describe: (seen: ReadonlySet<string>) => ({ ...found.describe(seen), login }),
         problem: found.problem ?? (login ? null : "Open this link through Tailscale Serve."),
       };
+    }
+
+    if (request.action === "DeleteLibraryComment") {
+      return yield* reviewCommentDeletion(owner, request.input_json, lock);
     }
 
     if (Object.hasOwn(PersonalDeletion.cases, request.action)) {
@@ -846,6 +854,7 @@ export const approvals = Effect.gen(function* () {
                   : null;
               }
 
+              case "DeleteLibraryComment":
               case "DeleteLibraryItem":
               case "DeleteLibraryVersion":
               case "DeleteProject":

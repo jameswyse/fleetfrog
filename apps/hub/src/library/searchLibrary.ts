@@ -7,10 +7,11 @@ import { searchWords, shortestTextSearch } from "@fleetfrog/protocol/library/sea
 import { hasPhrase, phrasePattern, runSearch } from "../history/searchText.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
+import { versionSource } from "./libraryAuthors.ts";
 import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 import { hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
-import { matchedFile, oneOf, versionSource } from "./readLibrary.ts";
+import { matchedFile, oneOf } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -43,7 +44,9 @@ const everyWord = (sql: SqlClient.SqlClient, text: string, searched: Statement.F
 const inNames = (sql: SqlClient.SqlClient, text: string) =>
   sql`(${everyWord(sql, text, sql`concat_ws(' ',i.title,i.description)`)} or i.id in (
     select v.item_id from library_changes c join library_versions v on v.change_id=c.id
-    where c.note is not null and ${everyWord(sql, text, sql`c.note`)}))`;
+    where c.note is not null and ${everyWord(sql, text, sql`c.note`)}) or i.id in (
+    select coalesce(t.kept_in,t.id) from library_comments c join items t on t.id=c.item_id
+    where not t.in_trash and (not t.in_archive or i.in_archive) and ${everyWord(sql, text, sql`c.text`)}))`;
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;
 
@@ -55,6 +58,12 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: string | 
     ...(from ? [sql`c.at>=${from}::timestamptz`] : []),
     ...(to ? [sql`c.at<${to}::timestamptz`] : []),
     ...(kinds ? [sql`v.kind=any(${kinds}::text[])`] : []),
+    ...(input.authors
+      ? [
+          sql`${(yield* versionSource()).maker} in
+      (select value from jsonb_array_elements(${JSON.stringify(input.authors)}::jsonb))`,
+        ]
+      : []),
     ...(machines ? [oneOf(sql, (yield* versionSource()).machine, machines)] : []),
   ];
 

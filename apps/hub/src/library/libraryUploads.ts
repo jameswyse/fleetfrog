@@ -179,6 +179,7 @@ interface NewSave {
   readonly save: string;
   readonly request: string;
   readonly plan: SavePlan;
+  readonly agent?: Pick<SaveToLibrary, "app" | "model">;
   readonly files: LibrarySave["files"];
 }
 
@@ -335,7 +336,7 @@ const requireSpace = Effect.fnUntraced(function* (owner: UserId, files: LibraryS
 const insertUpload = Effect.fnUntraced(function* (
   caller: CurrentCaller["Service"],
   tree: LibraryTree,
-  { save, request, plan, files }: NewSave,
+  { save, request, plan, files, agent }: NewSave,
   { item, token }: { readonly item: string; readonly token: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -349,7 +350,7 @@ const insertUpload = Effect.fnUntraced(function* (
   yield* sql`insert into library_uploads(id,owner,item_id,plan,request,saved_by,reported_origin,
       token_hash,expires_at)
     values (${save},${caller.owner},${item},${yield* encodePlan(plan)}::jsonb,${request},
-      ${grantOf(caller)},${reportedOrigin(caller)}::jsonb,${hashGrant(token)},
+      ${grantOf(caller)},${reportedOrigin(caller, agent)}::jsonb,${hashGrant(token)},
       clock_timestamp()+${uploadsClose}::interval)`;
   yield* sql`insert into library_upload_files(upload_id,position,path,size,sha256,same_as)
     select ${save}::uuid,f.position-1,file->>'path',(file->>'size')::bigint,file->>'sha256',v.id
@@ -701,7 +702,10 @@ export const saveToLibrary = Effect.fn("Library.save")(function* (input: SaveToL
     ...(sha256 !== undefined && { sha256 }),
   }));
 
-  const { progress, tree } = yield* startSave({ save, request, plan, files: sent }, agreed);
+  const { progress, tree } = yield* startSave(
+    { save, request, plan, files: sent, agent: input },
+    agreed,
+  );
 
   if ("item" in progress) {
     return yield* new Conflict();

@@ -3,8 +3,8 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId, SessionSave } from "@fleetfrog/protocol/domain/history";
 
+import { versionReceipt } from "../library/libraryAuthors.ts";
 import { hasVersions, openLibrary } from "../library/openLibrary.ts";
-import { versionReceipt } from "../library/readLibrary.ts";
 import { recordReceipt } from "../projects/recordSource.ts";
 import { conversationSessions } from "./copies/conversationCopies.ts";
 import { readableSource } from "./receiptSources.ts";

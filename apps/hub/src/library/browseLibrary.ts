@@ -6,9 +6,9 @@ import { LibraryFolders, mostRecent } from "@fleetfrog/protocol/library/libraryE
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
+import { versionSource } from "./libraryAuthors.ts";
 import { countFiles, describeEntries, findFolder, opensTo, readPage } from "./libraryEntries.ts";
 import { hasVersions, isWhole, latestVersion, openLibrary, totalsOf } from "./openLibrary.ts";
-import { versionSource } from "./readLibrary.ts";
 
 import type {
   LibraryEntry,

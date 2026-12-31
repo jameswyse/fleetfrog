@@ -189,3 +189,51 @@ export const findLibraryVersion = Effect.fnUntraced(function* (
           },
   };
 });
+
+const decodeTarget = Schema.decodeUnknownEffect(
+  Schema.Struct({ item: LibraryTarget.fields.item, comment: LibraryTarget.fields.item }),
+);
+
+const decodeComments = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      title: Schema.String,
+      text: Schema.String,
+      version: Schema.NullOr(Schema.Int),
+    }),
+  ),
+);
+
+export const reviewCommentDeletion = Effect.fnUntraced(function* (
+  owner: UserId,
+  input: unknown,
+  lock?: "forDecision",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { item, comment } = yield* decodeTarget(input);
+
+  if (lock) {
+    yield* lockLibrary(owner);
+  }
+
+  const [found] = yield* sql`with ${openLibrary(sql, { owner, ...everyProject })}
+    select i.title,c.text,c.version from items i join library_comments c on c.item_id=i.id
+    where i.id=${item} and c.id=${comment} and not i.in_trash`.pipe(Effect.flatMap(decodeComments));
+
+  return {
+    title: found?.title,
+    machine: undefined,
+    facts: found ?? null,
+    problem: found ? null : "This comment is no longer available.",
+    describe: (): ApprovalFindings | null =>
+      found
+        ? {
+            _tag: "DeleteLibraryComment",
+            item,
+            version: found.version,
+            text: showUnseen(found.text),
+          }
+        : null,
+    apply: found ? sql`delete from library_comments where id=${comment} and item_id=${item}` : null,
+  };
+});

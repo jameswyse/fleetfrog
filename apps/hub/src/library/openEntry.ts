@@ -9,9 +9,9 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader, type LibraryReader } from "./libraryAccess.ts";
+import { versionSource } from "./libraryAuthors.ts";
 import { describeContents, describeEntries } from "./libraryEntries.ts";
 import { filesIn, hasVersions, openLibrary, totalsOf } from "./openLibrary.ts";
-import { versionSource } from "./readLibrary.ts";
 
 import type { LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 

@@ -13,9 +13,9 @@ import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
+import { versionSource } from "./libraryAuthors.ts";
 import { ItemState } from "./libraryTree.ts";
 import { openLibrary } from "./openLibrary.ts";
-import { versionSource } from "./readLibrary.ts";
 
 type Did = LibraryHistory["changes"][number]["what"][number];
 

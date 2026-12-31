@@ -4,6 +4,8 @@ import { Conflict, LibraryTreeRpcs } from "@fleetfrog/protocol/dashboard/clientR
 
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
+import { readAuthors } from "./libraryAuthors.ts";
+import { commentOnLibrary, readComments } from "./libraryComments.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { saveToLibrary } from "./libraryUploads.ts";
 import { markOpened, openFromLibrary } from "./openEntry.ts";
@@ -11,6 +13,9 @@ import { organizeLibrary, undoInLibrary } from "./organizeLibrary.ts";
 import { searchLibrary } from "./searchLibrary.ts";
 
 export const LibraryTreeHandlers = LibraryTreeRpcs.toLayer({
+  LibraryAuthors: readAuthors,
+  LibraryComments: readComments,
+  CommentOnLibrary: commentOnLibrary,
   LibraryFolders: readFolders,
   LibraryFolder: readFolder,
   RecentInLibrary: readRecent,

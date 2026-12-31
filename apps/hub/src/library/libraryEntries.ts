@@ -6,6 +6,7 @@ import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryArchived, LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
+import { versionSource } from "./libraryAuthors.ts";
 import {
   describeArchived,
   filesIn,
@@ -14,7 +15,6 @@ import {
   openLibrary,
   totalsOf,
 } from "./openLibrary.ts";
-import { versionSource } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
 
