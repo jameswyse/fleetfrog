@@ -141,7 +141,9 @@ mod tests {
         socket.accept().await;
 
         for refused in [&mut moved, &mut outdated] {
-            assert!(!matches!(refused.read(&mut [0; 1]).await, Ok(1..)));
+            let read = tokio::time::timeout(LONGEST_INTRODUCTION, refused.read(&mut [0; 1])).await;
+
+            assert!(!matches!(read.unwrap(), Ok(1..)));
         }
 
         std::fs::remove_file(path).unwrap();

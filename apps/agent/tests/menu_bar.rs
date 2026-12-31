@@ -425,8 +425,7 @@ impl App {
     }
 }
 
-const LONGER_THAN_AN_APP_WAITS_FOR_ITS_AGENT: Duration = Duration::from_secs(12);
-const LONGER_THAN_A_SECOND_MENU_STAYS: Duration = Duration::from_secs(12);
+const LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT: Duration = Duration::from_secs(12);
 
 #[tokio::test]
 async fn the_app_stays_open_while_its_agent_restarts() {
@@ -437,17 +436,17 @@ async fn the_app_stays_open_while_its_agent_restarts() {
     let app = App::packaged(&world, "Applications").await;
 
     world.start_command(app.agent(&world));
+    app.until_one_runs().await;
+    app.open_another();
+    tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
 
-    let menu = app.until_one_runs().await;
+    let connected = app.running();
 
-    until_the_hub_is_read(&world).await;
+    assert_eq!(connected.len(), 1);
     world.stop_as_a_service_does().await;
     world.start_command(app.agent(&world));
-    tokio::time::sleep(LONGER_THAN_AN_APP_WAITS_FOR_ITS_AGENT).await;
-    assert_eq!(app.running(), std::slice::from_ref(&menu));
-    app.open_another();
-    tokio::time::sleep(LONGER_THAN_A_SECOND_MENU_STAYS).await;
-    assert_eq!(app.running(), [menu]);
+    tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
+    assert_eq!(app.running(), connected);
 
     world.stop_as_a_service_does().await;
     app.until("the app has left without its agent", <[_]>::is_empty)
@@ -482,7 +481,7 @@ async fn a_hidden_menu_leaves_after_its_app_is_opened() {
     app.open_another();
     app.until_one_runs().await;
     app.until("the hidden menu has left", <[_]>::is_empty).await;
-    tokio::time::sleep(LONGER_THAN_A_SECOND_MENU_STAYS).await;
+    tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
     assert!(app.running().is_empty());
 }
 
