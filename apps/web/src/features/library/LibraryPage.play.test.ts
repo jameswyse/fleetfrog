@@ -181,7 +181,8 @@ test(
 
       yield* play.expect(link("Valve plan")).toHaveText(/Studio/u);
       assert(play.root.query(studioPicture.pipe(Locator.inside(link("Valve plan")))));
-      assert.equal(Locator.textOf(play.root.get(link("Valve notes"))).split("Executor").length, 2);
+      const notes = Locator.textOf(play.root.get(link("Valve notes")));
+      assert(!notes.replaceAll("Saved by Executor", "").includes("Executor"));
       yield* follow(link("Valve plan"));
       yield* play.expect(Locator.text("FleetFrog CLI on Studio")).toExist();
       assert(!play.root.query(link("Which pump suits the orchard?")));

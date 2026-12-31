@@ -135,6 +135,48 @@ testOwner(
       folders.join(" / "),
     );
     const item = await itemIdFromAddress(browser);
+    const missing: string[] = [];
+
+    await browser.setViewport({ width: 600, height: 800 });
+    await browser.goto(`${fleet.url}/library`);
+
+    for (const layout of ["Regular", "Compact"]) {
+      await chooseLayout(screen, layout);
+      await expect(link(screen, title)).toBeVisible();
+
+      for (const width of [600, 760, 900, 1120]) {
+        await browser.setViewport({ width, height: 800 });
+
+        const shown = await browser.evaluate<{
+          date: number;
+          location: number;
+          activity: number;
+        }>(`(() => {
+          const row = document.querySelector('[data-entry="${item}"]');
+          const visible = (element) => element.getBoundingClientRect().width > 0;
+          const text = Array.from(row.querySelectorAll("span"))
+            .filter((element) => !element.querySelector("span") && visible(element))
+            .map((element) => element.textContent.trim());
+
+          return {
+            date: Array.from(row.querySelectorAll("time")).filter(visible).length,
+            location: text.filter((label) => label === ${JSON.stringify(folders.join(" / "))}).length,
+            activity: text.filter((label) => label === "Opened" || label.startsWith("Saved by ")).length,
+          };
+        })()`);
+
+        if (
+          shown.date !== 1 ||
+          (layout === "Regular" && (shown.location !== 1 || shown.activity !== 1))
+        ) {
+          missing.push(`${layout} at ${width}px: ${JSON.stringify(shown)}`);
+        }
+      }
+
+      await browser.setViewport({ width: 600, height: 800 });
+    }
+
+    assert.deepEqual(missing, []);
 
     for (const tree of [false, true]) {
       await browser.setViewport({ width: 1680, height: 800 });

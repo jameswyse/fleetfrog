@@ -98,30 +98,30 @@ export const listColumns = (paths: boolean) =>
   });
 
 export function entryColumns(view: LibraryView, paths: boolean) {
-  const widths = {
-    project: [9, "w-36"],
-    version: [10, "w-40"],
-    saved: [7, "w-28"],
-    created: [6, "w-24"],
-    size: [4, "w-16"],
-    files: [4, "w-16"],
-    machine: [6, "w-24"],
-  } as const;
+  const priority = [
+    ["saved", 7, "w-28"],
+    ["project", 9, "w-36"],
+    ["version", 10, "w-40"],
+    ["created", 6, "w-24"],
+    ["machine", 6, "w-24"],
+    ["files", 4, "w-16"],
+    ["size", 4, "w-16"],
+  ] as const;
 
   const breakpoints = [
-    [36, "@xl:block"],
-    [40, "@[40rem]:block"],
-    [44, "@[44rem]:block"],
-    [48, "@3xl:block"],
-    [52, "@[52rem]:block"],
-    [56, "@4xl:block"],
-    [60, "@[60rem]:block"],
-    [64, "@5xl:block"],
-    [68, "@[68rem]:block"],
-    [72, "@6xl:block"],
-    [76, "@[76rem]:block"],
-    [80, "@7xl:block"],
-    [84, "@[84rem]:block"],
+    [36, "@xl:block", "@xl:hidden"],
+    [40, "@[40rem]:block", "@[40rem]:hidden"],
+    [44, "@[44rem]:block", "@[44rem]:hidden"],
+    [48, "@3xl:block", "@3xl:hidden"],
+    [52, "@[52rem]:block", "@[52rem]:hidden"],
+    [56, "@4xl:block", "@4xl:hidden"],
+    [60, "@[60rem]:block", "@[60rem]:hidden"],
+    [64, "@5xl:block", "@5xl:hidden"],
+    [68, "@[68rem]:block", "@[68rem]:hidden"],
+    [72, "@6xl:block", "@6xl:hidden"],
+    [76, "@[76rem]:block", "@[76rem]:hidden"],
+    [80, "@7xl:block", "@7xl:hidden"],
+    [84, "@[84rem]:block", "@[84rem]:hidden"],
   ] as const;
 
   const nameWidth = 12;
@@ -129,14 +129,21 @@ export function entryColumns(view: LibraryView, paths: boolean) {
   const gap = paths ? 0.875 : 0.625;
   let needed = nameWidth + rowChrome;
 
-  return shownColumns(listColumns(paths), view).map(({ column, label }) => {
-    const [size, width] = widths[column];
+  const fitted = priority.flatMap(([column, size, width]) => {
+    if (view.hiddenColumns.includes(column)) {
+      return [];
+    }
+
     needed += size + gap;
+    const [, show, hide] = breakpoints.find(([minimum]) => minimum >= needed) ?? [];
 
-    const show = breakpoints.find(([minimum]) => minimum >= needed)?.[1];
-
-    return { column, label, width: ["shrink-0", width, show].join(" ") };
+    return [{ column, width: ["shrink-0", width, show].join(" "), show, hide }];
   });
+
+  return shownColumns(listColumns(paths), view).map((info) => ({
+    ...info,
+    ...fitted.find(({ column }) => column === info.column),
+  }));
 }
 
 export function entryRow<M>(
@@ -182,12 +189,14 @@ export function entryRow<M>(
     date && RelativeTime(h, { key: prefix + key, props: { at: date, format: "short" } });
 
   const isProject = projectFolder(entry);
-  const { icon, group } = projectOf(places, entry.project);
+  const { name: projectName, icon, group } = projectOf(places, entry.project);
   const color = group?.color ?? "blue";
 
   const location =
     path.slice(0, entry.opens && paths ? -1 : undefined).join(" / ") ||
     (isProject ? "Projects" : "");
+
+  const locationLabel = location || (entry.project ? projectName : "Unsorted");
 
   const detail = archived?.replacement
     ? `Replaced by ${archived.replacement.title}`
@@ -203,24 +212,47 @@ export function entryRow<M>(
 
   const summary = folder ? amount : activity(entry);
 
-  const subtitle =
-    folder?.keepTogether && match?.path
-      ? match.path
-      : grid && !(paths && location)
-        ? summary
-        : location;
+  const matchedPath = folder?.keepTogether && match?.path;
+  const subtitle = matchedPath || (grid && !(paths && location) ? summary : location);
+  const activityLabel = activity(entry, recent);
+  const visibleColumns = entryColumns(view, paths || grid);
+  const locationColumn = visibleColumns.find(({ column }) => column === "project");
+  const activityColumn = visibleColumns.find(({ column }) => column === "version");
+  const hideDate = visibleColumns.find(({ column }) => column === "saved")?.hide ?? "@xl:hidden";
 
-  const caption = h.span
-    .class(
-      grid ? "mt-1 flex text-[0.8125rem]" : "flex text-xs leading-4 max-xs:flex-wrap @3xl:hidden",
-    )
+  const gridCaption =
+    grid &&
+    h.span
+      .class("mt-1 flex text-[0.8125rem]")
+      .children(
+        h.span.class("truncate").children(subtitle),
+        recent &&
+          at &&
+          h.span
+            .class("relative shrink-0 whitespace-pre")
+            .children(subtitle && " · ", time("subtitle-")),
+      );
+
+  const listDate =
+    !grid &&
+    recent &&
+    at &&
+    h.span
+      .class("relative shrink-0 whitespace-nowrap text-xs", hideDate)
+      .children(time("subtitle-"));
+
+  const listCaption = h.span
+    .class("flex gap-x-2 text-xs leading-4 max-xs:flex-wrap")
     .children(
-      h.span.class("truncate").children(subtitle),
-      recent &&
-        at &&
+      (subtitle || recent) &&
         h.span
-          .class("relative shrink-0 whitespace-pre", !grid && "@xl:hidden")
-          .children(subtitle && " · ", time("subtitle-")),
+          .class("truncate", matchedPath ? "@4xl:hidden" : (locationColumn?.hide ?? "@4xl:hidden"))
+          .children(subtitle || locationLabel),
+      recent &&
+        activityLabel &&
+        activityColumn &&
+        h.span.class("truncate", activityColumn.hide).children(activityLabel),
+      !compact && listDate,
     );
 
   const picked = (id: string, className: string) =>
@@ -255,11 +287,11 @@ export function entryRow<M>(
         entry.project && !isProject
           ? picked("project-" + key, "size-4")
           : Icon(h, Folder, "size-4"),
-        location || (entry.project ? projectOf(places, entry.project).name : "Unsorted"),
+        locationLabel,
       ),
     version: tree
       ? summary
-      : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activity(entry, recent)),
+      : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activityLabel),
     machine:
       machineName &&
       MachineLabel(h, {
@@ -313,6 +345,7 @@ export function entryRow<M>(
       )
       .children(label),
     (!grid || tile) && badge,
+    compact && listDate,
     inline &&
       detail &&
       h.span
@@ -385,16 +418,19 @@ export function entryRow<M>(
         .children(
           title,
           grid
-            ? caption
+            ? gridCaption
             : paths && [
                 detail &&
                   !compact &&
                   h.span
-                    .class("hidden truncate text-[0.8125rem] leading-[1.375] @3xl:block")
+                    .class(
+                      "hidden truncate text-[0.8125rem] leading-[1.375]",
+                      !matchedPath && locationColumn
+                        ? (activityColumn?.show ?? locationColumn.show)
+                        : "@4xl:block",
+                    )
                     .children(detail),
-                (!compact || (folder?.keepTogether && match?.path)) &&
-                  (subtitle || recent) &&
-                  caption,
+                (!compact || matchedPath) && listCaption,
               ],
         ),
       h.span
@@ -403,7 +439,7 @@ export function entryRow<M>(
         .children(
           pinned && h.span.class("sr-only").children("Pinned"),
           folder?.keepTogether && h.span.class("sr-only").children("Kept together"),
-          entryColumns(view, paths || grid).map(({ column, width }) =>
+          visibleColumns.map(({ column, width }) =>
             h.span
               .key(column)
               .class("hidden min-w-0 truncate text-[0.8125rem]", width)
