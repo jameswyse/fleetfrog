@@ -1,7 +1,9 @@
 package dev.fleetfrog.app
 
 import org.json.JSONObject
+import java.text.NumberFormat
 import java.util.Currency
+import java.util.Locale
 
 class Sandboxes(json: JSONObject) {
     val providers = json.items("providers", ::SandboxProvider)
@@ -37,3 +39,11 @@ class Sandbox(json: JSONObject, val provider: SandboxProvider) {
     val monthly = json.number("dollarsThisMonth")
     val currency = json.text("currency")?.let { runCatching { Currency.getInstance(it) }.getOrNull() }
 }
+
+internal fun sandboxPrice(value: Double, unit: Currency, hourly: Boolean, locale: Locale = Locale.getDefault(Locale.Category.FORMAT)): String =
+    NumberFormat.getCurrencyInstance(locale).apply {
+        currency = unit
+        val digits = unit.defaultFractionDigits.takeIf { it >= 0 } ?: minimumFractionDigits
+        minimumFractionDigits = digits
+        maximumFractionDigits = if (hourly) maxOf(3, digits) else digits
+    }.format(value)

@@ -73,4 +73,13 @@ class FleetTest {
         assertNull(partial.find("sandbox/fly/fern")!!.monthly)
         assertNull(partial.find("sandbox/boat/fern"))
     }
+
+    @Test fun sandboxRatesPreserveFractionalCentsAcrossLocales() {
+        val usd = java.util.Currency.getInstance("USD")
+        for (locale in listOf(java.util.Locale.US, java.util.Locale.JAPAN)) {
+            assertTrue(sandboxPrice(0.036, usd, hourly = true, locale = locale).endsWith("0.036"))
+            assertTrue(sandboxPrice(4.2, usd, hourly = false, locale = locale).endsWith("4.20"))
+        }
+        assertTrue(sandboxPrice(4.2, usd, hourly = false, locale = java.util.Locale.GERMANY).contains("4,20"))
+    }
 }

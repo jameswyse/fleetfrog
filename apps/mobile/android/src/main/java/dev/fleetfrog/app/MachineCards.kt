@@ -16,7 +16,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import java.text.NumberFormat
 import java.time.Instant
 
 @Composable
@@ -136,12 +135,11 @@ fun SandboxDetails(item: Sandbox, stale: Boolean) {
         }
     }
     if (item.currency != null && (item.hourly != null || item.monthly != null)) {
-        val amount = NumberFormat.getCurrencyInstance().apply { currency = item.currency }
         SectionTitle("Estimated cost · " + item.currency.currencyCode, 0.dp)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
-                item.monthly?.let { Text(amount.format(it) + " this month") }
-                item.hourly?.let { Text(amount.format(it) + " per hour") }
+                item.monthly?.let { Text(sandboxPrice(it, item.currency, hourly = false) + " this month") }
+                item.hourly?.let { Text(sandboxPrice(it, item.currency, hourly = true) + " per hour") }
             }
         }
     }
