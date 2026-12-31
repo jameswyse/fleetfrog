@@ -75,11 +75,63 @@ export const MobileFleetV1 = Schema.Struct({
   ),
 });
 
+const speed = {
+  receivedBytesPerSecond: number,
+  sentBytesPerSecond: number,
+};
+
+export const MobileLiveV1 = Schema.Struct({
+  at: Schema.String,
+  changed: Schema.Array(
+    Schema.Struct({
+      machineId: Schema.String,
+      stopped: Schema.Boolean,
+      cpu: number,
+      usedMemory: number,
+      gpu: number,
+      temperature: number,
+      ...speed,
+    }),
+  ),
+});
+
+export const MobileSandboxesV1 = Schema.Struct({
+  count: Schema.NullOr(Schema.Int),
+  providers: Schema.Array(
+    Schema.Struct({
+      provider: Schema.String,
+      name: Schema.String,
+      readAt: text,
+      failure: text,
+      sandboxes: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          name: Schema.String,
+          state: Schema.String,
+          awake: Schema.Boolean,
+          awakeSince: text,
+          vcpus: number,
+          memoryBytes: number,
+          diskBytes: number,
+          cpu: number,
+          memory: number,
+          disk: number,
+          dollarsPerHour: number,
+          dollarsThisMonth: number,
+          currency: Schema.String,
+        }),
+      ),
+    }),
+  ),
+});
+
 export const MobileReadingsV1 = Schema.Struct({
   until: Schema.String,
   readings: Schema.Array(
     Schema.Struct({
       at: Schema.String,
+      receivedBytesPerSecond: Schema.optionalKey(number),
+      sentBytesPerSecond: Schema.optionalKey(number),
       cpu: number,
       memory: number,
       gpu: number,

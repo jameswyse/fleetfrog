@@ -1,5 +1,5 @@
 import { DateTime, Effect, Option, Schema } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
@@ -70,18 +70,24 @@ export const readings = Effect.gen(function* () {
     return null;
   }
 
+  const { network } = yield* HttpServerRequest.ParsedSearchParams;
+
   const { until, readings: samples } = yield* MachineStore.use((store) =>
     store.readings(input.value),
   );
 
   return {
     until: DateTime.formatIso(until),
-    readings: samples.map(({ at, cpu, memory, gpu, cpuCelsius }) => ({
+    readings: samples.map(({ at, cpu, memory, gpu, cpuCelsius, network: speed }) => ({
       at: DateTime.formatIso(at),
       cpu,
       memory,
       gpu,
       temperature: cpuCelsius,
+      ...(network === "1" && {
+        receivedBytesPerSecond: speed?.receivedBytesPerSecond ?? null,
+        sentBytesPerSecond: speed?.sentBytesPerSecond ?? null,
+      }),
     })),
   };
 });

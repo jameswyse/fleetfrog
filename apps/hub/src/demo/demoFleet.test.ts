@@ -21,6 +21,8 @@ import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import {
   MobileFleetV1,
+  MobileLiveV1,
+  MobileSandboxesV1,
   MobileReadingsV1,
   MobileUsageV1,
   MobileUsagePeriodV1,
@@ -119,6 +121,11 @@ const decodeUsage = Schema.decodeUnknownSync(MobileUsageV1);
 const decodePeriod = Schema.decodeUnknownSync(MobileUsagePeriodV1);
 const decodeAccess = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }));
 
+const decodeFeatures = Schema.decodeUnknownSync(
+  Schema.Struct({ features: Schema.Array(Schema.String) }),
+);
+
+const decodeLive = Schema.decodeUnknownSync(Schema.fromJsonString(MobileLiveV1));
 const decodeSnapshot = Schema.decodeUnknownSync(MobileFleetV1);
 
 const openDashboard = Effect.gen(function* () {
@@ -325,6 +332,12 @@ describe("DemoFleet", () => {
           const request = (path: string, options: RequestInit = {}) =>
             fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
 
+          const discovery = await fetch(`${url}/mobile/v1`, { signal });
+          const features = decodeFeatures(await discovery.json()).features;
+          assert(features.includes("liveReadings"));
+          assert(features.includes("sandboxes"));
+          assert(!features.includes("notifications"));
+
           assert.equal((await request("notifications")).status, 404);
           const verifier = randomBytes(32).toString("base64url");
           const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -414,6 +427,23 @@ describe("DemoFleet", () => {
           assert(laptop !== undefined);
           const history = await read(`machines/${laptop.id}/day`, MobileReadingsV1);
           assert.greaterThan(history.readings.length, 0);
+          const sample = history.readings[0];
+          assert(sample);
+          assert.deepEqual(Object.keys(sample).toSorted(), [
+            "at",
+            "cpu",
+            "gpu",
+            "memory",
+            "temperature",
+          ]);
+          const detailed = await read(`machines/${laptop.id}/day?network=1`, MobileReadingsV1);
+          assert(
+            detailed.readings.some(
+              (reading) =>
+                reading.receivedBytesPerSecond !== undefined &&
+                reading.sentBytesPerSecond !== undefined,
+            ),
+          );
           assert.equal(laptop.repoProblems, laptop.repositories.length);
           assert.greaterThan(laptop.repositories.length, 0);
           assert.equal((await request(`machines/${laptop.id}/year`, { headers })).status, 404);
@@ -626,7 +656,38 @@ describe("DemoFleet", () => {
           );
           assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
           assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
+          assert.equal((await request("live")).status, 401);
+          assert.equal((await request("sandboxes", otherAccount)).status, 404);
+          const sandboxes = await read("sandboxes", MobileSandboxesV1);
+          assert.deepEqual(sandboxes, { count: 0, providers: [] });
+          const live = await request("live", { headers });
+          assert.equal(live.status, 200);
+          assert.equal(live.headers.get("fleetfrog-expires-at"), expiresAt);
+          assert(live.headers.get("content-type")?.includes("application/x-ndjson"));
+          assert(live.body);
+          const stream = live.body.pipeThrough(new TextDecoderStream()).getReader();
+          let pending = "";
+          let received = false;
+
+          while (!received) {
+            const part = await stream.read();
+            assert(!part.done);
+            const lines = (pending + part.value).split("\n");
+            pending = lines.pop() ?? "";
+
+            for (const line of lines) {
+              const batch = decodeLive(line);
+              assert(
+                batch.changed.every(({ machineId }) =>
+                  snapshot.machines.some(({ id }) => id === machineId),
+                ),
+              );
+              received ||= batch.changed.some(({ cpu, stopped }) => !stopped && cpu !== null);
+            }
+          }
+
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);
+          await stream.closed;
           assert.equal((await request("fleet", { headers })).status, 401);
         });
       }),
@@ -655,8 +716,12 @@ describe("DemoFleet", () => {
           assert.match(await (await fetch(url + "/auth/session", { signal })).json(), {
             mobileNotifications: true,
           });
-          assert.match(await (await request("")).text(), /notifications/u);
+          const features = decodeFeatures(await (await request("")).json()).features;
+          assert(features.includes("notifications"));
+          assert(features.includes("liveReadings"));
+          assert(features.includes("usagePeriods"));
           assert.equal((await request("/notifications")).status, 401);
+          assert.equal((await request("/notifications", { method: "POST" })).status, 401);
 
           const connect = async (allow: boolean) => {
             const verifier = randomBytes(32).toString("base64url");
