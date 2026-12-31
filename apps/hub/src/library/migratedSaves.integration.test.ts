@@ -8,7 +8,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
 import { openFromLibrary } from "./openEntry.ts";
-import { limitedTo, orchard, organize, owner, upgradedLibrary } from "./testTree.ts";
+import { limitedTo, orchard, organize, owner, undo, upgradedLibrary } from "./testTree.ts";
 
 interface OldSave {
   readonly files: Readonly<Record<string, string>>;
@@ -31,12 +31,13 @@ interface OldItem {
 }
 
 const website = randomUUID();
+const grew = randomUUID();
 
 const items: readonly OldItem[] = [
   { id: website, title: "Site", trashed: false, saves: site },
   { id: randomUUID(), title: "Thrown away", trashed: true, saves: site },
   {
-    id: randomUUID(),
+    id: grew,
     title: "Grew",
     trashed: false,
     saves: [{ files: { "a.md": "One" } }, { files: { "b.md": "Two", "c.md": "Three" } }],
@@ -191,6 +192,46 @@ test(
       }
 
       assert.deepEqual(yield* keptFiles, everything);
+    }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
+  ),
+);
+
+test(
+  "a migrated file outlives a restore and its undo while any save still lists it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const contents = keptFiles.pipe(
+        Effect.map((files) => files.map(({ body }) => body).filter((body) => body === "One")),
+      );
+
+      const { change } = yield* organize({ _tag: "RestoreVersion", id: grew, version: 1 });
+      yield* undo(change);
+
+      const listing = Effect.gen(function* () {
+        const { versions } = yield* openFromLibrary({ id: grew });
+
+        const listed = yield* Effect.forEach(versions, ({ version }) =>
+          openFromLibrary({ id: grew, version }).pipe(
+            Effect.map(({ shown }) =>
+              shown?.files.some(({ path }) => path === "a.md") ? [version] : [],
+            ),
+          ),
+        );
+
+        return listed.flat().toSorted((a, b) => a - b);
+      });
+
+      assert.deepEqual(yield* listing, [1, 3]);
+
+      for (const [version, left] of [
+        [1, ["One"]],
+        [3, []],
+      ] as const) {
+        yield* organize({ _tag: "Trash", id: grew, version });
+        assert.deepEqual(yield* contents, ["One"]);
+        yield* eraseFromLibrary({ item: grew, version });
+        assert.deepEqual(yield* contents, [...left]);
+      }
     }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
   ),
 );
