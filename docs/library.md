@@ -72,6 +72,8 @@ Any folder can have either, both or neither. Both are off for a new folder, and 
 
 **Opens to** picks a file to show when the folder is opened, instead of its list of files. You can always switch to the files, or turn it off so the folder works like any other. If that file is renamed or moved within the folder, the setting follows it. If it's archived or deleted, the folder goes back to its list.
 
+When you change the opening page of a website, it opens on the new page straight away. Earlier versions keep their own opening page.
+
 **Keep together** treats the folder as one thing.
 
 - Recent, search and type filters show the folder, not each file in it. A search that matches a file inside finds the folder and says which file.

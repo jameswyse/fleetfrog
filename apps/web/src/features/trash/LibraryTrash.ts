@@ -37,7 +37,8 @@ const Selection = Schema.Struct({ target: LibraryTarget, name: Schema.String });
 
 const Message = UiSchema.TaggedEnum({
   Erase: Selection.fields,
-  AskedToErase: Selection.fields,
+  AskedToErase: { target: LibraryTarget },
+  Refreshed: {},
   RestoreEntry: Selection.fields,
   Restored: { name: Schema.String },
   RestoreFailed: { problem: Schema.String },
@@ -105,7 +106,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
           tone: "quiet",
           disabled: busy,
           focusableWhenDisabled: true,
-          onPress: Message.AskedToErase({ target, name }),
+          onPress: Message.AskedToErase({ target }),
         })
           .attr("aria-label", `Delete permanently ${name}`)
           .children("Delete permanently"),
@@ -115,13 +116,25 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
 
 const trashChange = notice("library-trash");
 
+const findTarget = (entries: readonly Trashed[], target: LibraryTarget) =>
+  entries.find(({ item, version }) => item === target.item && version === target.version);
+
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
   props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
-  model: Schema.Struct({ erasing: Schema.NullOr(Selection), restore: Schema.NullOr(Selection) }),
+  model: Schema.Struct({
+    erasing: Schema.NullOr(LibraryTarget),
+    restore: Schema.NullOr(Selection),
+  }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
-  queries: { trash: { query: ReadTrash, args: ({ props }) => ({ owner: props.owner }) } },
+  queries: {
+    trash: {
+      query: ReadTrash,
+      args: ({ props }) => ({ owner: props.owner }),
+      onChange: (result) => (AsyncResult.isSuccess(result) ? Message.Refreshed() : undefined),
+    },
+  },
 })
   .make({
     init: () => ({ erasing: null, restore: null }),
@@ -140,7 +153,16 @@ export const LibraryTrash = Html.component({
             (outcome) => Message.Finished({ name, outcome }),
           ),
         ),
-      AskedToErase: ($, erasing) => $.evolve({ erasing }).send(ToastProvider, trashChange.cleared),
+      AskedToErase: ($, { target }) =>
+        $.evolve({ erasing: target }).send(ToastProvider, trashChange.cleared),
+      Refreshed: ($) => {
+        const { erasing } = $.model;
+        const { trash } = $.queries;
+
+        return erasing && AsyncResult.isSuccess(trash) && !findTarget(trash.value, erasing)
+          ? $.evolve({ erasing: null }).run(HtmlCommand.focus(heading, () => Component.noop))
+          : $;
+      },
       Cancelled: ($) => $.evolve({ erasing: null, restore: null }),
       Finished: ($, { name, outcome }) =>
         ChangeOutcome.match(outcome, {
@@ -156,6 +178,8 @@ export const LibraryTrash = Html.component({
     view: (h, { erasing, restore }) => {
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
+
+      const selected = erasing && entries && findTarget(entries, erasing);
       const failure = failureOf(trash);
       const busy = h.isRunning(ChangeItem) || restore !== null;
 
@@ -204,18 +228,26 @@ export const LibraryTrash = Html.component({
                 Failed: ({ problem }) => Message.RestoreFailed({ problem }),
               },
             }),
-          erasing !== null &&
+          erasing &&
+            selected &&
             Dialog(h, {
               key: "erase",
-              title: `Permanently delete ${erasing.name}?`,
+              title: `Permanently delete ${nameOf(selected)}?`,
+              describedBy: "library-erase-warning",
               open: true,
               onClose: Message.Cancelled(),
               dismissible: !busy,
               content: [
                 h.div.class("space-y-4 text-sm").children(
-                  h.p.children(
-                    "Its files are erased from the Library’s storage. You can’t undo this.",
-                  ),
+                  h.p
+                    .attr("id", "library-erase-warning")
+                    .children(
+                      selected.usedByOtherVersions &&
+                        (selected.folder
+                          ? "This also removes files from earlier versions of websites or folders. "
+                          : "This also removes the file from earlier versions of websites or folders. "),
+                      "You can't undo this.",
+                    ),
                   h.div.class("flex flex-wrap justify-end gap-2").children(
                     Button(h, {
                       tone: "quiet",
@@ -227,7 +259,7 @@ export const LibraryTrash = Html.component({
                       tone: "danger",
                       disabled: busy,
                       focusableWhenDisabled: true,
-                      onPress: Message.Erase(erasing),
+                      onPress: Message.Erase({ target: erasing, name: nameOf(selected) }),
                     }).children("Delete permanently"),
                   ),
                 ),

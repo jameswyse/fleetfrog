@@ -584,12 +584,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
     LibraryTrash: () =>
       Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
-        targets.flatMap(({ item, version }) =>
+        targets.flatMap((target) =>
           all
-            .filter((other) => other.item === item)
+            .filter((other) => other.item === target.item)
             .map(({ title, kind, project, versions }) => ({
-              item,
-              version,
+              ...target,
               title,
               path: [],
               kind,

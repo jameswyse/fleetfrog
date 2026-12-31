@@ -1770,6 +1770,42 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] a website keeps its old opening page and warns before deleting that file for good",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Field guide", {
+      "index.html": "<h1>Overview</h1>",
+      "map.html": "<h1>Trail map</h1>",
+    });
+    const item = await itemIdFromAddress(browser);
+    const page = browser.frameLocator("iframe[title^='Field guide:']").getByRole("heading");
+    await expect(page).toHaveText("Overview");
+
+    await browser.goto(`${fleet.url}/library`);
+    await button(screen, "Actions for Field guide").click();
+    await screen.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("combobox", { name: "Opens to" }).selectOption({ label: "map.html" });
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await link(screen, "Field guide").click();
+    await expect(page).toHaveText("Trail map");
+    await browser.goto(`${fleet.url}/library/${item}/versions/1`);
+    await expect(page).toHaveText("Overview");
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await link(screen, "Files").click();
+    await button(screen, "Actions for index.html").click();
+    await screen.getByRole("menuitem", { name: "Move to Trash" }).click();
+    await expect(link(screen, "index.html")).toBeHidden();
+    await link(screen, "Trash").click();
+    await button(screen, "Delete permanently index.html").click();
+    await expect(dialog).toContainText("earlier versions of websites or folders");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(button(screen, "Restore index.html")).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] a saved web page shows with its own files, and can't reach the dashboard or another site",
   async ({ fleet, browser, screen }) => {
     const checklist = `<label><input type="checkbox">Primed</label>
