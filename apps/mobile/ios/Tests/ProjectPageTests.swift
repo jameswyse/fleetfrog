@@ -42,7 +42,20 @@ import Testing
     {"id":"c","machineId":"m","machine":"Fern","path":"/work/pond","online":false,
      "archived":false,"unavailable":false,"dirty":null,"ahead":0,"behind":0,"conflicts":0}
     """.utf8)
-    #expect(try JSONDecoder().decode(ProjectRepo.Copy.self, from: data).state.isEmpty)
+    #expect(try JSONDecoder().decode(ProjectRepo.Copy.self, from: data).state == ["Status unavailable"])
+}
+
+@Test func cleanCopyNeedsAnUpstreamBeforeClaimingItIsUpToDate() throws {
+    func copy(_ behind: String) throws -> ProjectRepo.Copy {
+        let data = Data("""
+        {"id":"c","machineId":"m","machine":"Fern","path":"/work/pond","online":true,
+         "archived":false,"unavailable":false,"dirty":false,"ahead":0,"behind":\(behind),"conflicts":0}
+        """.utf8)
+        return try JSONDecoder().decode(ProjectRepo.Copy.self, from: data)
+    }
+    #expect(try copy("null").state == ["No uncommitted changes"])
+    #expect(try copy("0").state == ["Up to date"])
+    #expect(try copy("2").state == ["2 to pull"])
 }
 
 @Test func lastPageUsesTheCountBeforePaging() {

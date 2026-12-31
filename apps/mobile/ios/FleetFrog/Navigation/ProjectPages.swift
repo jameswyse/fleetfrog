@@ -43,8 +43,9 @@ struct ProjectRepo: Decodable, Identifiable {
             if dirty == true { parts.append("Uncommitted changes") }
             if let ahead, ahead > 0 { parts.append("\(ahead) to push") }
             if let behind, behind > 0 { parts.append("\(behind) to pull") }
-            if dirty == false && ahead == 0 && behind == 0 && conflicts == 0 { parts.append("Up to date") }
-            return parts
+            if !parts.isEmpty { return parts }
+            guard dirty == false else { return ["Status unavailable"] }
+            return [ahead == 0 && behind == 0 && conflicts == 0 ? "Up to date" : "No uncommitted changes"]
         }
     }
 }

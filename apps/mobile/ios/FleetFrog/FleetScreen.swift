@@ -65,6 +65,7 @@ struct FleetScreen: View {
                 } detail: {
                     NavigationStack { destination(selection) }
                         .id(selection)
+                        .id(sandboxes)
                 }
                     .navigationSplitViewStyle(.balanced)
             } else {

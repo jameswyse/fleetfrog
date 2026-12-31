@@ -106,7 +106,7 @@ struct ProjectScreen: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: size.isAccessibilitySize ? 1 : 2)
         LazyVGrid(columns: columns, spacing: 12) {
             tile(.repos, "Repos", "books.vertical", counts.repositories)
-            tile(.pulls, "Pull requests", "TabPRs", counts.pullRequests, partial: overview.pullRequestsPartial)
+            tile(.pulls, "Pull requests", "TabPRs", counts.pullRequests)
             tile(.problems, "Problems", "exclamationmark.triangle", counts.problems)
             tile(.workarounds, "Workarounds", "wrench.and.screwdriver", counts.workarounds)
         }
@@ -114,7 +114,7 @@ struct ProjectScreen: View {
         .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
     }
 
-    private func tile(_ target: Destination, _ title: String, _ symbol: String, _ count: Int?, partial: Bool = false) -> some View {
+    private func tile(_ target: Destination, _ title: String, _ symbol: String, _ count: Int?) -> some View {
         Button { destination = target } label: {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
@@ -126,7 +126,7 @@ struct ProjectScreen: View {
                         }
                     }.frame(width: 22, height: 22).foregroundStyle(color).accessibilityHidden(true)
                     Spacer(minLength: 5)
-                    Text(count.map { (partial ? "≥" : "") + $0.formatted() } ?? "–")
+                    Text(count?.formatted() ?? "–")
                         .font(.title3.bold()).monospacedDigit()
                 }
                 Text(title).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
@@ -135,7 +135,7 @@ struct ProjectScreen: View {
             .background(Color.card, in: RoundedRectangle(cornerRadius: 18))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
-            .accessibilityValue(count.map { partial ? "At least \($0)" : $0.formatted() } ?? "Unknown")
+            .accessibilityValue(count?.formatted() ?? "Unknown")
         }.buttonStyle(.plain)
     }
 
@@ -174,9 +174,9 @@ struct ProjectScreen: View {
         await page.load {
             guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
             let discovery = Hub(origin: hub.origin, token: "")
-            let version = try? await discovery.read("", as: MobileVersion.self)
+            let version = try await discovery.read("", as: MobileVersion.self)
             try Task.checkCancellation()
-            if version?.features?.contains("projectPages") == true {
+            if version.features?.contains("projectPages") == true {
                 return .overview(try await hub.read(path + "/overview", as: ProjectOverview.self))
             }
             return .legacy(try await hub.read(path, as: Issues.self))

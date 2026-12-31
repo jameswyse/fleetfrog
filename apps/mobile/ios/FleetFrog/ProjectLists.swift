@@ -13,8 +13,9 @@ private struct ProjectList<Row: Identifiable & Decodable, Content: View>: View {
     let hub: Hub
     let path: String
     let empty: String
-    @ViewBuilder var row: (Row, @escaping () async -> Void) -> Content
+    @ViewBuilder var row: (Row, PageLoad<ProjectPage<Row>>, @escaping () async -> Void) -> Content
     @State private var index = 0
+    @State private var lastPage = 0
     @State private var page = PageLoad<ProjectPage<Row>>()
     @Environment(\.scenePhase) private var phase
 
@@ -24,7 +25,7 @@ private struct ProjectList<Row: Identifiable & Decodable, Content: View>: View {
             if let value = page.value {
                 if value.partial == true { Text("Some pull requests may be missing.").foregroundStyle(.secondary) }
                 if value.rows.isEmpty && value.partial != true { Text(empty).foregroundStyle(.secondary) }
-                ForEach(value.rows) { item in row(item, load) }.listRowBackground(Color.card)
+                ForEach(value.rows) { item in row(item, page, load) }.listRowBackground(Color.card)
                 if index < value.lastPage {
                     Button("Next page") { move(to: index + 1) }
                 }
@@ -35,15 +36,15 @@ private struct ProjectList<Row: Identifiable & Decodable, Content: View>: View {
         .id(index)
         .projectListStyle()
         .toolbar {
-            if let value = page.value, value.lastPage > 0 || index > 0 {
+            if lastPage > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Page", selection: Binding(get: { index }, set: move)) {
-                            ForEach(0...value.lastPage, id: \.self) { Text("Page \($0 + 1)").tag($0) }
+                            ForEach(0...lastPage, id: \.self) { Text("Page \($0 + 1)").tag($0) }
                         }
                     } label: {
-                        Text("\(index + 1) of \(value.lastPage + 1)").monospacedDigit()
-                    }.accessibilityLabel("Page \(index + 1) of \(value.lastPage + 1)")
+                        Text("\(index + 1) of \(lastPage + 1)").monospacedDigit()
+                    }.accessibilityLabel("Page \(index + 1) of \(lastPage + 1)")
                 }
             }
         }
@@ -62,15 +63,23 @@ private struct ProjectList<Row: Identifiable & Decodable, Content: View>: View {
         let selected = index
         let query = (path.contains("?") ? "&" : "?") + "page=\(selected)"
         await page.load { try await hub.read(path + query, as: ProjectPage<Row>.self) }
-        if selected == index, let value = page.value, selected > value.lastPage {
-            move(to: value.lastPage)
-        }
+        guard selected == index, let value = page.value else { return }
+        lastPage = value.lastPage
+        if selected > lastPage { move(to: lastPage) }
     }
 }
 
 struct ProblemList: View {
     enum Filter: String, CaseIterable {
         case all, open, fixed, dismissed, workarounds
+
+        var empty: String {
+            switch self {
+            case .all: "No problems"
+            case .workarounds: "No workarounds"
+            default: "No \(rawValue) problems"
+            }
+        }
     }
 
     let hub: Hub
@@ -80,7 +89,7 @@ struct ProblemList: View {
     var body: some View {
         let workarounds = filter == .workarounds
         ProjectList(hub: hub, path: path + (workarounds ? "/workarounds" : "/problems?status=" + filter.rawValue),
-                    empty: workarounds ? "No workarounds" : "No problems") { (problem: Issues.Problem, _) in
+                    empty: filter.empty) { (problem: Issues.Problem, _, _) in
             ProblemLink(problem: problem)
         }
         .id(filter)
@@ -151,13 +160,28 @@ struct ProjectPulls: View {
     let path: String
 
     var body: some View {
-        ProjectList(hub: hub, path: path, empty: "No open pull requests") { (pull: Pulls.Pull, retry) in
+        ProjectList(hub: hub, path: path, empty: "No open pull requests") { (pull: Pulls.Pull, page, retry) in
             NavigationLink {
-                PullDetail(hub: hub, pull: pull, problem: nil, retry: retry)
+                ProjectPullDetail(hub: hub, id: pull.id, page: page, retry: retry)
             } label: {
                 PullRow(pull: pull)
             }.navigationLinkIndicatorVisibility(.hidden)
         }.navigationTitle("Pull requests")
+    }
+}
+
+private struct ProjectPullDetail: View {
+    let hub: Hub
+    let id: String
+    let page: PageLoad<ProjectPage<Pulls.Pull>>
+    let retry: () async -> Void
+
+    var body: some View {
+        if let pull = page.value?.rows.first(where: { $0.id == id }) {
+            PullDetail(hub: hub, pull: pull, problem: page.problem, retry: retry)
+        } else {
+            ContentUnavailableView(page.problem ?? HubError.missing.rawValue, systemImage: "arrow.triangle.branch")
+        }
     }
 }
 
@@ -166,7 +190,7 @@ struct RepoList: View {
     let path: String
 
     var body: some View {
-        ProjectList(hub: hub, path: path, empty: "No repos") { (repo: ProjectRepo, _) in
+        ProjectList(hub: hub, path: path, empty: "No repos") { (repo: ProjectRepo, _, _) in
             NavigationLink {
                 List {
                     Text(repo.label).font(.title2.bold()).textSelection(.enabled)
@@ -175,7 +199,7 @@ struct RepoList: View {
                         Section {
                             VStack(alignment: .leading, spacing: 8) {
                                 if let branch = copy.branch { Text(branch).font(.body.monospaced()) }
-                                if !copy.state.isEmpty { Text(copy.state.joined(separator: " · ")) }
+                                Text(copy.state.joined(separator: " · "))
                                 Text(copy.path).font(.subheadline.monospaced()).foregroundStyle(.secondary)
                                 if let date = instant(copy.observedAt) {
                                     TimelineView(.everyMinute) { _ in
