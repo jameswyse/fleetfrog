@@ -798,10 +798,21 @@ async fn collects_nothing_while_the_policy_denies_it_or_cannot_be_read() {
             codex(ONE),
             1,
         );
+        let discoveries = |state: &support::State| {
+            state
+                .reports
+                .iter()
+                .filter(|report| report["_tag"] == "Discovery")
+                .count()
+        };
         world.start();
         world
-            .until("discovery is reported twice", |state| {
-                state.requests.iter().filter(|tag| *tag == "Report").count() >= 2
+            .until("discovery finishes", |state| discoveries(state) == 1)
+            .await;
+        world.send(json!({"_tag": "Refresh"}));
+        world
+            .until("another discovery finishes", |state| {
+                discoveries(state) == 2
             })
             .await;
         world.check_again();
