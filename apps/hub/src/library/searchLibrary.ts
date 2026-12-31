@@ -109,7 +109,8 @@ const conditions = Effect.fnUntraced(function* (
             select w.item_id from library_versions s
               join library_folder_files l on l.file_version_id=s.id
               join library_versions w on w.id=l.version_id
-              where s.sha256=${sha256} and w.trashed_at is null)`,
+              cross join lateral ${filesIn(sql, reader, sql`w.id`)} f
+              where s.sha256=${sha256} and w.trashed_at is null and f.id=s.id)`,
         ]
       : []),
   ]);

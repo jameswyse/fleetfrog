@@ -362,7 +362,7 @@ const copyTree = Effect.gen(function* () {
     plan.items,
     (json) => sql`insert into library_items(id,owner,parent_id,project_id,is_folder,name,name_key,
         pinned,keep_together,page_storage,page_storage_revision,last_version,created_at,changed_at,
-        archived_at,trashed_at,released,last_folder)
+        archived_at,trashed_at,released,last_folder,left_out_of)
       select p.id,p.owner,p.parent,p.project,p.is_folder,p.name,p.name_key,
         case when p.id=i.id then i.pinned else false end,p.keep_together,
         case when p.id=i.id then i.page_storage else '[]' end,
@@ -370,10 +370,11 @@ const copyTree = Effect.gen(function* () {
         case when p.id=i.id then i.last_version else coalesce(p.last_version,0) end,
         i.created_at,coalesce(c.at,i.created_at),
         case when p.id=i.id then a.archived_at end,
-        case when p.id=i.id then i.trashed_at end,p.released,case when p.released then p.item end
+        case when p.id=i.id then i.trashed_at end,p.released,case when p.released then p.item end,
+        case when p.left_out then p.item end
       from jsonb_to_recordset(${json}::jsonb) p(id uuid,owner text,parent uuid,project text,
           is_folder boolean,name text,name_key text,keep_together boolean,released boolean,
-          item uuid,changed uuid,last_version integer)
+          left_out boolean,item uuid,changed uuid,last_version integer)
         join old_library_items i on i.id=p.item
         left join old_library_archives a on a.item_id=i.id
         left join library_changes c on c.id=p.changed`,
