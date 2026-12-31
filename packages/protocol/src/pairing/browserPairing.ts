@@ -24,11 +24,6 @@ export const MachineApproval = Schema.Struct({
 });
 export type MachineApproval = typeof MachineApproval.Type;
 
-export const PairingOutcome = Schema.TaggedUnion({
-  Declined: {},
-  Approved: { machineId: MachineId, approvedAt: Schema.DateTimeUtcFromString },
-});
-
 export const PairingExchange = Schema.Struct({ code: nonce, verifier: nonce });
 
 export type PairingAnswer = { readonly code: string } | { readonly error: "access_denied" };

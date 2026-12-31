@@ -1,4 +1,4 @@
-import { DateTime, Effect, Queue, Redacted } from "effect";
+import { DateTime, Effect, Option, Queue, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
@@ -8,10 +8,10 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { controlledHub, fleet, live, machine } from "#/features/fleet/testFleet.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { PairingOutcome } from "@fleetfrog/protocol/pairing/browserPairing";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
+  answeredRequest,
   AnswerMachine,
   ApproveMachine,
   ConnectMachinePage,
@@ -23,7 +23,7 @@ const challenge = "c".repeat(43);
 const expires = Date.parse("2026-09-01T00:10:00Z");
 const origin = "https://hub.example";
 
-const search = {
+const request = {
   name: "laptop",
   hub: origin,
   port: 49_152,
@@ -48,21 +48,34 @@ const laptop = {
   pairedAt,
 };
 
-const approved = PairingOutcome.cases.Approved.make({
+const approved = {
+  code: Redacted.make("secret-code"),
   machineId: laptop.id,
   approvedAt: pairedAt,
-});
+};
+
+function answeredAddress(approval: typeof approved | null) {
+  const { search } = answeredRequest(request, approval);
+
+  return AppRoute.ConnectMachine.href({ search });
+}
 
 function open({
   answer,
   mayAdd = true,
   now = expires - 60_000,
 }: {
-  answer?: typeof PairingOutcome.Type;
+  answer?: typeof approved | null;
   mayAdd?: boolean;
   now?: number;
 } = {}) {
-  const route = AppRoute.ConnectMachine({ search: { ...search, ...(answer && { answer }) } });
+  const address =
+    answer === undefined
+      ? AppRoute.ConnectMachine.href({ search: request })
+      : answeredAddress(answer);
+
+  const route = Option.getOrThrow(AppRoute.parse(address));
+  assert(route._tag === "ConnectMachine");
 
   return HtmlScene.start(ConnectMachinePage, { route, mayAdd, origin })
     .resolve(HtmlCommand.Focus, { found: true })
@@ -78,17 +91,24 @@ test("an approval goes back with its code only after the hub accepts it", () => 
   assert.equal(title(scene), "Add laptop to your fleet?");
   scene.change(radio("Yes"), { checked: true }).submit(Locator.tag("form"));
 
-  const approval = { ...approved, code: Redacted.make("code") };
-
   scene
     .expectExact(
       ApproveMachine.make({
-        request: search,
+        request,
         target: { purpose: null, features: { repositories: true, sessions: true } },
       }),
     )
-    .resolve(ApproveMachine, ConnectMessage.Approved({ approval }))
-    .expectExact(AnswerMachine.make({ request: search, approval }), focusHeading);
+    .resolve(ApproveMachine, ConnectMessage.Approved({ approval: approved }))
+    .expectExact(AnswerMachine.make({ request, approval: approved }), focusHeading);
+});
+
+test("the page's address keeps the answer but never the code", () => {
+  const address = answeredAddress(approved);
+
+  assert(!address.includes("secret-code"));
+  assert.match(Option.getOrNull(AppRoute.parse(address)), {
+    search: { ...request, answer: "approved", machine: laptop.id },
+  });
 });
 
 test("a refused approval stays on the page and says why, without answering the machine", () => {
@@ -109,13 +129,13 @@ test("a machine that shares a name with one in Fleet is new until a person picks
   scene
     .change(replaced, { value: machine.id })
     .submit(Locator.tag("form"))
-    .expectExact(ApproveMachine.make({ request: search, target: machine.id }));
+    .expectExact(ApproveMachine.make({ request, target: machine.id }));
 });
 
 test("declining tells the machine without a code", () => {
   const scene = open().click(button("Decline"));
 
-  scene.expectExact(AnswerMachine.make({ request: search, approval: null }), focusHeading);
+  scene.expectExact(AnswerMachine.make({ request, approval: null }), focusHeading);
   assert.equal(title(scene), "Add laptop to your fleet?");
 });
 
@@ -130,7 +150,7 @@ test("someone who isn't an admin can decline the request but not approve it", ()
 test("an expired or answered request offers nothing to approve", () => {
   for (const [scene, expected] of [
     [open({ now: expires + 1 }), "This request has expired"],
-    [open({ answer: PairingOutcome.cases.Declined.make({}) }), "Request declined"],
+    [open({ answer: null }), "Request declined"],
     [open({ answer: approved }), "laptop is approved"],
   ] as const) {
     assert.equal(title(scene), expected);
@@ -159,10 +179,11 @@ test("the page follows the machine it approved, not another with its name, even 
 });
 
 test("a machine that replaces another is only connected once it pairs, whatever it was called", () => {
-  const answer = PairingOutcome.cases.Approved.make({
+  const answer = {
+    ...approved,
     machineId: machine.id,
     approvedAt: DateTime.add(machine.pairedAt, { minutes: 1 }),
-  });
+  };
 
   const again = { ...machine, pairedAt: DateTime.add(answer.approvedAt, { seconds: 1 }) };
   const scene = open({ answer });
@@ -205,7 +226,7 @@ test("replacing a machine that sends sessions says the new one will too", () => 
 
 test("a request made with another of the hub's addresses explains why before anyone approves it", () => {
   const scene = HtmlScene.start(ConnectMachinePage, {
-    route: AppRoute.ConnectMachine({ search: { ...search, hub: "http://hub.example" } }),
+    route: AppRoute.ConnectMachine({ search: { ...request, hub: "http://hub.example" } }),
     mayAdd: true,
     origin,
   })
@@ -227,7 +248,7 @@ test(
 
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ConnectMachinePage, {
-          route: AppRoute.ConnectMachine({ search }),
+          route: AppRoute.ConnectMachine({ search: request }),
           mayAdd: true,
           origin,
         });
@@ -251,7 +272,7 @@ test(
 
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ConnectMachinePage, {
-          route: AppRoute.ConnectMachine({ search }),
+          route: AppRoute.ConnectMachine({ search: request }),
           mayAdd: true,
           origin,
         });
@@ -259,9 +280,9 @@ test(
         yield* play.expect(Locator.tag("form")).toExist();
         yield* play.change(radio("No"), { checked: true });
         yield* play.submit(Locator.tag("form"));
-        const request = yield* Queue.take(sent);
-        assert.equal(request.tag, "ApproveMachine");
-        assert.deepEqual(request.payload, {
+        const { tag, payload } = yield* Queue.take(sent);
+        assert.equal(tag, "ApproveMachine");
+        assert.deepEqual(payload, {
           challenge,
           target: { purpose: null, features: { repositories: true, sessions: false } },
         });

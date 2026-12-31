@@ -21,7 +21,6 @@ import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machi
 import {
   MachineApproval,
   pairingCallback,
-  PairingOutcome,
   PairingRequest,
 } from "@fleetfrog/protocol/pairing/browserPairing";
 
@@ -71,6 +70,23 @@ export class ApproveMachine extends Command.Service<ApproveMachine>()("ConnectMa
   );
 }
 
+export const answeredRequest = (
+  request: PairingRequest,
+  approval: Pick<MachineApproval, "machineId" | "approvedAt"> | null,
+) =>
+  AppRoute.ConnectMachine({
+    search: {
+      ...request,
+      ...(approval === null
+        ? { answer: "declined" }
+        : {
+            answer: "approved",
+            machine: approval.machineId,
+            approvedAt: DateTime.toEpochMillis(approval.approvedAt),
+          }),
+    },
+  });
+
 export class AnswerMachine extends Command.Service<AnswerMachine>()("ConnectMachine/answer", {
   args: { request: PairingRequest, approval: Schema.NullOr(Schema.toType(MachineApproval)) },
 }) {
@@ -80,17 +96,7 @@ export class AnswerMachine extends Command.Service<AnswerMachine>()("ConnectMach
       (router) =>
         ({ request, approval }) =>
           Effect.gen(function* () {
-            yield* router.replace(
-              AppRoute.ConnectMachine({
-                search: {
-                  ...request,
-                  answer:
-                    approval === null
-                      ? PairingOutcome.cases.Declined.make({})
-                      : PairingOutcome.cases.Approved.make(approval),
-                },
-              }),
-            );
+            yield* router.replace(answeredRequest(request, approval));
             window.location.assign(
               pairingCallback(
                 request,
@@ -271,15 +277,14 @@ export const ConnectMachinePage = Html.component({
           return $.model;
         }
 
-        const { answer } = $.props.route.search;
+        const { answer, machine, approvedAt } = $.props.route.search;
 
-        if ($.model.paired !== null || answer?._tag !== "Approved") {
+        if ($.model.paired !== null || answer !== "approved" || approvedAt === undefined) {
           return $.model;
         }
 
         const found = fleet.machines.find(
-          ({ id, pairedAt }) =>
-            id === answer.machineId && !DateTime.isLessThan(pairedAt, answer.approvedAt),
+          ({ id, pairedAt }) => id === machine && DateTime.toEpochMillis(pairedAt) >= approvedAt,
         );
 
         return found === undefined
@@ -372,11 +377,11 @@ export const ConnectMachinePage = Html.component({
         );
       }
 
-      if (answer?._tag === "Declined") {
+      if (answer === "declined") {
         return page("Request declined", text(`${name} wasn't added. You can close this page.`));
       }
 
-      if (answer?._tag === "Approved") {
+      if (answer === "approved") {
         return page(
           `${name} is approved`,
           h.p.attr("role", "status").class("text-center").children("Waiting for it to connect…"),
