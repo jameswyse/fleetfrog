@@ -18,10 +18,10 @@ pub(super) struct Program {
     pub home: PathBuf,
     pub root: PathBuf,
     pub others: Vec<PathBuf>,
-    pub(super) identity: (u64, u64, i64, i64),
+    pub(super) identity: (u64, u64),
 }
 
-fn native(file: &Path) -> Option<(u64, u64, i64, i64)> {
+fn native(file: &Path) -> Option<(u64, u64)> {
     if !file.is_absolute() || !file.is_file() {
         return None;
     }
@@ -37,7 +37,7 @@ fn native(file: &Path) -> Option<(u64, u64, i64, i64)> {
     {
         return None;
     }
-    Some((info.dev(), info.ino(), info.ctime(), info.ctime_nsec()))
+    Some((info.dev(), info.ino()))
 }
 
 fn pnpm_binary(folder: &Path) -> Option<PathBuf> {
@@ -155,9 +155,6 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
     let (version, root, others) = match tool {
         Tool::Pnpm => {
             let version = get(&["--version"]).await?;
-            if !matches!(version.as_str(), "12.29.0" | "12.30.1") {
-                return None;
-            }
             if !matches!(
                 get(&["config", "get", "frozenStore"]).await?.as_str(),
                 "undefined" | "false"
@@ -165,13 +162,10 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
                 return None;
             }
             let mut store = PathBuf::from(get(&["store", "path"]).await?);
-            if store == Path::new("/node_modules/.pnpm-store/v11")
+            if store.parent() == Some(Path::new("/node_modules/.pnpm-store"))
                 && get(&["config", "get", "storeDir"]).await? == "undefined"
             {
-                store = pnpm.join("store/v11");
-            }
-            if !store.ends_with("v11") {
-                return None;
+                store = pnpm.join("store").join(store.file_name()?);
             }
             let cache = match get(&["config", "get", "cacheDir"]).await?.as_str() {
                 "undefined" => location(
@@ -244,6 +238,23 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
 }
 
 impl Program {
+    pub fn blocked(&self) -> Option<String> {
+        if self.tool != Tool::Pnpm {
+            return None;
+        }
+        let supported = self
+            .version
+            .strip_prefix("12.")
+            .and_then(|version| version.split_once('.'))
+            .is_some_and(|(minor, patch)| {
+                minor.parse::<u32>().is_ok_and(|n| n >= 29) && patch.parse::<u32>().is_ok()
+            });
+        if !supported {
+            return Some("Use pnpm 12.29.0 or later in the 12.x series, then scan again.".into());
+        }
+        (!self.root.ends_with("v11")).then(|| "FleetFrog can only prune v11 stores.".into())
+    }
+
     pub fn cleanup(&self) -> Command {
         let mut cmd = command(&self.binary, &self.home);
         match self.tool {
@@ -264,24 +275,97 @@ impl Program {
 }
 
 fn uses(tool: Tool, line: &str) -> bool {
-    let mut words = line
-        .split_whitespace()
-        .filter_map(|word| Path::new(word).file_name()?.to_str());
-    let name = words.next().unwrap_or_default();
+    fn basename(word: &str) -> &str {
+        word.rsplit('/').next().unwrap_or_default()
+    }
+    let mut words = line.split_whitespace();
+    let mut name = basename(words.next().unwrap_or_default());
+    if tool == Tool::Pnpm && name == "node" {
+        name = basename(words.find(|arg| !arg.starts_with('-')).unwrap_or_default());
+    }
     match tool {
-        Tool::Pnpm => {
-            matches!(name, "pn" | "pnx" | "pnpx" | "pnpm")
-                || name.starts_with("pnpm-")
-                || (name == "node"
-                    && words.any(|arg| matches!(arg, "pnpm" | "pnpm.cjs" | "pnpm.js" | "pnpm.mjs")))
-        }
-        Tool::Go => {
-            matches!(name, "go" | "compile" | "link" | "gofmt" | "cgo") || name.starts_with("go1.")
+        Tool::Pnpm if matches!(name, "pnpx" | "pnx" | "pnpx.cjs") => return true,
+        Tool::Pnpm
+            if matches!(name, "pnpm" | "pn" | "pnpm.cjs" | "pnpm.mjs" | "pnpm.js")
+                || name.starts_with("pnpm-") => {}
+        Tool::Go if matches!(name, "compile" | "link" | "cgo") => return true,
+        Tool::Go if name == "go" || name.starts_with("go1.") => {}
+        _ => return false,
+    }
+    while let Some(arg) = words.next() {
+        match arg {
+            "--filter"
+            | "--filter-prod"
+            | "-F"
+            | "--dir"
+            | "-C"
+            | "--store-dir"
+            | "--cache-dir"
+            | "--state-dir"
+            | "--env-file"
+            | "--npmrc-auth-file"
+            | "--userconfig"
+            | "--workspace-packages"
+            | "--https-proxy"
+            | "--http-proxy"
+            | "--no-proxy"
+            | "--test-pattern"
+            | "--changed-files-ignore-pattern"
+            | "--config-dir"
+            | "--reporter"
+            | "--loglevel"
+            | "--workspace-concurrency"
+            | "--registry"
+            | "--use-node-version" => {
+                words.next();
+            }
+            flag if flag.starts_with('-') => {}
+            "recursive" | "multi" | "m" | "pm" if tool == Tool::Pnpm => {}
+            "with" if tool == Tool::Pnpm => {
+                words.next();
+            }
+            command if tool == Tool::Go => {
+                return matches!(command, "build" | "test" | "install")
+                    || (command == "clean" && words.any(|arg| arg == "-cache"));
+            }
+            command => return changes_store(command, words.find(|word| !word.starts_with('-'))),
         }
     }
+    false
 }
 
-pub(super) async fn idle(tool: Tool) -> bool {
+fn changes_store(command: &str, subcommand: Option<&str>) -> bool {
+    matches!(
+        (command, subcommand),
+        ("store", Some("prune" | "add"))
+            | ("runtime" | "rt", Some("set" | "unset"))
+            | ("env", Some("use" | "remove"))
+            | ("permissions", Some("approve"))
+    ) || matches!(
+        command,
+        "create" | "pipeline" | "self-update" | "approve" | "approve-builds"
+    ) || matches!(command, "patch" | "patch-remove" | "patch-commit")
+        || matches!(command, "install" | "i" | "add" | "install-test" | "it")
+        || matches!(command, "ci" | "clean-install" | "ic" | "install-clean")
+        || matches!(
+            command,
+            "update" | "up" | "upgrade" | "remove" | "rm" | "uninstall" | "un" | "uni"
+        )
+        || matches!(
+            command,
+            "dlx" | "fetch" | "import" | "rebuild" | "rb" | "deploy"
+        )
+        || matches!(
+            command,
+            "dedupe" | "prune" | "link" | "ln" | "unlink" | "dislink"
+        )
+}
+
+pub(super) fn idle(tool: Tool, processes: &str) -> bool {
+    !processes.is_empty() && !processes.lines().any(|line| uses(tool, line))
+}
+
+pub(super) async fn processes() -> String {
     let user = unsafe { libc::geteuid() }.to_string();
     let flags = if cfg!(target_os = "macos") {
         "-wwx"
@@ -290,7 +374,7 @@ pub(super) async fn idle(tool: Tool) -> bool {
     };
     crate::process::run_tool("/bin/ps", "/", &[flags, "-U", &user, "-o", "args="])
         .await
-        .is_ok_and(|output| !output.is_empty() && !output.lines().any(|line| uses(tool, line)))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -310,13 +394,75 @@ mod tests {
         ));
         for line in [
             "pn install",
+            "pnpm --filter x install",
+            "pnpm -r --dir /tmp/app up",
+            "pnpm --filter=project rm",
+            "pnpm recursive --filter app uni",
+            "pnpm multi install",
+            "pnpm clean-install",
+            "pnpm --dir app ln",
+            "pnpm ic",
+            "pnpm dislink",
+            "pnpm store prune",
+            "pnpm add item",
+            "pnpm fetch",
+            "pnpm create basket",
+            "pnpm runtime set node 26",
+            "pnpm rt set node 26",
+            "pnpm env use -g 26",
+            "pnpm patch-remove basket",
+            "pnpm with current install",
+            "pnpm pm install",
+            "pnpm pipeline build",
+            "pnpm permissions approve",
+            "pnpm --cache-dir /x install",
+            "pnpm --state-dir /x install",
+            "pnpm --env-file .env --userconfig .npmrc install",
+            "pnpm dlx package",
+            "pnpm import",
+            "pnpm rb",
+            "pnpm deploy out",
             "pnx tool",
             "pnpx tool",
             "node /usr/lib/pnpm.mjs install",
         ] {
-            assert!(uses(Tool::Pnpm, line));
+            assert!(uses(Tool::Pnpm, line), "{line}");
         }
-        assert!(!uses(Tool::Pnpm, "vim pnpm"));
+        for line in [
+            "vim pnpm",
+            "pnpm exec node",
+            "pnpm dev",
+            "pnpm a",
+            "pnpm recursive exec node",
+            "pnpm run install",
+            "pnpm --filter install exec node",
+            "node /lib/pnpm.cjs exec node install",
+            "pnpm store path",
+            "pnpm with current exec node",
+            "pnpm pm --cache-dir /x dev",
+            "pnpm env list",
+            "pnpm permissions list",
+        ] {
+            assert!(!uses(Tool::Pnpm, line), "{line}");
+        }
+        for line in [
+            "go run server.go",
+            "go env",
+            "go fmt",
+            "gofmt file.go",
+            "go1.26 run ./server",
+        ] {
+            assert!(!uses(Tool::Go, line), "{line}");
+        }
+        for line in [
+            "go build",
+            "go install",
+            "go -C dir test",
+            "go1.26 build",
+            "link -o file",
+        ] {
+            assert!(uses(Tool::Go, line), "{line}");
+        }
         assert!(uses(Tool::Go, "/usr/local/go/bin/go test ./..."));
         assert!(uses(
             Tool::Go,

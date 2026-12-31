@@ -5,8 +5,11 @@ use std::path::{Path, PathBuf};
 
 use crate::cancel::Cancel;
 use crate::scanner::Scanner;
+use crate::silent_drives;
 
-fn registered(store: &Path) -> io::Result<HashSet<PathBuf>> {
+type Progress<'a> = &'a dyn Fn(&Path) -> io::Result<()>;
+
+fn registered(store: &Path, progress: Progress) -> io::Result<HashSet<PathBuf>> {
     let projects = store.join("projects");
     if !projects.try_exists()? {
         return Ok(HashSet::new());
@@ -16,6 +19,7 @@ fn registered(store: &Path) -> io::Result<HashSet<PathBuf>> {
         let entry = entry?;
         if entry.file_type()?.is_symlink() {
             let target = projects.join(entry.path().read_link()?);
+            progress(&target)?;
             let project = match target.canonicalize() {
                 Ok(project) => project,
                 Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -120,13 +124,13 @@ fn check(
     store: &Path,
     roots: impl Iterator<Item = String>,
     unavailable: &[String],
-    stop: &Cancel,
+    progress: Progress,
 ) -> io::Result<Option<String>> {
     let links = store.join("links");
     if !links.try_exists()? {
         return Ok(None);
     }
-    let registered = registered(store)?;
+    let registered = registered(store, progress)?;
     for missing in unavailable {
         if registered.iter().any(|root| root.starts_with(missing)) {
             return Ok(Some(format!(
@@ -135,9 +139,7 @@ fn check(
         }
     }
     for root in roots {
-        if stop.is_cancelled() {
-            return Err(ErrorKind::Interrupted.into());
-        }
+        progress(Path::new(&root))?;
         let modules = Path::new(&root).join("node_modules");
         if !modules.try_exists()? {
             continue;
@@ -170,10 +172,43 @@ async fn inspect(store: &Path, scanner: &Scanner, stop: &Cancel) -> io::Result<O
         };
         roots.extend(projects);
     }
+    read_projects(store, stop, move |store, progress| {
+        check(store, roots.into_iter(), &unavailable, progress)
+    })
+    .await
+}
+
+async fn read_projects(
+    store: &Path,
+    stop: &Cancel,
+    read: impl FnOnce(&Path, Progress) -> io::Result<Option<String>> + Send + 'static,
+) -> io::Result<Option<String>> {
+    let place = store.to_string_lossy();
     let store = store.to_owned();
+    let (project, current) = tokio::sync::watch::channel(None);
     let stop = stop.clone();
-    tokio::task::spawn_blocking(move || check(&store, roots.into_iter(), &unavailable, &stop))
-        .await?
+    let answer = silent_drives::ask_in_steps(&place, move |steps| {
+        read(&store, &|path| {
+            if stop.is_cancelled() || project.is_closed() {
+                return Err(ErrorKind::Interrupted.into());
+            }
+            project.send_replace(Some(path.to_owned()));
+            steps.advance();
+            Ok(())
+        })
+    })
+    .await;
+    answer.unwrap_or_else(|_| {
+        Ok(Some(match current.borrow().as_ref() {
+            Some(path) => format!(
+                "Reconnect the drive for {}, then scan again.",
+                path.display()
+            ),
+            None => {
+                "A pnpm project is still unavailable. Reconnect its drive, then scan again.".into()
+            }
+        }))
+    })
 }
 
 pub(super) async fn blocked(store: &Path, scanner: &Scanner, stop: &Cancel) -> Option<String> {
@@ -224,7 +259,7 @@ mod tests {
                     &store,
                     [home.path("gone"), home.path("original"), root.clone()].into_iter(),
                     &[],
-                    &Cancel::new(),
+                    &|_| Ok(()),
                 )
                 .unwrap()
             };
@@ -268,13 +303,77 @@ mod tests {
         )
         .unwrap();
         let projects = candidates(&repo).await.unwrap();
-        let blocked = |away: &[String]| {
-            check(&store, projects.iter().cloned(), away, &Cancel::new()).unwrap()
-        };
+        let blocked =
+            |away: &[String]| check(&store, projects.iter().cloned(), away, &|_| Ok(())).unwrap();
         assert!(blocked(&[]).unwrap().contains(&nested));
         symlink(&nested, store.join("projects/nested")).unwrap();
         assert_eq!(blocked(&[]), None);
         fs::rename(&repo, home.path("moved")).unwrap();
         assert!(blocked(&[repo]).unwrap().contains("Reconnect"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_registration_names_the_project_releases_cleanup_and_allows_go() {
+        use super::super::{Outcome, Tool, exclusive, folders, measure_both, tests::fixture};
+        use std::time::Duration;
+
+        let home = Sandbox::new();
+        let stop = Cancel::new();
+        let pnpm = fixture(&home, Tool::Pnpm);
+        let go = fixture(&home, Tool::Go);
+        fs::create_dir(pnpm.root.join("links")).unwrap();
+        fs::create_dir(pnpm.root.join("projects")).unwrap();
+        let project = home.path("drive/basket");
+        symlink(&project, pnpm.root.join("projects/basket")).unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (started, mut waiting) = tokio::sync::mpsc::unbounded_channel();
+        let blocked = read_projects(&pnpm.root, &stop, move |store, progress| {
+            check(store, std::iter::empty(), &[], &|target| {
+                progress(target)?;
+                let _ = started.send(());
+                let _ = held.recv();
+                Ok(())
+            })
+        });
+        let (outcome, ()) = tokio::join!(
+            exclusive(async {
+                let message = blocked.await.unwrap().unwrap();
+                Outcome::Skipped { message }
+            }),
+            async {
+                waiting.recv().await.unwrap();
+                for _ in 0..3 {
+                    tokio::task::yield_now().await;
+                    tokio::time::advance(Duration::from_secs(11)).await;
+                }
+            }
+        );
+        assert!(
+            matches!(&outcome, Outcome::Skipped { message } if message.contains(&project)),
+            "{outcome:?}"
+        );
+        let (go, pnpm, stop) = (&go, &pnpm, &stop);
+        let result = exclusive(measure_both(|tool| async move {
+            if tool == Tool::Go {
+                return folders::measure(go, stop);
+            }
+            let mut cache = folders::measure(pnpm, stop)?;
+            cache.blocked = read_projects(&pnpm.root, stop, |_, _| panic!("still overdue"))
+                .await
+                .unwrap();
+            Some(cache)
+        }))
+        .await;
+        release.send(()).unwrap();
+        silent_drives::until_answering(&[pnpm.root.display().to_string()]).await;
+        let Outcome::Measured { caches } = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(
+            caches[0].blocked.as_deref(),
+            Some("A pnpm project is still unavailable. Reconnect its drive, then scan again.")
+        );
+        assert_eq!(caches[1].tool, Tool::Go);
+        assert!(caches[1].blocked.is_none());
     }
 }

@@ -46,12 +46,14 @@ fn artifact(bucket: &str, name: &str) -> bool {
         && (name.ends_with("-a") || name.ends_with("-d"))
 }
 
-fn snapshot(root: &Path, tool: Tool, stop: &Cancel, stamp: &mut DefaultHasher) -> Option<u64> {
+fn walk(
+    root: &Path,
+    tool: Tool,
+    stop: &Cancel,
+    mut count: impl FnMut(u64, Option<u64>),
+) -> Option<()> {
     let info = root.symlink_metadata().ok()?;
-    (info.dev(), info.ino(), info.ctime(), info.ctime_nsec()).hash(stamp);
     let mut pending = vec![root.to_owned()];
-    let mut seen = HashSet::new();
-    let mut bytes = 0;
     while let Some(current) = pending.pop() {
         let folder = Folder::open(&current).ok()?;
         if folder.device != info.dev() || stop.is_cancelled() {
@@ -66,9 +68,8 @@ fn snapshot(root: &Path, tool: Tool, stop: &Cancel, stamp: &mut DefaultHasher) -
                 .zip(name.to_str())
                 .is_some_and(|(dir, file)| artifact(dir, file))
         };
-        (current.as_os_str(), folder.modified_seconds).hash(stamp);
         if tool == Tool::Pnpm {
-            bytes += folder.own_bytes;
+            count(folder.own_bytes, None);
         }
         let mut valid = true;
         folder
@@ -108,20 +109,9 @@ fn snapshot(root: &Path, tool: Tool, stop: &Cancel, stamp: &mut DefaultHasher) -
                                 valid &= in_bucket(&name);
                             }
                         }
-                        if (tool == Tool::Pnpm || !top || name == "log.txt")
-                            && size.shared_id.is_none_or(|id| seen.insert(id))
-                        {
-                            bytes += size.bytes;
+                        if tool == Tool::Pnpm || !top || name == "log.txt" {
+                            count(size.bytes, size.shared_id);
                         }
-                        (
-                            name,
-                            size.inode,
-                            size.logical_bytes,
-                            size.modified_seconds,
-                            size.modified_nanos,
-                            size.changed,
-                        )
-                            .hash(stamp);
                     }
                 }
                 if !valid || stop.is_cancelled() {
@@ -135,26 +125,12 @@ fn snapshot(root: &Path, tool: Tool, stop: &Cancel, stamp: &mut DefaultHasher) -
             return None;
         }
     }
-    Some(bytes)
+    Some(())
 }
 
-pub(super) fn identities(program: &Program) -> Option<super::RootIdentities> {
-    std::iter::once(&program.root)
-        .chain(&program.others)
-        .map(|path| match path.symlink_metadata() {
-            Ok(info) if info.is_dir() => Some(Some((
-                info.dev(),
-                info.ino(),
-                info.ctime(),
-                info.ctime_nsec(),
-            ))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
-            _ => None,
-        })
-        .collect()
-}
-
-pub(super) fn safe(program: &Program) -> bool {
+pub(super) fn stamp(program: &Program) -> Option<String> {
+    let mut hash = DefaultHasher::new();
+    program.hash(&mut hash);
     let mut checked: Vec<&Path> = vec![];
     for path in std::iter::once(&program.root).chain(&program.others) {
         if !dedicated(&program.home, path)
@@ -162,15 +138,33 @@ pub(super) fn safe(program: &Program) -> bool {
                 .iter()
                 .any(|other| other.starts_with(path) || path.starts_with(other))
         {
-            return false;
+            return None;
         }
         checked.push(path);
+        let identity = match path.symlink_metadata() {
+            Ok(info) if info.is_dir() => Some((info.dev(), info.ino())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && path != &program.root => None,
+            _ => return None,
+        };
+        identity.hash(&mut hash);
     }
+    Some(crate::sha256_hex(&hash.finish().to_le_bytes()))
+}
+
+pub(super) fn safe(program: &Program) -> bool {
     match program.tool {
         Tool::Pnpm => {
-            ["projects", "links"]
-                .iter()
-                .all(|name| !program.root.join(name).is_symlink())
+            std::iter::once(&program.root)
+                .chain(&program.others)
+                .all(|root| match fs::read_dir(root) {
+                    Ok(mut entries) => entries.all(|item| {
+                        item.and_then(|entry| entry.file_type())
+                            .is_ok_and(|kind| !kind.is_symlink())
+                    }),
+                    Err(error) => {
+                        error.kind() == std::io::ErrorKind::NotFound && root != &program.root
+                    }
+                })
                 && program
                     .root
                     .join("index.db")
@@ -203,34 +197,45 @@ pub(super) fn safe(program: &Program) -> bool {
     }
 }
 
+pub(super) fn check_go(root: &Path, stop: &Cancel) -> Option<()> {
+    walk(root, Tool::Go, stop, |_, _| {})
+}
+
+pub(super) fn ready(program: &Program, reviewed: &str, stop: &Cancel) -> bool {
+    !stop.is_cancelled()
+        && program.blocked().is_none()
+        && stamp(program).as_deref() == Some(reviewed)
+        && safe(program)
+}
+
 pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
-    let mut stamp = DefaultHasher::new();
-    program.hash(&mut stamp);
-    let root = &program.root;
-    if !safe(program) {
+    let before = stamp(program)?;
+    let blocked = program.blocked();
+    if blocked.is_none() && !safe(program) {
         return None;
     }
-    let before = identities(program)?;
     let mut bytes = 0;
-    for path in std::iter::once(root).chain(&program.others) {
+    let mut seen = HashSet::new();
+    walk(&program.root, program.tool, stop, |size, shared| {
+        if shared.is_none_or(|id| seen.insert(id)) {
+            bytes += size;
+        }
+    })?;
+    for path in &program.others {
         if path.try_exists().ok()? {
-            let size = snapshot(path, program.tool, stop, &mut stamp)?;
-            if path == root {
-                bytes = size;
-            }
+            walk(path, program.tool, stop, |_, _| {})?;
         }
     }
-    if before != identities(program)? {
+    if before != stamp(program)? {
         return None;
     }
     (bytes > 0).then(|| Cache {
-        roots: before,
-        blocked: None,
+        blocked,
         tool: program.tool,
         version: program.version.clone(),
-        path: root.clone(),
+        path: program.root.clone(),
         other_paths: program.others.clone(),
         bytes,
-        stamp: crate::sha256_hex(&stamp.finish().to_le_bytes()),
+        stamp: before,
     })
 }

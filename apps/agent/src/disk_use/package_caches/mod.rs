@@ -21,13 +21,9 @@ pub enum Tool {
     Go,
 }
 
-type RootIdentities = Vec<Option<(u64, u64, i64, i64)>>;
-
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cache {
-    #[serde(skip)]
-    roots: RootIdentities,
     tool: Tool,
     version: String,
     path: PathBuf,
@@ -61,34 +57,43 @@ const DENIED: &str = "Turn on “Clean up repos and package caches” on this ma
 const CHANGED: &str = "The cache changed. Scan the machine again.";
 const BUSY: &str = "Finish installs and builds on this machine, then scan again.";
 
-async fn inspect(tool: Tool, stop: &Cancel) -> Option<(programs::Program, Cache)> {
-    let program = programs::resolve(tool, stop).await?;
+async fn in_background<T: Send + 'static>(
+    stop: &Cancel,
+    work: impl FnOnce(&Cancel) -> Option<T> + Send + 'static,
+) -> Option<T> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let scan = stop.child();
     let stop = scan.clone();
     std::thread::Builder::new()
         .spawn(move || {
             super::priority::run_in_background();
-            let cache = folders::measure(&program, &stop);
-            let _ = sender.send((program, cache));
+            let _ = sender.send(work(&stop));
         })
         .ok()?;
     let result = tokio::time::timeout(super::TIME_LIMIT / 2, receiver).await;
     scan.cancel();
-    let (program, cache) = result.ok()?.ok()?;
-    Some((program, cache?))
+    result.ok()?.ok()?
 }
 
 pub async fn scan(scanner: &Scanner, stop: &Cancel) -> Outcome {
     if !allowed() {
         return skipped(DENIED);
     }
+    measure_both(|tool| async move {
+        let program = programs::resolve(tool, stop).await?;
+        let mut cache = in_background(stop, move |stop| folders::measure(&program, stop)).await?;
+        if tool == Tool::Pnpm && cache.blocked.is_none() {
+            cache.blocked = projects::blocked(&cache.path, scanner, stop).await;
+        }
+        Some(cache)
+    })
+    .await
+}
+
+async fn measure_both<F: Future<Output = Option<Cache>>>(inspect: impl Fn(Tool) -> F) -> Outcome {
     let mut caches = Vec::new();
     for tool in [Tool::Pnpm, Tool::Go] {
-        if let Some((_, mut cache)) = inspect(tool, stop).await {
-            if tool == Tool::Pnpm {
-                cache.blocked = projects::blocked(&cache.path, scanner, stop).await;
-            }
+        if let Some(cache) = inspect(tool).await {
             caches.push(cache);
         }
     }
@@ -96,45 +101,71 @@ pub async fn scan(scanner: &Scanner, stop: &Cancel) -> Outcome {
 }
 
 pub async fn clean(scanner: &Scanner, tool: Tool, stamp: &str, stop: &Cancel) -> Outcome {
+    exclusive(clean_reviewed(scanner, tool, stamp, stop)).await
+}
+
+async fn exclusive(cleanup: impl Future<Output = Outcome>) -> Outcome {
     static CLEANING: Mutex<()> = Mutex::const_new(());
     let Ok(_guard) = CLEANING.try_lock() else {
         return skipped("Another cache cleanup is running. Scan again when it finishes.");
     };
+    cleanup.await
+}
+
+async fn clean_reviewed(scanner: &Scanner, tool: Tool, stamp: &str, stop: &Cancel) -> Outcome {
     if !allowed() {
         return skipped(DENIED);
     }
-    if !programs::idle(tool).await {
+    if !programs::idle(tool, &programs::processes().await) {
         return skipped(BUSY);
     }
-    let Some((program, cache)) = inspect(tool, stop).await else {
+    let Some(program) = programs::resolve(tool, stop).await else {
         return skipped(CHANGED);
     };
-    if cache.stamp != stamp {
-        return skipped(CHANGED);
+    if let Some(message) = program.blocked() {
+        return Outcome::Skipped { message };
     }
-    if programs::resolve(tool, stop).await.as_ref() != Some(&program) {
+    if !folders::ready(&program, stamp, stop) {
         return skipped(CHANGED);
     }
     if tool == Tool::Pnpm
-        && let Some(message) = projects::blocked(&cache.path, scanner, stop).await
+        && let Some(message) = projects::blocked(&program.root, scanner, stop).await
     {
         return Outcome::Skipped { message };
     }
-    if !programs::idle(tool).await {
-        return skipped(BUSY);
+    if tool == Tool::Go
+        && in_background(stop, move |stop| folders::check_go(&program.root, stop))
+            .await
+            .is_none()
+    {
+        return skipped(CHANGED);
     }
+    let Some(program) = programs::resolve(tool, stop).await else {
+        return skipped(CHANGED);
+    };
+    let processes = programs::processes().await;
     if !allowed() {
         return skipped(DENIED);
     }
-    if stop.is_cancelled()
-        || !folders::safe(&program)
-        || folders::identities(&program).as_ref() != Some(&cache.roots)
-    {
+    run_if_ready(program, stamp, stop, &processes).await
+}
+
+async fn run_if_ready(
+    program: programs::Program,
+    stamp: &str,
+    stop: &Cancel,
+    processes: &str,
+) -> Outcome {
+    let tool = program.tool;
+    if !programs::idle(tool, processes) {
+        return skipped(BUSY);
+    }
+    if !folders::ready(&program, stamp, stop) {
         return skipped(CHANGED);
     }
     audit::write(AuditEntry::PackageCacheCleanup {
         tool,
-        path: cache.path,
+        path: program.root.clone(),
     });
     let patience = Patience {
         answer: super::TIME_LIMIT / 2,

@@ -4,7 +4,7 @@ use std::os::unix::fs::symlink;
 use super::{programs::Program, *};
 use crate::test_support::Sandbox;
 
-fn fixture(home: &Sandbox, tool: Tool) -> Program {
+pub(super) fn fixture(home: &Sandbox, tool: Tool) -> Program {
     let root = PathBuf::from(home.path(if tool == Tool::Go {
         "moved/go-build"
     } else {
@@ -33,15 +33,15 @@ fn fixture(home: &Sandbox, tool: Tool) -> Program {
         tool,
         home: home.path("").into(),
         binary: home.path("binary").into(),
-        version: "1".into(),
+        version: "12.31.0".into(),
         root,
         others,
-        identity: (0, 0, 0, 0),
+        identity: (0, 0),
     }
 }
 
 #[test]
-fn only_the_measured_store_counts_but_every_affected_folder_changes_the_stamp() {
+fn review_covers_the_same_folders_and_binary_across_installs() {
     let home = Sandbox::new();
     let mut program = fixture(&home, Tool::Pnpm);
     let scan = |program: &Program| folders::measure(program, &Cancel::new()).unwrap();
@@ -54,7 +54,17 @@ fn only_the_measured_store_counts_but_every_affected_folder_changes_the_stamp() 
     assert_ne!(first.stamp, second.stamp);
     fs::write(program.root.join("index.db"), [1; 8192]).unwrap();
     let third = scan(&program);
-    assert_ne!(second.stamp, third.stamp);
+    assert_eq!(second.stamp, third.stamp);
+    fs::write(program.root.join("new-package"), "added").unwrap();
+    fs::write(program.others[0].join("more-metadata"), "added").unwrap();
+    assert_eq!(third.stamp, scan(&program).stamp);
+    symlink(home.path("other"), program.root.join("links")).unwrap();
+    assert!(!folders::ready(&program, &third.stamp, &Cancel::new()));
+    fs::rename(program.root.join("links"), home.path("redirect")).unwrap();
+    fs::rename(&program.others[0], home.path("old")).unwrap();
+    fs::create_dir(&program.others[0]).unwrap();
+    assert_ne!(third.stamp, scan(&program).stamp);
+    let third = scan(&program);
     program.identity.1 += 1;
     assert_ne!(third.stamp, scan(&program).stamp);
     let stop = Cancel::new();
@@ -75,6 +85,7 @@ fn a_go_cache_needs_the_marker_and_contains_only_build_artifacts_in_its_buckets(
         folders::measure(&program, &stop).unwrap().bytes
     );
     fs::write(program.root.join("ab/notes"), "keep").unwrap();
+    assert!(folders::check_go(&program.root, &stop).is_none());
     assert!(folders::measure(&program, &stop).is_none());
     fs::write(program.root.join("README"), "other project").unwrap();
     assert!(!folders::safe(&program));
@@ -160,4 +171,65 @@ fn go_run_caches_executables_in_a_directory_named_for_the_output() {
     assert!(folders::measure(&program, &stop).unwrap().bytes > before.bytes);
     fs::write(folder.join("notes"), "keep").unwrap();
     assert!(folders::measure(&program, &stop).is_none());
+}
+
+#[test]
+fn unsupported_pnpm_is_visible_but_blocked() {
+    let home = Sandbox::new();
+    let mut program = fixture(&home, Tool::Pnpm);
+    for version in [
+        "12.28.9",
+        "12.29.0-rc.1",
+        "13.0.0",
+        "12.31",
+        "12.31.x",
+        "12.29.0",
+        "12.30.1",
+        "12.31.0",
+        "12.100.2",
+    ] {
+        program.version = version.into();
+        let cache = folders::measure(&program, &Cancel::new()).unwrap();
+        assert_eq!(
+            cache.blocked.is_none(),
+            matches!(version, "12.29.0" | "12.30.1" | "12.31.0" | "12.100.2"),
+            "{version}"
+        );
+        if cache.blocked.is_some() {
+            assert!(!folders::ready(&program, &cache.stamp, &Cancel::new()));
+        }
+    }
+    let next = home.path("pnpm/store/v12");
+    fs::rename(&program.root, &next).unwrap();
+    program.root = next.into();
+    let cache = folders::measure(&program, &Cancel::new()).unwrap();
+    assert!(cache.blocked.unwrap().contains("v11"));
+    assert!(!folders::ready(&program, &cache.stamp, &Cancel::new()));
+}
+
+#[tokio::test]
+async fn prune_after_an_install_while_pnpm_exec_node_is_running() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    fs::write(
+        &program.binary,
+        "#!/bin/sh\ntest \"$1 $2\" = 'store prune' && touch \"$HOME/pruned\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&program.binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let stop = Cancel::new();
+    let cache = folders::measure(&program, &stop).unwrap();
+    fs::write(program.root.join("index.db"), [7; 8192]).unwrap();
+    fs::create_dir_all(program.root.join("files/new")).unwrap();
+    fs::write(program.root.join("files/new/package"), [0; 4096]).unwrap();
+    let result = run_if_ready(
+        program,
+        &cache.stamp,
+        &stop,
+        "/usr/bin/pnpm exec node server.js",
+    )
+    .await;
+    assert!(matches!(result, Outcome::Cleaned), "{result:?}");
+    assert!(PathBuf::from(home.path("pruned")).exists());
 }
