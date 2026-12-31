@@ -50,6 +50,7 @@ cfg_select! {
         mod inspect;
         mod installed_programs;
         mod limits;
+        mod local_settings;
         #[cfg(test)]
         mod local_files_tests;
         #[cfg(target_os = "macos")]

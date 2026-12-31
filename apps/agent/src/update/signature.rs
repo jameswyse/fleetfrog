@@ -1,16 +1,22 @@
-//! Checking the OpenSSH signature each release makes over its `SHA256SUMS`, as
-//! `ssh-keygen -Y verify` would. The format is OpenSSH's `PROTOCOL.sshsig`, and only ed25519 keys
-//! are accepted, since the release key is one.
-
 use aws_lc_rs::digest;
-use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+use aws_lc_rs::signature::{ED25519, ML_DSA_87, UnparsedPublicKey};
 use base64::Engine;
 
-/// The key releases are signed with, which `docs/development/releasing.md` describes. A test checks that
-/// `scripts/release/install.sh` carries the same key, and the release workflow checks each new
-/// signature against the script's copy.
-pub const RELEASE_KEY: &str =
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse";
+use crate::hub::tls::from_pem;
+
+pub struct ReleaseKeys<'a> {
+    pub ed25519: &'a str,
+    pub ml_dsa_87: Option<&'a str>,
+}
+
+pub const RELEASE_KEYS: ReleaseKeys = ReleaseKeys {
+    ed25519: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse",
+    ml_dsa_87: carried(include_str!("release-key.ml-dsa-87.pem")),
+};
+
+const fn carried(key: &str) -> Option<&str> {
+    if key.is_empty() { None } else { Some(key) }
+}
 
 /// The namespace releases are signed in, so a signature the key makes for anything else can't
 /// pass for a release's.
@@ -79,10 +85,35 @@ fn public_key_blob(line: &str) -> Option<Vec<u8>> {
     ed25519_key(&blob).is_some().then_some(blob)
 }
 
-/// Checks that `armored`, an armored SSHSIG file, is `public_key`'s signature over `message` in
-/// the release namespace. `public_key` is a public key line, such as [`RELEASE_KEY`]. The error
-/// says what didn't check out.
-pub fn verify(public_key: &str, message: &[u8], armored: &str) -> Result<(), &'static str> {
+impl ReleaseKeys<'_> {
+    pub fn verify(
+        &self,
+        message: &[u8],
+        openssh_signature: &[u8],
+        ml_dsa_signature: Option<&[u8]>,
+    ) -> Result<(), &'static str> {
+        verify_openssh(
+            self.ed25519,
+            message,
+            &String::from_utf8_lossy(openssh_signature),
+        )?;
+
+        match self.ml_dsa_87 {
+            Some(key) => verify_ml_dsa(key, message, ml_dsa_signature.ok_or("one is missing")?),
+            None => Ok(()),
+        }
+    }
+}
+
+fn verify_ml_dsa(public_key: &str, message: &[u8], signature: &[u8]) -> Result<(), &'static str> {
+    let key = from_pem(public_key).ok_or("the ML-DSA release key can't be read")?;
+
+    UnparsedPublicKey::new(&ML_DSA_87, key)
+        .verify(message, signature)
+        .map_err(|_| "the ML-DSA signature doesn't match the checksums")
+}
+
+fn verify_openssh(public_key: &str, message: &[u8], armored: &str) -> Result<(), &'static str> {
     let expected_blob =
         public_key_blob(public_key).ok_or("the release key isn't an ed25519 key")?;
     let encoded: String = armored
@@ -151,6 +182,8 @@ pub fn verify(public_key: &str, message: &[u8], armored: &str) -> Result<(), &'s
 
 #[cfg(test)]
 mod tests {
+    use aws_lc_rs::signature::ParsedPublicKey;
+
     use super::*;
 
     // Made with a throwaway key: `ssh-keygen -t ed25519 -f key`, then
@@ -182,15 +215,86 @@ HurwnJXc4/ceN5tyq58gcL0PZVYHzHZ9m0bJG9Cw==
 -----END SSH SIGNATURE-----
 ";
 
+    const ML_DSA_KEY: &str = include_str!("test-release/key.pem");
+    const ML_DSA_SIGNATURE: &[u8] = include_bytes!("test-release/SHA256SUMS.ml-dsa-87.sig");
+    const BOTH_KEYS: ReleaseKeys = ReleaseKeys {
+        ed25519: KEY,
+        ml_dsa_87: Some(ML_DSA_KEY),
+    };
+
+    #[test]
+    fn needs_both_signatures_once_the_agent_carries_both_keys() {
+        let ed25519 = SIGNATURE.as_bytes();
+
+        assert_eq!(
+            BOTH_KEYS.verify(MESSAGE, ed25519, Some(ML_DSA_SIGNATURE)),
+            Ok(())
+        );
+        assert_eq!(
+            BOTH_KEYS.verify(MESSAGE, ed25519, None),
+            Err("one is missing")
+        );
+        assert_eq!(
+            BOTH_KEYS.verify(MESSAGE, OTHER_KEY.as_bytes(), Some(ML_DSA_SIGNATURE)),
+            Err("it was made by another key")
+        );
+    }
+
+    #[test]
+    fn rejects_an_ml_dsa_signature_that_does_not_match() {
+        let mismatched = Err("the ML-DSA signature doesn't match the checksums");
+        let mut garbled = ML_DSA_SIGNATURE.to_vec();
+        garbled[2000] ^= 1;
+
+        assert_eq!(verify_ml_dsa(ML_DSA_KEY, MESSAGE, ML_DSA_SIGNATURE), Ok(()));
+        assert_eq!(
+            verify_ml_dsa(
+                ML_DSA_KEY,
+                b"abc124  fleetfrog-linux-x86_64\n",
+                ML_DSA_SIGNATURE
+            ),
+            mismatched
+        );
+        assert_eq!(verify_ml_dsa(ML_DSA_KEY, MESSAGE, &garbled), mismatched);
+        assert_eq!(verify_ml_dsa(ML_DSA_KEY, MESSAGE, b""), mismatched);
+        assert_eq!(
+            verify_ml_dsa(
+                include_str!("test-release/other-key.pem"),
+                MESSAGE,
+                ML_DSA_SIGNATURE
+            ),
+            mismatched
+        );
+    }
+
+    #[test]
+    fn needs_only_the_ed25519_signature_until_the_agent_carries_an_ml_dsa_key() {
+        let keys = ReleaseKeys {
+            ed25519: KEY,
+            ml_dsa_87: carried(""),
+        };
+
+        assert_eq!(keys.verify(MESSAGE, SIGNATURE.as_bytes(), None), Ok(()));
+    }
+
+    #[test]
+    fn carries_a_readable_ml_dsa_key_or_none() {
+        if let Some(key) = RELEASE_KEYS.ml_dsa_87 {
+            let der = from_pem(key).unwrap();
+
+            assert!(ParsedPublicKey::new(&ML_DSA_87, der).is_ok());
+        }
+    }
+
     #[test]
     fn accepts_the_keys_signature() {
-        assert_eq!(verify(KEY, MESSAGE, SIGNATURE), Ok(()));
+        assert_eq!(verify_openssh(KEY, MESSAGE, SIGNATURE), Ok(()));
     }
 
     #[test]
     fn rejects_a_changed_message() {
         assert_eq!(
-            verify(KEY, b"abc124  fleetfrog-linux-x86_64\n", SIGNATURE),
+            verify_openssh(KEY, b"abc124  fleetfrog-linux-x86_64\n", SIGNATURE),
             Err("it doesn't match the checksums")
         );
     }
@@ -198,7 +302,7 @@ HurwnJXc4/ceN5tyq58gcL0PZVYHzHZ9m0bJG9Cw==
     #[test]
     fn rejects_a_signature_for_another_namespace() {
         assert_eq!(
-            verify(KEY, MESSAGE, OTHER_NAMESPACE),
+            verify_openssh(KEY, MESSAGE, OTHER_NAMESPACE),
             Err("it was made for something other than a release")
         );
     }
@@ -206,11 +310,11 @@ HurwnJXc4/ceN5tyq58gcL0PZVYHzHZ9m0bJG9Cw==
     #[test]
     fn rejects_a_signature_from_another_key() {
         assert_eq!(
-            verify(KEY, MESSAGE, OTHER_KEY),
+            verify_openssh(KEY, MESSAGE, OTHER_KEY),
             Err("it was made by another key")
         );
         assert_eq!(
-            verify(RELEASE_KEY, MESSAGE, SIGNATURE),
+            verify_openssh(RELEASE_KEYS.ed25519, MESSAGE, SIGNATURE),
             Err("it was made by another key")
         );
     }
@@ -220,23 +324,23 @@ HurwnJXc4/ceN5tyq58gcL0PZVYHzHZ9m0bJG9Cw==
         let garbled = SIGNATURE.replace("Wua2iqGfr", "Wua2iqGfs");
 
         assert_eq!(
-            verify(KEY, MESSAGE, &garbled),
+            verify_openssh(KEY, MESSAGE, &garbled),
             Err("it doesn't match the checksums")
         );
-        assert!(verify(KEY, MESSAGE, &SIGNATURE.replace("BEGIN SSH", "BEGIN")).is_err());
-        assert!(verify(KEY, MESSAGE, &SIGNATURE[..SIGNATURE.len() / 2]).is_err());
-        assert!(verify(KEY, MESSAGE, "").is_err());
+        assert!(verify_openssh(KEY, MESSAGE, &SIGNATURE.replace("BEGIN SSH", "BEGIN")).is_err());
+        assert!(verify_openssh(KEY, MESSAGE, &SIGNATURE[..SIGNATURE.len() / 2]).is_err());
+        assert!(verify_openssh(KEY, MESSAGE, "").is_err());
     }
 
     #[test]
     fn reads_the_release_key() {
-        assert!(public_key_blob(RELEASE_KEY).is_some());
+        assert!(public_key_blob(RELEASE_KEYS.ed25519).is_some());
     }
 
     #[test]
     fn carries_the_install_scripts_key() {
         let script = include_str!("../../../../scripts/release/install.sh");
 
-        assert!(script.contains(&format!("\nrelease_key=\"{RELEASE_KEY}\"\n")));
+        assert!(script.contains(&format!("\nrelease_key=\"{}\"\n", RELEASE_KEYS.ed25519)));
     }
 }

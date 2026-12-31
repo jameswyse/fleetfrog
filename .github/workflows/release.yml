@@ -278,12 +278,16 @@ jobs:
           echo "releases@fleetfrog.dev $release_key" > "$RUNNER_TEMP/allowed_signers"
           ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I releases@fleetfrog.dev \
             -n fleetfrog-release -s SHA256SUMS.sig < SHA256SUMS
+      - run: >-
+          node scripts/release/sign-checksums.mjs assets/SHA256SUMS
+          apps/agent/src/update/release-key.ml-dsa-87.pem
+        env:
+          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             assets/fleetfrog-*
-            assets/SHA256SUMS
-            assets/SHA256SUMS.sig
+            assets/SHA256SUMS*
             assets/install.sh
       - env:
           GH_TOKEN: ${{ github.token }}
