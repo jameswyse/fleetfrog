@@ -104,6 +104,12 @@ To bring a feature to Windows:
 3. Add the feature to `supports` in [`machine/windows.rs`](../../apps/agent/src/machine/windows.rs) and its abilities to `capabilities`. The hub and dashboard then offer it for that machine without a change.
 4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
 
+On Windows, `agent install` sets up [a service](../../apps/agent/src/windows_service/setup.rs) that runs `agent service` under an account of its own, `NT SERVICE\FleetFrogAgent`, with no administrator rights. Services can't draw on anyone's screen. The program, the pairing and the log are in `C:\Program Files\FleetFrog`. In that folder the service can write only to `log`, and only administrators can change the program. Ordinary users can read the log but not the pairing.
+
+Only `agent install` and `agent uninstall` ask for approval. They start the same program again as an administrator and learn the result from [its exit code](../../apps/agent/src/windows_service/setup.rs). The service writes whether the hub accepted it to `log\connection`, which `agent status` reads.
+
+A program started on Windows can open a window over a game, so [`clippy.toml`](../../apps/agent/clippy.toml) refuses `Command::new` in the Windows build. Start one with `CREATE_NO_WINDOW` from a single shared function, and allow the lint only there.
+
 A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).
 
 ### What an agent supports

@@ -248,6 +248,6 @@ test("pairing a Windows machine again gives a command for the program already on
 
   assert.equal(
     Locator.textOf(scene.get(Locator.tag("code"))),
-    ".\\fleetfrog.exe agent pair ffp1_code",
+    ".\\fleetfrog.exe agent install ffp1_code",
   );
 });

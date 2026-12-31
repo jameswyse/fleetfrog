@@ -37,9 +37,33 @@ Pairing again keeps the machine's permissions. If dashboard management is on, ad
 
 The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
+### Add a Windows PC
+
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11, and isn't in FleetFrog's releases yet. Update your hub first, because an older one can't add a Windows PC.
+
+1. Sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it.
+2. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and Macs, so copy only the word that starts with `ffp1_`.
+3. Within 10 minutes, open a terminal in the folder that has `fleetfrog.exe` and run this with your code:
+
+   ```powershell
+   .\fleetfrog.exe agent install <pairing-string>
+   ```
+
+4. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed.
+
+The agent now runs in the background and starts with the PC, before anyone signs in. You can delete the download.
+
+To see whether it's running and where its log is, open PowerShell and run:
+
+```powershell
+& "$env:ProgramFiles\FleetFrog\fleetfrog.exe" agent status
+```
+
+To remove it, run the same command with `uninstall` in place of `status`, then remove the machine in the dashboard. To update it, download the new version and run `.\fleetfrog.exe agent install` without a code.
+
 ### If it doesn't appear or stays offline
 
-Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
 
 If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 

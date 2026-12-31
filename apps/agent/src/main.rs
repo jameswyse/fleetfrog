@@ -5,6 +5,7 @@
         reason = "only features this build leaves out use the rest of these modules"
     )
 )]
+#![cfg_attr(windows, deny(clippy::disallowed_methods))]
 
 mod cancel;
 mod config;
@@ -96,6 +97,7 @@ cfg_select! {
         mod files;
         #[path = "machine/windows.rs"]
         mod machine;
+        mod windows_service;
         mod windows_text;
     }
 }
