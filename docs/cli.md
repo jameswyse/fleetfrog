@@ -188,6 +188,16 @@ fleetfrog library save site/ --project Orchard --create 'Garden tour' --note 'Ad
 
 Use the version you read. If someone has saved a newer version, check their changes first. To update a website kept together, use `--in` with its folder ID and `--version` with the folder version. FleetFrog updates matching paths and keeps files you leave out. Pass the IDs of files to move to the Trash with `--remove`. If a save stops partway through, repeat it with the same files and options and the printed `--save` ID.
 
+With `--in` and `--version`, give one local file or directory and its destination inside the saved folder. For a file, `--path` includes the filename. For a directory, `--path` says where its contents go. Use `.` for the root of the saved folder. The receipt lists the paths written.
+
+These examples update one page, the pages directory and the whole website respectively. Use the current folder version for each save.
+
+```sh
+fleetfrog library save site/pages/index.html --in "$id" --version 1 --path pages/index.html --note 'Update the garden map'
+fleetfrog library save site/pages/ --in "$id" --version 2 --path pages --note 'Add the rose beds'
+fleetfrog library save site/ --in "$id" --version 3 --path . --note 'Update the whole tour'
+```
+
 Use `--opens-to pages/map.html` to choose a start page when saving a website. To change it later, use a `settings` step with the folder ID as `id` and the file ID as `opensTo`. Each version keeps its own start page.
 
 Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf`.

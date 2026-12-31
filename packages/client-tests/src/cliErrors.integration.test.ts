@@ -246,6 +246,43 @@ test(
 );
 
 test(
+  "a folder update without --path explains the destinations before contacting the hub",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const site = yield* fs.makeTempDirectoryScoped();
+      const pages = path.join(site, "pages");
+      yield* fs.makeDirectory(pages);
+      yield* fs.writeFileString(path.join(pages, "index.html"), "Tour");
+      const requests: string[] = [];
+
+      const env = yield* serve(({ tag }) => {
+        requests.push(tag);
+
+        return HttpServerResponse.empty();
+      });
+
+      const options = ["--in", crypto.randomUUID(), "--version", "1", "--note", "New page"];
+
+      for (const [source, cwd, root, nested] of [
+        ["pages/index.html", site, "index.html", "pages/index.html"],
+        ["index.html", pages, "index.html", "pages/index.html"],
+        ["pages/", site, ".", "pages"],
+      ] as const) {
+        const result = yield* run(["library", "save", source, ...options], env, cwd);
+        assert.notEqual<number>(result.exitCode, 0);
+        const { message } = decodeFailure(result.errors);
+        assert.contains(message, source);
+        assert.contains(message, `--path ${root}`);
+        assert.contains(message, `--path ${nested}`);
+      }
+
+      assert.deepEqual(requests, []);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "a read from the wrong address names it, and a write there still says the result is unknown",
   liveEffect(() =>
     Effect.gen(function* () {

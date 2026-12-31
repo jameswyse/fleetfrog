@@ -186,11 +186,10 @@ fn asked(group: &str, rest: &[String]) -> Option<Asked> {
             guessed: false,
         });
     }
-    let command = take(&default)?;
-    if !command.positions.is_empty() {
-        return Some(whole(command, true));
-    }
-    take(&format!("{group}-show")).map(|command| whole(command, true))
+    take(&format!("{group}-show"))
+        .or_else(|| take(&default))
+        .filter(|command| !command.positions.is_empty())
+        .map(|command| whole(command, true))
 }
 
 fn misunderstood(group: &str, message: String) -> String {
@@ -439,6 +438,15 @@ mod tests {
             ("problems Orchard", "problems-list", &["Orchard"], true),
             ("settings scanning", "settings-list", &["scanning"], true),
             ("machines devbox", "machines-show", &["devbox"], true),
+            ("library", "library-search", &[], false),
+            ("library search Notes", "library-search", &["Notes"], false),
+            ("library Notes", "library-show", &["Notes"], true),
+            (
+                "library b3b89e25-6563-4ac7-89cf-a38bb35401c4 --version 2",
+                "library-show",
+                &["b3b89e25-6563-4ac7-89cf-a38bb35401c4", "--version", "2"],
+                true,
+            ),
         ] {
             let tail = tail.iter().map(|word| word.to_string()).collect();
             assert_eq!(

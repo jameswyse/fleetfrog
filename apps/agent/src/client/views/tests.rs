@@ -705,6 +705,21 @@ fn a_file_search_opens_the_matched_version_and_path() {
 }
 
 #[test]
+fn a_library_file_search_inside_a_folder_shows_the_matching_version_and_path() {
+    let answer = json!({"items": [{
+        "id": "site", "name": "Tour", "version": 2,
+        "match": {"version": 1, "path": "pages/index.html", "line": null}
+    }], "next": null});
+    let shown = at(
+        80,
+        "library-search",
+        &answer,
+        json!({"in": "garden", "sha256": "checksum"}),
+    );
+    assert!(shown.contains("version 1 · pages/index.html"), "{shown}");
+}
+
+#[test]
 fn an_empty_machine_scope_points_to_the_machine_with_unfinished_work() {
     let answer = json!({"repositories": [], "clean": 0, "unfinishedElsewhere": ["potting-shed"]});
     for command in ["repos-list", "repos-show", "repos-local"] {

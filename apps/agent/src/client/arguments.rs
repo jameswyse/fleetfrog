@@ -315,6 +315,9 @@ impl Command {
                 "Give --expected-version with --item, using the version you edited.".into(),
             );
         }
+        if self.name == "library-save" {
+            super::library::check_save_path(&input, &paths)?;
+        }
         if positional_query
             && matches!(self.name.as_str(), "library-search" | "library-list")
             && ["folder", "archived", "before"]

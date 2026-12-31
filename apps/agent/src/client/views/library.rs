@@ -40,6 +40,21 @@ struct Match {
     line: Option<String>,
 }
 
+impl Match {
+    fn show_path(&self, page: &mut Page) {
+        page.prose(
+            2,
+            Tone::Plain,
+            &format!(
+                "Matched version {} · {}",
+                self.version,
+                one_line(&self.path)
+            ),
+            None,
+        );
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Details {
@@ -109,7 +124,7 @@ fn entries(page: &mut Page, items: &[Value]) -> Option<()> {
             .flatten()
             .filter_map(Value::as_str)
             .collect::<Vec<_>>();
-        path.push(item["name"].as_str()?);
+        path.push(item["path"].as_str().or_else(|| item["name"].as_str())?);
         page.title(target(&path.join(" / "), &item["version"]));
         if let Some(id) = item["id"].as_str() {
             page.line(2, &[cell(id).quiet()]);
@@ -127,6 +142,9 @@ fn entries(page: &mut Page, items: &[Value]) -> Option<()> {
                     format!("{count} more clients will have access.")
                 })],
             );
+        }
+        if let Some(found) = read::<Match>(&item["match"]) {
+            found.show_path(page);
         }
         for value in [&item["description"], &item["match"]["line"]] {
             if let Some(text) = value.as_str() {
@@ -267,12 +285,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.line(0, &[cell(&item.title).strong()]);
             if let Some(found) = &item.found {
                 if by_file {
-                    page.prose(
-                        2,
-                        Tone::Plain,
-                        &format!("version {} · {}", found.version, one_line(&found.path)),
-                        None,
-                    );
+                    found.show_path(page);
                 }
                 if let Some(line) = &found.line {
                     page.line(2, &[cell(line)]);
@@ -571,7 +584,9 @@ pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         .or(input["title"].as_str())
         .or(input["item"].as_str());
     let title = title.map(one_line).unwrap_or("it".into());
-    page.title(if version > 1 {
+    page.title(if input["path"].is_string() {
+        format!("Saved folder version {version}.")
+    } else if version > 1 {
         format!("Saved version {version} of {title}.")
     } else {
         format!("Saved {title} to the Library.")

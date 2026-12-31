@@ -204,6 +204,9 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("library-search" | "library-list", "pinned") => "Only show pins",
         ("library-search" | "library-list", "in") => "Folder ID to list or search inside",
         ("library-save", "in") => "Destination folder ID from library search --scope folders",
+        ("library-save", "path") => {
+            "Path inside the Library folder, including the filename for a file"
+        }
         ("library-save", "create") => "Name of a new folder here",
         ("library-save", "description") => "What the file or new folder contains",
         ("library-save", "id") => "Update this file by name or ID",
@@ -402,7 +405,7 @@ fn detail(page: &mut Page, command: &Command) {
         }
         "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
         "library-save" => {
-            "Give --in or --project for new files. Add --create for a new folder. To update a file, use --id and --version instead. For a folder kept together, use --in and --version to update matching paths. Files you leave out stay."
+            "Give --in or --project for new files. Add --create for a new folder. To update a file, use --id and --version instead. With --in and --version, give one file or directory and its --path inside the folder. Use --path pages/index.html for one file. For a directory, --path . saves its contents at the root and --path pages saves them under pages. Files you leave out stay."
         }
         "library-organize" => {
             r#"Start with --preview. For example, --steps '[{"action":"move","id":"FILE_ID","in":"FOLDER_ID"}]'. Run fleetfrog guide for folder settings and access."#

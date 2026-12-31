@@ -54,6 +54,8 @@ Save files the person may want again, even if they didn't ask. Keep code in its 
 
 For a folder kept together, save with \`in\` and the folder version you started from. Matching paths update together. Omitted files stay. Only list IDs in \`remove\` for files that should go to the Trash.
 
+On the command line, \`fleetfrog library save\` with \`--in\` and \`--version\` takes one file or directory. Give its destination inside the saved folder with \`--path\`. Include the filename for a file, as in \`--path pages/index.html\`. For a directory, \`--path pages\` puts its contents under pages and \`--path .\` puts them at the root.
+
 ## Tidy the Library
 
 Use \`library-organize\` with \`preview: true\` before moving or restoring items. Moves need no dashboard approval. If the preview lists new readers, ask the person before sharing. Use the same new folder ID throughout a batch. Apply the previewed steps with the same change ID.

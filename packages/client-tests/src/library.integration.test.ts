@@ -920,6 +920,8 @@ test(
       assert.match(yield* savedEntry(yield* cli(...update)), { id, version: 2 });
       assert.contains(yield* refusal(...update), "OutOfDate");
       assert.contains(yield* cli("library", "show", id, "--version", "1"), "Bird");
+      assert.contains(yield* cli("library", id, "--version", "1"), "Bird");
+      assert.contains(yield* cli("library", "Report.md"), "Two birds");
       assert.contains(yield* cli("library", "show", id, "--only", "history"), "Counted again");
       assert.contains(yield* cli("library", "display", id), `/library/${id}`);
       const copy = path.join(folder, "copy");
@@ -977,7 +979,20 @@ test(
         fileCount: 2,
       });
       yield* fs.writeFileString(index, "<h1>Orchard</h1>");
-      const update = ["library", "save", index, "--in", id, "--note", "New heading", "--version"];
+
+      const update = [
+        "library",
+        "save",
+        index,
+        "--path",
+        "index.html",
+        "--in",
+        id,
+        "--note",
+        "New heading",
+        "--version",
+      ];
+
       yield* cli(...update, "1");
       assert.match(JSON.parse(yield* show()), { version: 2, fileCount: 2 });
       assert.contains(yield* refusal(...update, "1"), "OutOfDate");
@@ -989,6 +1004,67 @@ test(
         yield* cli("library", "show", id, "--version", "1", "--path", "style.css"),
         "color: green",
       );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a website update maps one file or directory to its explicit destination",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs, refusal } = yield* clients;
+      const site = path.join(folder, "site");
+      const page = path.join(site, "pages", "index.html");
+      yield* fs.makeDirectory(path.dirname(page), { recursive: true });
+      yield* fs.writeFileString(path.join(site, "index.html"), "Home");
+      yield* fs.writeFileString(page, "Beds");
+
+      const { id } = yield* savedEntry(
+        yield* cli("library", "save", site, "--create", "Tour", "--agreed", "--note", "Publish"),
+      );
+
+      yield* fs.writeFileString(page, "Rose beds");
+
+      const update = (source: string, version: string, destination: string) => [
+        "library",
+        "save",
+        source,
+        "--in",
+        id,
+        "--version",
+        version,
+        "--path",
+        destination,
+        "--note",
+        "Update the tour",
+      ];
+
+      assert.contains(yield* refusal(...update(page, "1", "../index.html")), "relative path");
+      assert.contains(yield* refusal(...update(page, "1", ".")), "including the filename");
+      assert.contains(yield* refusal(...update(page, "1", "pages/")), "including the filename");
+      assert.contains(yield* refusal(...update(page, "1", "index.html"), page), "one file");
+      assert.match(JSON.parse(yield* cli(...update(page, "1", "pages/index.html"))), {
+        files: [{ path: "pages/index.html" }],
+        version: 2,
+      });
+      const read = (file: string) => cli("library", id, "--path", file);
+      assert.contains(yield* read("index.html"), "Home");
+      assert.contains(yield* read("pages/index.html"), "Rose beds");
+      yield* fs.writeFileString(page, "Lily beds");
+      assert.match(JSON.parse(yield* cli(...update(path.dirname(page) + "/", "2", "pages"))), {
+        files: [{ path: "pages/index.html" }],
+        version: 3,
+      });
+      assert.contains(yield* read("index.html"), "Home");
+      assert.contains(yield* read("pages/index.html"), "Lily beds");
+      yield* fs.writeFileString(path.join(site, "index.html"), "Garden");
+      yield* fs.writeFileString(page, "Garden map");
+      assert.match(JSON.parse(yield* cli(...update(site, "3", "."))), {
+        files: [{ path: "index.html" }, { path: "pages/index.html" }],
+        version: 4,
+      });
+      assert.contains(yield* read("index.html"), "Garden");
+      assert.contains(yield* read("pages/index.html"), "Garden map");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

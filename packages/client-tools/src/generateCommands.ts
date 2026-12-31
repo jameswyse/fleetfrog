@@ -184,6 +184,10 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
     )
     .map(([key, field]) => flag(key, field, newIds));
 
+  if (name === "library-save") {
+    fields.push(flag("path", Schema.optionalKey(Schema.String), []));
+  }
+
   const old = oldLibrary.find((tool) => tool.name === name);
 
   if (old) {
