@@ -144,3 +144,64 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const { reported, allowed, status, title } of [
+  {
+    reported: "allows it",
+    allowed: { "t3-projects": true },
+    status: "On",
+    title: /^Turn off Update T3 Code projects/,
+  },
+  {
+    reported: "doesn't allow it",
+    allowed: { "t3-projects": false },
+    status: "Off",
+    title: /^Turn on Update T3 Code projects/,
+  },
+  {
+    reported: "is too old to know it",
+    allowed: { repositories: true },
+    status: "Off",
+    title: /^Update the agent first\.$/,
+  },
+  { reported: "is offline", allowed: null, status: "Unknown", title: / · Unknown$/ },
+]) {
+  test(
+    `Update T3 Code projects shows ${status} for a machine that ${reported}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { hub, state } = yield* controlledHub;
+
+        const shown = allowed
+          ? {
+              ...online,
+              connection: {
+                ...online.connection,
+                capabilities: { ...online.connection.capabilities, permissions: allowed },
+              },
+            }
+          : { ...online, connection: offline.connection };
+
+        yield* SubscriptionRef.set(state, live({ ...fleet, machines: [shown] }));
+
+        const play = yield* HtmlPlay.make(AgentSettings, {
+          admin: true,
+          route: AppRoute.AgentSettings({ search: {} }),
+        }).pipe(Effect.provide(yield* Layer.build(hub)));
+
+        const cells = ["button", "span"]
+          .flatMap((tag) => play.root.all(Locator.tag(tag)))
+          .flatMap(({ attrs }) => {
+            const name = attrs?.["aria-label"] ?? attrs?.title;
+            const shows = name?.startsWith("Update T3 Code projects on ");
+
+            return shows ? [{ status: name?.split(" · ").at(-1), title: attrs?.title }] : [];
+          });
+
+        assert.equal(cells.length, 1);
+        assert.equal(cells[0]?.status, status);
+        assert.match(cells[0]?.title, title);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

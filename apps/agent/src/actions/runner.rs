@@ -320,7 +320,7 @@ impl ActionRunner {
     }
 
     /// Waits for the first discovery walk, returning false if it takes too long.
-    async fn wait_for_discovery(&self) -> bool {
+    pub async fn wait_for_discovery(&self) -> bool {
         tokio::time::timeout(DISCOVERY_WAIT, self.0.scanner.discovered())
             .await
             .is_ok()

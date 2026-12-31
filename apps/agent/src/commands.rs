@@ -16,10 +16,10 @@ use crate::{
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
+            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
+            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects or management.")
         }),
     }
 }

@@ -164,6 +164,7 @@ export type TargetedRequest = typeof TargetedRequest.Type;
 
 const ReportedPermissions = Schema.Struct({
   repositories: Schema.optionalKey(Schema.Boolean),
+  "t3-projects": Schema.optionalKey(Schema.Boolean),
 });
 
 export const AgentCapabilities = Schema.Struct({

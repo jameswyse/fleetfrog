@@ -8,6 +8,7 @@ import { AgentUpdates } from "./agents/agentUpdates.ts";
 import { FileTransfers } from "./agents/fileTransfers.ts";
 import { FolderRequests } from "./agents/folderRequests.ts";
 import { InspectionRequests } from "./agents/inspectionRequests.ts";
+import { T3ProjectRequests } from "./agents/t3ProjectRequests.ts";
 import { TransferRelay } from "./agents/transferRelay.ts";
 import { Alerts } from "./alerts/alerts.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
@@ -128,6 +129,7 @@ const Requests = Layer.mergeAll(
   ContainerControls.layer,
   ContainerLogs.layer,
   FolderRequests.layer,
+  T3ProjectRequests.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
 );

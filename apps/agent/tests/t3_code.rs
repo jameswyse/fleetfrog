@@ -314,3 +314,135 @@ async fn the_version_is_reported_only_while_the_machine_shares_sessions() {
         .await;
     world.stop().await;
 }
+
+async fn next_reply(world: &World, command: Value) -> Value {
+    let answered = world.state().t3_projects.len();
+
+    world.send(json!({"_tag": "T3Projects", "requestId": "fixture", "request": command}));
+    world
+        .until("T3 Code's projects are answered", |state| {
+            state.t3_projects.len() > answered
+        })
+        .await;
+    world.state().t3_projects[answered].clone()
+}
+
+#[tokio::test]
+async fn projects_are_reached_only_once_allowed_and_without_leaving_a_session_open() {
+    let mut world = World::new().await;
+    let read = json!({"_tag": "Read", "folders": []});
+    let unavailable = |reason| json!({"_tag": "Unavailable", "reason": reason});
+    let sessions = world.path("sessions");
+
+    world.program(
+        "t3",
+        r#"#!/bin/sh
+case "$*" in
+  --version) echo "t3 v0.1.19" ;;
+  "mcp url --json")
+    [ -e "$HOME/stopped" ] && echo "No running T3 Code server uses $HOME" >&2 && exit 1
+    echo '{"url":"http://127.0.0.1:1/mcp","connect":false}' ;;
+  "auth session issue --json --ttl 5m "*)
+    echo "$*" >> "$HOME/sessions"
+    echo '{"sessionId":"orchard-session","token":"orchard-secret"}' ;;
+  "auth session revoke orchard-session") echo revoked >> "$HOME/sessions" ;;
+  *) echo "$*" >> "$HOME/unexpected"; exit 1 ;;
+esac
+"#,
+    );
+    let log = world.path("agent.log");
+
+    world.start_logging(&log);
+    world
+        .until("the agent connects", |state| !state.reports.is_empty())
+        .await;
+
+    assert_eq!(
+        next_reply(&world, read.clone()).await,
+        unavailable("NotAllowed")
+    );
+    assert!(!sessions.exists());
+
+    let allowed = world
+        .command(&["agent", "allow", "t3-projects"])
+        .status()
+        .await
+        .unwrap();
+
+    assert!(allowed.success());
+    assert_eq!(
+        next_reply(&world, read.clone()).await,
+        unavailable("NotRunning")
+    );
+    assert_eq!(
+        fs::read_to_string(&sessions).unwrap(),
+        "auth session issue --json --ttl 5m --label FleetFrog --scope orchestration:read\nrevoked\n"
+    );
+
+    fs::write(world.path("stopped"), "").unwrap();
+    assert_eq!(next_reply(&world, read).await, unavailable("NotRunning"));
+    assert_eq!(fs::read_to_string(&sessions).unwrap().lines().count(), 2);
+
+    world.stop().await;
+    assert!(!world.path("unexpected").exists());
+    assert!(
+        !fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("orchard-secret")
+    );
+    assert!(
+        world
+            .state()
+            .received
+            .iter()
+            .all(|message| !message.contains("orchard-secret"))
+    );
+}
+
+#[tokio::test]
+async fn stopping_during_a_read_still_ends_the_session() {
+    let mut world = World::new().await;
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let sessions = world.path("sessions");
+
+    world.program(
+        "t3",
+        &format!(
+            r#"#!/bin/sh
+case "$*" in
+  --version) echo "t3 v0.1.19" ;;
+  "mcp url --json") echo '{{"url":"http://{}/mcp","connect":false}}' ;;
+  "auth session issue "*) echo '{{"sessionId":"orchard-session","token":"orchard-secret"}}' ;;
+  "auth session revoke orchard-session") echo revoked >> "$HOME/sessions" ;;
+esac
+"#,
+            silent.local_addr().unwrap()
+        ),
+    );
+
+    let allowed = world
+        .command(&["agent", "allow", "t3-projects"])
+        .status()
+        .await
+        .unwrap();
+
+    assert!(allowed.success());
+    world.start();
+    world
+        .until("the agent connects", |state| !state.reports.is_empty())
+        .await;
+    world.send(json!({
+        "_tag": "T3Projects",
+        "requestId": "fixture",
+        "request": {"_tag": "Read", "folders": []},
+    }));
+
+    let (request, _) = tokio::task::spawn_blocking(move || silent.accept().unwrap())
+        .await
+        .unwrap();
+
+    assert!(!sessions.exists());
+    world.stop_as_a_service_does().await;
+    assert_eq!(fs::read_to_string(&sessions).unwrap(), "revoked\n");
+    drop(request);
+}
