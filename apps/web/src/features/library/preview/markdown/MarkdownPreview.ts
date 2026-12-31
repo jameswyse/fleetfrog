@@ -45,6 +45,7 @@ export const MarkdownPreview = Html.component({
     file: PreviewFile,
     files: Schema.Array(PreviewFile),
     place: PreviewPlace,
+    standaloneFrom: Schema.optionalKey(Schema.String),
     ticks: Schema.NullOr(ShownTicks),
   }),
   model: Schema.Struct({ last: Schema.NullOr(SavedDocument) }),
@@ -77,7 +78,7 @@ export const MarkdownPreview = Html.component({
       Measured: ($, measured) => $.emit(measured),
     },
     view: (h, { last }) => {
-      const { file, place, ticks } = h.props;
+      const { file, place, standaloneFrom, ticks } = h.props;
       const saved = withPrevious(h.queries.saved, last);
       const shown = loadedValue(saved);
 
@@ -107,7 +108,7 @@ export const MarkdownPreview = Html.component({
                     Ticked: ({ tick }) => Message.Ticked({ tick }),
                   },
                 }),
-                cutNotice(h, file.size, place),
+                cutNotice(h, file.size, place, standaloneFrom),
               ),
       );
     },

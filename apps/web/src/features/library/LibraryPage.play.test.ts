@@ -1231,6 +1231,33 @@ test(
 );
 
 test(
+  "shortened standalone text and Markdown link back to the Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const route = AppRoute.LibraryItem({
+        params: { item: itemId(1) },
+        search: { standalone: true },
+      });
+
+      for (const path of ["log.txt", "log.md"]) {
+        const { play } = yield* openPage(route, {
+          items: [
+            savedItem(1, {
+              title: "Survey log",
+              kind: "document",
+              files: [savedFile(path, 600_000)],
+            }),
+          ],
+          text: "Readings collected at the harbour.",
+        });
+
+        assert.equal(play.root.get(link("Open in Library")).attrs?.href, `/library/${itemId(1)}`);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a standalone tab links back to the Library when the preview cannot open",
   testEffect(() =>
     Effect.gen(function* () {

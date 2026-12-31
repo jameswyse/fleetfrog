@@ -189,7 +189,7 @@ export const FileView = Html.component({
         case "markdown":
           return MarkdownPreview(h, {
             key: file.path,
-            props: { file, files, place, ticks },
+            props: { file, files, place, ticks, ...(standaloneFrom && { standaloneFrom }) },
             onEmit: {
               Read: ({ headings }) => Message.ReadHeadings({ path: file.path, headings }),
               Shown: ({ version, freshly }) => Message.Shown({ path: file.path, version, freshly }),
@@ -204,7 +204,7 @@ export const FileView = Html.component({
         case "text":
           return TextPreview(h, {
             key: file.path,
-            props: { file, place },
+            props: { file, place, ...(standaloneFrom && { standaloneFrom }) },
             onEmit: {
               Changed: ({ marked }) => Message.Changed({ path: file.path, marked }),
               Failed: () => Message.Failed(),

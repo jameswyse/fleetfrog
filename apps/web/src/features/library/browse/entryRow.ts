@@ -99,20 +99,44 @@ export const listColumns = (paths: boolean) =>
 
 export function entryColumns(view: LibraryView, paths: boolean) {
   const widths = {
-    project: "w-[min(16cqw,12rem)] @3xl:block",
-    version: "w-[min(17cqw,11rem)] @2xl:block",
-    saved: "w-[max(5rem,min(12cqw,8rem))] @xl:block",
-    created: "w-[max(5rem,min(10cqw,7rem))] @xl:block",
-    size: "w-16 @5xl:block",
-    files: "w-16 @5xl:block",
-    machine: "w-24 @5xl:block",
-  };
+    project: [9, "w-36"],
+    version: [10, "w-40"],
+    saved: [7, "w-28"],
+    created: [6, "w-24"],
+    size: [4, "w-16"],
+    files: [4, "w-16"],
+    machine: [6, "w-24"],
+  } as const;
 
-  return shownColumns(listColumns(paths), view).map(({ column, label }) => ({
-    column,
-    label,
-    width: "shrink-0 " + widths[column],
-  }));
+  const breakpoints = [
+    [36, "@xl:block"],
+    [40, "@[40rem]:block"],
+    [44, "@[44rem]:block"],
+    [48, "@3xl:block"],
+    [52, "@[52rem]:block"],
+    [56, "@4xl:block"],
+    [60, "@[60rem]:block"],
+    [64, "@5xl:block"],
+    [68, "@[68rem]:block"],
+    [72, "@6xl:block"],
+    [76, "@[76rem]:block"],
+    [80, "@7xl:block"],
+    [84, "@[84rem]:block"],
+  ] as const;
+
+  const nameWidth = 12;
+  const rowChrome = paths ? 13 : 19;
+  const gap = paths ? 0.875 : 0.625;
+  let needed = nameWidth + rowChrome;
+
+  return shownColumns(listColumns(paths), view).map(({ column, label }) => {
+    const [size, width] = widths[column];
+    needed += size + gap;
+
+    const show = breakpoints.find(([minimum]) => minimum >= needed)?.[1];
+
+    return { column, label, width: ["shrink-0", width, show].join(" ") };
+  });
 }
 
 export function entryRow<M>(
