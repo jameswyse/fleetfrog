@@ -13,7 +13,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryOwner } from "./libraryAccess.ts";
 import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
-import { keptInTrash } from "./readTrash.ts";
+import { itemsToErase, keptInTrash, listedElsewhere } from "./readTrash.ts";
 import { readVersions } from "./treeEdits.ts";
 
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
@@ -69,12 +69,9 @@ const eraseItems = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const found = yield* sql`with recursive doomed as (
-      select id from library_items where owner=${owner} and id=any(${chosen}::uuid[])
-      union
-      select i.id from library_items i join doomed d on i.parent_id=d.id
-      where i.trashed_at is null and not i.released
-    )
+  const roots = sql`select id from library_items where owner=${owner} and id=any(${chosen}::uuid[])`;
+
+  const found = yield* sql`with recursive ${itemsToErase(sql, roots)}
     select id from doomed`.pipe(Effect.flatMap(decodeIds));
 
   const doomed = found.map(({ id }) => id);
@@ -82,11 +79,7 @@ const eraseItems = Effect.fnUntraced(function* (
   if (keepListed) {
     yield* sql`update library_items i
       set last_folder=${folderBefore(sql)},parent_id=null,released=true,trashed_at=null,archived_at=null
-      where i.id=any(${doomed}::uuid[]) and not i.is_folder and exists (
-        select 1 from library_versions v
-          join library_folder_files f on f.file_version_id=v.id
-          join library_versions s on s.id=f.version_id
-        where v.item_id=i.id and not s.item_id=any(${doomed}::uuid[]))`;
+      where i.id=any(${doomed}::uuid[]) and not i.is_folder and ${listedElsewhere(sql, sql`i.id`, sql`select unnest(${doomed}::uuid[])`)}`;
   }
 
   yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null
@@ -102,6 +95,11 @@ const eraseItems = Effect.fnUntraced(function* (
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
 
+  const savedWithFolder = sql`(exists (select 1 from library_changes c
+      where c.id=v.change_id and c.item_id=erased.item_id)
+    or exists (select 1 from library_change_steps s
+      where s.change_id=v.change_id and s.item_id=erased.item_id and s.after->'versions' is not null))`;
+
   yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null,
       released=true,trashed_at=null,left_out_of=null
     from library_versions erased
@@ -109,7 +107,7 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
       and i.trashed_at<=erased.trashed_at
       and not exists (select 1 from library_comments where item_id=i.id)
       and not exists (select 1 from library_versions v where v.item_id=i.id
-        and (not exists (select 1 from library_folder_files
+        and (not ${savedWithFolder} or not exists (select 1 from library_folder_files
             where file_version_id=v.id and version_id=erased.id)
           or exists (select 1 from library_folder_files
             where file_version_id=v.id and version_id<>erased.id)))`;
@@ -125,8 +123,8 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
       select i.id from library_items i join erased on i.left_out_of=erased.item_id
         and i.trashed_at<=erased.trashed_at
     )
-    delete from library_versions v using library_folder_files l
-    where l.version_id in (select id from erased) and v.id=l.file_version_id
+    delete from library_versions v using library_folder_files l,erased
+    where l.version_id=erased.id and v.id=l.file_version_id and ${savedWithFolder}
       and v.trashed_at is null and v.item_id in (select id from files)
       and not exists (select 1 from library_comments where item_id=v.item_id and version=v.number)
       and not exists (select 1 from library_folder_files

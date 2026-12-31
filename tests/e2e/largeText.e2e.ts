@@ -284,11 +284,11 @@ test("[deterministic] the phone Library starts with rows and remembers More deta
       await group.click();
     }
 
-    const item = screen.getByRole("link", { name: "How webhook deliveries retry" });
+    const item = screen.getByRole("link", { name: "How webhook deliveries retry.md" });
     const row = item.getByText("Document · v2");
     const folder = screen.getByRole("button", { name: "Rename folder Guides" });
     await expect(row).toBeVisible();
-    await expect(screen.getByRole("link", { name: "Staging deliveries" })).toBeInViewport();
+    await expect(screen.getByRole("link", { name: "Staging deliveries.gz" })).toBeInViewport();
 
     for (const target of [item, folder]) {
       const box = await target.boundingBox();

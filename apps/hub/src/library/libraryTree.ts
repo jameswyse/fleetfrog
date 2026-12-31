@@ -290,6 +290,10 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       touch(item.id);
     }
 
+    if (changed.keepTogether && changed.opensTo !== item.opensTo) {
+      touch(id, { saved: true });
+    }
+
     return changed;
   };
 

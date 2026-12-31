@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -428,6 +428,34 @@ test(
       yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
       const loose = save({ "a.txt": "A3" }, { into: { folder: site, version: 2 } });
       assert.deepEqual(yield* refusalOf(loose), { _tag: "NotInThisState", id: site });
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "a 1.6 website replacement keeps the same subfolder when every file inside changes name",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { item } = yield* saveItem(website, { _tag: "New", title: "Site", project: orchard });
+      const assets = sql`select id,description,pinned from library_items where parent_id=${item} and name='assets'`;
+
+      const [{ id }] = yield* assets.pipe(
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ id: Schema.String })])),
+        ),
+      );
+
+      yield* organize(
+        { _tag: "Describe", id, description: "Art" },
+        { _tag: "Pin", id, pinned: true },
+      );
+      yield* saveItem(
+        { "index.html": "Updated", "assets/new.svg": "New" },
+        { _tag: "Version", item, expectedVersion: 1 },
+      );
+      assert.deepEqual(yield* assets, [{ id, description: "Art", pinned: true }]);
+      assert.deepEqual(yield* readList(item), ["index.html Updated", "assets/new.svg New"]);
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );

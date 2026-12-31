@@ -66,7 +66,8 @@ async function addItem(
   }
 
   await dialog.getByRole("button", { name: "Save item", exact: true }).click();
-  await expect(screen.getByRole("heading", { name: title })).toBeVisible();
+  const name = files.length === 1 ? title + path.extname(files[0] ?? "") : title;
+  await expect(screen.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
 async function itemIdFromAddress(browser: Browser) {
@@ -139,7 +140,7 @@ testOwner(
     await expect(screen.getByRole("region", { name: "Preview" })).toBeVisible();
     await button(screen, "Leave full screen").click();
     await link(screen, "Next item").click();
-    await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Pump notes.md" })).toBeVisible();
     await link(screen, "Back to the Library").click();
     await expect(lid).toBeVisible();
     await expect.poll(() => browser.evaluate("scrollY")).toBe(leftAt);
@@ -157,7 +158,7 @@ testOwner(
     const replacement = dialog.getByRole("combobox", { name: "Replaced by (optional)" });
     await replacement.fill("notes");
     await dialog.getByRole("option", { name: /^Pump notes/ }).click();
-    await expect(replacement).toHaveValue("Pump notes");
+    await expect(replacement).toHaveValue("Pump notes.md");
     await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("The lid lifts off.");
     await dialog.getByRole("button", { name: "Archive item", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -169,8 +170,8 @@ testOwner(
     await screen.getByRole("searchbox").fill("lid");
     await button(screen, "Show 1 archived item").click();
     await screen.getByRole("link", { name: /^Pump plan/ }).click();
-    await link(screen, "Pump notes").click();
-    await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
+    await link(screen, "Pump notes.md").click();
+    await expect(screen.getByRole("heading", { name: "Pump notes.md" })).toBeVisible();
 
     await browser.back();
     await button(screen, "Restore").click();
@@ -613,7 +614,7 @@ testOwner(
     for (const layout of ["Big grid", "Compact"]) {
       await browser.goto(`${fleet.url}/library`);
       await chooseLayout(screen, layout);
-      await expect(link(screen, "Spillway")).toBeVisible();
+      await expect(link(screen, "Spillway.svg")).toBeVisible();
       assert.deepEqual((await fits(savedPictures)).toSorted(), ["contain", "scale-down"]);
     }
 
@@ -1597,7 +1598,7 @@ testOwner(
         </script>`,
     });
     await button(screen, "Enable scripts").click();
-    const frame = "iframe[title='Pump checks: index.html']";
+    const frame = "iframe[title='Pump checks.html: index.html']";
     const checklist = browser.frameLocator(frame);
     await expect(checklist.getByRole("status")).toHaveText("Ready");
 
