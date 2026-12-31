@@ -318,9 +318,22 @@ async function checkItem(hub: Installation, cookie: string, planted: PlantedItem
   }
 }
 
-export async function checkLibrary(hub: Installation, cookie: string, library: PlantedLibrary) {
-  for (const planted of library) {
-    await checkItem(hub, cookie, planted);
+const namesNow = new Map([
+  ["Old map", "Old map.txt"],
+  ["Orchard map", "Orchard map.txt"],
+  ["First guide", "First guide.md"],
+  ["Spring/summer plan", "Spring-summer plan.md"],
+  ["Seed list", "Seed list.csv"],
+]);
+
+export async function checkLibrary(hub: Installation, cookie: string, planted: PlantedLibrary) {
+  const library = planted.map((item) => ({
+    ...item,
+    title: namesNow.get(item.title) ?? item.title,
+  }));
+
+  for (const item of library) {
+    await checkItem(hub, cookie, item);
   }
 
   const { items } = await asOwner(hub, cookie, (client) =>

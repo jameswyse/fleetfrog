@@ -4,7 +4,11 @@ import { Effect, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { LibrarySaving } from "@fleetfrog/protocol/library/libraryChanges";
-import { libraryFileAddress, libraryFolderAddress } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  libraryFileAddress,
+  libraryFolderAddress,
+  libraryPreviewAddress,
+} from "@fleetfrog/protocol/library/libraryItem";
 import { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -14,6 +18,8 @@ import type { OrganizeStep, SaveToLibrary } from "@fleetfrog/protocol/library/li
 
 const decodeSaving = Schema.decodeUnknownEffect(LibrarySaving);
 const decodePage = Schema.decodeUnknownEffect(SavedPage);
+
+const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 
 const site = {
   "index.html": '<link rel="stylesheet" href="css/site.css"><h1>Pond</h1>',
@@ -196,6 +202,47 @@ test(
       assert.match(yield* dashboard("LibraryTrash", {}), [
         { item: plans, title: "Plans", size: 4, folder: { keepTogether: false, files: 1 } },
       ]);
+    }),
+  ),
+);
+
+test(
+  "a limited client loses an old save's preview and main file when that file leaves its projects",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, status, organize, dashboard, create, grant, owner, project } =
+        yield* setup;
+
+      const contents = { "a.css": "a { color: red }", "index.html": "<h1>Pond</h1>", "z.css": "z" };
+
+      const { folder, files } = yield* saveFiles(contents, {
+        into: { create: { name: "Pond site", in: { project } } },
+        keepTogether: true,
+      });
+
+      const [css, main] = files;
+      assert(folder && css && main);
+      const { id: item } = folder;
+      const image = { mediaType: "image/png", data: png } as const;
+      yield* dashboard("SaveLibraryPreview", { item, version: 1, image });
+      const elsewhere = randomUUID();
+      yield* create(elsewhere);
+      const limited = yield* grant(owner, "read", [project]);
+
+      const seen = Effect.all({
+        preview: status(libraryPreviewAddress(item, 1), {
+          authorization: `Bearer ${limited.env.FLEETFROG_TOKEN}`,
+        }),
+        shown: limited
+          .client("LibraryItem", { item, version: 1 })
+          .pipe(Effect.map(({ shown: { lead, preview } }) => [lead.path, preview])),
+      });
+
+      assert.deepEqual(yield* seen, { preview: 200, shown: ["index.html", true] });
+      yield* organize({ _tag: "Move", id: css.id, to: { project: elsewhere } });
+      assert.deepEqual(yield* seen, { preview: 200, shown: ["index.html", true] });
+      yield* organize({ _tag: "Move", id: main.id, to: { project: elsewhere } });
+      assert.deepEqual(yield* seen, { preview: 404, shown: ["z.css", false] });
     }),
   ),
 );

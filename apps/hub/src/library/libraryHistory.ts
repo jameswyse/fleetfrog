@@ -131,17 +131,18 @@ export const readHistory = Effect.fn("Library.history")(function* ({
   }
 
   const gone = reader.projects === "all" ? sql`or s.item_id is null` : sql``;
+  const inReach = reader.projects === "all" ? sql`` : sql`and not i.in_trash`;
 
   const rows = yield* sql`${tables}, scope as materialized (
       select i.id,i.is_folder from items i left join folders f on f.id=i.parent_id
-      where i.id=${id} or ${id}::uuid=any(f.inside)
+      where (i.id=${id} or ${id}::uuid=any(f.inside)) ${inReach}
     ), involved as materialized (
       select v.change_id as id from library_versions v where v.item_id in (select id from scope)
       union
       select s.change_id from library_change_steps s join library_changes c on c.id=s.change_id
       where c.owner=${reader.owner} and (s.item_id in (select id from scope)
         or (s.before->>'parent')::uuid in (select id from scope where is_folder)
-          and (s.item_id in (select id from items) ${gone}))
+          and (s.item_id in (select id from items i where true ${inReach}) ${gone}))
     ), page as (
       select c.* from library_changes c where c.id in (select id from involved)
         ${after === undefined ? sql`` : sql`and c.sequence<${after}`}
@@ -165,7 +166,7 @@ export const readHistory = Effect.fn("Library.history")(function* ({
           'before',s.before,'after',s.after) order by s.position)
         from library_change_steps s where s.change_id=c.id and (s.item_id in (select id from scope)
           or (s.before->>'parent')::uuid in (select id from scope where is_folder)
-            and (s.item_id in (select id from items) ${gone}))),'[]') as steps
+            and (s.item_id in (select id from items i where true ${inReach}) ${gone}))),'[]') as steps
     from page c join items i on i.id=${id} order by c.sequence desc`.pipe(
     Effect.flatMap(decodeChanges),
   );

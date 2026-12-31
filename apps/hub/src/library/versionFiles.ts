@@ -48,7 +48,7 @@ export const openVersion = (
   reader: LibraryReader,
   { item, version }: LibraryVersion,
 ) => sql`with ${openLibrary(sql, reader)}, opened as (
-    select v.id,v.change_id,i.title,i.is_folder
+    select v.id,v.change_id,i.title,i.is_folder,coalesce(v.lead,0) as lead
     from items i join library_versions v on v.item_id=i.id
     where i.id=${item} and v.number=${version} and ${hasVersions(sql)}
       ${reader.trash ? sql`` : sql`and not i.in_trash and v.trashed_at is null and not v.released`}

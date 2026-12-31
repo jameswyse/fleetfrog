@@ -34,6 +34,7 @@ import {
 } from "./savedPages.ts";
 import {
   findFile,
+  openedFiles,
   openVersion,
   readStored,
   VersionAddress,
@@ -316,7 +317,8 @@ const servePreview = Effect.gen(function* () {
 
   const [preview] = yield* sql`${openVersion(sql, found.reader, found.version)}
     select p.media_type as "mediaType",p.data,o.id as version
-    from opened o join library_previews p on p.version_id=o.id`.pipe(Effect.flatMap(decodePreview));
+    from ${openedFiles(sql, found.reader)} join library_previews p on p.version_id=o.id
+    where f.position=o.lead`.pipe(Effect.flatMap(decodePreview));
 
   if (!preview) {
     return notFound;

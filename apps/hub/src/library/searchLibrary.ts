@@ -103,6 +103,7 @@ const files = (sql: SqlClient.SqlClient) => sql`files as (
       else array_to_string(f.names[cardinality(k.names)+1:]||f.title,'/') end as path
     from items f left join folders k on k.id=f.kept_in
     where not f.is_folder and not f.in_trash
+      and (not f.in_archive or k.id is null or k.in_archive)
   )`;
 
 const describedBy = (sql: SqlClient.SqlClient) => sql`concat_ws(' ',u.title,u.description,f.path)`;

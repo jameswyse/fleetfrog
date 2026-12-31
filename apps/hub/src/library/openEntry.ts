@@ -51,6 +51,7 @@ const decodeFiles = Schema.decodeUnknownEffect(
       sha256: Schema.NullOr(Schema.String),
       missing: Schema.Boolean,
       deleted: Schema.Boolean,
+      isLead: Schema.Boolean,
     }),
   ),
 );
@@ -85,18 +86,23 @@ const readShown = Effect.fnUntraced(function* (
 
   const files = yield* sql`with ${openLibrary(sql, reader)}
     select f.file as id,f.number as version,f.path,f.size,nullif(f.sha256,'') as sha256,f.missing,
-      f.id is null as deleted
+      f.id is null as deleted,f.position=${shown.lead} as "isLead"
     from ${filesIn(sql, reader, sql`${shown.id}::uuid`)} f order by f.position`.pipe(
     Effect.flatMap(decodeFiles),
   );
+
+  const main = files.find(({ isLead }) => isLead);
 
   return {
     versions,
     shown: {
       version: shown.number,
-      files: files.map((file) => ({ ...file, mediaType: mediaTypeOf(file.path) })),
-      lead: (files[shown.lead] ?? files[0])?.path ?? null,
-      preview: shown.preview,
+      files: files.map(({ isLead: _, ...file }) => ({
+        ...file,
+        mediaType: mediaTypeOf(file.path),
+      })),
+      lead: (main ?? files[0])?.path ?? null,
+      preview: shown.preview && main !== undefined,
     },
   };
 });
@@ -123,14 +129,12 @@ export const openFromLibrary = Effect.fn("Library.open")(function* (
 
   const { hasVersions: versioned, pageValues, ...times } = found;
 
-  if (!versioned && input.version !== undefined) {
-    return yield* new LibraryVersionMissing();
-  }
-
   return yield* decodeOpened({
     entry,
     ...times,
-    ...(versioned ? yield* readShown(reader, input) : { versions: [], shown: null }),
+    ...(versioned || input.version !== undefined
+      ? yield* readShown(reader, input)
+      : { versions: [], shown: null }),
     ...(Predicate.isNotNullish(pageValues) && { pageValues }),
   });
 }, transaction);

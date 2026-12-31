@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
+import { eraseExpired } from "./eraseItems.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { markOpened, openFromLibrary, recordOpened } from "./openEntry.ts";
 import { searchLibrary } from "./searchLibrary.ts";
@@ -424,6 +425,98 @@ test(
         (yield* Effect.flip(readHistory({ id: randomUUID() })))._tag,
         "LibraryItemMissing",
       );
+    }),
+  ),
+);
+
+test(
+  "a limited client can't read a file through an old save once the file has left its reach",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const project = { project: orchard };
+      const site = yield* newFolder("Site", { in: project, keepTogether: true });
+
+      const { files } = yield* save(
+        { "a.txt": "A", "index.html": "Home", "b.txt": "B" },
+        { into: { folder: site } },
+      );
+
+      const [a, , b] = files;
+      assert(a && b);
+      const barnSet = yield* newFolder("Set", { in: { project: barn }, keepTogether: true });
+      const drafts = yield* newFolder("Drafts", { in: project });
+
+      const listed = openFromLibrary({ id: site, version: 1 }).pipe(
+        limitedTo(orchard),
+        Effect.map(({ shown }) => ({
+          paths: shown?.files.map(({ path }) => path),
+          lead: shown?.lead,
+        })),
+      );
+
+      const leave = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update library_items set trashed_at=trashed_at-interval '31 days'`;
+        yield* eraseExpired;
+      });
+
+      const everything = { paths: ["a.txt", "index.html", "b.txt"], lead: "index.html" };
+      const withoutA = { paths: ["index.html", "b.txt"], lead: "index.html" };
+      assert.deepEqual(yield* listed, everything);
+
+      yield* organize({ _tag: "Move", id: a.id, to: { folder: barnSet } });
+      assert.deepEqual(yield* listed, withoutA);
+      yield* organize({ _tag: "Trash", id: a.id });
+      yield* leave;
+      assert.deepEqual(yield* listed, withoutA);
+
+      yield* organize({ _tag: "Move", id: b.id, to: { folder: drafts } });
+      assert.deepEqual(yield* listed, withoutA);
+      yield* organize({ _tag: "Trash", id: drafts });
+      assert.deepEqual(yield* listed, { paths: ["index.html"], lead: "index.html" });
+      const history = yield* readHistory({ id: drafts }).pipe(limitedTo(orchard), Effect.flip);
+      assert.equal(history._tag, "LibraryItemMissing");
+      yield* organize({ _tag: "Restore", id: drafts });
+      yield* organize({ _tag: "Move", id: b.id, to: { folder: site } });
+
+      yield* organize({ _tag: "Trash", id: b.id });
+      assert.deepEqual(yield* listed, withoutA);
+      yield* leave;
+      assert.deepEqual(yield* listed, withoutA);
+    }),
+  ),
+);
+
+test(
+  "old saves of a folder still open after it stops being kept together",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      yield* save({ "a.txt": "A" }, { into: { folder: site } });
+      yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
+      assert.match(yield* openFromLibrary({ id: site }), { versions: [], shown: null });
+      assert.match(yield* openFromLibrary({ id: site, version: 1 }), {
+        shown: { version: 1, files: [{ path: "a.txt" }] },
+      });
+      assert.equal(
+        (yield* Effect.flip(openFromLibrary({ id: site, version: 9 })))._tag,
+        "LibraryVersionMissing",
+      );
+    }),
+  ),
+);
+
+test(
+  "an archived file isn't found through the folder it's kept together with",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      yield* fileIn({ folder: site }, "a.txt", "Apples");
+      const old = yield* fileIn({ folder: site }, "b.txt", "Medlars");
+      assert.deepEqual((yield* search({ text: "medlars" })).names, ["Site"]);
+      yield* organize({ _tag: "Archive", id: old });
+      assert.deepEqual((yield* search({ text: "medlars" })).names, []);
+      assert.deepEqual((yield* search({ text: "apples" })).names, ["Site"]);
     }),
   ),
 );

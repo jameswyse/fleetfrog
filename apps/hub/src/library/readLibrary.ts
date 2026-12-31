@@ -534,13 +534,14 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     return yield* new LibraryVersionMissing();
   }
 
-  const files = Array.map(
-    yield* sql`${readable} select path,size,sha256,missing,position=${shown.lead} as "isLead"
-      from ${filesIn(sql, reader, sql`${shown.id}::uuid`)} f order by position`.pipe(
-      Effect.flatMap(decodeFiles),
-    ),
-    ({ isLead, ...file }) => ({ ...file, mediaType: mediaTypeOf(file.path) }),
+  const listed = yield* sql`${readable}
+    select path,size,sha256,missing,position=${shown.lead} as "isLead"
+    from ${filesIn(sql, reader, sql`${shown.id}::uuid`)} f order by position`.pipe(
+    Effect.flatMap(decodeFiles),
   );
+
+  const main = listed.find(({ isLead }) => isLead);
+  const lead = main ?? listed[0];
 
   const kept = versions.map(({ id }) => id);
 
@@ -551,7 +552,6 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     Effect.flatMap(decodeSize),
   );
 
-  const lead = files[shown.lead] ?? files[0];
   const [preview] = yield* sql`select 1 from library_previews where version_id=${shown.id}`;
 
   return yield* decodeItem({
@@ -563,9 +563,12 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     ...(shown.trashed && { trashedVersion: shown.details }),
     shown: {
       version: shown.version,
-      lead: { path: lead.path, size: lead.size, mediaType: lead.mediaType },
-      files,
-      preview: preview !== undefined,
+      lead: { path: lead.path, size: lead.size, mediaType: mediaTypeOf(lead.path) },
+      files: Array.map(listed, ({ isLead: _, ...file }) => ({
+        ...file,
+        mediaType: mediaTypeOf(file.path),
+      })),
+      preview: preview !== undefined && main !== undefined,
     },
   });
 }, transaction);
