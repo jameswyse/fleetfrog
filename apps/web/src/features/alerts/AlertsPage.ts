@@ -211,7 +211,7 @@ export const AlertsView = Html.component({
         (active.length > 0 || !filtered) &&
           alertSection(h, "Active", active.length > 0 ? ["Started"] : [], [
             active.length > 0
-              ? h.ul.children(
+              ? h.ul.class("border-t border-line").children(
                   active.map((alert) =>
                     activeAlertRow(h, alert, {
                       ...marking(alert.id),
@@ -230,11 +230,13 @@ export const AlertsView = Html.component({
             "Past",
             ["Started", "Ended", "Lasted"],
             [
-              h.ul.children(
-                past.map((alert) =>
-                  pastAlertRow(h, alert, { ...marking(alert.id), ...rowMenu(alert.id) }),
+              h.ul
+                .class("border-t border-line")
+                .children(
+                  past.map((alert) =>
+                    pastAlertRow(h, alert, { ...marking(alert.id), ...rowMenu(alert.id) }),
+                  ),
                 ),
-              ),
             ],
           ).class("border-t border-line first:border-t-0"),
       );

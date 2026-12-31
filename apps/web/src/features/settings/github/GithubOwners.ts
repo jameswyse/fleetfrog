@@ -115,28 +115,31 @@ function ignoredOwners<M>(
   saving: boolean,
   onRestore: (owner: GithubOwner) => M,
 ) {
-  return h.details.key("ignored").children(
-    h.summary
-      .class("cursor-pointer px-5 py-4 text-sm font-medium")
-      .children(`Ignored (${owners.length})`),
-    h.p
-      .class("px-5 text-sm text-ink-muted")
-      .children("The hub doesn't read pull requests for these."),
-    h.ul.children(
-      owners.map((owner) =>
-        h.li.key(owner).children(
-          SettingsRow(h, {
-            title: h.span.class("wrap-anywhere").children(owner),
-            control: Button(h, {
-              onPress: onRestore(owner),
-              disabled: saving,
-              focusableWhenDisabled: true,
-            }).children("Stop ignoring", h.span.class("sr-only").children(` ${owner}`)),
-          }),
+  return h.details
+    .key("ignored")
+    .class("border-t border-line")
+    .children(
+      h.summary
+        .class("cursor-pointer px-5 py-4 text-sm font-medium")
+        .children(`Ignored (${owners.length})`),
+      h.p
+        .class("px-5 text-sm text-ink-muted")
+        .children("The hub doesn't read pull requests for these."),
+      h.ul.children(
+        owners.map((owner) =>
+          h.li.key(owner).children(
+            SettingsRow(h, {
+              title: h.span.class("wrap-anywhere").children(owner),
+              control: Button(h, {
+                onPress: onRestore(owner),
+                disabled: saving,
+                focusableWhenDisabled: true,
+              }).children("Stop ignoring", h.span.class("sr-only").children(` ${owner}`)),
+            }),
+          ),
         ),
       ),
-    ),
-  );
+    );
 }
 
 function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repository>) {
@@ -144,7 +147,7 @@ function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repositor
   const total = pulls.length;
   const count = new Set(pulls.map(({ repository }) => repository.key)).size;
 
-  return h.p.class("px-5 py-4 max-xs:px-3 text-sm").children(
+  return h.p.class("border-t border-line px-5 py-4 max-xs:px-3 text-sm").children(
     total === 0
       ? h.span.class("text-ink-muted").children("No open pull requests")
       : h.a
@@ -185,15 +188,16 @@ export function GithubOwners<M>(
       ),
     children: [
       FailureNotice(h, failure),
-      h.ul.class("divide-y divide-line").children(
-        owners.map((status) =>
-          ownerRow(h, status, saving, {
-            ignore: onChangeIgnored({ owner: status.owner, ignored: true }),
-            token: onToken(status.owner),
-            disconnect: onDisconnect(status.owner),
-          }),
+      owners.length > 0 &&
+        h.ul.children(
+          owners.map((status) =>
+            ownerRow(h, status, saving, {
+              ignore: onChangeIgnored({ owner: status.owner, ignored: true }),
+              token: onToken(status.owner),
+              disconnect: onDisconnect(status.owner),
+            }),
+          ),
         ),
-      ),
       moves.length > 0 && GithubMoves(h, moves, fleet),
       checkedAt !== null && fleet !== null && openPullRequests(h, fleet.repositories),
       ignored.length > 0 &&

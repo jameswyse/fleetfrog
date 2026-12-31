@@ -8,6 +8,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { isTurnedOff, switchableSubject } from "@fleetfrog/protocol/domain/alert";
 
 import { menuDivider } from "../overview/overviewMenus.ts";
@@ -27,7 +28,7 @@ import type {
 const levelNames = { critical: "Critical", warning: "Warning" };
 
 const columns =
-  "grid gap-x-4 ps-4 pe-2 text-sm grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_9rem_9rem_7rem_2.25rem]";
+  "grid gap-x-4 ps-4 pe-2 text-sm grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2fr)_minmax(9rem,1fr)_minmax(9rem,1fr)_minmax(7rem,1fr)_2.25rem]";
 
 const cell = "text-ink-muted max-md:hidden";
 
@@ -82,7 +83,7 @@ function alertRow<M, R>(
       "aria-current": marked ? "true" : undefined,
     })
     .class(
-      `${columns} relative scroll-mt-20 items-center border-t border-line py-3 focus-visible:-outline-offset-2 md:min-h-17 md:py-2 ${marked ? "bg-accent-soft" : ""} ${linked ? "group hover:bg-fill-hover" : ""}`,
+      `${columns} relative scroll-mt-20 items-center py-3 focus-visible:-outline-offset-2 md:min-h-17 md:py-2 ${marked ? "bg-accent-soft" : rowHighlight} ${linked ? "group" : ""}`,
     )
     .children(
       h.div.class("flex min-w-0 items-start gap-3").children(

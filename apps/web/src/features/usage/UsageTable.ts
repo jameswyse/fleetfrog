@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { seriesPaint } from "#/ui/seriesColors.ts";
 import { UsageMeasure } from "@fleetfrog/protocol/domain/preferences";
 
@@ -238,7 +239,7 @@ export function UsageTable<M>(
         sortCaption(),
         h.thead
           .key("head")
-          .class("section-heading")
+          .class("section-heading border-b border-line")
           .children(
             h.tr.key("amounts").children(
               heading("name", label),
@@ -295,10 +296,7 @@ export function UsageTable<M>(
 
           const row = h.tbody
             .key("group-" + groupKey(id))
-            .class(
-              "relative border-t border-line " +
-                (onDrill === null ? "" : "group cursor-pointer hover:bg-surface-raised"),
-            );
+            .class("relative " + rowHighlight + (onDrill === null ? "" : "group cursor-pointer"));
 
           return (onDrill === null ? row : row.on("click", onDrill(id))).children(
             h.tr.key("amounts").children(

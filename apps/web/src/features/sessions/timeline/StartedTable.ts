@@ -7,6 +7,7 @@ import { chevron } from "#/ui/disclosureRow.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 
 import { providersOn } from "../otherProviders.ts";
 import { startedCount } from "../sessionRow.ts";
@@ -35,7 +36,7 @@ const exactTimes = new Intl.DateTimeFormat(undefined, {
 
 const listed = new Intl.ListFormat(undefined, { type: "conjunction" });
 
-const sessionRow = "relative min-h-9 border-b border-line py-1.5 last:border-b-0 ";
+const sessionRow = "relative min-h-9 py-1.5 ";
 const nameCell = "min-w-0 text-start font-normal @max-timeline:col-span-full";
 const numberCell = "text-end whitespace-nowrap tabular-nums ";
 const durationCell = numberCell + "max-xs:text-start max-xs:whitespace-normal";
@@ -208,7 +209,7 @@ function startedRow<M>(
   return h.tr
     .key(session)
     .attrs({ role: "row", title: describeTimes(periods) || undefined })
-    .class(columns + sessionRow + "hover:bg-surface-raised")
+    .class(columns + sessionRow + rowHighlight)
     .children(
       h.th
         .attrs({ role: "rowheader", scope: "row" })

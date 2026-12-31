@@ -101,24 +101,27 @@ export function UnpairedDevices<M>(
             ? "No devices to add."
             : "Linux and macOS devices on your network that aren't in Fleet.",
         ),
-      unpaired.length > 0 && h.ul.class("divide-y divide-line").children(unpaired.map(unpairedRow)),
+      unpaired.length > 0 && h.ul.children(unpaired.map(unpairedRow)),
       ignored.length > 0 &&
-        h.details.key("ignored").children(
-          h.summary
-            .class("cursor-pointer px-5 py-4 max-xs:px-3 text-sm font-medium")
-            .children(`Ignored (${ignored.length})`),
-          h.ul.children(
-            ignored.map((device) =>
-              h.li.key(device.nodeId).children(
-                SettingsRow(h, {
-                  title: deviceTitle(device),
-                  description: describeDevice(h, device),
-                  control: changeButton(device, "Stop ignoring"),
-                }),
+        h.details
+          .key("ignored")
+          .class("border-t border-line")
+          .children(
+            h.summary
+              .class("cursor-pointer px-5 py-4 max-xs:px-3 text-sm font-medium")
+              .children(`Ignored (${ignored.length})`),
+            h.ul.children(
+              ignored.map((device) =>
+                h.li.key(device.nodeId).children(
+                  SettingsRow(h, {
+                    title: deviceTitle(device),
+                    description: describeDevice(h, device),
+                    control: changeButton(device, "Stop ignoring"),
+                  }),
+                ),
               ),
             ),
           ),
-        ),
     ],
   });
 }

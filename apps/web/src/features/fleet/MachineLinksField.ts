@@ -264,15 +264,13 @@ export const MachineLinksField = Html.component({
         .class("rounded-lg border border-line")
         .children(
           links.length > 0 &&
-            h.ul
-              .class("divide-y divide-line")
-              .children(
-                links.map((link) =>
-                  h.li
-                    .key(link.name)
-                    .children(link.name === model.editing ? form : row(h, link, saving)),
-                ),
+            h.ul.children(
+              links.map((link) =>
+                h.li
+                  .key(link.name)
+                  .children(link.name === model.editing ? form : row(h, link, saving)),
               ),
+            ),
           !editingRow && h.div.class(links.length > 0 ? "border-t border-line" : "").children(form),
         );
     },

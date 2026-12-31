@@ -19,7 +19,7 @@ export function FactTable<M, R = never>(
         .class(titleHeading)
         .children(h.h3.class("text-base font-semibold").children(title), link),
       h.dl
-        .class(`${unclippedBody} divide-y divide-line`)
+        .class(unclippedBody)
         .children(
           facts.map(
             ([term, value]) =>

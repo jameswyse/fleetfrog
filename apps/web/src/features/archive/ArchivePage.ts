@@ -217,7 +217,7 @@ export const ArchivePage = Html.component({
                       .children(empty)
                   : h.ul
                       .key("entries")
-                      .class(`divide-y divide-line ${sectionBody}`)
+                      .class(sectionBody)
                       .children(
                         entries.map(({ repository, machine, checkout }) =>
                           ArchivedRow(h, {

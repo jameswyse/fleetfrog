@@ -191,10 +191,9 @@ export function ReportPreview<M>(
               .class("text-sm text-ink-muted")
               .children(failed ? "Preview unavailable" : "Loading…"),
           findings?.length === 0 && empty && h.p.class("text-sm text-ink-muted").children(empty),
-          findings?.map(({ label: title, name, detail, delta }, i) =>
+          findings?.map(({ label: title, name, detail, delta }) =>
             h.div
               .key(title)
-              .class(i ? "border-t border-line pt-3" : "")
               .children(
                 h.p.class("text-[0.8125rem] text-ink-muted").children(title),
                 h.p

@@ -30,6 +30,7 @@ import { dateAndTime } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
@@ -343,7 +344,7 @@ function detail(
             },
           })),
     h.dl
-      .class("divide-y divide-line rounded-xl border border-line px-3")
+      .class("rounded-xl border border-line px-3")
       .children(
         fields.map(
           ([name, value]) =>
@@ -884,8 +885,8 @@ export const ContainersPage = Html.component({
                                   href({ search: { ...base, kind, on: host.id, item: r.id } }),
                                 )
                                 .class(
-                                  "flex min-h-13 scroll-mt-20 items-center gap-2 border-t border-line px-3 py-2 hover:bg-fill md:gap-4 md:px-4",
-                                  on === host.id && item === r.id && "bg-accent-soft",
+                                  "flex min-h-13 scroll-mt-20 items-center gap-2 px-3 py-2 focus-visible:-outline-offset-2 md:gap-4 md:px-4",
+                                  on === host.id && item === r.id ? "bg-accent-soft" : rowHighlight,
                                 )
                                 .children(
                                   h.span.class("flex min-w-0 flex-1 items-center gap-2").children(

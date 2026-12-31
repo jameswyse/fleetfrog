@@ -40,7 +40,7 @@ export function GithubMoves<M>(h: Html.H<M>, moves: GithubStatus["moves"], fleet
   const machines = new Map(fleet?.machines.map((machine) => [machine.id, machineLabel(machine)]));
   const repositories = new Map(fleet?.repositories.map((repo) => [repo.key, repo]));
 
-  return h.ul.class("divide-y divide-line text-sm", clearsAppHeader).children(
+  return h.ul.class("border-t border-line text-sm", clearsAppHeader).children(
     moves.map(({ path, renamedTo }) => {
       const repo = repositories.get(RepositoryKey.make(`remote:github.com/${path}`));
       const name = h.span.class("font-medium wrap-anywhere").children(path);
@@ -78,7 +78,7 @@ export function GithubMoves<M>(h: Html.H<M>, moves: GithubStatus["moves"], fleet
           h.summary
             .class("cursor-pointer py-1 hover:text-accent-text")
             .children(title, machine ? ` Update origin on ${machine}.` : " Update origin."),
-          h.ul.class("mt-2 divide-y divide-line").children(
+          h.ul.class("mt-2").children(
             copies.map(({ machineId, checkout }) => {
               const command = updateOrigin(checkout.originUrl, path, renamedTo);
               const id = JSON.stringify([path, machineId, checkout.path]);

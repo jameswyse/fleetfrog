@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
 
 import { CellState } from "../../repositories/CellContent.ts";
@@ -15,7 +16,7 @@ import type { RepositoryCopies } from "../projectRepositories.ts";
 
 const mostRows = 4;
 
-const row = "flex items-center gap-3 px-4 hover:bg-surface-raised focus-visible:-outline-offset-2 ";
+const row = "flex items-center gap-3 px-4 focus-visible:-outline-offset-2 " + rowHighlight;
 
 export function repositoryCopies<M>(
   h: Html.H<M>,
@@ -43,7 +44,7 @@ export function repositoryCopies<M>(
         .attr("href", repositoryHref(projectId, { key }))
         .class(row + "min-h-10 font-semibold")
         .children(h.span.class("truncate").attr("title", title).children(title)),
-      h.ul.class("flex flex-1 flex-col divide-y divide-line border-t border-line").children(
+      h.ul.class("flex flex-1 flex-col border-t border-line").children(
         shown.map(({ machine, cell }) =>
           h.li
             .key(machine.id)

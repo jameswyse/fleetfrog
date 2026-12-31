@@ -3,6 +3,7 @@ import { ChevronRight, CircleDashed } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -39,7 +40,7 @@ export function repositoryTable<M>(
               (rows.length < mostRows ? "" : " grow"),
           )
           .children(
-            h.thead.class("@max-[30rem]:sr-only").children(
+            h.thead.class("border-b border-line @max-[30rem]:sr-only").children(
               h.tr.children(
                 h.th
                   .attr("scope", "col")
@@ -50,7 +51,7 @@ export function repositoryTable<M>(
                     .key(machine.id)
                     .attr("scope", "col")
                     .class(
-                      "w-17 border-s border-line px-1 py-2 text-center text-xs leading-tight font-medium text-ink-muted",
+                      "w-17 border-line px-1 py-2 text-center text-xs leading-tight font-medium text-ink-muted nth-2:border-s",
                     )
                     .children(
                       h.span
@@ -65,7 +66,8 @@ export function repositoryTable<M>(
                 h.tr
                   .key(key)
                   .class(
-                    "border-t border-line @max-[30rem]:flex @max-[30rem]:flex-wrap @max-[30rem]:gap-x-1 @max-[30rem]:px-2 @max-[30rem]:py-2 @max-[30rem]:first:border-t-0",
+                    "@max-[30rem]:flex @max-[30rem]:flex-wrap @max-[30rem]:gap-x-1 @max-[30rem]:px-2 @max-[30rem]:py-2 " +
+                      rowHighlight,
                   )
                   .children(
                     h.th
@@ -81,12 +83,12 @@ export function repositoryTable<M>(
 
                       return cell === undefined
                         ? place
-                            .class("border-s border-line text-center @max-[30rem]:hidden")
+                            .class("border-line text-center nth-2:border-s @max-[30rem]:hidden")
                             .children(
                               Icon(h, CircleDashed, "inline size-4 text-ink-muted/40"),
                               h.span.class("sr-only").children(`Not on ${machineLabel(machine)}`),
                             )
-                        : place.class("border-line p-0 @min-[30rem]:border-s").children(
+                        : place.class("border-line p-0 @min-[30rem]:nth-2:border-s").children(
                             h.a
                               .attr("href", repositoryHref(projectId, { key, machine: machine.id }))
                               .class(

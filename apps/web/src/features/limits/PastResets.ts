@@ -3,6 +3,7 @@ import { Array, DateTime, Order } from "effect";
 import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { plural } from "#/ui/plural.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 
 import { describePastReset } from "./limitsView.ts";
 
@@ -47,14 +48,15 @@ export function PastResets<M>(
         .class("mb-2 text-lg font-semibold tracking-tight")
         .children("Recent resets"),
       h.div.class("rounded-xl border border-line bg-surface md:overflow-hidden").children(
-        h.ul.class("tabular-nums md:grid md:grid-cols-[auto_1fr_auto_auto]").children(
+        h.ul.class("tabular-nums md:grid md:grid-cols-[auto_auto_auto_1fr]").children(
           (all ? resets : resets.slice(0, shownAtFirst)).map(({ key, tool, place, reset }) => {
             const { day, timing, left } = describePastReset(reset);
 
             return h.li
               .key(key)
               .class(
-                "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line px-4 py-2 first:border-t-0 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-8 md:px-5",
+                "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-8 md:px-5 " +
+                  rowHighlight,
               )
               .children(
                 h.span
@@ -82,7 +84,9 @@ export function PastResets<M>(
                       ),
                     timing && h.span.class("ms-auto text-end font-medium").children(timing),
                   ),
-                h.span.class("ms-auto text-end text-ink-muted md:col-start-4").children(day),
+                h.span
+                  .class("ms-auto text-end text-ink-muted md:col-start-4 md:ms-0 md:text-start")
+                  .children(day),
               );
           }),
         ),

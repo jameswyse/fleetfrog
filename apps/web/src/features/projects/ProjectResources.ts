@@ -265,7 +265,7 @@ function directory(
       rows === services && services.length > 0
         ? SortableRows(h, {
             className: unclippedBody,
-            listClass: "grid auto-rows-fr grid-cols-1 divide-y divide-line",
+            listClass: "grid auto-rows-fr grid-cols-1",
             rowClass: "h-full max-xs:items-start max-xs:pt-2",
             dragFrom: "handle",
             scrollPage: true,
@@ -288,7 +288,7 @@ function directory(
           })
         : rows.length
           ? h.ul
-              .class(`${unclippedBody} divide-y divide-line`)
+              .class(unclippedBody)
               .children(
                 rows.map((item) =>
                   h.li

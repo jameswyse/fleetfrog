@@ -14,6 +14,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -502,8 +503,7 @@ const keepPermissionVisible = Mount.make("KeepPermissionVisible", {}, (grid: HTM
   ).pipe(Effect.as(Component.noop)),
 );
 
-const sticky =
-  "sticky left-0 z-10 w-60 min-w-60 bg-surface shadow-[4px_0_6px_-5px_var(--ink-muted)]";
+const sticky = "sticky left-0 z-10 w-60 min-w-60 bg-surface border-e border-line";
 
 function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
   const machines = fleet.machines.filter((m) =>
@@ -544,7 +544,7 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
               : "Pair a machine to see its permissions.",
           ),
       h.div
-        .class("@min-[28rem]:hidden divide-y divide-line")
+        .class("@min-[28rem]:hidden")
         .children(
           machines.map((m) =>
             h.div.key(m.id).children(identity(h, m, fleet.hubVersion, "mobile", true)),
@@ -564,7 +564,9 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                   h.tr.children(
                     h.th
                       .attr("rowspan", "2")
-                      .class(sticky + " text-left ps-4 font-normal text-ink-muted")
+                      .class(
+                        sticky + " border-b border-line text-left ps-4 font-normal text-ink-muted",
+                      )
                       .children("Machine"),
                     groups.map(([group, count]) =>
                       h.th
@@ -577,7 +579,7 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                     AgentPermission.literals.map((tier) =>
                       h.th
                         .attr("scope", "col")
-                        .class("min-w-20 font-normal")
+                        .class("min-w-20 border-b border-line font-normal")
                         .children(
                           admin
                             ? h.button
@@ -594,14 +596,17 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                 ),
                 machines.map((m) =>
                   h.tbody.key(m.id).children(
-                    h.tr.children(
+                    h.tr.class("group/row " + rowHighlight).children(
                       h.th
                         .attr("scope", "row")
-                        .class(sticky + " border-t border-line font-normal")
+                        .class(
+                          sticky +
+                            " font-normal group-hover/row:bg-row-hover group-has-focus-visible/row:bg-row-hover",
+                        )
                         .children(identity(h, m, fleet.hubVersion, "row")),
                       AgentPermission.literals.map((tier) =>
                         h.td
-                          .class("border-t border-line px-1", !capabilities(m) && "opacity-65")
+                          .class("px-1", !capabilities(m) && "opacity-65")
                           .children(toggle(h, m, tier, admin, false)),
                       ),
                     ),
@@ -786,7 +791,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
         ),
       model.showFolders && managed && admin
         ? folderEditor(h, model, m)
-        : h.div.class("divide-y divide-line").children(
+        : h.div.children(
             AgentPermission.literals.map((tier) => {
               const blocked = reason(m, permission(tier, !allowed(m)?.includes(tier)));
 
@@ -931,7 +936,7 @@ function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: Agen
             ]
           : [],
       ),
-      h.div.class("flex flex-wrap justify-end gap-2 p-4").children(
+      h.div.class("flex flex-wrap justify-end gap-2 border-t border-line p-4").children(
         Button(h, { onPress: back }).children("Cancel"),
         Button(h, {
           tone: "primary",

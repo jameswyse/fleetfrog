@@ -182,7 +182,7 @@ export function waitingItems<M>(
           .key(String(index))
           .class("overflow-hidden rounded-xl border border-line")
           .children(h.div.class("aspect-5/3 bg-canvas"), h.div.class("h-17"))
-      : h.li.key(String(index)).class("border-line not-first:border-t " + rowHeight);
+      : h.li.key(String(index)).class(rowHeight);
 
   return h.div
     .key("waiting")

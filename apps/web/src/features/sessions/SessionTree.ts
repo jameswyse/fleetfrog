@@ -290,7 +290,6 @@ export function sessionBranch<M>(
   return h.li
     .key(conversation)
     .attr("data-row-key", conversation)
-    .class(depth === 0 ? "border-line not-first:border-t" : "")
     .children(
       menu
         .area(session)

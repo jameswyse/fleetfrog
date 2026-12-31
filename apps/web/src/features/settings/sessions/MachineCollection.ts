@@ -87,7 +87,7 @@ function agentList(
   counts: typeof CollectedSessions.Type | null,
   saving: boolean,
 ) {
-  return h.ul.class("divide-y divide-line px-5 max-xs:px-3 @2xl:ps-11").children(
+  return h.ul.class("px-5 max-xs:px-3 @2xl:ps-11").children(
     machine.sessionCollection.map(({ tool, enabled }) => {
       const text = collectedText(counts, { machine: machine.id, tool });
       const counted = `collected-${machine.id}-${tool}`;

@@ -28,9 +28,7 @@ export function SettingsSection<M, R = never>(
         h.h2.class("flex min-h-9 items-center text-base font-semibold").children(title),
         status,
       ),
-    h.div
-      .class(`divide-y divide-line ${sectionBody}`, hideTitle && "rounded-t-xl")
-      .children(children),
+    h.div.class(sectionBody, hideTitle && "rounded-t-xl").children(children),
   );
 }
 

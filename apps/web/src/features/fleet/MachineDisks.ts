@@ -167,7 +167,7 @@ export const MachineDisks = Html.component({
               "Show breakdown",
             ),
         ),
-        h.ul.class(`${unclippedBody} divide-y divide-line`).children(
+        h.ul.class(unclippedBody).children(
           disks.map((disk) =>
             diskRow(h, disk, {
               trend: diskTrend(disk, history),

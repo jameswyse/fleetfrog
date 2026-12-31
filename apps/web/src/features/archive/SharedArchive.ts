@@ -246,7 +246,7 @@ export const SharedArchive = Html.component({
           machine &&
             result?._tag === "Available" &&
             result.entries.length > 0 &&
-            h.ul.class("divide-y divide-line").children(
+            h.ul.children(
               result.entries.map((copy) => {
                 const { record: item, sourceName, sourceId } = copy;
                 const origin = h.props.sources.find((candidate) => candidate.id === sourceId);

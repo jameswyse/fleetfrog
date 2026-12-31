@@ -328,7 +328,7 @@ export const RepositoryFolders = Html.component({
       const paths = pathsFor(h.props.machine, model);
 
       return h.div.class("rounded-lg border border-line").children(
-        h.ul.class("divide-y divide-line").children(
+        h.ul.children(
           paths.length === 0 &&
             h.li
               .class("px-3 py-2.5 text-sm text-ink-muted")

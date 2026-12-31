@@ -95,7 +95,7 @@ export const Collection = Html.component({
           machines.length > 0 &&
             h.div
               .class(
-                "flex flex-wrap items-center justify-between gap-2 px-5 py-3 max-xs:px-3 text-sm",
+                "flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3 max-xs:px-3 text-sm",
               )
               .children(
                 h.p
@@ -144,7 +144,7 @@ export const Collection = Html.component({
                 )
             : h.ul
                 .attrs({ role: "list", "aria-label": "Session collection by machine and agent" })
-                .class("divide-y divide-line text-sm")
+                .class("text-sm")
                 .children(
                   machines.map((machine) =>
                     MachineCollection(h, {

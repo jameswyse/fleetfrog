@@ -17,6 +17,7 @@
   --neutral-100: #ffffff;
   --neutral-99: #fafcfa;
   --neutral-97: #f4f6f4;
+  --neutral-95: #edf0ed;
   --neutral-93: #e5e9e5;
   --neutral-91: #dee3de;
   --neutral-87: #d1d6d1;
@@ -77,6 +78,7 @@
   --surface-raised: light-dark(var(--neutral-99), var(--neutral-25));
   --fill: light-dark(var(--neutral-97), var(--neutral-25));
   --fill-hover: light-dark(var(--neutral-93), var(--neutral-31));
+  --row-hover: light-dark(var(--neutral-95), var(--neutral-31));
   --line: light-dark(var(--neutral-91), var(--neutral-31));
   --ink: light-dark(var(--neutral-23), var(--neutral-93));
   --ink-muted: light-dark(var(--neutral-48), var(--neutral-72));
@@ -201,6 +203,7 @@
   --color-surface-raised: var(--surface-raised);
   --color-fill: var(--fill);
   --color-fill-hover: var(--fill-hover);
+  --color-row-hover: var(--row-hover);
   --color-line: var(--line);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
@@ -1031,7 +1034,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     overflow-wrap: anywhere;
   }
 
-  td:nth-child(odd).bg-surface,
+  tr:not(:hover, :has(:focus-visible)) > td:nth-child(odd).bg-surface,
   th[scope="col"]:nth-child(odd).bg-surface:not(:first-child) {
     background: var(--surface-raised);
   }
@@ -1135,6 +1138,10 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
       height: auto;
       border: none;
       inset-inline-start: 0;
+    }
+
+    th[scope="row"] {
+      padding-block-start: 0.5rem;
     }
 
     th[scope="row"] > div {

@@ -1,5 +1,6 @@
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 
 import { agentName, groupName } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
@@ -136,7 +137,8 @@ export function Skills<M>(
     return h.li
       .key("skill-" + skill)
       .class(
-        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-3 @max-[17rem]:gap-y-2 border-t border-line px-4 py-3 @min-[52rem]:grid-cols-subgrid @min-[52rem]:col-span-full @min-[52rem]:items-center @min-[52rem]:gap-x-5",
+        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-3 @max-[17rem]:gap-y-2 px-4 py-3 @min-[52rem]:grid-cols-subgrid @min-[52rem]:col-span-full @min-[52rem]:items-center @min-[52rem]:gap-x-5 " +
+          rowHighlight,
       )
       .children(
         h.div

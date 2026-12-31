@@ -117,7 +117,7 @@ export const UsersSettings = Html.component({
               hideTitle: true,
               title: plural(list.value.length, "user", "users"),
               children: [
-                h.ul.class("divide-y divide-line").children(
+                h.ul.children(
                   list.value.map((user) => {
                     const isMe = user.id === signedIn?.user.id;
 

@@ -503,96 +503,91 @@ export const ReviewRemoval = Html.component({
                 !started && h.span.class("text-end").children("Estimated saving"),
                 h.span.class("text-end").children(started ? "Status" : "Action"),
               ),
-            h.ul
-              .attr("aria-label", "Selected folders")
-              .class("divide-y divide-line")
-              .children(
-                shown.map(({ item, status, reason, warning }) => {
-                  const run = byFolder.get(folderKey(item));
-                  const removed = status === "Removed";
-                  const failedRow = status === "Failed";
+            h.ul.attr("aria-label", "Selected folders").children(
+              shown.map(({ item, status, reason, warning }) => {
+                const run = byFolder.get(folderKey(item));
+                const removed = status === "Removed";
+                const failedRow = status === "Failed";
 
-                  return h.li
-                    .key(item.id)
-                    .class(
-                      "grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 wrap-anywhere",
-                      "max-xs:flex max-xs:flex-col max-xs:items-start max-xs:px-2",
-                      failedRow && "bg-danger-soft",
-                      columns,
-                    )
-                    .children(
-                      h.div.class("min-w-0 max-md:contents md:space-y-1").children(
-                        h.p
-                          .class("font-medium")
-                          .children(
-                            h.strong.class("font-semibold").children(item.repo),
-                            " / ",
-                            item.target.branch ?? item.target.commit.slice(0, 8),
-                          ),
-                        h.p
-                          .class(
-                            "font-mono text-xs whitespace-pre-wrap text-ink-muted max-md:col-span-full",
-                          )
-                          .children(item.path),
-                        item.folders.map((folder) =>
-                          h.p
-                            .key(folder.path)
-                            .class(
-                              "ps-3 font-mono text-xs whitespace-pre-wrap max-md:col-span-full",
-                            )
-                            .children(folder.path + "/"),
+                return h.li
+                  .key(item.id)
+                  .class(
+                    "grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 wrap-anywhere",
+                    "max-xs:flex max-xs:flex-col max-xs:items-start max-xs:px-2",
+                    failedRow && "bg-danger-soft",
+                    columns,
+                  )
+                  .children(
+                    h.div.class("min-w-0 max-md:contents md:space-y-1").children(
+                      h.p
+                        .class("font-medium")
+                        .children(
+                          h.strong.class("font-semibold").children(item.repo),
+                          " / ",
+                          item.target.branch ?? item.target.commit.slice(0, 8),
                         ),
-                        warning &&
-                          h.p
-                            .class(
-                              "flex items-start gap-1.5 whitespace-pre-wrap text-changes max-md:col-span-full",
-                            )
-                            .children(Icon(h, TriangleAlert, "mt-0.5 size-4 shrink-0"), warning),
-                        reason &&
-                          h.p
-                            .class(
-                              "max-md:col-span-full",
-                              failedRow ? "text-danger" : removed ? "text-clean" : "text-changes",
-                            )
-                            .children(reason),
-                      ),
-                      h.span.class("text-ink-muted max-md:col-start-1 max-md:row-start-2").children(
-                        MachineLabel(h, {
-                          key: item.id,
-                          id: item.machineId,
-                          machines: h.props.machines,
-                          name: item.machine,
-                        }),
-                      ),
-                      !started &&
-                        h.span
-                          .class(
-                            "text-end tabular-nums max-md:col-start-2 max-md:row-start-2 max-md:text-ink-muted",
-                          )
-                          .children(
-                            h.span.class("sr-only").children("Estimated saving "),
-                            item.saving ? fileSize(item.saving) : "—",
-                          ),
-                      h.div
+                      h.p
                         .class(
-                          "flex flex-wrap items-center justify-end gap-1.5 font-medium max-md:col-start-2 max-md:row-start-1 max-md:[&>div]:order-last max-md:[&>div]:basis-full",
-                          removed && "text-clean",
-                          failedRow && "text-danger",
-                          status === "Removing…" && "text-accent-text",
+                          "font-mono text-xs whitespace-pre-wrap text-ink-muted max-md:col-span-full",
+                        )
+                        .children(item.path),
+                      item.folders.map((folder) =>
+                        h.p
+                          .key(folder.path)
+                          .class("ps-3 font-mono text-xs whitespace-pre-wrap max-md:col-span-full")
+                          .children(folder.path + "/"),
+                      ),
+                      warning &&
+                        h.p
+                          .class(
+                            "flex items-start gap-1.5 whitespace-pre-wrap text-changes max-md:col-span-full",
+                          )
+                          .children(Icon(h, TriangleAlert, "mt-0.5 size-4 shrink-0"), warning),
+                      reason &&
+                        h.p
+                          .class(
+                            "max-md:col-span-full",
+                            failedRow ? "text-danger" : removed ? "text-clean" : "text-changes",
+                          )
+                          .children(reason),
+                    ),
+                    h.span.class("text-ink-muted max-md:col-start-1 max-md:row-start-2").children(
+                      MachineLabel(h, {
+                        key: item.id,
+                        id: item.machineId,
+                        machines: h.props.machines,
+                        name: item.machine,
+                      }),
+                    ),
+                    !started &&
+                      h.span
+                        .class(
+                          "text-end tabular-nums max-md:col-start-2 max-md:row-start-2 max-md:text-ink-muted",
                         )
                         .children(
-                          run &&
-                            run.state._tag !== "Running" &&
-                            RunCancellation(h, run, item.path + " on " + item.machine),
-                          removed && Icon(h, CircleCheck, "size-4"),
-                          failedRow && Icon(h, CircleX, "size-4"),
-                          status === "Removing…" && Spinner(h),
-                          status === "Waiting" && Icon(h, CircleDashed, "size-4"),
-                          h.span.children(status),
+                          h.span.class("sr-only").children("Estimated saving "),
+                          item.saving ? fileSize(item.saving) : "—",
                         ),
-                    );
-                }),
-              ),
+                    h.div
+                      .class(
+                        "flex flex-wrap items-center justify-end gap-1.5 font-medium max-md:col-start-2 max-md:row-start-1 max-md:[&>div]:order-last max-md:[&>div]:basis-full",
+                        removed && "text-clean",
+                        failedRow && "text-danger",
+                        status === "Removing…" && "text-accent-text",
+                      )
+                      .children(
+                        run &&
+                          run.state._tag !== "Running" &&
+                          RunCancellation(h, run, item.path + " on " + item.machine),
+                        removed && Icon(h, CircleCheck, "size-4"),
+                        failedRow && Icon(h, CircleX, "size-4"),
+                        status === "Removing…" && Spinner(h),
+                        status === "Waiting" && Icon(h, CircleDashed, "size-4"),
+                        h.span.children(status),
+                      ),
+                  );
+              }),
+            ),
           ),
           !waiting &&
             bytes > 0 &&

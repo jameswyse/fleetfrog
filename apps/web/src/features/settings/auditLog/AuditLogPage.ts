@@ -12,6 +12,7 @@ import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { nextFrame } from "#/ui/nextFrame.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -84,7 +85,7 @@ function batchRow(
       "data-recorded-at": String(DateTime.toEpochMillis(batch.requestedAt)),
       ...showsResult(batch.id),
     })
-    .class(`relative cursor-pointer hover:bg-surface-raised ${open ? "bg-surface-raised" : ""}`)
+    .class(`relative cursor-pointer ${open ? "bg-accent-soft" : rowHighlight}`)
     .children(
       h.td
         .class(timeClass)
@@ -345,16 +346,14 @@ export const AuditLogPage = Html.component({
                               heading("Duration", `w-28 text-end ${hiddenWhenNarrow}`),
                             ),
                           ),
-                        h.tbody
-                          .class("divide-y divide-line")
-                          .children(
-                            entryRows(
-                              h,
-                              state.value.entries,
-                              currentFleet(h.queries.fleet)?.machines ?? [],
-                              route,
-                            ),
+                        h.tbody.children(
+                          entryRows(
+                            h,
+                            state.value.entries,
+                            currentFleet(h.queries.fleet)?.machines ?? [],
+                            route,
                           ),
+                        ),
                       ),
                   ),
                 state.value.hasMore &&

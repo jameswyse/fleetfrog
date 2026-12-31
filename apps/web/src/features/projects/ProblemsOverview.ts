@@ -23,6 +23,7 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { Select } from "#/ui/Select.ts";
 import { ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
@@ -472,7 +473,7 @@ export const ProblemsOverview = Html.component({
 
         return h.li
           .key(projectId + problemId)
-          .class("py-2.5 wrap-anywhere", expanded && "bg-surface-raised")
+          .class("wrap-anywhere", expanded ? "bg-fill pt-2.5 pb-4" : "py-2.5 " + rowHighlight)
           .children(
             h.div.class(grid).children(
               h.button
@@ -697,7 +698,7 @@ export const ProblemsOverview = Html.component({
                 .children("Last reported", sort === "latest" && Icon(h, ArrowDown)),
               h.span(),
             ),
-            h.ul.class("divide-y divide-line").children(result.problems.map(row)),
+            h.ul.children(result.problems.map(row)),
           ),
         result &&
           result.more > 0 &&

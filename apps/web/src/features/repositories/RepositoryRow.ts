@@ -146,7 +146,7 @@ export function RepositoryRow<R>(
       h.th
         .attr("scope", "row")
         .class(
-          `sticky start-0 h-px max-xs:start-auto border-e border-b border-line p-0 text-start align-middle font-medium ${dragged ? "z-10" : "z-[1]"} ${rowSelected ? "bg-accent-soft" : "bg-surface"}`,
+          `sticky start-0 h-px max-xs:start-auto border-e border-line p-0 text-start align-middle font-medium ${dragged ? "z-10" : "z-[1]"} ${rowSelected ? "bg-accent-soft" : "bg-surface group-hover/row:bg-row-hover group-has-focus-visible/row:bg-row-hover"}`,
         )
         .children(
           area(menuTarget.repository(repository.key))
@@ -212,12 +212,16 @@ export function RepositoryRow<R>(
           cell && options.sessions ? latestSession(options.sessions, cell.entries) : undefined;
 
         const offline = machine.connection._tag === "Offline";
-        const background = rowSelected ? "bg-accent-soft" : columnBackground(machine);
+
+        const background = rowSelected
+          ? "bg-accent-soft"
+          : columnBackground(machine) +
+            " group-hover/row:bg-row-hover group-has-focus-visible/row:bg-row-hover";
 
         return h.td
           .key(machine.id)
           .class(
-            `h-px border-b border-line p-0 align-middle ${cell === null || cell.problem === null ? background : "bg-danger-soft"}`,
+            `h-px p-0 align-middle ${cell === null || cell.problem === null ? background : "bg-danger-soft"}`,
           )
           .children(
             cellButton(index + 1, session?.folder)

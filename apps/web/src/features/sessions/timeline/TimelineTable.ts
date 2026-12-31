@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { revealSelected } from "#/ui/revealSelected.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 
 import { toolFailureMark } from "../stepLabels.ts";
 import { elapsedTicks } from "./axisTicks.ts";
@@ -105,10 +106,10 @@ export function timelineTable<M>({
       .on("click", onSelect(row.place))
       .class(
         columns +
-          "relative min-h-9 cursor-pointer border-b border-line py-1 last:border-b-0 @timeline:py-0 " +
+          "relative min-h-9 cursor-pointer py-1 @timeline:py-0 " +
           (current
             ? "bg-accent-soft before:pointer-events-none before:absolute before:inset-0 before:border-2 before:border-accent"
-            : "hover:bg-surface-raised"),
+            : rowHighlight),
       )
       .children(
         h.th

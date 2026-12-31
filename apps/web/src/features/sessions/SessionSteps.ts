@@ -134,7 +134,7 @@ export const SessionSteps = Html.component({
               .children(toolNames(steps)),
         ),
       open &&
-        h.ol.class("mt-1 divide-y divide-line rounded-lg border border-line bg-surface").children(
+        h.ol.class("mt-1 rounded-lg border border-line bg-surface").children(
           steps.map((step) => {
             const { ordinal } = step;
             const expanded = shown.includes(ordinal);
