@@ -73,6 +73,10 @@ impl Places {
         self.inside(r"settings\agent.json")
     }
 
+    pub fn learned_certificate_from_setup(&self) -> String {
+        self.inside(r"settings\hub-certificate.json")
+    }
+
     pub fn activity(&self) -> String {
         self.inside("log")
     }
@@ -83,6 +87,10 @@ impl Places {
 
     pub fn connection(&self) -> String {
         self.inside(r"log\connection")
+    }
+
+    pub fn learned_certificate(&self) -> String {
+        self.inside(r"log\hub-certificate.json")
     }
 
     pub fn reported_update_failure(&self) -> String {

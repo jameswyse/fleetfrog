@@ -13,6 +13,7 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use crate::cancel::Cancel;
 use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
+use crate::hub::post_quantum;
 use crate::pairing::{PairError, check_invite, decode_pairing_string, redeem};
 use crate::windows_service::{
     self, Places, ServiceStatus, SetupStopped, Step, is_approved, read_status, show_tray,
@@ -250,13 +251,16 @@ fn install(arguments: &[String]) -> ExitCode {
         }
     }
 
-    if pairing.is_some()
-        && let Err(error) = std::fs::rename(config::config_path(), moved_pairing())
-    {
-        println!(
-            "Could not put away the old copy of this computer's key at {}: {error}. Delete it yourself.",
-            config::config_path()
-        );
+    if pairing.is_some() {
+        match std::fs::rename(config::config_path(), moved_pairing()) {
+            Ok(()) => {
+                let _ = post_quantum::forget(&config::config_directory());
+            }
+            Err(error) => println!(
+                "Could not put away the old copy of this computer's key at {}: {error}. Delete it yourself.",
+                config::config_path()
+            ),
+        }
     }
 
     match wait_for_first_connection(&places) {

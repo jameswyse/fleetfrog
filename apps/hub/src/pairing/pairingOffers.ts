@@ -105,9 +105,11 @@ export class PairingOffers extends Context.Service<
         const now = yield* DateTime.now;
         const expiresAt = DateTime.addDuration(now, offerLifetime);
 
+        const pinned = offerEndpoint._tag === "Tailnet" ? null : tls;
+
         const pairing = {
-          certificateFingerprint:
-            offerEndpoint._tag === "Tailnet" ? null : (tls?.fingerprint ?? null),
+          certificateFingerprint: pinned?.ecdsa.fingerprint ?? null,
+          ...(pinned && { postQuantumFingerprint: pinned.mlDsa.fingerprint }),
           endpoint: offerEndpoint,
           expiresAt,
         };
