@@ -105,6 +105,7 @@ async fn open_pinned(
 #[cfg(all(test, unix))]
 mod tests {
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ML_DSA_65};
     use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
@@ -242,17 +243,30 @@ mod tests {
         assert!(open_pinned(&url, &pinned, Some(&learned)).await.is_err());
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn never_falls_back_when_the_hub_does_not_answer() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("wss://{}", listener.local_addr().unwrap())).unwrap();
         let pinned = tls::to_pem(&certificate(&PKCS_ECDSA_P256_SHA256).cert[0]);
+        let accept_without_answering = async {
+            let connection = listener.accept().await.unwrap();
+            tokio::time::pause();
+            connection
+        };
 
-        let error = open_pinned(&url, &pinned, Some("12:34")).await.err();
+        let (opened, _connection) = tokio::join!(
+            open_pinned(&url, &pinned, Some("12:34")),
+            accept_without_answering
+        );
+        tokio::time::resume();
+        let second_connection =
+            tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
 
-        assert_eq!(error.as_deref(), Some("Timed out connecting to 127.0.0.1"));
-        assert_eq!(listener.incoming().map_while(Result::ok).count(), 1);
+        assert_eq!(
+            opened.err().as_deref(),
+            Some("Timed out connecting to 127.0.0.1")
+        );
+        assert!(second_connection.is_err());
     }
 
     #[tokio::test]
