@@ -24,6 +24,7 @@ struct WorkScreen: View {
     @FocusState private var focusedRow: String?
     @State private var problem: String?
     @State private var pullQuery = PullQuery()
+    @State private var loadedQuery = PullQuery()
     @State private var detailedPulls = false
     @State private var search = ""
     @State private var generation = 0
@@ -59,6 +60,7 @@ struct WorkScreen: View {
                     ProgressView()
                 }
             }
+            .id(loadedQuery)
             .modifier(WorkSearch(query: $search, enabled: work != .usage))
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
@@ -156,6 +158,7 @@ struct WorkScreen: View {
                 return
             }
             updateSelection(result)
+            loadedQuery = pullQuery
             page = result
             problem = nil
         } catch {
@@ -287,22 +290,25 @@ struct WorkScreen: View {
                     row(pull.id) { PullRow(pull: pull) }
                 }
             }
-            if pullQuery.page > 0 { Button("Previous page") { changePage(-1) } }
-            if (pullQuery.page + 1) * 50 < pulls.total { Button("Next page") { changePage(1) } }
+            if loadedQuery == pullQuery {
+                if pullQuery.page > 0 { Button("Previous page") { changePage(-1) } }
+                if (pullQuery.page + 1) * 50 < pulls.total { Button("Next page") { changePage(1) } }
+            }
         }
     }
 
     private func changePage(_ step: Int) {
         var next = pullQuery
         next.page += step
+        page = nil
+        selection = nil
         changeQuery(next)
     }
 
     private func changeQuery(_ next: PullQuery) {
         guard next != pullQuery else { return }
         generation += 1
-        page = nil
-        selection = nil
+        if case .pulls(let pulls) = page, pulls.rows.isEmpty { page = nil }
         problem = nil
         pullQuery = next
     }

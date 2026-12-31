@@ -1,6 +1,6 @@
 import Foundation
 
-struct PullQuery: Equatable {
+struct PullQuery: Hashable {
     enum Filter: String, CaseIterable {
         case all, review, blocked
     }
