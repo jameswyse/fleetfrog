@@ -106,7 +106,6 @@ struct Usage {
     memory_used_percent: Option<u64>,
     #[serde(default)]
     disks: Vec<Disk>,
-    running_coding_agents: Option<usize>,
     sampled_at: Option<Utc>,
     network_speed: Option<NetworkSpeed>,
 }
@@ -341,11 +340,6 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             }
         }
         if let Some(usage) = &machine.usage {
-            if let Some(count) = usage.running_coding_agents
-                && matches!(machine.connection, Connection::Online { .. })
-            {
-                pairs.push(("Coding agent processes", cell(count.to_string())));
-            }
             let busy = usage
                 .cpu_used_share
                 .map(|share| format!("{} busy", percent(share)));

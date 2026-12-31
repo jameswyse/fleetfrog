@@ -768,7 +768,6 @@ impl Session {
 
     pub fn usage_reports(&self) -> UsageReports {
         UsageReports {
-            records_coding_agents: self.records_coding_agents.subscribe(),
             tailscale: NodeReader::default(),
             readiness: disk_use::Readiness::default(),
         }
@@ -776,17 +775,12 @@ impl Session {
 }
 
 pub struct UsageReports {
-    records_coding_agents: watch::Receiver<bool>,
     tailscale: NodeReader,
     readiness: disk_use::Readiness,
 }
 
 impl UsageReports {
-    pub async fn complete(&mut self, mut usage: SystemUsage) -> CoreRequest {
-        if *self.records_coding_agents.borrow() {
-            usage.running_coding_agents = coding_agents::running_count().await;
-        }
-
+    pub async fn complete(&mut self, usage: SystemUsage) -> CoreRequest {
         CoreRequest::ReportUsage {
             tailscale_node: self.tailscale.read().await,
             ready_to_measure_disk: self.readiness.sample(usage.live.cpu_used_share).await,
