@@ -436,11 +436,15 @@ testOwner(
       await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
       await expect.poll(chatHeight).toBe(480);
 
-      let viewerRequests = 0;
+      let failuresLeft = 2;
       await browser.route(viewer, (route) => {
-        viewerRequests += 1;
+        if (failuresLeft === 0) {
+          return route.continue();
+        }
 
-        return viewerRequests <= 2 ? route.abort() : route.continue();
+        failuresLeft -= 1;
+
+        return route.abort();
       });
       await browser.goto(severalChat.url);
       await expect(again).toBeVisible();
@@ -448,7 +452,6 @@ testOwner(
       await browser.setNetwork("online");
       const nextFile = shown.getByRole("button", { name: "Next file" });
       await expect(shown.getByText("The spare pump.")).toBeVisible();
-      await browser.unroute(viewer);
       assert.equal(await chatHeight(), 420);
       await nextFile.click();
       await expect.poll(chatHeight).toBe(480);
@@ -456,6 +459,12 @@ testOwner(
       await expect(shown.getByText("The spare pump.")).toBeVisible();
       assert.equal(await chatHeight(), 480);
 
+      failuresLeft = 1;
+      await browser.addInitScript(`
+        document.addEventListener("DOMContentLoaded", () => {
+          window.addEventListener("load", () => document.dispatchEvent(new Event("visibilitychange")));
+        });
+      `);
       await browser.goto(shortChat.url);
       await expect(shown.getByText("The spare pump.")).toBeVisible();
       await expect.poll(async () => (await chatHeight()) < 200).toBe(true);

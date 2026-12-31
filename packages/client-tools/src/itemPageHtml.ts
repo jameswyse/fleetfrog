@@ -68,7 +68,9 @@ const script = `
       };
 
       const openAgain = () => {
-        if (document.visibilityState === "visible") open();
+        if (document.visibilityState !== "visible") return;
+        if (state === "opening" && delays.length === 0) delays = [0];
+        open();
       };
 
       button.addEventListener("click", () => {
