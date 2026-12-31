@@ -15,16 +15,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-fun Entry.groupName(groups: List<FleetGroup>): String? = when (this) {
-    is Project -> groups.firstOrNull { it.id == group }?.name ?: "Other"
-    is Pull -> when (section) {
-        "review" -> "Your review"
-        "opened" -> "Opened by you"
-        else -> "Other pull requests"
-    }
-    else -> null
-}
-
 fun Entry.matches(query: String): Boolean = query.isBlank() || title.contains(query, true) || when (this) {
     is Session -> agent.contains(query, true) || machine.contains(query, true)
     is Pull -> id.contains(query, true) || branch.contains(query, true) || author?.contains(query, true) == true
@@ -32,6 +22,7 @@ fun Entry.matches(query: String): Boolean = query.isBlank() || title.contains(qu
 }
 
 class ProjectLink(json: JSONObject) {
+    val url = json.webLink()
     val id = json.getString("id")
     val label = json.getString("label")
     val detail = json.text("detail")

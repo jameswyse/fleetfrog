@@ -43,14 +43,14 @@ import java.time.Instant
 fun columnWidth(width: Dp) = if (width >= 760.dp) (width / 2 - 40.dp).coerceIn(320.dp, 392.dp) else width / 2
 
 @Composable
-private fun Retry(problem: String, retry: () -> Unit) {
+internal fun Retry(problem: String, retry: () -> Unit) {
     Column(Modifier.padding(16.dp)) {
         Text(problem)
         TextButton(retry) { Text("Try again") }
     }
 }
 
-private fun failure(error: Exception) = when (error) {
+internal fun failure(error: Exception) = when (error) {
     is HubProblem -> error.message.orEmpty()
     is org.json.JSONException, is IllegalArgumentException -> "Couldn't read the hub's reply."
     else -> "Can't reach the hub. Check your connection."
@@ -71,6 +71,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     var lastTimer by remember { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableStateOf(PullFilter.All) }
     var lastDiscovery by remember { mutableIntStateOf(-1) }
+    var projectPages by remember { mutableStateOf(false) }
     var detailed by remember { mutableStateOf<Boolean?>(null) }
     val query = if (screen == Screen.Pulls && detailed != false) search.trim() else ""
     val scroll = rememberLazyListState()
@@ -106,11 +107,20 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         if (loading) problem = null
         try {
             val path = when (screen) {
+                Screen.Projects -> {
+                    projectPages = try {
+                        "projectPages" in hub.features()
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        projectPages
+                    }
+                    screen.path
+                }
                 Screen.Pulls -> {
                     if (query.isNotEmpty()) kotlinx.coroutines.delay(250)
                     if (detailed == null || refresh != lastDiscovery) {
-                        val features = Hub(hub.origin, "").request("").optJSONArray("features")
-                        detailed = features != null && (0 until features.length()).any { features.getString(it) == "pullRequestDetails" }
+                        detailed = "pullRequestDetails" in hub.features()
                         lastDiscovery = refresh
                     }
                     pullPath(page, filter, query, detailed == true)
@@ -156,7 +166,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         val sidebar = columnWidth(maxWidth)
         val allRows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
         val rows = if (detailed == true) allRows else allRows.filter { it.matches(search.trim()) }
-        val candidates = if (screen == Screen.Pulls) rows else data?.rows.orEmpty()
+        val candidates = if (screen == Screen.Pulls || screen == Screen.Projects && wide) rows else data?.rows.orEmpty()
         val item = candidates.firstOrNull { it.id == selection }
             ?: if (wide) candidates.firstOrNull { it !is Totals } else null
         val nestedReading = when (screen) {
@@ -166,24 +176,34 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         }
         val nested = nestedReading?.session
         val shown = nested ?: item
+        val projectNav = if (shown is Project && projectPages) projectNavigation(shown.id, model) else null
+        val inProject = projectNav?.nested == true
         val detail = !wide && shown != null
-        SideEffect { readingSession(detail && shown is Session) }
-        LaunchedEffect(item?.id, wide, selection) { if (wide && item != null && selection == null) selection = item.id }
+        val paneTitle: @Composable () -> Unit = {
+            if (projectNav != null) Text(projectNav.title ?: if (wide) shown?.title.orEmpty() else "Projects", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else DetailHeading(shown, wide && shown is Session || scrolled)
+        }
+        SideEffect { readingSession(detail && (shown is Session || projectNav?.reading != null)) }
+        LaunchedEffect(item?.id, wide, selection) { if (wide && item != null && (selection == null || item is Project)) selection = item.id }
         fun closeDetail() {
+            if (inProject) {
+                projectNav?.back()
+                return
+            }
             if (nested != null) {
                 if (screen == Screen.Usage) model.usageReading = null else model.pullReading = null
                 return
             }
             selection = null
         }
-        BackHandler((!wide && selection != null) || nested != null) { closeDetail() }
+        BackHandler((!wide && selection != null) || nested != null || inProject) { closeDetail() }
         Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
             Row {
             TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), title = { if (finding && !detail) TextField(search, { changeSearch(it, filter) }, singleLine = true, placeholder = { Text("Search") })
-                    else if (detail) DetailHeading(shown, scrolled) else Text(screen.title, maxLines = 1) },
+                    else if (detail) paneTitle() else Text(screen.title, maxLines = 1) },
                 navigationIcon = {
                     if (detail) IconButton({ closeDetail() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, if (inProject) "Back" else "Back to " + screen.title)
                     }
                 }, actions = {
                     if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; if (search.isNotEmpty()) changeSearch("", filter) }) {
@@ -194,7 +214,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                     } else HubMenu(model) { refresh++ }
                 })
             if (wide && shown != null) {
-                TopAppBar(navigationIcon = { if (nested != null) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title) } }, title = { DetailHeading(shown, shown is Session || scrolled) })
+                TopAppBar(navigationIcon = { if (nested != null || inProject) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = paneTitle)
             }
             }
         }) { padding ->
@@ -211,7 +231,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                 PullFilter.entries.forEachIndexed { index, choice ->
                                     SegmentedButton(filter == choice, { changeSearch(search, choice) }, icon = {},
                                         shape = SegmentedButtonDefaults.itemShape(index, PullFilter.entries.size),
-                                        colors = SegmentedButtonDefaults.colors(activeContainerColor = sectionColor("green").copy(alpha = 0.15f),
+                                        colors = SegmentedButtonDefaults.colors(activeContainerColor = selectionColor(),
                                             activeContentColor = MaterialTheme.colorScheme.onSurface)) { Text(choice.label) }
                                 }
                             }
@@ -231,14 +251,13 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                             })
                         }
                         itemsIndexed(rows) { index, entry ->
-                            val group = if (entry is Pull) null else entry.groupName(data.groups)
-                            val first = group != null && group != rows.getOrNull(index - 1)?.groupName(data.groups)
-                            if (first) Text(group.orEmpty(), Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
-                                style = MaterialTheme.typography.titleMedium, color = sectionColor(data.groups.firstOrNull { it.name == group }?.color))
+                            val group = if (entry is Project) data.groups.firstOrNull { it.id == entry.group } else null
+                            val first = entry is Project && (index == 0 || group?.id != (rows.getOrNull(index - 1) as? Project)?.group)
+                            if (first && data.groups.isNotEmpty()) ProjectGroup(group)
                             val start = entry is Plan && rows.getOrNull(index - 1) !is Plan
                             if (start) SectionTitle("Weekly limits")
                             val top = if (index == 0 || start || first) 16.dp else 0.dp
-                            val bottom = if (index == rows.lastIndex || group != rows.getOrNull(index + 1)?.groupName(data.groups) || entry !is Plan && rows.getOrNull(index + 1) is Plan) 16.dp else 0.dp
+                            val bottom = if (index == rows.lastIndex || entry is Project && group?.id != (rows.getOrNull(index + 1) as? Project)?.group || entry !is Plan && rows.getOrNull(index + 1) is Plan) 16.dp else 0.dp
                             if (entry is Totals) {
                                 Text("Last 7 days", Modifier.padding(start = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall)
                                 Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
@@ -264,7 +283,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                 .padding(if (wide) 4.dp else 0.dp).clip(if (selected) RoundedCornerShape(14.dp) else shape).then(target)
                             if (entry is Agent) {
                                 Surface(modifier = card,
-                                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+                                    color = if (selected) selectionColor() else MaterialTheme.colorScheme.surfaceContainer) {
                                     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                                         AgentRow(entry, cost, day)
                                     }
@@ -275,11 +294,11 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                 leadingContent = when (entry) {
                                     is Plan -> { { AgentMark(entry.tool) } }
                                     is Session -> { { AgentMark(entry.tool) } }
-                                    is Project -> { { ProjectGlyph(entry.icon, sectionColor(data.groups.firstOrNull { it.id == entry.group }?.color)) } }
+                                    is Project -> { { ProjectBadge(entry, group) } }
                                     else -> null
                                 },
                                 colors = ListItemDefaults.colors(containerColor = if (selected)
-                                    MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer),
+                                    selectionColor() else MaterialTheme.colorScheme.surfaceContainer),
                                 modifier = card)
                         }
                         if (page > 0) item { TextButton({ selection = null; model.pullReading = null; page--; scroll.requestScrollToItem(0) }) { Text("Previous page") } }
@@ -290,7 +309,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             when (val item = shown) {
                                 is Session -> ConversationReader(hub, requireNotNull(nestedReading), wide, refreshedDetail) { scrolled = it }
-                                is Agent -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                is Agent -> Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
                                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
                                         Column(Modifier.padding(16.dp)) {
                                             WeeklyChart(item.totals, item, cost, { cost = it }, day, !wide) { day = it }
@@ -299,7 +318,9 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                     }
                                     AgentSessions(hub, item, refreshedDetail) { session -> model.usageReading = Reading(session) }
                                 }
-                                is Project -> Problems(hub, item)
+                                is Project -> if (projectNav == null) Problems(hub, item)
+                                    else ProjectBrowser(hub, "/projects/" + item.id, projectNav, refreshedDetail, wide, open,
+                                        model::reload, item, data?.groups?.firstOrNull { it.id == item.group })
                                 is Pull -> PullDetail(item, open, { scrolled = it }) { model.pullReading = Reading(it) }
                                 else -> Details(item)
                             }
@@ -322,7 +343,7 @@ private fun DetailHeading(entry: Entry?, scrolled: Boolean) {
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -354,7 +375,7 @@ private fun LimitRow(title: String, window: Limit?, tool: String) {
     }
 }
 
-private fun relative(time: Instant) = DateUtils.getRelativeTimeSpanString(
+internal fun relative(time: Instant) = DateUtils.getRelativeTimeSpanString(
     time.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
 @Composable
@@ -378,7 +399,10 @@ private fun Summary(entry: Entry, wide: Boolean) {
             }
             is Project -> {
                 Text(entry.title)
-                if (entry.problems > 0) Note(entry.problems.toString() + if (entry.problems == 1) " open problem" else " open problems")
+                val counts = listOfNotNull(
+                    entry.repositories.takeIf { it > 0 }?.let { if (it == 1) "1 repo" else "$it repos" },
+                    entry.problems.takeIf { it > 0 }?.let { if (it == 1) "1 open problem" else "$it open problems" })
+                if (counts.isNotEmpty()) Note(counts.joinToString(" · "))
             }
             is Pull -> Unit
         }
@@ -387,7 +411,7 @@ private fun Summary(entry: Entry, wide: Boolean) {
 
 @Composable
 private fun Details(entry: Entry) {
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (entry) {
             is Plan -> {
                 entry.plan?.let { Note(it) }
@@ -400,7 +424,7 @@ private fun Details(entry: Entry) {
 }
 
 @Composable
-private fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refresh: Int, onScroll: (Boolean) -> Unit) {
+internal fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refresh: Int, onScroll: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val errors = remember { SnackbarHostState() }
     var latest by remember { mutableStateOf(false) }

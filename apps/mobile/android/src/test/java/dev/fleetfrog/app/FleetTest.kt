@@ -5,6 +5,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FleetTest {
+    @Test fun chartAndPeakIncludeTheLastReadingWithoutChangingTheStoredAverage() {
+        fun sample(at: Long, temp: Double?) = Sample(at, null, null, null, temp, null, null)
+        val history = listOf(sample(110, 40.0), sample(130, 70.0))
+        fun window(time: Long) = historyPoints(history, sample(time, 90.0), 200, 100)
+        assertEquals(90.0, window(150).last().temperature)
+        assertEquals(90.0, window(150).mapNotNull { it.temperature }.maxOrNull())
+        assertEquals(55.0, history.mapNotNull { it.temperature }.average(), 0.001)
+        assertEquals(history, window(99))
+        assertEquals(history, historyPoints(history, null, 200, 100))
+        assertEquals(100L, window(100).first().time)
+        assertEquals(200L, window(200).last().time)
+        assertEquals(200L, window(201).last().time)
+        assertEquals(history, window(500).dropLast(1))
+        assertEquals(90.0, window(500).last().temperature)
+        val missing = listOf(sample(110, null))
+        assertEquals(90.0, historyPoints(missing, sample(150, 90.0), 200, 100).last().temperature)
+    }
+
     private val machines = listOf(Machine(JSONObject("""{
         "id":"fern","name":"Fern","hostname":"fern","os":"Linux","agent":"1",
         "online":true,"outdated":false,"memory":1000,"disks":[]

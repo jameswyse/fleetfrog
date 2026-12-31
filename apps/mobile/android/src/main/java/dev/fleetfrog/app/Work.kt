@@ -118,8 +118,9 @@ class Project(json: JSONObject) : Entry {
     val repositories = json.getInt("repositories")
 }
 
-class Problem(json: JSONObject) {
-    val id = json.getString("id")
+class Problem(json: JSONObject) : ProjectRow {
+    val status = json.text("status")
+    override val id = json.getString("id")
     val title = json.getString("title")
     val description = json.text("description")
     val workaround = json.text("workaround")
@@ -154,7 +155,7 @@ class Reviewers(json: JSONObject) {
     val partial = json.getBoolean("partial")
 }
 
-class Pull(json: JSONObject) : Entry {
+class Pull(json: JSONObject) : Entry, ProjectRow {
     val opened = instant(json.text("openedAt"))
     val readAt = instant(json.text("readAt"))
     val comments = json.number("comments")?.toInt()

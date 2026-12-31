@@ -22,7 +22,7 @@ import java.time.Instant
 private fun ResourceCard(name: String, description: String?, state: String, active: Boolean, selected: Boolean,
                          action: Modifier, icon: @Composable () -> Unit, metrics: List<Pair<String, Double?>>) {
     Surface(Modifier.padding(horizontal = 14.dp, vertical = 5.dp).fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        color = if (selected) sectionColor("green").copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceContainer) {
+        color = if (selected) selectionColor() else MaterialTheme.colorScheme.surfaceContainer) {
         Column(action.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 icon()
@@ -31,7 +31,7 @@ private fun ResourceCard(name: String, description: String?, state: String, acti
                     description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Text(state, style = MaterialTheme.typography.labelMedium,
-                    color = if (active && !selected) sectionColor("green") else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (active) onlineColor(selected) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Gauges(metrics)
         }

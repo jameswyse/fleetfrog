@@ -62,9 +62,9 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
     var history by remember(machine.id, range) { mutableStateOf(emptyList<Sample>()) }
     var selected by remember(machine.id, range) { mutableStateOf<Int?>(null) }
     val haptic = LocalHapticFeedback.current
-    var held by remember(machine.id, range) { mutableStateOf<LiveReadings?>(null) }
+    var held by remember(machine.id, range) { mutableStateOf<Pair<LiveReadings, Machine>?>(null) }
     val select: (Int?) -> Unit = { index ->
-        if (live) held = if (index == null) null else held ?: updates.readings
+        held = if (index == null) null else held ?: (updates.readings to machine)
         if (index != null && index >= 0 && index != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         selected = index
     }
@@ -87,14 +87,15 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             delay(60000)
         }
     }
-    val readings = held ?: updates.readings
+    val (readings, source) = held ?: (updates.readings to machine)
     val samples = if (live) readings.history[machine.id].orEmpty() else history
+    val sampledAt = instant(source.sampledAt)?.toEpochMilli()
     val end = if (live && readings.at > 0) readings.at else until
     val span = when (range) { "Live" -> 60000L; "1 h" -> 3600000L; "24 h" -> 86400000L; else -> 604800000L }
     val gap = when (range) { "Live" -> 20000L; "1 h" -> 150000L; "24 h" -> 1500000L; else -> 9000000L }
     val last = readings.current[machine.id]?.takeUnless { updates.disconnected }
     val fallback = if (live) last == null else samples.isEmpty()
-    val snapshot = Sample(0, machine.cpu, machine.memoryShare, machine.gpu, machine.temperature, null, null)
+    val snapshot = Sample(sampledAt ?: 0L, source.cpu, source.memoryShare, source.gpu, source.temperature, null, null)
     val metrics = listOf(
         Metric("CPU", Sample::cpu), Metric("Memory", Sample::memory),
         Metric("GPU", Sample::gpu), Metric("Temperature", Sample::temperature),
@@ -102,10 +103,17 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
     ).filter { metric -> samples.any { metric.value(it) != null } || (fallback || !offersLive) && metric.value(snapshot) != null }
     var metricName by rememberSaveable { mutableStateOf("CPU") }
     val current = metrics.firstOrNull { it.name == metricName } ?: metrics.firstOrNull()
+    if (!machine.online) {
+        val age = sampledAt?.takeIf { selected == null }?.let {
+            if (System.currentTimeMillis() - it < 60000) "Just now" else relative(Instant.ofEpochMilli(it))
+        }
+        Text(listOfNotNull("Offline", age).joinToString(" · "), color = MaterialTheme.colorScheme.error)
+    }
+    if (machine.outdated) Text("Agent update available")
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         ranges.forEachIndexed { index, period ->
             SegmentedButton(range == period, { chosen = period }, icon = {},
-                colors = SegmentedButtonDefaults.colors(activeContainerColor = sectionColor("green").copy(alpha = 0.15f),
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = selectionColor(),
                     activeContentColor = MaterialTheme.colorScheme.onSurface),
                 shape = SegmentedButtonDefaults.itemShape(index, ranges.size)) { Text(period) }
         }
@@ -122,8 +130,10 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             if (live) LiveControl(updates)
             return@Card
         }
-        val values = samples.mapNotNull(current.value)
-        val active = selected?.let(samples::getOrNull)
+        val latest = snapshot.takeIf { !offersLive && sampledAt != null && current.value(it) != null }
+        val points = historyPoints(samples, latest, end, span)
+        val values = points.mapNotNull(current.value)
+        val active = selected?.let(points::getOrNull)
         fun value(metric: Metric) = when {
             selected != null -> active?.let(metric.value)
             fallback -> metric.value(snapshot)
@@ -133,7 +143,7 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
         val green = sectionColor("green")
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (selected != null) current.name else if (fallback) "Last " + current.name else if (live) current.name else "Average " + current.name, style = MaterialTheme.typography.labelLarge)
+                Text(if (selected != null) current.name else if (fallback) "Last " + current.noun else if (live) current.name else "Average " + current.noun, style = MaterialTheme.typography.labelLarge)
                 Text(current.format(value(current)), style = MaterialTheme.typography.headlineMedium)
             }
             if (live) LiveControl(updates)
@@ -144,7 +154,7 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
                 values.maxOrNull()?.let { Text("Peak " + current.format(it), style = MaterialTheme.typography.bodyMedium) }
             }
         }
-        if (values.isNotEmpty()) ReadingChart(current, samples, gap, selected, select, end - span, span, green)
+        if (values.isNotEmpty()) ReadingChart(current, points, gap, selected, select, end - span, span, green)
         FlowRow(Modifier.fillMaxWidth().padding(12.dp), maxItemsInEachRow = 2,
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             metrics.forEach { metric ->
@@ -163,6 +173,13 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
     }
 }
 
+internal fun historyPoints(history: List<Sample>, latest: Sample?, until: Long, span: Long): List<Sample> {
+    if (latest == null || latest.time < until - span) return history
+    val point = latest.copy(time = minOf(latest.time, until))
+    val points = history + point
+    return if (history.isEmpty() || point.time >= history.last().time) points else points.sortedBy { it.time }
+}
+
 internal fun historyPath(machine: String, period: String, network: Boolean) =
     "/machines/" + UUID.fromString(machine) + "/" + period + if (network) "?network=1" else ""
 
@@ -172,6 +189,7 @@ internal fun clockPattern(twentyFourHour: Boolean, seconds: Boolean) = when {
 }
 
 private class Metric(val name: String, val value: (Sample) -> Double?) {
+    val noun = if (name == "CPU" || name == "GPU") name else name.lowercase()
     val rate = name == "Received" || name == "Sent"
 
     fun format(number: Double?) = when {
