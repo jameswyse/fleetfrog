@@ -20,15 +20,20 @@ struct MachineSample: Decodable {
 
 struct MachineReadout {
     let sample: MachineSample?
+    private let samples: [MachineSample]
+    private let live: Bool
+    private let selecting: Bool
     let snapshot: MachineSample?
 
-    init(samples: [MachineSample], snapshot: MachineSample?, focus: Date?, gap: TimeInterval) {
+    init(samples: [MachineSample], snapshot: MachineSample?, focus: Date?, gap: TimeInterval, live: Bool) {
+        self.snapshot = snapshot
+        self.samples = samples
+        self.live = live
+        selecting = focus != nil
         guard let focus else {
-            self.snapshot = snapshot
             sample = samples.last
             return
         }
-        self.snapshot = nil
         sample = samples.compactMap { sample -> (MachineSample, TimeInterval)? in
             guard let date = instant(sample.at), abs(date.timeIntervalSince(focus)) <= gap / 2 else { return nil }
             return (sample, abs(date.timeIntervalSince(focus)))
@@ -36,7 +41,35 @@ struct MachineReadout {
     }
 
     func value(_ key: KeyPath<MachineSample, Double?>) -> Double? {
-        snapshot?[keyPath: key] ?? sample?[keyPath: key]
+        if selecting { return sample?[keyPath: key] }
+        if live || samples.isEmpty { return sample?[keyPath: key] ?? snapshot?[keyPath: key] }
+        let values = samples.compactMap { $0[keyPath: key] }
+        guard !values.isEmpty else { return snapshot?[keyPath: key] }
+        return values.reduce(0, +) / Double(values.count)
+    }
+
+    func chart(_ key: KeyPath<MachineSample, Double?>, until: Date, length: TimeInterval)
+        -> (range: ClosedRange<Date>, samples: [MachineSample], peak: Double?) {
+        let range = until.addingTimeInterval(-length)...until
+        guard !live, let peak = samples.compactMap({ $0[keyPath: key] }).max() else {
+            return (range, samples, nil)
+        }
+        guard var snapshot, let value = snapshot[keyPath: key], let at = instant(snapshot.at), at > range.lowerBound else {
+            return (range, samples, peak)
+        }
+        let latest = min(at, until)
+        if at > until { snapshot.at = until.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+        var plotted = samples
+        if let index = plotted.lastIndex(where: { (instant($0.at) ?? .distantPast) <= latest }) {
+            if instant(plotted[index].at) == latest {
+                plotted[index] = snapshot
+            } else {
+                plotted.insert(snapshot, at: index + 1)
+            }
+        } else {
+            plotted.insert(snapshot, at: 0)
+        }
+        return (range, plotted, max(peak, value))
     }
 }
 

@@ -33,6 +33,8 @@ struct Performance: View {
         case cpu = "CPU", ram = "Memory", gpu = "GPU", temperature = "Temperature"
         case download = "Received", upload = "Sent"
 
+        var nameInSentence: String { self == .cpu || self == .gpu ? rawValue : rawValue.lowercased() }
+
         var key: KeyPath<MachineSample, Double?> {
             switch self {
             case .cpu: \.cpu
@@ -82,7 +84,7 @@ struct Performance: View {
     }
 
     private var snapshot: MachineSample? {
-        live == nil || samples.isEmpty ? baseline : nil
+        live == nil || samples.isEmpty || (period != .live && !machine.online) ? baseline : nil
     }
 
     private var loadingHistory: Bool { period != .live && history == nil && !failed }
@@ -125,19 +127,30 @@ struct Performance: View {
     }
 
     private var readings: some View {
-        let readout = MachineReadout(samples: samples, snapshot: snapshot, focus: focus, gap: period.gap)
+        let readout = MachineReadout(samples: samples, snapshot: snapshot, focus: focus, gap: period.gap, live: period == .live)
         let metrics = Metric.allCases.filter { item in
             (period == .live && (item == .download || item == .upload)) ||
                 snapshot?[keyPath: item.key] != nil || samples.contains { $0[keyPath: item.key] != nil }
         }
         let active = metrics.contains(metric) ? metric : metrics.first ?? .cpu
+        let until = instant(period == .live ? samples.last?.at : history?.until) ?? .now
+        let chart = readout.chart(active.key, until: until, length: period.length)
+        let latest = snapshot?[keyPath: active.key]
+        let label = focus != nil || period == .live ? active.rawValue : (chart.peak == nil ? "Last " : "Average ") + active.nameInSentence
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            layout {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(active.rawValue).font(.subheadline).foregroundStyle(.secondary)
+                    Text(label).font(.subheadline).foregroundStyle(.secondary)
                     Text(active.display(readout.value(active.key))).font(.title.bold()).monospacedDigit()
                 }
-                Spacer()
+                if !size.isAccessibilitySize { Spacer() }
+                if let peak = chart.peak {
+                    VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                        if let latest { Text("Last \(active.display(latest))") }
+                        Text("Peak \(active.display(peak))")
+                    }.font(.subheadline).monospacedDigit()
+                }
                 if period == .live && (!samples.isEmpty || frozen != nil) {
                     Button(frozen == nil ? "Pause" : "Resume", systemImage: frozen == nil ? "pause.fill" : "play.fill") {
                         frozen = frozen == nil ? samples : nil
@@ -145,16 +158,17 @@ struct Performance: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            if let snapshot = readout.snapshot, snapshot[keyPath: active.key] != nil, let date = instant(snapshot.at),
-               samples.isEmpty || date.timeIntervalSinceNow < -180 {
-                Text("Last reading \(date, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
+            if machine.online, focus == nil, let date = instant(machine.sampledAt),
+               (samples.isEmpty && readout.snapshot?[keyPath: active.key] != nil) || (period != .live && date.timeIntervalSinceNow < -180) {
+                let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
+                Text("Last reading \(age)").font(.footnote).foregroundStyle(.secondary)
             } else if let at = instant(readout.sample?.at), focus != nil || frozen != nil {
                 Text(at, format: .dateTime.weekday().hour().minute().second()).font(.footnote)
             }
             if loadingHistory {
                 ProgressView().frame(maxWidth: .infinity)
             } else if samples.contains(where: { $0[keyPath: active.key] != nil }) {
-                graph(active, sample: readout.sample)
+                graph(active, samples: chart.samples, sample: readout.sample, range: chart.range)
             } else if !failed && period != .live {
                 Text("No readings in this period").foregroundStyle(.secondary)
             }
@@ -185,9 +199,8 @@ struct Performance: View {
         .accessibilityAddTraits(item == active ? .isSelected : [])
     }
 
-    private func graph(_ metric: Metric, sample: MachineSample?) -> some View {
-        let points = points(metric.key)
-        let until = instant(period == .live ? samples.last?.at : history?.until) ?? .now
+    private func graph(_ metric: Metric, samples: [MachineSample], sample: MachineSample?, range: ClosedRange<Date>) -> some View {
+        let points = points(metric.key, samples: samples)
         let color = Color.group("green")
         let maximum = max(metric == .temperature ? 100 : 1, points.map(\.value).max() ?? 0)
         let marker = focus == nil ? points.last : points.first { $0.id == instant(sample?.at) }
@@ -203,7 +216,7 @@ struct Performance: View {
                 PointMark(x: .value("Time", marker.id), y: .value(metric.rawValue, marker.value)).foregroundStyle(color)
             }
         }
-        .chartXScale(domain: until.addingTimeInterval(-period.length)...until)
+        .chartXScale(domain: range)
         .chartYScale(domain: 0...maximum)
         .chartYAxis(.hidden)
         .chartXAxis {
@@ -230,7 +243,7 @@ struct Performance: View {
         .accessibilityLabel(metric.rawValue + " history")
     }
 
-    private func points(_ key: KeyPath<MachineSample, Double?>) -> [Point] {
+    private func points(_ key: KeyPath<MachineSample, Double?>, samples: [MachineSample]) -> [Point] {
         var result = [Point]()
         var segment = 0
         for sample in samples {
