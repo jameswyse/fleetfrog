@@ -45,11 +45,54 @@ fn systemd_unit_path() -> String {
     )
 }
 
-fn launchd_plist_path() -> String {
+fn login_plist() -> String {
     paths::join(
         &paths::home(),
         &format!("Library/LaunchAgents/{}.plist", launchd_label()),
     )
+}
+
+fn manual_plist() -> String {
+    paths::join(
+        &crate::config::config_directory(),
+        &format!("{}.plist", launchd_label()),
+    )
+}
+
+fn launchd_plist_path() -> String {
+    launch_agent().map_or_else(login_plist, |agent| agent.path)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchAgent {
+    path: String,
+    pub start_at_login: bool,
+}
+
+pub fn launch_agent() -> Option<LaunchAgent> {
+    [(true, login_plist()), (false, manual_plist())]
+        .into_iter()
+        .find(|(_, path)| Path::new(path).is_file())
+        .map(|(start_at_login, path)| LaunchAgent {
+            path,
+            start_at_login,
+        })
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_start_at_login(on: bool) -> Result<(), String> {
+    let _lock = crate::policy::lock_policy().map_err(|error| error.message)?;
+    let Some(agent) = launch_agent() else {
+        return Err("FleetFrog isn't set up on this Mac yet.".into());
+    };
+    if agent.start_at_login == on {
+        return Ok(());
+    }
+    let target = if on { login_plist() } else { manual_plist() };
+    std::fs::create_dir_all(paths::dirname(&target))
+        .and_then(|()| std::fs::rename(agent.path, target))
+        .map_err(|error| format!("Couldn't change Start at login. {error}"))
 }
 
 fn quote_systemd_argument(argument: &str) -> String {
@@ -258,13 +301,11 @@ pub fn launchd_domain() -> String {
 
 /// Whether this instance's service is installed, whichever binary it starts.
 pub fn is_installed() -> bool {
-    let definition = if cfg!(target_os = "macos") {
-        launchd_plist_path()
+    if cfg!(target_os = "macos") {
+        launch_agent().is_some()
     } else {
-        systemd_unit_path()
-    };
-
-    std::path::Path::new(&definition).exists()
+        Path::new(&systemd_unit_path()).exists()
+    }
 }
 
 pub async fn is_running() -> Result<bool, CommandFailed> {
@@ -297,10 +338,16 @@ pub async fn install() -> Result<String, ServiceError> {
     let command = agent_command()?;
 
     if cfg!(target_os = "macos") {
+        let _lock = crate::policy::lock_policy().map_err(|error| ServiceError::FileFailed {
+            path: error.path,
+            message: error.message,
+        })?;
         let plist = launchd_plist_path();
 
         write_file(&plist, &launchd_plist(&command))?;
-        // Replaces an already loaded copy; failing here only means none was loaded.
+        if plist == login_plist() {
+            remove_file(&manual_plist())?;
+        }
         let _ = run("launchctl", &["bootout", &launchd_domain(), &plist]).await;
         run("launchctl", &["bootstrap", &launchd_domain(), &plist]).await?;
 
@@ -320,14 +367,12 @@ pub async fn install() -> Result<String, ServiceError> {
 
 #[cfg(target_os = "macos")]
 pub async fn start() -> Result<(), String> {
-    let plist = launchd_plist_path();
+    let Some(agent) = launch_agent() else {
+        return Err("FleetFrog isn't set up on this Mac yet.".into());
+    };
     let service = format!("{}/{}", launchd_domain(), launchd_label());
 
-    if !Path::new(&plist).exists() {
-        return Err("FleetFrog isn't set up on this Mac yet.".into());
-    }
-
-    let _ = run("launchctl", &["bootstrap", &launchd_domain(), &plist]).await;
+    let _ = run("launchctl", &["bootstrap", &launchd_domain(), &agent.path]).await;
     run_tool("launchctl", &paths::home(), &["kickstart", &service])
         .await
         .map(drop)
@@ -351,7 +396,8 @@ pub async fn uninstall() -> Result<String, ServiceError> {
         let plist = launchd_plist_path();
 
         let _ = run("launchctl", &["bootout", &launchd_domain(), &plist]).await;
-        remove_file(&plist)?;
+        remove_file(&login_plist())?;
+        remove_file(&manual_plist())?;
         crate::menu_bar::uninstall()
             .await
             .map_err(|error| ServiceError::FileFailed {

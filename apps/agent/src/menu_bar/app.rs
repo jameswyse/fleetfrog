@@ -134,15 +134,13 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, notification: &NSNotification) {
             if was_opened_by_a_person(notification) {
-                OPENED_BY_PERSON.store(true, Ordering::Relaxed);
-                app_settings::open(self.mtm());
+                open_by_person(self.mtm());
             }
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _: &NSApplication, _: bool) -> bool {
-            OPENED_BY_PERSON.store(true, Ordering::Relaxed);
-            app_settings::open(self.mtm());
+            open_by_person(self.mtm());
             false
         }
     }
@@ -812,6 +810,12 @@ fn show_without_agent() {
             });
         });
     });
+}
+
+fn open_by_person(mtm: MainThreadMarker) {
+    OPENED_BY_PERSON.store(true, Ordering::Relaxed);
+    std::thread::spawn(app_settings::start_if_manual);
+    app_settings::open(mtm);
 }
 
 fn was_opened_by_a_person(launch: &NSNotification) -> bool {

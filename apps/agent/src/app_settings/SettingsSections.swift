@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 @available(macOS 14, *)
@@ -99,6 +100,19 @@ struct GeneralSection: View {
         }
         Section("Software") {
             Text("FleetFrog \(shown.version)")
+            if let agent = shown.launchAgent {
+                Toggle(isOn: Binding(get: { agent.startAtLogin }, set: { model.choose(.startAtLogin($0)) })) {
+                    Text("Start at login")
+                    if !agent.startAtLogin {
+                        Text("FleetFrog keeps running now. After you next log in or restart, this Mac will appear offline until you open FleetFrog.")
+                    }
+                }
+                if agent.blocked {
+                    LabeledContent("FleetFrog is off in Login Items.") {
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
+            }
             PermissionToggle(model: model, shown: shown, tier: .update)
         }
         Section {
