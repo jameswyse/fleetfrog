@@ -5,10 +5,11 @@ import { showFilesTool, shownFilesKey } from "@fleetfrog/protocol/library/shownI
 
 import { clientFailure, internalError, type ClientFailure } from "./clientFailure.ts";
 import { frogIcon } from "./frog.ts";
-import { fileOperations } from "./libraryOperations.ts";
+import { continueLibrarySearch, previousLibraryCall } from "./legacyLibrary.ts";
+import { fileOperations } from "./libraryTools.ts";
 import { previousToolNames, operations, repoPulls } from "./operations.ts";
 import { repositoryOperations } from "./repositoryOperations.ts";
-import { itemPage, showOperations } from "./showLibraryItem.ts";
+import { itemPage, previousDisplay, showOperations } from "./showLibraryItem.ts";
 import { inputJsonSchema, outputJsonSchema } from "./toolJsonSchemas.ts";
 
 import type { Connection } from "./operation.ts";
@@ -116,8 +117,15 @@ export function clientTools<E extends ClientFailure, R>(
       Effect.catchCause(() => Effect.succeed(readTools)),
       Effect.scoped,
     ),
-    call: Effect.fnUntraced(function* (name: string, args: unknown) {
-      const operation = everyOperation.find((tool) => tool.name === name);
+    call: Effect.fnUntraced(function* (name: string, input: unknown) {
+      const args = continueLibrarySearch(name, input);
+
+      const legacyOperation =
+        name === previousDisplay.name && Predicate.hasProperty(args, "item")
+          ? previousDisplay
+          : previousLibraryCall(name, args);
+
+      const operation = legacyOperation ?? everyOperation.find((tool) => tool.name === name);
 
       if (!operation) {
         if (name === "projects-record" || name === "record") {
@@ -175,7 +183,19 @@ export function clientTools<E extends ClientFailure, R>(
                 : text(value),
               ...(!Predicate.isString(value) && { structuredContent: value }),
             }),
-          onFailure: (error) => failed(clientFailure(error)),
+          onFailure: (error) => {
+            const problem = clientFailure(error);
+
+            return failed(
+              legacyOperation && problem.reason === "LibraryItemMissing"
+                ? {
+                    ...problem,
+                    message:
+                      "That item is unavailable. For an ordinary folder, update your client and use library-show with its id.",
+                  }
+                : problem,
+            );
+          },
         }),
         Effect.catchDefect((defect) =>
           Effect.logError("A client tool stopped unexpectedly.").pipe(

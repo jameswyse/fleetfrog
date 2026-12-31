@@ -301,7 +301,10 @@ test(
 
       yield* save(site, { to: { _tag: "Version", item, expectedVersion: 1 } });
       const { call } = yield* connect(editor.env);
-      yield* call("library-edit", { item, pageKey: "done", pageValue: "yes" });
+      yield* call("library-organize", {
+        change: crypto.randomUUID(),
+        steps: [{ action: "page", id: item, change: { _tag: "Set", key: "done", value: "yes" } }],
+      });
       const read = yield* connect(reader.env);
       assert.match(reply(yield* read.call("library-show", { item, only: "details" })), {
         version: 2,
@@ -351,7 +354,12 @@ test(
       const repeated = { ...tick("[true,false]"), expectedRevision: 1 };
       assert.equal(yield* dashboard("SavePageStorage", repeated), 1);
       const { call } = yield* connect(editor.env);
-      yield* call("library-edit", { item, pageKey: "ticks", pageValue: "[true,true]" });
+      yield* call("library-organize", {
+        change: crypto.randomUUID(),
+        steps: [
+          { action: "page", id: item, change: { _tag: "Set", key: "ticks", value: "[true,true]" } },
+        ],
+      });
       const older = dashboard("SavePageStorage", { ...clear, expectedRevision: 1 });
       assert.equal((yield* Effect.flip(older))._tag, "Conflict");
       assert.deepEqual((yield* read).pageStorage, [["ticks", "[true,true]"]]);

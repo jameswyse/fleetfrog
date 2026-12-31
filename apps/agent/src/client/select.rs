@@ -181,14 +181,28 @@ impl Account {
     }
 
     async fn search_title(&self, kind: &str, name: &str, archived: bool) -> Result<String, String> {
-        let (tool, key) = if kind == "item" {
-            ("library-search", "items")
-        } else {
-            ("sessions-list", "sessions")
+        let (tool, key, text, label, next, cursor) = match kind {
+            "id" => ("library-search", "items", "query", "name", "next", "after"),
+            "item" => (
+                "library-search",
+                "items",
+                "text",
+                "title",
+                "before",
+                "before",
+            ),
+            _ => (
+                "sessions-list",
+                "sessions",
+                "text",
+                "title",
+                "before",
+                "before",
+            ),
         };
         let mut query = json!({});
-        if name.chars().count() >= 3 {
-            query["text"] = json!(name);
+        if kind == "id" || name.chars().count() >= 3 {
+            query[text] = json!(name);
         }
         if archived {
             query["archived"] = json!(true);
@@ -201,21 +215,26 @@ impl Account {
                 rows(&page, key)?
                     .iter()
                     .filter(|v| {
-                        v["title"]
+                        v[label]
                             .as_str()
                             .is_some_and(|title| title.to_lowercase() == name.to_lowercase())
                     })
                     .cloned(),
             );
-            let Some(next) = page["before"].as_str() else {
+            let Some(next) = page[next].as_str() else {
                 break;
             };
             if !seen.insert(next.to_owned()) {
                 return Err("Repeated cursor in search results.".into());
             }
-            query["before"] = json!(next);
+            query[cursor] = json!(next);
         }
-        choose(&named(&matches, name, &["title"]), kind, "title", kind)
+        choose(
+            &named(&matches, name, &[label]),
+            if kind == "id" { "item" } else { kind },
+            label,
+            kind,
+        )
     }
 
     pub async fn resolve(&self, command: &str, input: &mut Value) -> Result<(), String> {
@@ -346,6 +365,11 @@ impl Account {
                 input["project"] = row["projectId"].clone();
             }
             input["problem"] = json!(id);
+        }
+        if command.starts_with("library-")
+            && let Some(name) = input["id"].as_str().filter(|s| !config::is_uuid(s))
+        {
+            input["id"] = json!(self.search_title("id", name, false).await?);
         }
         for key in ["session", "item", "replacement"] {
             if let Some(name) = input[key].as_str().filter(|s| !config::is_uuid(s)) {

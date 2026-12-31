@@ -11,11 +11,24 @@ import {
   syncToT3CodeArea,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 
-import { fileOperations } from "./libraryOperations.ts";
+import { oldLibrary } from "./legacyLibrary.ts";
+import { fileOperations } from "./libraryTools.ts";
 import { operations, repoPulls } from "./operations.ts";
 import { repositoryOperations } from "./repositoryOperations.ts";
+import { showOperations } from "./showLibraryItem.ts";
 
-const commands = [...operations, ...repositoryOperations, ...fileOperations, repoPulls];
+const current = [
+  ...operations,
+  ...repositoryOperations,
+  ...fileOperations,
+  showOperations[0],
+  repoPulls,
+];
+
+const commands = [
+  ...current,
+  ...oldLibrary.filter((old) => !current.some((tool) => tool.name === old.name)),
+];
 type Tool = (typeof commands)[number]["name"];
 
 const usage = {
@@ -71,10 +84,13 @@ const usage = {
   "limits-refresh": ["Ask online machines to read plan limits again", []],
   "insights-show": ["Compare periods, inspect skills or count failed calls and repeated work", []],
   "insights-failures": ["List failed calls and their errors", []],
-  "library-search": ["Find items by text, filters or a local file", ["text"]],
-  "library-show": ["Read a saved item", ["item"]],
+  "library-search": ["Find files and folders or list a folder", ["query"]],
+  "library-show": ["Read a file, folder, history or comments", ["id"]],
+  "library-display": ["Get a link to show a file or folder", ["id"]],
+  "library-comment": ["Add, edit, resolve, reopen or delete a comment", ["id", "action"]],
+  "library-organize": ["Preview, apply or undo a batch of changes", []],
   "library-save": ["Save files or a folder", ["files"]],
-  "library-download": ["Download files to a folder", ["item"]],
+  "library-download": ["Download files to a folder", ["id"]],
   "library-edit": ["Rename a folder or edit an item", ["item"]],
   "library-archive": ["Archive an item", ["item"]],
   "library-trashed": ["List items and versions in the Trash", []],
@@ -87,7 +103,7 @@ const usage = {
   guide: ["Read the guide for coding agents", []],
 } satisfies Record<Tool, readonly [string, readonly string[]]>;
 
-function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) {
+function flag(key: string, field: Schema.Constraint, newIds: readonly string[], hidden = false) {
   const type = SchemaAST.toEncoded(field.ast);
   const alternatives = SchemaAST.isUnion(type) ? type.types : [type];
 
@@ -98,8 +114,13 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
   const { minimum, maximum } = Schema.toJsonSchemaDocument(field).schema;
 
   const kind = () => {
+    if (key === "steps") {
+      return "steps";
+    }
+
     if (
       [
+        "remove",
         "ids",
         "linkIds",
         "projects",
@@ -133,8 +154,10 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[]) 
     kind: kind(),
     options,
     nullable: alternatives.some(SchemaAST.isNull) || undefined,
+    hidden: hidden || undefined,
     required:
-      (!SchemaAST.isOptional(type) && !newIds.includes(key) && key !== "revision") || undefined,
+      (!hidden && !SchemaAST.isOptional(type) && !newIds.includes(key) && key !== "revision") ||
+      undefined,
     generate: newIds.includes(key) || undefined,
     minimum: Predicate.isNumber(minimum) ? minimum : undefined,
     maximum: Predicate.isNumber(maximum) && maximum < 2147483647 ? maximum : undefined,
@@ -161,9 +184,20 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
     )
     .map(([key, field]) => flag(key, field, newIds));
 
+  const old = oldLibrary.find((tool) => tool.name === name);
+
+  if (old) {
+    for (const [key, field] of Object.entries(old.schema.fields)) {
+      if (!(key in visible)) {
+        fields.push(flag(key, field, [], true));
+      }
+    }
+  }
+
   const command = {
     name: name === "actions-list" || name === "actions-run" ? names[name] : name,
     tool: name,
+    hidden: !current.some((tool) => tool.name === name) || undefined,
     summary: usage[name][0],
     positions: usage[name][1] as readonly string[],
     fields,
@@ -215,7 +249,13 @@ const output = commands.flatMap(({ name, schema, newIds }) => {
   }
 
   if (name === "library-search") {
-    result.push({ ...command, name: "library-list", positions: [], summary: "List saved items" });
+    result.push({
+      ...command,
+      name: "library-list",
+      hidden: true,
+      positions: [],
+      summary: "List saved items",
+    });
   }
 
   return result;

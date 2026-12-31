@@ -141,8 +141,8 @@ Use the ID returned by the previous command. Check **Left out** for excluded pat
 
 ```sh
 fleetfrog projects create Orchard
-fleetfrog library save drawing.pdf --title 'Bed drawing' --project Orchard
-fleetfrog library download 'Bed drawing' ./drawings
+fleetfrog library save drawing.pdf --project Orchard --note 'Draw the north bed'
+fleetfrog library download drawing.pdf ./drawings
 fleetfrog settings list scanning
 fleetfrog settings set scanning github-seconds=1800
 fleetfrog settings list github
@@ -150,12 +150,6 @@ fleetfrog settings set github owner=orchard
 fleetfrog settings list backups
 fleetfrog settings set backups run-now=true
 ```
-
-Saving a folder skips hidden entries and symbolic links inside it. Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf` and use the suggested command to open that file in the Library.
-
-Use `fleetfrog library trash <item>` to move an item to the Trash for 30 days. List it with `fleetfrog library trashed` and bring it back with `fleetfrog library restore <item> --trash`. For a single version, add `--version 2` to `trash` or use it in place of `--trash` with `restore`. Without either flag, `restore` brings back an archived item.
-
-`fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library. To stop an unfinished upload from this client, run `fleetfrog library cancel <save-id>`.
 
 With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog settings clients` or `fleetfrog settings preferences` to see your own settings. For example, `fleetfrog settings set account change=true` asks you to change your password in the dashboard. Never type a password or token into a command.
 
@@ -173,11 +167,42 @@ Run `fleetfrog settings list sandboxes` to see [cloud sandboxes](fleet.md#see-cl
 
 To [restore a backup](backups.md#restore), use the hub host. Run `fleetfrog settings list machines --target <machine-id> --json` to see an agent's permissions. On a machine that [allows dashboard management](fleet.md#choose-what-the-hub-can-do), admins can request a change with `ChangeAgent`. Turning a permission on or off needs a person's approval.
 
-When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes. To add a Library version from a script, give `--item` and `--expected-version`.
+When you change settings, check the proposed values before confirming. Starting to empty the Trash automatically, or doing it sooner, returns a link where you [review and approve it](mcp.md#approve-a-request). In scripts, pass the revision you read with `--revision` or use `--yes` to apply the change to the current settings. For a project edit, pass the revision you read if you need to detect intervening changes.
 
 To put services first on a project, run `fleetfrog projects order-services <project> <link-id>,<link-id>`. Use the service link IDs from `fleetfrog projects show <project> --json`. Other services keep their relative order.
 
-If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change. For a Library save, use the same files and options and pass the printed `save` ID with `--save`. This lets the hub resume large files from the last byte it received. Leave out `--item` for a new item. If you were adding a version, pass the printed `item` and `expectedVersion` as `--item` and `--expected-version`, even if you confirmed the version interactively.
+If you lose a reply, check the hub before retrying. For a project change, reuse the command ID and revision it printed with the error. Scripts, pipes and `--json` print them on standard error before every change.
+
+## Work with Library files
+
+Use `fleetfrog library search --scope folders` to choose a folder. Pass its ID with `--in` or save to a project with `--project`. Use `--create` only when you want a new folder. Saving a directory skips hidden entries and symbolic links.
+
+```sh
+fleetfrog library search drawing
+fleetfrog library show "$id" --only history
+fleetfrog library save drawing.pdf --id "$id" --version 1 --note 'Move the gate'
+fleetfrog library comment "$id" add --text 'Check the gate width'
+fleetfrog library show "$id" --only comments
+fleetfrog library save site/ --project Orchard --create 'Garden tour' --note 'Add the tour'
+```
+
+Use the version you read. If someone has saved a newer version, check their changes first. To update a website kept together, use `--in` with its folder ID and `--version` with the folder version. FleetFrog updates matching paths and keeps files you leave out. Pass the IDs of files to move to the Trash with `--remove`. If a save stops partway through, repeat it with the same files and options and the printed `--save` ID.
+
+Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf`.
+
+### Tidy a folder
+
+Use IDs from search results. Preview the whole change, check the destinations, then repeat without `--preview`. For example, to move a file and pin it in its new folder, replace `FILE_ID` and `FOLDER_ID` below.
+
+```sh
+fleetfrog library organize --preview --steps '[{"action":"move","id":"FILE_ID","in":"FOLDER_ID"},{"action":"pin","id":"FILE_ID","pinned":true}]'
+```
+
+To create a folder in the same batch, start with a `create` step. Give it a new UUID as `id`, a `name` and its parent's ID as `in`. Use that new ID in later steps. To undo a batch, pass the change ID to `fleetfrog library organize --undo`.
+
+Use `archive` for work that's out of date and `unarchive` to bring it back. Use `trash` to move a file, folder or version to the Trash for 30 days. Find it with `fleetfrog library search --scope trash` and use `restore` to bring it back. For a single version, include its `version` in the step. Deleting anything for good needs approval in the dashboard.
+
+`fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library.
 
 ## Review repo and machine actions
 

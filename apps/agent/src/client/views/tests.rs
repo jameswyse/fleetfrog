@@ -3069,3 +3069,32 @@ fn shows_docker_image_usage_separately_from_individual_sizes() {
     assert!(shown.contains("80 MB"));
     assert!(shown.contains("reserved"));
 }
+
+#[test]
+fn library_preview_shows_the_folder_and_access_without_printing_client_ids() {
+    let answer = json!({
+        "change":"move-1","preview":true,
+        "results":[{"id":"f","name":"Notes","path":["Garden"],"files":2,
+                    "newReaders":[{"client":"private-id","label":null}]}]
+    });
+    let shown = at(80, "library-organize", &answer, json!({}));
+    for text in [
+        "Nothing changed",
+        "Garden / Notes",
+        "2 files",
+        "One more client",
+    ] {
+        assert!(shown.contains(text), "{shown}");
+    }
+    assert!(!shown.contains("private-id"));
+}
+
+#[test]
+fn library_comments_distinguish_reported_authors_from_session_evidence() {
+    let answer = json!({"comments":[{"id":"note","text":"Check the gate",
+        "by":{"reportedOrigin":{"app":"Garden","model":"Finch"}}}]});
+    let shown = at(80, "library-show", &answer, json!({"only":"comments"}));
+    for text in ["Check the gate", "Garden", "Finch", "Unconfirmed"] {
+        assert!(shown.contains(text), "{shown}");
+    }
+}

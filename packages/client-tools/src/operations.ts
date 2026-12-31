@@ -10,7 +10,7 @@ import {
 } from "./containerOperations.ts";
 import { dashboardOperations } from "./dashboardOperations.ts";
 import { guide } from "./guideOperation.ts";
-import { libraryOperations } from "./libraryOperations.ts";
+import { libraryOperations } from "./libraryTools.ts";
 import { limitsRefresh, limitsShow } from "./limitOperations.ts";
 import { machinesList } from "./machineOperations.ts";
 import { packageCachesList, packageCachesCleanup } from "./packageCacheOperations.ts";
@@ -87,14 +87,10 @@ type OperationName = (typeof operations)[number]["name"];
 
 export const previousToolNames = {
   guide: "guide",
-  "library-trashed": "library-trashed",
-  "library-trash": "library-trash",
-  "library-cancel": "library-cancel",
   "library-storage": "library-storage",
-  "library-edit": "library-edit",
-  "library-archive": "library-archive",
-  "library-restore": "library-restore",
   "library-search": "library-search",
+  "library-organize": "library-organize",
+  "library-comment": "library-comment",
   "actions-list": "actions",
   "actions-run": "act",
   "projects-list": "list",

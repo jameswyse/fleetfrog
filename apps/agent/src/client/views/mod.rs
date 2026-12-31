@@ -8,7 +8,7 @@ mod disk_use;
 mod folders;
 mod insights;
 mod inspections;
-mod library;
+pub(super) mod library;
 mod limits;
 mod machine_removal;
 mod machines;
@@ -192,6 +192,9 @@ fn view(command: &str) -> Option<View> {
         "insights-failures" => insights::failures_list,
         "library-list" | "library-search" => library::list,
         "library-show" => library::show,
+        "library-comment" => library::comment,
+        "library-display" => library::display,
+        "library-organize" => library::organize,
         "library-save" => library::saved,
         "library-download" => library::downloaded,
         "library-edit" => library::edited,

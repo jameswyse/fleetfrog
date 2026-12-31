@@ -160,7 +160,7 @@ fn placeholder(command: &Command, field: &Field) -> String {
     match (field.kind.as_str(), field.key.as_str()) {
         ("boolean", _) => String::new(),
         ("integer", _) => " <number>".into(),
-        ("json", _) => " <json>".into(),
+        ("json" | "steps", _) => " <json>".into(),
         (_, "to") if matches!(command.name.as_str(), "files-review" | "files-send") => {
             " <machine>".into()
         }
@@ -198,12 +198,38 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         ("files-list", "receive") => "List receiving folders instead",
         (_, "machine") => "Name or ID",
         ("projects-find", "path") => "Folder to look up, as a full path",
+        ("library-search" | "library-list", "query") => "Words to look for",
+        ("library-search" | "library-list", "scope") => "Which list to open",
+        ("library-search" | "library-list", "author") => "One entry from --scope authors as JSON",
+        ("library-search" | "library-list", "pinned") => "Only show pins",
+        ("library-search" | "library-list", "in") => "Folder ID to list or search inside",
+        ("library-save", "in") => "Destination folder ID from library search --scope folders",
+        ("library-save", "create") => "Name of a new folder here",
+        ("library-save", "description") => "What the file or new folder contains",
+        ("library-save", "id") => "Update this file by name or ID",
+        ("library-save", "remove") => "Comma-separated IDs to move to the Trash",
+        ("library-save", "version") => "File or folder version you edited",
+        ("library-save", "keepTogether") => {
+            "Version the whole folder and let pages read all its files"
+        }
+        ("library-save", "opensTo") => "Relative path of the file to show when the folder opens",
+        ("library-save" | "library-organize", "agreed") => {
+            "The person agreed to a top-level folder or to Keep together"
+        }
+        ("library-save" | "library-organize", "note") => "What changed",
+        ("library-save" | "library-comment", "app") => "Name of the app you're using",
+        ("library-comment", "text") => "Comment to add or updated text",
+        ("library-comment", "comment") => "Comment ID from library show --only comments",
+        ("library-organize", "change") => "Reuse this ID when retrying the same change",
+        ("library-organize", "preview") => "Check the changes without applying them",
+        ("library-organize", "undo") => "Change ID to undo",
+        ("library-organize", "steps") => "JSON array of actions to apply together",
         ("library-show", "path") => "Which file to read",
         (_, "remote") => "Git address, such as github.com/acme/shop",
         (_, "worktrees") => "Include linked worktrees",
         (_, "jira") => "Project or issue key",
         ("projects-find", "only") => "Show only project names",
-        ("library-show", "only") => "Leave out the contents",
+        ("library-show", "only") => "Read one part without the file contents",
         ("actions-list" | "actions-run", "target") => "Repo, machine, ID or all",
         ("settings-list" | "settings-set", "target") => {
             "Machine, model, result, problem or session"
@@ -376,7 +402,13 @@ fn detail(page: &mut Page, command: &Command) {
         }
         "library-edit" => "To rename a folder, give only --project, --folder and --rename-folder.",
         "library-save" => {
-            "Give --title for a new item, or --item for a new version of one. For web pages, run fleetfrog guide to check the script setting and what works in the dashboard."
+            "Give --in or --project for new files. Add --create for a new folder. To update a file, use --id and --version instead. For a folder kept together, use --in and --version to update matching paths. Files you leave out stay."
+        }
+        "library-organize" => {
+            r#"Start with --preview. For example, --steps '[{"action":"move","id":"FILE_ID","in":"FOLDER_ID"}]'. Run fleetfrog guide for folder settings and access."#
+        }
+        "library-search" => {
+            "Use --scope folders to choose a destination. Give --in a folder ID to list its contents, or add search words to look inside its subfolders."
         }
         "actions-list" => {
             "Give an action or a reading. For a pull of one repo, add machine-id=<machine> to review clean working trees."
@@ -406,7 +438,7 @@ fn detail(page: &mut Page, command: &Command) {
         rows.push(("-y, --yes".into(), "Go ahead without asking".into()));
     }
     for field in &command.fields {
-        if command.positional(&field.key) {
+        if field.hidden || command.positional(&field.key) {
             continue;
         }
         let mut about = meaning(command, field).to_owned();
@@ -505,7 +537,9 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                         detail(&mut page, command);
                         return write!(out, "{}", page.finish());
                     }
-                    rows.push((name, command.summary.as_str()));
+                    if !command.hidden {
+                        rows.push((name, command.summary.as_str()));
+                    }
                 }
             }
         }

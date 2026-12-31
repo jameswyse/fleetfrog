@@ -420,3 +420,36 @@ test(
     }),
   ),
 );
+
+test(
+  "the CLI keeps the conflict details when another save takes a name during upload",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const id = crypto.randomUUID();
+
+      const conflict = {
+        _tag: "NameTaken",
+        id,
+        name: "pear.txt",
+        folder: false,
+        version: 2,
+        description: "Sketch of the new bed",
+      };
+
+      const { errors, uploads } = yield* upload(
+        HttpServerResponse.jsonUnsafe(
+          { _tag: "LibraryRefused", reason: conflict },
+          { status: 409 },
+        ),
+      );
+
+      assert.equal(uploads, 1);
+      assert.match(JSON.parse(errors.trim().split("\n").at(-1) ?? ""), {
+        reason: "NameTaken",
+        id,
+        version: 2,
+        description: conflict.description,
+      });
+    }),
+  ),
+);

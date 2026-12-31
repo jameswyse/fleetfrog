@@ -4,6 +4,8 @@ use std::io::{self, IsTerminal};
 
 #[derive(Deserialize)]
 pub struct Command {
+    #[serde(default)]
+    pub hidden: bool,
     pub name: String,
     #[serde(default, rename = "fleetAreas")]
     pub fleet_areas: Vec<String>,
@@ -15,6 +17,8 @@ pub struct Command {
 
 #[derive(Deserialize)]
 pub struct Field {
+    #[serde(default)]
+    pub hidden: bool,
     pub key: String,
     pub flag: String,
     pub kind: String,
@@ -35,6 +39,7 @@ pub fn commands() -> Vec<Command> {
 
 pub fn default_verb(group: &str) -> &'static str {
     match group {
+        "library" => "search",
         "usage" | "limits" | "insights" => "show",
         "agent" => "status",
         _ => "list",
@@ -88,6 +93,10 @@ impl Field {
                     })
                     .collect(),
             )),
+            "steps" => serde_json::from_str::<Value>(text)
+                .ok()
+                .filter(Value::is_array)
+                .ok_or_else(|| "Give --steps a JSON array of changes.".to_owned()),
             "json" => serde_json::from_str::<Value>(text)
                 .ok()
                 .filter(Value::is_object)
@@ -166,6 +175,7 @@ impl Command {
         let mut paths = Vec::new();
         let mut yes = false;
         let mut positions = self.positions.iter();
+        let mut positional_query = false;
         let mut args = args.iter().peekable();
         let mut flags = true;
         while let Some(arg) = args.next() {
@@ -215,12 +225,16 @@ impl Command {
                 "files-send" | "files-review" | "library-save"
             ) {
                 paths.push(arg.clone());
-            } else if let Some(key) = positions.find(|key| input.get(key.as_str()).is_none()) {
+            } else if let Some(key) = positions.find(|key| {
+                input.get(key.as_str()).is_none()
+                    && !(self.name == "library-download" && input.get("item").is_some())
+            }) {
                 let field = self
                     .fields
                     .iter()
                     .find(|field| field.key == *key)
                     .ok_or("Missing command definition.")?;
+                positional_query = key == "query";
                 input[key] = field.parse(arg)?;
             } else if matches!(self.name.as_str(), "settings-set" | "actions-run")
                 || (self.name == "actions-list"
@@ -246,6 +260,15 @@ impl Command {
                 {
                     return Err(format!("{}: Expected a UUID.", field.flag));
                 }
+                continue;
+            }
+            if (field.key == "note"
+                && self.name == "library-save"
+                && (input.get("title").is_some() || input.get("item").is_some()))
+                || (field.key == "id"
+                    && input.get("item").is_some()
+                    && matches!(self.name.as_str(), "library-show" | "library-download"))
+            {
                 continue;
             }
             if field.generate {
@@ -291,6 +314,16 @@ impl Command {
             return Err(
                 "Give --expected-version with --item, using the version you edited.".into(),
             );
+        }
+        if positional_query
+            && matches!(self.name.as_str(), "library-search" | "library-list")
+            && ["folder", "archived", "before"]
+                .iter()
+                .any(|key| input.get(key).is_some())
+            && input.get("text").is_none()
+            && let Some(query) = input.as_object_mut().and_then(|args| args.remove("query"))
+        {
+            input["text"] = query;
         }
         let uses_days = matches!(
             self.name.as_str(),

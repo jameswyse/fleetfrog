@@ -212,7 +212,14 @@ test(
             (yield* Effect.flip(limited.client("TrashFromLibrary", target)))._tag,
             "Denied",
           );
-          const refused = yield* call("library-trash", args);
+
+          const change = (operation: string) =>
+            call("library-organize", {
+              change: randomUUID(),
+              steps: [{ action: operation, id: item, ...(version && { version }) }],
+            });
+
+          const refused = yield* change("trash");
           assert(refused.isError);
           assert.match(reply(refused), { reason: "Denied", message: /doesn't have access/ });
           yield* dashboard("TrashFromLibrary", target);
@@ -231,7 +238,7 @@ test(
             );
           }
 
-          const restore = yield* call("library-restore", { ...args, trash: true });
+          const restore = yield* change("restore");
           assert(restore.isError);
           assert.match(reply(restore), { reason: "Denied", message: /doesn't have access/ });
           assert.match(yield* dashboard("LibraryTrash", {}), [target]);

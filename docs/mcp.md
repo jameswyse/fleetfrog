@@ -196,12 +196,17 @@ Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`)
 | `repos-pulls`                                                                    | List open pull requests and direct review requests                |
 | `alerts-list`                                                                    | List active and past alerts across the fleet                      |
 | `machines-list`, `repos-list`, `repos-local`                                     | List machines, all repo copies or only those with local work      |
-| `library-search`, `library-show`, `library-display`                              | Find, read and show Library items                                 |
-| `library-save`, `library-download`, `library-cancel`                             | Save or download files, or cancel an unfinished upload            |
-| `library-edit`                                                                   | Rename a folder, edit an item or set a saved page value           |
-| `library-archive`, `library-restore`                                             | Archive an item, unarchive it or restore it from the Trash        |
-| `library-trashed`, `library-trash`                                               | List the Trash or move an item or version there                   |
+| `library-search`, `library-show`, `library-display`                              | Find files and folders, read them or show them in chat            |
+| `library-save`, `library-download`                                               | Save or download files and websites                               |
+| `library-organize`                                                               | Preview, apply or undo changes to files and folders               |
+| `library-comment`                                                                | Add, edit, resolve, reopen or delete a comment                    |
 | `library-storage`                                                                | Check storage use and missing files                               |
+
+Use `library-search` with `scope: "folders"` to choose a destination. To update a file, give `library-save` its `id` and the `version` you read. To update a website kept together, give the folder ID as `in` and its version as `version`. Omitted files stay. Give the person the link from the completed save.
+
+To link a save or comment to the agent's session, the recorded call needs to name `library-save` or `library-comment` and return the receipt. A script that prints only the receipt without showing which tool it called won't establish that link.
+
+Use `library-organize` with `preview: true` before moving or restoring files. Check which pages will gain access to the files. Only turn on **Keep together** for a folder you create in that call or with the person's agreement. You can't turn it on for a project's own folder.
 
 Use `problems-update` only for something the next agent would act on. Skip progress logs. If you hit the problem again, use `problems-report`. Both `projects-show` and `problems-list` include the latest update. Pass the problem ID as `problem` to `problems-list` to read every update, including the `updateId` and `version` needed to edit or delete one.
 

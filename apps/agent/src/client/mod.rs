@@ -33,6 +33,7 @@ fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
         let mut page = Page::new(&screen);
         let message = problem["message"].as_str().unwrap_or(raw);
         page.prose(0, Tone::Bad, message, None);
+        views::library::refusal(&mut page, &problem);
         if let Some(id) = problem["inspectionId"].as_str() {
             page.prose(0, Tone::Plain, &format!("Inspection {id}"), None);
         }
@@ -371,7 +372,7 @@ async fn execute(
         }
         _ => {}
     }
-    if input.get("commandId").is_some() {
+    if input.get("commandId").is_some() || name == "library-organize" {
         let mut ids = json!({});
         let mut options = Vec::new();
         for field in &command.fields {
