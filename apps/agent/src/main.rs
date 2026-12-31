@@ -44,6 +44,8 @@ cfg_select! {
         mod features;
         mod files;
         mod folders;
+        #[cfg(target_os = "macos")]
+        mod frog;
         mod git;
         mod github;
         mod history;

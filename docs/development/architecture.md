@@ -108,6 +108,8 @@ On Windows, `agent install` sets up [a service](../../apps/agent/src/windows_ser
 
 Only `agent install` and `agent uninstall` ask for approval. They start the same program again as an administrator and learn the result from [its exit code](../../apps/agent/src/windows_service/setup.rs). The service writes whether the hub accepted it to `log\connection`, which `agent status` reads.
 
+The frog near the clock is [a separate program](../../apps/agent/src/windows_tray/tray.rs), `fleetfrog-tray.exe`, because the service can't draw and starting `fleetfrog.exe` would open a terminal. It runs as whoever is signed in, from the time they sign in, and the agent works the same without it. Every 3 seconds it asks Windows whether the service is running and reads `log\connection`. It puts itself back after Explorer restarts, starts again when its file is replaced, and closes once the service is removed, so nothing else needs to reach into people's sessions to control it. The Mac and Windows frogs share [their drawing](../../apps/agent/src/frog.rs).
+
 A program started on Windows can open a window over a game, so [`clippy.toml`](../../apps/agent/clippy.toml) refuses `Command::new` in the Windows build. Start one with `CREATE_NO_WINDOW` from a single shared function, and allow the lint only there.
 
 A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).

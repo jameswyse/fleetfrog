@@ -37,7 +37,7 @@ To try it without installing it, open a terminal in the folder with `fleetfrog.e
 
 It runs until you press Ctrl+C or close the terminal. It keeps its settings in `%LOCALAPPDATA%\FleetFrog`, which only your account and administrators can read. To move it to the background, stop it and run `.\fleetfrog.exe agent install`.
 
-To build it on Windows, install Rust and the Visual Studio C++ build tools. In this folder, set `AWS_LC_SYS_PREBUILT_NASM` to `1` and run `cargo build --release --locked --bin fleetfrog`. The other tests in this folder need Linux or macOS, so run `cargo test --locked --bin fleetfrog` on Windows.
+To build it on Windows, install Rust and the Visual Studio C++ build tools. In this folder, set `AWS_LC_SYS_PREBUILT_NASM` to `1` and run `cargo build --release --locked --bins`. The other tests in this folder need Linux or macOS, so run `cargo test --locked --bins` on Windows.
 
 ## Develop
 

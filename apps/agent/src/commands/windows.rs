@@ -15,7 +15,8 @@ use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
 use crate::pairing::{PairError, check_invite, decode_pairing_string, redeem};
 use crate::windows_service::{
-    self, Places, ServiceStatus, SetupStopped, Step, is_approved, read_status,
+    self, Places, ServiceStatus, SetupStopped, Step, TRAY, is_approved, read_status, show_tray,
+    tray_beside_this_program,
 };
 use crate::windows_text::wide;
 use crate::{config, instance, log, report_failure, runtime, usage_error, version};
@@ -135,10 +136,11 @@ fn describe(stopped: &SetupStopped) -> String {
         Some(Step::Pairing) => failed("read the saved pairing"),
         Some(Step::Stop) => failed("stop the agent"),
         Some(Step::Service) => failed("change the Windows service"),
-        Some(Step::Program) => failed(&format!("copy the program to {folder}")),
+        Some(Step::Program) => failed(&format!("copy the programs to {folder}")),
         Some(Step::Key) => failed("save this computer's key"),
         Some(Step::Start) => failed("start the agent"),
         Some(Step::Remove) => failed(&format!("remove everything from {folder}")),
+        Some(Step::Tray) => failed("change the frog in the taskbar"),
         None => format!("Setup stopped unexpectedly: {error}"),
     }
 }
@@ -183,6 +185,12 @@ fn install(arguments: &[String]) -> ExitCode {
         return report_failure(&format!(
             "Only one agent can run in the background on Windows. Clear {} and try again.",
             instance::VARIABLE
+        ));
+    }
+
+    if !tray_beside_this_program().is_ok_and(|tray| tray.exists()) {
+        return report_failure(&format!(
+            "{TRAY} is missing. Put it in the same folder as fleetfrog.exe and try again."
         ));
     }
 
@@ -233,11 +241,18 @@ fn install(arguments: &[String]) -> ExitCode {
         Err(error) => return report_failure(&format!("Could not find your settings: {error}")),
     };
 
-    if let Err(stopped) = windows_service::install(&settings) {
-        return report_failure(&format!(
-            "{}\nTo try again, run `.\\fleetfrog.exe agent install`.",
+    match windows_service::install(&settings) {
+        Ok(()) => show_tray(&places),
+        Err(stopped) if stopped.step == Some(Step::Tray) => println!(
+            "{}. The agent works without it. To try again, run `.\\fleetfrog.exe agent install`.",
             describe(&stopped)
-        ));
+        ),
+        Err(stopped) => {
+            return report_failure(&format!(
+                "{}\nTo try again, run `.\\fleetfrog.exe agent install`.",
+                describe(&stopped)
+            ));
+        }
     }
 
     if pairing.is_some()
@@ -276,9 +291,15 @@ fn uninstall() -> ExitCode {
         println!("Windows will ask you to approve this.");
     }
 
-    match windows_service::uninstall() {
+    let removed = windows_service::uninstall();
+    let only_the_tray_failed = matches!(&removed, Err(stopped) if stopped.step == Some(Step::Tray));
+
+    if removed.is_ok() || only_the_tray_failed {
+        delete_moved_pairing();
+    }
+
+    match removed {
         Ok(()) => {
-            delete_moved_pairing();
             println!(
                 "Removed FleetFrog from this computer. The machine stays in the dashboard until you remove it there."
             );

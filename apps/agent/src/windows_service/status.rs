@@ -5,8 +5,9 @@ use windows_service::service::{ServiceAccess, ServiceState};
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_sys::Win32::Foundation::ERROR_SERVICE_DOES_NOT_EXIST;
 
-use super::{NAME, Places};
+use super::Places;
 
+pub const NAME: &str = "FleetFrogAgent";
 pub const CONNECTED: &str = "connected";
 pub const DISCONNECTED: &str = "disconnected";
 
