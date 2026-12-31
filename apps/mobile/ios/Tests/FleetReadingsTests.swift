@@ -49,3 +49,22 @@ private func batch(_ time: String, _ fields: String) throws -> LiveBatch {
     #expect(report.count == nil)
     #expect(report.providers.first?.sandboxes.first?.state == "stopped")
 }
+
+@Test func historyKeepsTheSnapshotUntilTheUserSelectsAnInterval() throws {
+    let snapshot = MachineSample(at: "2026-01-01T00:09:00.000Z", cpu: 0.5, memory: nil, gpu: 0.47, temperature: 90,
+                                 receivedBytesPerSecond: nil, sentBytesPerSecond: nil)
+    let bucket = MachineSample(at: "2026-01-01T00:00:00.000Z", cpu: 0.1, memory: 0.8, gpu: nil, temperature: 55,
+                               receivedBytesPerSecond: nil, sentBytesPerSecond: nil)
+    for samples in [[], [bucket]] {
+        let current = MachineReadout(samples: samples, snapshot: snapshot, focus: nil, gap: 1500)
+        #expect(current.value(\.temperature) == 90)
+        #expect(current.value(\.gpu) == 0.47)
+        #expect(current.value(\.memory) == samples.last?.memory)
+    }
+    let at = try #require(instant(bucket.at))
+    let selected = MachineReadout(samples: [bucket], snapshot: snapshot, focus: at, gap: 1500)
+    #expect(selected.value(\.temperature) == 55)
+    #expect(selected.value(\.gpu) == nil)
+    let missing = MachineReadout(samples: [bucket], snapshot: snapshot, focus: at.addingTimeInterval(-1800), gap: 1500)
+    #expect(missing.value(\.temperature) == nil)
+}

@@ -26,7 +26,7 @@ struct FleetScreen: View {
     @State private var sandboxReport: SandboxReport?
     @State private var sandboxProblem: String?
     @State private var sandboxes = false
-    @State private var frozen: [String: MachineSample]?
+    @State private var frozen: [String: MachineMeters]?
     @State private var capacities = [String: Double]()
     @State private var chosenSandbox: SandboxKey?
 
@@ -95,8 +95,10 @@ struct FleetScreen: View {
             }
         }
         .task(id: phase) {
+            var discover = true
             while phase == .active && !Task.isCancelled {
-                await refresh()
+                await refresh(discover: discover)
+                discover = false
                 try? await Task.sleep(for: .seconds(45))
             }
         }
@@ -285,14 +287,19 @@ struct FleetScreen: View {
 
     private func machineScreen(_ machine: Fleet.Machine) -> some View {
         MachineScreen(hub: hub, machine: machine, readings: supportsLive ? live.samples[machine.id] ?? [] : nil,
-                      connecting: streaming && connecting, offline: problem != nil, refresh: refresh)
+                      connecting: streaming && connecting, offline: problem != nil, refresh: { await refresh() })
+    }
+
+    private func meters(_ machine: Fleet.Machine) -> MachineMeters? {
+        if let frozen { return frozen[machine.id] }
+        return MachineMeters(machine, reading: live.samples[machine.id]?.last)
     }
 
     private func machineRows(_ machines: [Fleet.Machine]) -> some View {
         ForEach(machines) { machine in
             let selected = width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id))
             Button { selection = .machine(machine.id) } label: {
-                FleetRow(machine: machine, stats: stats, reading: frozen == nil ? live.samples[machine.id]?.last : frozen?[machine.id], zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
+                FleetRow(machine: machine, stats: stats, meters: meters(machine), zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
             }
             .contentShape(Rectangle())
             .hoverEffect(.highlight)
@@ -312,7 +319,11 @@ struct FleetScreen: View {
         if search.isEmpty {
             if !fleet.machines.isEmpty {
                 FleetOverview(fleet: fleet, stats: stats, canPause: supportsLive && problem == nil, paused: frozen != nil) {
-                    frozen = frozen == nil ? live.samples.compactMapValues(\.last) : nil
+                    if frozen == nil {
+                        frozen = fleet.machines.reduce(into: [:]) { $0[$1.id] = meters($1) }
+                    } else {
+                        frozen = nil
+                    }
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -422,7 +433,7 @@ struct FleetScreen: View {
         }
     }
 
-    private func refresh() async {
+    private func refresh(discover: Bool = true) async {
         generation += 1
         let current = generation
         do {
@@ -435,10 +446,17 @@ struct FleetScreen: View {
             problem = nil
             if selection == .requests && snapshot.requests.isEmpty { selection = nil }
             if selection == .alerts && snapshot.alerts.isEmpty { selection = nil }
-            if features == nil {
+            if discover || features == nil {
                 let discovery = Hub(origin: hub.origin, token: "")
                 if let version = try? await discovery.read("", as: MobileVersion.self), !Task.isCancelled, current == generation {
                     features = version.features ?? []
+                    if !supportsLive { frozen = nil }
+                    if features?.contains("sandboxes") != true {
+                        sandboxReport = nil
+                        sandboxProblem = nil
+                        sandboxes = false
+                        chosenSandbox = nil
+                    }
                 }
             }
             guard features?.contains("sandboxes") == true, current == generation, !Task.isCancelled else { return }

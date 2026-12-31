@@ -41,7 +41,7 @@ struct SandboxList: View {
                             } else if !box.hasDetails {
                                 label(box)
                             } else {
-                                DisclosureGroup { SandboxStats(box: box) } label: { label(box) }
+                                DisclosureGroup { SandboxStats(box: box, provider: provider.provider) } label: { label(box) }
                             }
                         }
                     } header: {
@@ -94,7 +94,7 @@ struct SandboxDetails: View {
            let box = provider.matches(search).first(where: { $0.id == selection?.id }) {
             List {
                 if let failure = provider.failure { Text(failure).foregroundStyle(Color.warning) }
-                Section(provider.name) { SandboxStats(box: box) }
+                Section(provider.name) { SandboxStats(box: box, provider: provider.provider) }
                     .listRowBackground(Color.card)
             }
             .scrollContentBackground(.hidden).background(Color.shore)
@@ -115,6 +115,7 @@ private extension SandboxReport.Sandbox {
 
 private struct SandboxStats: View {
     let box: SandboxReport.Sandbox
+    let provider: String
 
     var body: some View {
         if box.cpu != nil || box.memory != nil || box.disk != nil {
@@ -129,7 +130,7 @@ private struct SandboxStats: View {
         if let bytes = box.diskBytes.flatMap({ Int64(exactly: $0) }) { LabeledContent("Disk", value: bytes.formatted(.byteCount(style: .file))) }
         if let currency = box.currency {
             if let rate = box.dollarsPerHour { LabeledContent("Per hour", value: rate.formatted(.currency(code: currency).precision(.fractionLength(2...4)))) }
-            if let cost = box.dollarsThisMonth { LabeledContent("This month", value: cost.formatted(.currency(code: currency))) }
+            if let cost = box.dollarsThisMonth { LabeledContent(provider == "fly" ? "Estimated this month" : "This month", value: cost.formatted(.currency(code: currency))) }
         }
     }
 }

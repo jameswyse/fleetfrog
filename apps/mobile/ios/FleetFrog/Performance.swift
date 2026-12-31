@@ -81,13 +81,11 @@ struct Performance: View {
                              receivedBytesPerSecond: nil, sentBytesPerSecond: nil)
     }
 
-    private var selected: MachineSample? {
-        guard let focus else { return samples.last ?? baseline }
-        return samples.compactMap { sample -> (MachineSample, TimeInterval)? in
-            guard let date = instant(sample.at), abs(date.timeIntervalSince(focus)) <= period.gap / 2 else { return nil }
-            return (sample, abs(date.timeIntervalSince(focus)))
-        }.min { $0.1 < $1.1 }?.0
+    private var snapshot: MachineSample? {
+        live == nil || samples.isEmpty ? baseline : nil
     }
+
+    private var loadingHistory: Bool { period != .live && history == nil && !failed }
 
     var body: some View {
         Section {
@@ -100,15 +98,12 @@ struct Performance: View {
                 Text("Couldn't load history").foregroundStyle(.secondary)
                 Button("Try again") { retry += 1 }
             }
-            if (period == .live && connecting && frozen == nil) || (period != .live && history == nil && !failed) {
+            if (period == .live && connecting && frozen == nil) || (loadingHistory && snapshot == nil) {
                 ProgressView().frame(maxWidth: .infinity)
             } else if !samples.isEmpty || baseline != nil {
                 readings
             } else if !failed {
                 Text(period == .live ? "No live readings" : "No readings in this period").foregroundStyle(.secondary)
-            }
-            if period != .live, !samples.isEmpty, let at = instant(machine.sampledAt), at.timeIntervalSinceNow < -180 {
-                Text("Last reading \(at, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
             }
         }
         .task(id: "\(machine.id)/\(period.rawValue)/\(phase == .active)/\(refresh)/\(retry)") {
@@ -130,17 +125,17 @@ struct Performance: View {
     }
 
     private var readings: some View {
-        let sample = selected
+        let readout = MachineReadout(samples: samples, snapshot: snapshot, focus: focus, gap: period.gap)
         let metrics = Metric.allCases.filter { item in
             (period == .live && (item == .download || item == .upload)) ||
-                samples.contains { $0[keyPath: item.key] != nil } || (samples.isEmpty && baseline?[keyPath: item.key] != nil)
+                snapshot?[keyPath: item.key] != nil || samples.contains { $0[keyPath: item.key] != nil }
         }
         let active = metrics.contains(metric) ? metric : metrics.first ?? .cpu
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(active.rawValue).font(.subheadline).foregroundStyle(.secondary)
-                    Text(active.display(sample?[keyPath: active.key])).font(.title.bold()).monospacedDigit()
+                    Text(active.display(readout.value(active.key))).font(.title.bold()).monospacedDigit()
                 }
                 Spacer()
                 if period == .live && (!samples.isEmpty || frozen != nil) {
@@ -150,21 +145,25 @@ struct Performance: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            if samples.isEmpty, let date = instant(sample?.at) {
-                Text("Last reading \(date, style: .relative) ago").font(.footnote)
-                if !failed && period != .live { Text("No readings in this period").foregroundStyle(.secondary) }
-            } else {
-                if let at = instant(sample?.at), focus != nil || frozen != nil {
-                    Text(at, format: .dateTime.weekday().hour().minute().second()).font(.footnote)
-                }
-                graph(active, sample: sample)
+            if let snapshot = readout.snapshot, snapshot[keyPath: active.key] != nil, let date = instant(snapshot.at),
+               samples.isEmpty || date.timeIntervalSinceNow < -180 {
+                Text("Last reading \(date, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
+            } else if let at = instant(readout.sample?.at), focus != nil || frozen != nil {
+                Text(at, format: .dateTime.weekday().hour().minute().second()).font(.footnote)
+            }
+            if loadingHistory {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if samples.contains(where: { $0[keyPath: active.key] != nil }) {
+                graph(active, sample: readout.sample)
+            } else if !failed && period != .live {
+                Text("No readings in this period").foregroundStyle(.secondary)
             }
             let columns = size.isAccessibilitySize ? 1 : 2
             Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                 ForEach(Array(stride(from: 0, to: metrics.count, by: columns)), id: \.self) { start in
                     GridRow {
                         ForEach(metrics[start...].prefix(columns), id: \.self) { item in
-                            tile(item, active: active, sample: sample)
+                            tile(item, active: active, value: readout.value(item.key))
                         }
                     }
                 }
@@ -172,11 +171,11 @@ struct Performance: View {
         }.padding(.vertical, 6)
     }
 
-    private func tile(_ item: Metric, active: Metric, sample: MachineSample?) -> some View {
+    private func tile(_ item: Metric, active: Metric, value: Double?) -> some View {
         Button { metric = item } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.rawValue).font(.footnote).foregroundStyle(.secondary)
-                Text(item.display(sample?[keyPath: item.key])).font(.headline).monospacedDigit()
+                Text(item.display(value)).font(.headline).monospacedDigit()
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(item == active ? Color.pond(0xdaf2d8, 0x264831) : Color.shore, in: .rect(cornerRadius: 14))

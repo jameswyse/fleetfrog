@@ -92,10 +92,25 @@ struct SelectionBackground: View {
     }
 }
 
+struct MachineMeters {
+    let cpu, ram, disk: Double?
+
+    init(_ machine: Fleet.Machine, reading: MachineSample?) {
+        if let reading {
+            cpu = reading.cpu
+            ram = reading.memory
+        } else {
+            cpu = machine.cpu
+            ram = machine.memory.flatMap { total in total > 0 ? machine.usedMemory.map { $0 / total } : nil }
+        }
+        disk = machine.disks.first.flatMap { $0.totalBytes > 0 ? $0.share : nil }
+    }
+}
+
 struct FleetRow: View {
     let machine: Fleet.Machine
     let stats: Bool
-    let reading: MachineSample?
+    let meters: MachineMeters?
     let zoom: Namespace.ID
     let hidden: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -115,11 +130,8 @@ struct FleetRow: View {
                 Text(machine.online ? "Online" : "Offline").font(.footnote)
                     .foregroundStyle(machine.online ? Color.group("green") : Color.warning)
             }
-            if stats && machine.online {
-                let memory = machine.memory.flatMap { total in total > 0 ? machine.usedMemory.map { $0 / total } : nil }
-                ResourceMeters(cpu: reading == nil ? machine.cpu : reading?.cpu,
-                               ram: reading == nil ? memory : reading?.memory,
-                               disk: machine.disks.first.flatMap { $0.totalBytes > 0 ? $0.share : nil })
+            if stats && machine.online, let meters {
+                ResourceMeters(cpu: meters.cpu, ram: meters.ram, disk: meters.disk)
             }
         }
         .opacity(hidden ? 0 : 1)

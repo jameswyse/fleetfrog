@@ -18,6 +18,28 @@ struct MachineSample: Decodable {
     let receivedBytesPerSecond, sentBytesPerSecond: Double?
 }
 
+struct MachineReadout {
+    let sample: MachineSample?
+    let snapshot: MachineSample?
+
+    init(samples: [MachineSample], snapshot: MachineSample?, focus: Date?, gap: TimeInterval) {
+        guard let focus else {
+            self.snapshot = snapshot
+            sample = samples.last
+            return
+        }
+        self.snapshot = nil
+        sample = samples.compactMap { sample -> (MachineSample, TimeInterval)? in
+            guard let date = instant(sample.at), abs(date.timeIntervalSince(focus)) <= gap / 2 else { return nil }
+            return (sample, abs(date.timeIntervalSince(focus)))
+        }.min { $0.1 < $1.1 }?.0
+    }
+
+    func value(_ key: KeyPath<MachineSample, Double?>) -> Double? {
+        snapshot?[keyPath: key] ?? sample?[keyPath: key]
+    }
+}
+
 struct LiveReadings {
     private(set) var samples = [String: [MachineSample]]()
 
