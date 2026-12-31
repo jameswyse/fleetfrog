@@ -665,15 +665,26 @@ impl Session {
 
                 session.scanner.discovered().await;
 
-                let folders = session.folders.lock().unwrap().clone();
-                let allows = |tier| load_policy().is_ok_and(|policy| policy.allows(tier));
+                let policy = load_policy().ok();
+                let allows = |tier| policy.as_ref().is_some_and(|policy| policy.allows(tier));
                 let may_read_sessions = !repositories_only && allows(Tier::Sessions);
+                let (checkouts, archive, trash) = if allows(Tier::Repositories) {
+                    let folders = session.folders.lock().unwrap().clone();
+
+                    (
+                        session.scanner.locations(),
+                        folders.resolve().await.archive,
+                        Some(default_trash_directory()),
+                    )
+                } else {
+                    (Vec::new(), None, None)
+                };
 
                 disk_use::measure(
                     MeasuredFolders {
-                        checkouts: session.scanner.locations(),
-                        archive: folders.resolve().await.archive,
-                        trash: allows(Tier::Repositories).then(default_trash_directory),
+                        checkouts,
+                        archive,
+                        trash,
                         home: session.home.clone(),
                         sessions: may_read_sessions
                             .then(disk_use::session_places)
