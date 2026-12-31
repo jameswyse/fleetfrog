@@ -69,14 +69,14 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
         selected = index
     }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(machine, range, lifecycle, retry) {
+    val network = updates.live
+    LaunchedEffect(machine, range, lifecycle, retry, network) {
         if (live || lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         while (true) {
             try {
                 if (selected != null) { delay(1000); continue }
                 val period = when (range) { "1 h" -> "hour"; "24 h" -> "day"; else -> "week" }
-                val path = "/machines/" + UUID.fromString(machine.id) + "/" + period
-                val report = hub.request(path)
+                val report = hub.request(historyPath(machine.id, period, network))
                 if (selected != null) continue
                 history = report.items("readings") { Sample(it) }
                 until = Instant.parse(report.getString("until")).toEpochMilli()
@@ -162,6 +162,9 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
         }
     }
 }
+
+internal fun historyPath(machine: String, period: String, network: Boolean) =
+    "/machines/" + UUID.fromString(machine) + "/" + period + if (network) "?network=1" else ""
 
 internal fun clockPattern(twentyFourHour: Boolean, seconds: Boolean) = when {
     twentyFourHour -> if (seconds) "HH:mm:ss" else "HH:mm"

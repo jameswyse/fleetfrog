@@ -100,7 +100,7 @@ fun SandboxList(updates: FleetUpdates, scroll: androidx.compose.foundation.lazy.
                 }
             }
             items(matches, key = { it.key }) { item ->
-                ResourceCard(item.name, item.region ?: item.memory?.let(::memorySize), item.state,
+                ResourceCard(item.name, item.memory?.let(::memorySize), item.state,
                     item.awake, selected == item.key, if (selected == null) Modifier.clickable { navigate(item.key) }
                     else Modifier.selectable(selected == item.key) { navigate(item.key) },
                     { Image(painterResource(R.drawable.device_sandbox), null, Modifier.size(50.dp, 44.dp)) },
@@ -116,7 +116,7 @@ fun SandboxDetails(item: Sandbox, stale: Boolean) {
         Image(painterResource(R.drawable.device_sandbox), null, Modifier.size(72.dp))
         Column {
             Text(item.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-            Text(listOfNotNull(item.provider.name, item.region).joinToString(" · "))
+            Text(item.provider.name)
         }
     }
     val since = item.awakeSince?.takeIf { item.awake }?.let(::uptime)

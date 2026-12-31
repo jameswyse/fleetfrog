@@ -27,7 +27,6 @@ class Sandbox(json: JSONObject, val provider: SandboxProvider) {
     val name = json.getString("name")
     val state = json.getString("state").replaceFirstChar { it.uppercase() }
     val awake = json.getBoolean("awake")
-    val region = json.text("region")
     val awakeSince = instant(json.text("awakeSince"))
     val cores = json.number("vcpus")?.toInt()
     val memory = json.number("memoryBytes")

@@ -82,4 +82,16 @@ class FleetTest {
         }
         assertTrue(sandboxPrice(4.2, usd, hourly = false, locale = java.util.Locale.GERMANY).contains("4,20"))
     }
+
+    @Test fun networkHistoryRequiresLiveReadingSupport() {
+        val id = "beeffeed-1111-4444-8888-000000000000"
+        assertEquals("/machines/$id/day", historyPath(id, "day", false))
+        assertEquals("/machines/$id/day?network=1", historyPath(id, "day", true))
+        val legacy = Sample(JSONObject("""{"at":"2026-12-31T10:00:00Z","sentBytesPerSecond":null}"""))
+        assertNull(legacy.received)
+        assertNull(legacy.sent)
+        val sample = Sample(JSONObject("""{"at":"2026-12-31T10:00:00Z","receivedBytesPerSecond":0,"sentBytesPerSecond":72}"""))
+        assertEquals(0.0, sample.received)
+        assertEquals(72.0, sample.sent)
+    }
 }
