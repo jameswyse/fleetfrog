@@ -56,6 +56,18 @@ fn same_file(parent: &File, name: &str, file: &File) -> io::Result<()> {
     Ok(())
 }
 
+fn require_lock(result: Result<(), TryLockError>, id: &str) -> io::Result<()> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(TryLockError::WouldBlock) => Err(io::Error::other(
+            "Another machine is using this copy. Try again when it finishes.",
+        )),
+        Err(TryLockError::Error(_)) => Err(io::Error::other(format!(
+            "File locks aren't available on this share. When no machine is using this copy, delete the folder {id} on the share, then delete the copy again in Archived."
+        ))),
+    }
+}
+
 fn prepare(home: &str, record: &Record) -> io::Result<Option<Deletion>> {
     let (path, marker) = share(home)?;
     if marker != record.share || !config::is_uuid(&record.id) {
@@ -98,11 +110,7 @@ fn prepare(home: &str, record: &Record) -> io::Result<Option<Deletion>> {
         OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     )?);
-    if let Err(TryLockError::WouldBlock) = manifest.try_lock() {
-        return Err(io::Error::other(
-            "Another machine is using this copy. Try again when it finishes.",
-        ));
-    }
+    require_lock(manifest.try_lock(), &record.id)?;
     let plan = Deletion {
         root,
         folder,
@@ -185,4 +193,13 @@ pub async fn delete(
         }
     }
     succeeded(ActionResult::ArchiveDeleted { already_gone })
+}
+
+#[test]
+fn deletion_requires_file_lock_support() {
+    let error = TryLockError::Error(io::ErrorKind::Unsupported.into());
+    let message = require_lock(Err(error), "copy-id").unwrap_err().to_string();
+    assert!(message.contains("File locks"));
+    assert!(message.contains("copy-id"));
+    assert!(message.contains("again in Archived"));
 }

@@ -126,7 +126,8 @@ Use a private shared folder outside your repo folders. Anyone with access can re
 
 1. On the share, create a plain text file named `.fleetfrog-archive` containing one UUID. You can generate it with `uuidgen`. Keep that file with the archive and save the UUID separately. A replacement share needs the same UUID.
 2. On each machine, mount the same folder at `~/FleetFrog Archive` for the user running the agent. You can also make that path a symbolic link to the mount. Use a stable mount path that reconnects after a restart. Each agent needs access to files created by the others. Use the same private SMB account or map the users to one identity on NFS. Enable synchronous writes on the server and disable client caching where the mount allows it.
-3. Restart the agent and turn on **Clean up repos** on each machine. The hub needs no mount. On a Mac, set up the first mount at that Mac. The first time the agent uses the share, macOS asks you to allow access to network folders.
+3. Enable file locking across all machines that use the share. FleetFrog needs it to stop one machine deleting a saved copy while another restores it or empties Trash.
+4. Restart the agent and turn on **Clean up repos** on each machine. The hub needs no mount. On a Mac, set up the first mount at that Mac. The first time the agent uses the share, macOS asks you to allow access to network folders.
 
 Choose **Archive** on a main copy and review what will be saved. Restored files keep their original modification times to the second. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
 
