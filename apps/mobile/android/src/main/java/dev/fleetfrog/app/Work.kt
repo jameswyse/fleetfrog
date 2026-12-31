@@ -285,6 +285,14 @@ class Step(override val ordinal: Int, val name: String, val summary: String, val
 class Reading(val session: Session) {
     val scroll = androidx.compose.foundation.lazy.LazyListState()
     val conversation = androidx.compose.runtime.mutableStateOf(Conversation(emptyList(), 0, null, false))
+
+    private var completedRefresh: Int? = null
+
+    suspend fun refresh(version: Int, from: Int, read: suspend (Int) -> Conversation) {
+        if (completedRefresh == version) return
+        conversation.value = conversation.value.refreshed(from, read)
+        completedRefresh = version
+    }
 }
 
 data class Conversation(val messages: List<Turn>, val next: Int?, val previous: Int?, val canJump: Boolean) {

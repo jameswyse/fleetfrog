@@ -99,7 +99,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var opened by rememberSaveable { mutableIntStateOf(0) }
-    var lastRefresh by rememberSaveable { mutableIntStateOf(0) }
+    var lastRefresh by remember(lifecycle, filter) { mutableStateOf<Int?>(null) }
     var refreshedDetail by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(page, query, filter, refresh, widgetRefresh, lifecycle, timer) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
@@ -111,7 +111,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         val polling = timer != lastTimer
         lastTimer = timer
         val requestedRefresh = refresh != lastRefresh
-        loading = result == null || requestedRefresh
+        loading = result == null || lastRefresh != null && requestedRefresh
         if (loading) problem = null
         try {
             val path = when (screen) {
@@ -458,32 +458,28 @@ internal fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refre
     var request by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var refreshed by remember { mutableIntStateOf(refresh) }
+    var refreshed by remember(reading) { mutableIntStateOf(refresh) }
     var earlier by remember { mutableStateOf(false) }
-    LaunchedEffect(request, refresh) {
-        val refreshing = refreshed != refresh
+    LaunchedEffect(reading, request, refresh) {
+        val refreshing = request == 0 || refreshed != refresh
         refreshed = refresh
-        if (!refreshing && request == 0 && (messages.isNotEmpty() || next == null)) {
-            loading = false
-            return@LaunchedEffect
-        }
         loading = true
         problem = null
         try {
-            conversation = when {
+            when {
                 refreshing -> {
                     val from = rows.getOrNull((list.firstVisibleItemIndex - 1).coerceAtLeast(0))?.ordinal
                         ?: messages.lastOrNull()?.ordinal ?: 0
-                    conversation.refreshed(from) { hub.messages(session, it, false) }
+                    reading.refresh(refresh, from) { hub.messages(session, it, false) }
                 }
-                latest -> hub.messages(session, null, true)
+                latest -> conversation = hub.messages(session, null, true)
                 earlier -> {
                     val batch = hub.messages(session, previous, true)
-                    conversation.copy(messages = batch.messages + messages, previous = batch.previous)
+                    conversation = conversation.copy(messages = batch.messages + messages, previous = batch.previous)
                 }
                 else -> {
                     val batch = hub.messages(session, next ?: 0, false)
-                    batch.copy(messages = messages + batch.messages, previous = previous)
+                    conversation = batch.copy(messages = messages + batch.messages, previous = previous)
                 }
             }
             if (!refreshing && latest) scrollAfterLoad = true
