@@ -138,7 +138,9 @@ export function entryRow<M>(
         : location;
 
   const caption = h.span
-    .class(grid ? "mt-1 flex text-[0.8125rem]" : "flex text-xs leading-4 @3xl:hidden")
+    .class(
+      grid ? "mt-1 flex text-[0.8125rem]" : "flex text-xs leading-4 max-xs:flex-wrap @3xl:hidden",
+    )
     .children(
       h.span.class("truncate").children(subtitle),
       recent &&
@@ -204,7 +206,7 @@ export function entryRow<M>(
     folder?.keepTogether && Icon(h, Layers, "size-3.5 shrink-0"),
   ];
 
-  const title = h.span.class("flex min-w-0 items-center gap-1.5").children(
+  const title = h.span.class("flex min-w-0 items-center gap-1.5 max-xs:flex-wrap").children(
     h.span
       .attrs({ dir: "auto", title: entry.name })
       .class(
@@ -243,11 +245,12 @@ export function entryRow<M>(
       "flex min-w-0 flex-1 items-center text-start text-ink-muted focus-visible:-outline-offset-2",
       grid
         ? tile
-          ? "h-19 gap-2 ps-2 text-sm"
+          ? "h-19 gap-2 ps-2 text-sm max-xs:h-auto max-xs:min-h-19"
           : "flex-col text-[0.9375rem]"
         : tree
           ? "library-tree-row gap-2.5"
           : "gap-3 ps-3 md:gap-3.5 md:ps-6",
+      !grid && "max-xs:h-auto max-xs:min-h-11 max-xs:py-1 max-xs:gap-1",
       !grid &&
         (compact
           ? tree
@@ -263,7 +266,7 @@ export function entryRow<M>(
           pictureFrame,
           "relative shrink-0 text-accent-text [&>img]:object-cover [&>img]:drop-shadow-none",
           grid ? gridSize : tree ? treeSize : rowSize,
-          !grid && !tree && "bg-canvas border border-line",
+          !grid && !tree && "bg-canvas border border-line max-xs:hidden",
           tree && filePicture && "border border-line bg-canvas",
           session && "shadow-[2px_-2px_0_var(--color-line)]",
         )
@@ -319,7 +322,7 @@ export function entryRow<M>(
     );
 
   const wrapper = menu ? area(entry.id) : h.div;
-  const rowMenuSize = tree && compact ? "h-9 w-11" : "size-11";
+  const rowMenuSize = tree && compact ? "h-9 w-11" : "size-11 max-xs:w-[44px]";
 
   return wrapper
     .key(key)

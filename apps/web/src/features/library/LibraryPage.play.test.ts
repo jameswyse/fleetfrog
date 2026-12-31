@@ -1228,6 +1228,65 @@ test(
   ),
 );
 
+const openUnsortedGrid = Effect.fnUntraced(function* () {
+  const page = yield* openPage(AppRoute.Library({ search: { directory: itemId(999) } }));
+
+  yield* SubscriptionRef.update(page.preferences.state, (saved) => ({
+    ...saved,
+    library: { ...saved.library, layout: "grid" as const },
+  }));
+  yield* TestHost.settle;
+
+  return page;
+});
+
+const guides = AppRoute.Library.href({ search: { directory: itemId(998) } });
+
+test(
+  "the cached grid and its path stay together until the next folder arrives after a trip to Recent",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, follow, back } = yield* openUnsortedGrid();
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(link("Back to folders")).toExist();
+      yield* follow(link("Recent"));
+      yield* back;
+      yield* hub.answering.close;
+      yield* visit(guides);
+
+      yield* play.expect(Locator.text("Opening folder…")).toExist();
+      assert(play.root.all(Locator.text("Unsorted")).length > 0);
+      assert(play.root.all(Locator.text("Pump report")).length > 0);
+      yield* play.expect(Locator.text("Guides")).toBeAbsent();
+
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Guides" })).toExist();
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(Locator.text("Opening folder…")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "going from a preview to a different folder never shows the grid from before the preview",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, follow } = yield* openUnsortedGrid();
+      yield* follow(link("Pump report"));
+      yield* hub.answering.close;
+      yield* visit(guides);
+
+      assert.equal(play.root.all(Locator.text("Unsorted")).length, 0);
+      yield* play.expect(Locator.text("Opening folder…")).toBeAbsent();
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Guides" })).toExist();
+      yield* play.expect(link("Back to folders")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "the phone list can preview and restore the saved grid without writing a preference to the hub",
   testEffect(() =>

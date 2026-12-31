@@ -224,13 +224,15 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
     await browser.setViewport({ width: 320, height: 844 });
 
-    for (const list of ["fleet", "projects", "library"]) {
+    for (const list of ["fleet", "projects", "library?browse=folders"]) {
       await browser.goto(`${hub.url}/${list}`);
       await enlargeText();
       await screen.getByRole("button", { name: "View options" }).click();
       await expect(screen.getByRole("dialog")).toBeVisible();
       await expect.poll(controlsOffScreen).toEqual([]);
-      await expect(screen.getByRole("button", { name: /^Sort / })).toBeInViewport();
+      await expect(
+        screen.getByRole("dialog").getByRole("button", { name: /^Sort / }),
+      ).toBeInViewport();
       await browser.keyboard.press("Escape");
       await expect(screen.getByRole("dialog")).toBeHidden();
     }
@@ -256,7 +258,11 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await screen.getByRole("button", { name: "Filters" }).click();
       await screen.getByRole("button", { name: "Project" }).click();
       const choices = screen.getByRole("group", { name: "Project" });
-      const lilypad = choices.getByRole("button", { name: /^Lilypad \d/ });
+
+      const lilypad = choices.getByRole("button", {
+        name: list === "library" ? /^Lilypad$/ : /^Lilypad \d/,
+      });
+
       await lilypad.focus();
       await expect(lilypad).toBeInViewport();
       await expect.poll(sidewaysScroll).toBe(0);
@@ -278,19 +284,17 @@ test("[deterministic] the phone Library starts with rows and remembers More deta
   try {
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/library`);
-    const group = screen.getByRole("button", { name: /^Lilypad \d/ });
-
-    if ((await group.getAttribute("aria-expanded")) === "false") {
-      await group.click();
-    }
-
     const item = screen.getByRole("link", { name: "How webhook deliveries retry" });
-    const row = item.getByText("Document · v2");
-    const folder = screen.getByRole("button", { name: "Rename folder Guides" });
-    await expect(row).toBeVisible();
+
+    const actions = screen.getByRole("button", {
+      name: "Actions for How webhook deliveries retry",
+    });
+
+    const height = async () => (await item.boundingBox())?.height;
+    await expect.poll(height).toBe(44);
     await expect(screen.getByRole("link", { name: "Staging deliveries" })).toBeInViewport();
 
-    for (const target of [item, folder]) {
+    for (const target of [item, actions]) {
       const box = await target.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
       expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
@@ -298,27 +302,27 @@ test("[deterministic] the phone Library starts with rows and remembers More deta
 
     await browser.setViewport({ width: 320, height: 844 });
     await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
-    await expect(row).toBeVisible();
+    await expect(item).toBeVisible();
     expect(await browser.evaluate("document.documentElement.scrollWidth")).toBe(320);
     await browser.evaluate(`document.documentElement.style.fontSize = ""`);
 
     await browser.setViewport({ width: 1440, height: 960 });
-    await expect(screen.getByRole("button", { name: "Big grid" })).toHaveAttribute(
+    await expect(screen.getByRole("button", { name: "Regular" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    await expect(row).toBeHidden();
+    await expect.poll(height).toBe(68);
 
     await browser.setViewport({ width: 390, height: 844 });
     await browser.reload();
-    await expect(row).toBeVisible();
+    await expect.poll(height).toBe(44);
     await screen.getByRole("button", { name: "View options" }).click();
     await screen.getByRole("switch", { name: "More details" }).click();
     await screen.getByRole("button", { name: "Apply" }).click();
-    await expect(row).toBeHidden();
+    await expect.poll(height).toBe(68);
     await browser.reload();
     await expect(item).toBeVisible();
-    await expect(row).toBeHidden();
+    await expect.poll(height).toBe(68);
   } finally {
     await hub.close();
   }

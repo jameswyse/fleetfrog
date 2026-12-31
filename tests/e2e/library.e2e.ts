@@ -243,7 +243,7 @@ testOwner(
   "[deterministic] an ordinary Library folder can be restored from Archive and Trash",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library`);
-    await chooseLayout(screen, "Regular");
+
     await link(screen, "Folders").click();
     await button(screen, "Add").click();
     await button(screen, "New folder").click();
@@ -275,6 +275,18 @@ testOwner(
     await browser.goto(`${fleet.url}/library`);
     await link(screen, "Folders").click();
     await expect(folder).toBeVisible();
+    await expect(screen.getByRole("combobox", { name: "Sort folders by" })).toHaveValue("title");
+
+    await expect(button(screen, "Sort descending")).toBeVisible();
+
+    for (const layout of ["Small grid", "Big grid"]) {
+      await chooseLayout(screen, layout);
+      await link(screen, "Shipping notes").click();
+      await expect(screen.getByRole("heading", { name: "Shipping notes" })).toBeVisible();
+      await expect(screen.getByText("This folder is empty.")).toBeVisible();
+      await link(screen, "Back to folders").click();
+      await expect(link(screen, "Shipping notes")).toBeVisible();
+    }
   },
 );
 

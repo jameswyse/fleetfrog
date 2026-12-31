@@ -94,7 +94,7 @@ type Content = View.Content<
   FolderPage | Folders | Found | LiveProjects | Recent | Today | PrepareFolder
 >;
 
-const folderSort = ({ sort }: LibraryView) => ({
+export const folderSort = ({ sort }: LibraryView) => ({
   by: ({ title: "name", size: "size", saved: "changed", files: "changed" } as const)[sort.by],
   descending: sort.descending,
 });
@@ -553,7 +553,7 @@ export const Collection = Html.component({
               .attr("aria-label", "Folders")
               .class(frame)
               .children(
-                h.div.class(heading, "justify-between").children(
+                h.div.class(heading, "justify-between max-xs:flex-wrap").children(
                   "Folders",
                   h.div.class("flex items-center gap-1 font-normal").children(
                     h.select

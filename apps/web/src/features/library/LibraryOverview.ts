@@ -1,4 +1,5 @@
 import { Array as Arr, Equal, Redacted, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
@@ -39,7 +40,7 @@ import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { Choice } from "./adding/chosenFiles.ts";
 import { ArchiveItemDialog } from "./archive/ArchiveItemDialog.ts";
-import { Collection, Scope } from "./browse/Collection.ts";
+import { Collection, Scope, folderSort } from "./browse/Collection.ts";
 import { Drop, trackDrops } from "./browse/drag.ts";
 import { EditEntry } from "./browse/EditEntry.ts";
 import { Entry, Request } from "./browse/entry.ts";
@@ -76,6 +77,8 @@ const Edit = Schema.Struct({ entry: Schema.NullOr(Entry), place: Destination });
 const Uploading = Schema.Struct({ place: Destination, choice: Schema.NullOr(Choice) });
 
 const Message = UiSchema.TaggedEnum({
+  GridLoaded: { directory: Schema.NullOr(Entry) },
+  EnteredGrid: { keep: Schema.Boolean },
   Searched: { text: SearchText },
   Resized: PhoneView.fields,
   Toggled: { id: Schema.String },
@@ -178,6 +181,9 @@ export const LibraryOverview = Html.component({
   model: Schema.Struct({
     ...PhoneView.fields,
     viewing: viewDraft(LibraryView),
+    grid: Schema.NullOr(
+      Schema.Struct({ directory: Schema.NullOr(Entry), projects: Schema.Boolean }),
+    ),
 
     adding: Schema.NullOr(Uploading),
     edit: Schema.NullOr(Edit),
@@ -194,6 +200,38 @@ export const LibraryOverview = Html.component({
   events: Events,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
+    gridPage: {
+      query: FolderPage,
+      dropPrevious: true,
+      onChange: (result) =>
+        AsyncResult.isSuccess(result)
+          ? Message.GridLoaded({ directory: result.value.folder })
+          : undefined,
+      args: ({
+        props: {
+          owner,
+          overview: { search },
+          preview: showingPreview,
+        },
+        queries: { preferences },
+        model,
+      }) => {
+        const { view } = listingView(
+          loadedValue(preferences)?.library ?? defaultLibraryView,
+          model,
+        );
+
+        return !showingPreview &&
+          view.layout === "grid" &&
+          (search.directory || search.browse === "folders")
+          ? {
+              owner,
+              sort: folderSort(view),
+              ...(search.directory && { in: { folder: search.directory }, archived: false }),
+            }
+          : undefined;
+      },
+    },
     directory: {
       query: OpenEntry,
       dropPrevious: true,
@@ -211,7 +249,7 @@ export const LibraryOverview = Html.component({
           owner,
           overview: { search },
         },
-      }) => (search.directory || search.folders?.length ? { owner } : undefined),
+      }) => (search.browse || search.directory || search.folders?.length ? { owner } : undefined),
     },
     authors: { query: Authors, args: ({ props }) => ({ owner: props.owner }) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
@@ -223,10 +261,12 @@ export const LibraryOverview = Html.component({
   },
 })
   .make({
-    init: () => ({
+    init: ({ props }) => ({
       phone: false,
       details: false,
       viewing: null,
+      grid:
+        props.overview.search.browse === "projects" ? { projects: true, directory: null } : null,
       adding: null,
       edit: null,
       archiving: null,
@@ -238,15 +278,53 @@ export const LibraryOverview = Html.component({
       confirmation: null,
       undo: null,
     }),
-    onPropsChange: (props, previous) =>
-      props.shown &&
-      props.overview.search.directory &&
-      previous.openItem === props.overview.search.directory &&
-      Redacted.value(props.text) !== ""
-        ? Message.FocusSearch()
-        : undefined,
+    onPropsChange: (props, previous) => {
+      const { search } = props.overview;
+
+      if (
+        props.shown &&
+        search.directory &&
+        previous.openItem === search.directory &&
+        Redacted.value(props.text) !== ""
+      ) {
+        return Message.FocusSearch();
+      }
+
+      const { browse, directory, ...filters } = previous.overview.search;
+
+      if (
+        search.directory === directory &&
+        search.browse === browse &&
+        props.shown === previous.shown
+      ) {
+        return undefined;
+      }
+
+      return Message.EnteredGrid({
+        keep:
+          previous.shown && typedText(previous.text) === "" && Object.keys(filters).length === 0,
+      });
+    },
     update: {
-      FocusSearch: ($) => $.run(focusSearch),
+      EnteredGrid: ($, { keep }) => {
+        const { search } = $.props.overview;
+
+        if (!search.directory && search.browse !== "folders") {
+          return $.evolve({
+            grid: search.browse === "projects" ? { directory: null, projects: true } : null,
+          });
+        }
+
+        const page = loadedValue($.queries.gridPage);
+
+        return page && page.folder?.id === search.directory
+          ? $.evolve({ grid: { directory: page.folder, projects: false } })
+          : keep
+            ? $
+            : $.evolve({ grid: null });
+      },
+      GridLoaded: ($, { directory }) => $.evolve({ grid: { directory, projects: false } }),
+      FocusSearch: ($) => $.evolve({ grid: null }).run(focusSearch),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       Toggled: ($, { id }) =>
@@ -451,6 +529,7 @@ export const LibraryOverview = Html.component({
       h,
       {
         viewing,
+        grid: last,
         phone,
         details,
         adding,
@@ -504,14 +583,39 @@ export const LibraryOverview = Html.component({
           ? folderAt(ancestors ?? [], search.projects[0] ?? null, search.folders[0] ?? "")
           : undefined);
 
-      const insideKept = keptAncestor(ancestors ?? [], directoryId) !== null;
       const place = directoryId ? { folder: directoryId } : project ? { project } : null;
       const filtered = typedText(typed) !== "" || isFiltered(filters) || search.archived;
 
-      const base = place
-        ? Scope.Folder({ place, archived: false })
-        : search.browse
-          ? Scope.Root({ projects: search.browse === "projects" })
+      const gridPage = h.queries.gridPage;
+      const loading = AsyncResult.isInitial(gridPage) && gridPage.waiting;
+
+      const pending =
+        loading && !filtered && last && (last.directory?.id !== search.directory || last.projects);
+
+      const opened = pending ? null : loadedValue(h.queries.directory);
+
+      const previousDirectory =
+        pending || last?.directory?.id === search.directory ? last?.directory : null;
+
+      const directory = loading
+        ? previousDirectory
+        : (loadedValue(gridPage)?.folder ?? opened?.entry);
+
+      const visiblePlace = pending
+        ? last.directory
+          ? { folder: last.directory.id }
+          : null
+        : place;
+
+      const insideKept =
+        keptAncestor(ancestors ?? [], pending ? last.directory?.id : directoryId) !== null;
+
+      const projectsOnly = pending ? last.projects : search.browse === "projects";
+
+      const base = visiblePlace
+        ? Scope.Folder({ place: visiblePlace, archived: false })
+        : pending || search.browse
+          ? Scope.Root({ projects: projectsOnly })
           : Scope.Recent();
 
       const tree = !filtered && base._tag !== "Recent";
@@ -530,14 +634,12 @@ export const LibraryOverview = Html.component({
             })
           : base;
 
-      const opened = loadedValue(h.queries.directory);
-      const directory = opened?.entry;
-
       const page = h.div
+        .attr("aria-busy", pending ? "true" : undefined)
         .onMount(trackDrops({}).pipe(Mount.map((drop) => Message.Dropped({ drop }))))
         .class(
           project === null
-            ? "mx-auto w-full max-w-repositories space-y-3 px-4 pt-4 sm:px-8"
+            ? "mx-auto w-full max-w-repositories space-y-3 px-4 pt-4 max-xs:px-1 sm:px-8"
             : "space-y-3",
           h.props.preview ? "pb-3" : "flex-1 pb-16",
           clearsAppHeader,
@@ -558,7 +660,7 @@ export const LibraryOverview = Html.component({
                 "aria-current": active ? "page" : undefined,
               })
               .class(
-                "inline-flex min-h-8 items-center rounded border border-transparent px-3 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-[current]:border-line aria-[current]:bg-surface aria-[current]:text-ink aria-[current]:shadow-xs pointer-coarse:min-h-11",
+                "inline-flex min-h-8 items-center rounded border border-transparent px-3 max-xs:px-1 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-[current]:border-line aria-[current]:bg-surface aria-[current]:text-ink aria-[current]:shadow-xs pointer-coarse:min-h-11",
               )
               .children(name);
           }),
@@ -652,18 +754,20 @@ export const LibraryOverview = Html.component({
                 .children("Open Trash"),
             ),
         directory?.folder &&
-          FolderHeader(h, {
-            key: directory.id,
-            props: {
-              entry: directory,
-              preview: Boolean(h.props.preview),
-              trashed: Boolean(opened?.trashedAt),
-              file: h.props.file ?? null,
-              draft: opened?.draft ?? null,
-              download: h.props.download ?? null,
-            },
-            onEmit: (event) => event,
-          }),
+          h.div.attr("inert", pending ? "" : undefined).children(
+            FolderHeader(h, {
+              key: directory.id,
+              props: {
+                entry: directory,
+                preview: Boolean(h.props.preview),
+                trashed: Boolean(opened?.trashedAt),
+                file: h.props.file ?? null,
+                draft: opened?.draft ?? null,
+                download: h.props.download ?? null,
+              },
+              onEmit: (event) => event,
+            }),
+          ),
         confirmation &&
           h.div
             .class(
@@ -711,28 +815,39 @@ export const LibraryOverview = Html.component({
             onEmit: () => Message.ClosedAdd(),
           }),
         !h.props.preview &&
-          Collection(h, {
-            key: JSON.stringify(base),
-            props: {
-              owner,
-              scope,
-              base,
-              project,
-              view,
-              after: null,
-              depth: 0,
-              dragging,
-              expanded,
-              fullName: insideKept,
-            },
-            onEmit: {
-              Toggled: ({ id }) => Message.Toggled({ id }),
-              Sorted: ({ sort }) => changeView({ ...saved, sort }),
-              Archived: () => Message.Filtered({ patch: { archived: true } }),
-              Cleared: () => Message.ShowedAll(),
-              Requested: ({ request }) => Message.Requested({ request }),
-            },
-          }),
+          h.div.class("relative").children(
+            pending &&
+              h.span
+                .attr("role", "status")
+                .class(
+                  "library-wait absolute inset-x-0 top-3 z-10 mx-auto w-fit rounded-md bg-surface px-3 py-1 text-sm shadow-sm",
+                )
+                .children("Opening folder…"),
+            h.div.attr("inert", pending ? "" : undefined).children(
+              Collection(h, {
+                key: JSON.stringify(base),
+                props: {
+                  owner,
+                  scope,
+                  base,
+                  project,
+                  view,
+                  after: null,
+                  depth: 0,
+                  dragging,
+                  expanded,
+                  fullName: insideKept,
+                },
+                onEmit: {
+                  Toggled: ({ id }) => Message.Toggled({ id }),
+                  Sorted: ({ sort }) => changeView({ ...saved, sort }),
+                  Archived: () => Message.Filtered({ patch: { archived: true } }),
+                  Cleared: () => Message.ShowedAll(),
+                  Requested: ({ request }) => Message.Requested({ request }),
+                },
+              }),
+            ),
+          ),
         !project &&
           !h.props.preview &&
           h.div.class("flex justify-center gap-5 text-sm text-ink-muted").children(

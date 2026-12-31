@@ -773,7 +773,22 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         const last = page.at(-1);
 
         return {
-          folder: null,
+          folder:
+            "folder" in place
+              ? {
+                  id: place.folder,
+                  name: place.folder === itemId(999) ? "Unsorted" : "Guides",
+                  description: null,
+                  parent: null,
+                  project: null,
+                  path: [],
+                  pinned: false,
+                  changedAt: "2026-01-03T00:00:00.000Z",
+                  opened: null,
+                  folder: { keepTogether: false, opensTo: null, files: rows.length, archived: 0 },
+                  contents: null,
+                }
+              : null,
           entries: page.map(testEntry),
           archived: 0,
           next:

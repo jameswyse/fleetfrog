@@ -140,12 +140,12 @@ export const LibraryView = Schema.Struct({
 export type LibraryView = typeof LibraryView.Type;
 
 export const defaultLibraryView: LibraryView = {
-  layout: "grid",
+  layout: "list",
   smallTiles: false,
-  sort: { by: "saved", descending: true },
+  sort: { by: "title", descending: false },
   sections: "folder",
   sidebar: false,
-  compact: true,
+  compact: false,
   hiddenColumns: ["size", "machine", "files"],
   columnOrder: [],
 };
