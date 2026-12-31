@@ -32,6 +32,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryEntries";
 import { LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
 
+import { LoadFailed } from "../../overview/LoadFailed.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { failureOf } from "../../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../../sessions/sessionList.ts";
@@ -244,15 +245,18 @@ export const Collection = Html.component({
       expanded,
     };
 
-    const error = failureOf(h.queries.recent, h.queries.folder, h.queries.found, h.queries.roots);
+    const results = [h.queries.recent, h.queries.folder, h.queries.found, h.queries.roots];
+    const error = failureOf(...results);
 
     if (error !== undefined) {
-      return h.div
-        .class("p-4 text-sm")
-        .children(
-          h.p.attr("role", "alert").children(describeFailure(error, "load these files")),
-          Button(h, { onPress: Message.Retry() }).children("Try again"),
-        );
+      return LoadFailed(h, {
+        key: "failure",
+        props: {
+          message: describeFailure(error, "load these files"),
+          waiting: results.some((result) => result.waiting),
+        },
+        onEmit: () => Message.Retry(),
+      });
     }
 
     if (
