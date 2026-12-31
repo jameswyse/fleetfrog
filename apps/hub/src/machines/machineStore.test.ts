@@ -92,7 +92,7 @@ test(
 );
 
 test(
-  "reconnecting clears only the previous process count even if the agent clock is ahead",
+  "usage drops legacy process counts before storage and keeps the other readings",
   testEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
@@ -108,17 +108,14 @@ test(
         discoveryRoots: [],
         pairedAt,
       });
-      yield* machines.recordUsage({ machineId, usage: { ...usage, runningCodingAgents: 2 } });
-      assert.equal((yield* machines.find(machineId)).usage?.runningCodingAgents, 2);
-
-      yield* machines.recordConnection({ machineId, info });
+      const legacy = { ...usage, runningCodingAgents: 2 };
+      yield* machines.recordUsage({ machineId, usage: legacy });
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(
+        yield* sql`select usage_json::jsonb ? 'runningCodingAgents' as stored from machines where id = ${machineId}`,
+        [{ stored: false }],
+      );
       assert.deepEqual((yield* machines.find(machineId)).usage, usage);
-
-      yield* machines.recordUsage({
-        machineId,
-        usage: { ...usage, runningCodingAgents: 0, sampledAt: pairedAt },
-      });
-      assert.equal((yield* machines.find(machineId)).usage?.runningCodingAgents, 0);
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );

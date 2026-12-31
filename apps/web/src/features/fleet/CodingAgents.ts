@@ -2,7 +2,6 @@ import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 
 import { FactTable } from "./FactTable.ts";
-import { currentUsage } from "./fleetView.ts";
 import { comparedToolNames, installedAgents, listAgents, missingAgents } from "./toolVersions.ts";
 
 import type { Html } from "effect/ui/html";
@@ -29,7 +28,6 @@ export function CodingAgents<M>(
 
   const installed = installedAgents(machine);
   const missing = missingAgents(machine);
-  const running = currentUsage(machine)?.runningCodingAgents;
   const muted = h.span.class("text-ink-muted");
 
   const compareButton = h.button
@@ -38,7 +36,7 @@ export function CodingAgents<M>(
     .class("ms-auto min-h-7 rounded font-medium text-accent-text hover:underline max-xs:ms-0")
     .children("Compare tool versions");
 
-  if (installed.length === 0 && !machine.features.sessions && running === undefined) {
+  if (installed.length === 0 && !machine.features.sessions) {
     return compareButton;
   }
 
@@ -46,7 +44,6 @@ export function CodingAgents<M>(
     h,
     "Coding agents",
     [
-      ["Running processes", running?.toString()],
       ...installed.map(({ tool, version }): Fact<M> => [
         comparedToolNames[tool],
         version === null

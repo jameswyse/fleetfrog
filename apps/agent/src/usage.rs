@@ -90,7 +90,6 @@ impl UsageReader {
         SystemUsage {
             live: self.live.read().await,
             disks: read_disks().await,
-            running_coding_agents: None,
             sampled_at: Utc::now(),
         }
     }
