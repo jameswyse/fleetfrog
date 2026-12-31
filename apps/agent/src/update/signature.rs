@@ -6,17 +6,13 @@ use crate::hub::tls::from_pem;
 
 pub struct ReleaseKeys<'a> {
     pub ed25519: &'a str,
-    pub ml_dsa_87: Option<&'a str>,
+    pub ml_dsa_87: &'a str,
 }
 
 pub const RELEASE_KEYS: ReleaseKeys = ReleaseKeys {
     ed25519: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse",
-    ml_dsa_87: carried(include_str!("release-key.ml-dsa-87.pem")),
+    ml_dsa_87: include_str!("release-key.ml-dsa-87.pem"),
 };
-
-const fn carried(key: &str) -> Option<&str> {
-    if key.is_empty() { None } else { Some(key) }
-}
 
 /// The namespace releases are signed in, so a signature the key makes for anything else can't
 /// pass for a release's.
@@ -90,7 +86,7 @@ impl ReleaseKeys<'_> {
         &self,
         message: &[u8],
         openssh_signature: &[u8],
-        ml_dsa_signature: Option<&[u8]>,
+        ml_dsa_signature: &[u8],
     ) -> Result<(), &'static str> {
         verify_openssh(
             self.ed25519,
@@ -98,10 +94,7 @@ impl ReleaseKeys<'_> {
             &String::from_utf8_lossy(openssh_signature),
         )?;
 
-        match self.ml_dsa_87 {
-            Some(key) => verify_ml_dsa(key, message, ml_dsa_signature.ok_or("one is missing")?),
-            None => Ok(()),
-        }
+        verify_ml_dsa(self.ml_dsa_87, message, ml_dsa_signature)
     }
 }
 
@@ -219,23 +212,20 @@ HurwnJXc4/ceN5tyq58gcL0PZVYHzHZ9m0bJG9Cw==
     const ML_DSA_SIGNATURE: &[u8] = include_bytes!("test-release/SHA256SUMS.ml-dsa-87.sig");
     const BOTH_KEYS: ReleaseKeys = ReleaseKeys {
         ed25519: KEY,
-        ml_dsa_87: Some(ML_DSA_KEY),
+        ml_dsa_87: ML_DSA_KEY,
     };
 
     #[test]
-    fn needs_both_signatures_once_the_agent_carries_both_keys() {
+    fn needs_both_signatures() {
         let ed25519 = SIGNATURE.as_bytes();
 
+        assert_eq!(BOTH_KEYS.verify(MESSAGE, ed25519, ML_DSA_SIGNATURE), Ok(()));
         assert_eq!(
-            BOTH_KEYS.verify(MESSAGE, ed25519, Some(ML_DSA_SIGNATURE)),
-            Ok(())
+            BOTH_KEYS.verify(MESSAGE, ed25519, b""),
+            Err("the ML-DSA signature doesn't match the checksums")
         );
         assert_eq!(
-            BOTH_KEYS.verify(MESSAGE, ed25519, None),
-            Err("one is missing")
-        );
-        assert_eq!(
-            BOTH_KEYS.verify(MESSAGE, OTHER_KEY.as_bytes(), Some(ML_DSA_SIGNATURE)),
+            BOTH_KEYS.verify(MESSAGE, OTHER_KEY.as_bytes(), ML_DSA_SIGNATURE),
             Err("it was made by another key")
         );
     }
@@ -268,22 +258,10 @@ HurwnJXc4/ceN5tyq58gcL0PZVYHzHZ9m0bJG9Cw==
     }
 
     #[test]
-    fn needs_only_the_ed25519_signature_until_the_agent_carries_an_ml_dsa_key() {
-        let keys = ReleaseKeys {
-            ed25519: KEY,
-            ml_dsa_87: carried(""),
-        };
+    fn carries_a_readable_ml_dsa_key() {
+        let der = from_pem(RELEASE_KEYS.ml_dsa_87).unwrap();
 
-        assert_eq!(keys.verify(MESSAGE, SIGNATURE.as_bytes(), None), Ok(()));
-    }
-
-    #[test]
-    fn carries_a_readable_ml_dsa_key_or_none() {
-        if let Some(key) = RELEASE_KEYS.ml_dsa_87 {
-            let der = from_pem(key).unwrap();
-
-            assert!(ParsedPublicKey::new(&ML_DSA_87, der).is_ok());
-        }
+        assert!(ParsedPublicKey::new(&ML_DSA_87, der).is_ok());
     }
 
     #[test]
