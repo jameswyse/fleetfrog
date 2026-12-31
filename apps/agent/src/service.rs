@@ -54,8 +54,12 @@ fn login_plist() -> String {
 
 fn manual_plist() -> String {
     paths::join(
-        &crate::config::config_directory(),
-        &format!("{}.plist", launchd_label()),
+        &paths::home(),
+        &format!(
+            ".config/{}/{}.plist",
+            instance::named("fleetfrog"),
+            launchd_label()
+        ),
     )
 }
 
@@ -90,7 +94,7 @@ pub fn set_start_at_login(on: bool) -> Result<(), String> {
         return Ok(());
     }
     let target = if on { login_plist() } else { manual_plist() };
-    std::fs::create_dir_all(paths::dirname(&target))
+    crate::files::create_private_folder(&paths::dirname(&target))
         .and_then(|()| std::fs::rename(agent.path, target))
         .map_err(|error| format!("Couldn't change Start at login. {error}"))
 }
@@ -302,7 +306,7 @@ pub fn launchd_domain() -> String {
 /// Whether this instance's service is installed, whichever binary it starts.
 pub fn is_installed() -> bool {
     if cfg!(target_os = "macos") {
-        launch_agent().is_some()
+        launch_agent().is_some() || Path::new(&login_plist()).is_file()
     } else {
         Path::new(&systemd_unit_path()).exists()
     }

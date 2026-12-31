@@ -28,15 +28,16 @@ async fn service_commands_keep_the_start_at_login_choice() {
     let world = World::new().await;
     world.program("launchctl", "#!/bin/sh\necho \"$@\" >> \"$HOME/calls\"\n");
     let login = world.path("Library/LaunchAgents/net.fleetfrog.agent-dev.plist");
-    let manual = world.path("config/net.fleetfrog.agent-dev.plist");
+    let manual = world.path(".config/fleetfrog-dev/net.fleetfrog.agent-dev.plist");
     let (executable, _) = staged(&world, false);
     let command = async |args: &[&str]| {
-        let output = world
-            .command_at(&executable, args)
-            .stdout(Stdio::piped())
-            .output()
-            .await
-            .unwrap();
+        let mut command = world.command_at(&executable, args);
+        if args == ["service", "install"] {
+            command
+                .env_remove("FLEETFROG_CONFIG_DIR")
+                .env("XDG_CONFIG_HOME", world.path("other"));
+        }
+        let output = command.stdout(Stdio::piped()).output().await.unwrap();
         assert!(output.status.success(), "{args:?}");
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
@@ -47,6 +48,7 @@ async fn service_commands_keep_the_start_at_login_choice() {
     );
     for path in [&login, &manual] {
         if path == &manual {
+            fs::create_dir_all(manual.parent().unwrap()).unwrap();
             fs::rename(&login, &manual).unwrap();
         }
         assert_eq!(
@@ -72,11 +74,7 @@ async fn service_commands_keep_the_start_at_login_choice() {
     );
     assert!(!login.exists() && !manual.exists());
 
-    world.write(
-        "config/net.fleetfrog.agent-dev.plist",
-        "old manual service",
-        0,
-    );
+    fs::write(&manual, "old manual service").unwrap();
     world.write(
         "Library/LaunchAgents/net.fleetfrog.agent-dev.plist",
         "reinstalled",

@@ -515,7 +515,7 @@ mod tests {
         let calls = home.join("calls");
         let file = "net.fleetfrog.agent-settings-test.plist";
         let login = home.join("Library/LaunchAgents").join(file);
-        let manual = home.join("config").join(file);
+        let manual = home.join(".config/fleetfrog-settings-test").join(file);
         std::fs::write(&tool, "#!/bin/sh\necho \"$@\" >> \"$HOME/calls\"\n").unwrap();
         std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::create_dir_all(login.parent().unwrap()).unwrap();
