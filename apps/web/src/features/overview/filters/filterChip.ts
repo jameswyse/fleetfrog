@@ -2,6 +2,7 @@ import { X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
+import { PathText } from "../../repositories/panel/PathText.ts";
 import { choiceLabel } from "./choiceLabel.ts";
 import { fieldNames } from "./filterFields.ts";
 import { Message } from "./filterMessages.ts";
@@ -21,8 +22,11 @@ export function filterChip(
     h.span
       .key("label")
       .attrs({ dir: "auto", title: name })
-      .class("min-w-0 truncate")
-      .children(choiceLabel(h, key, label, picture)),
+      .class(
+        "min-w-0",
+        field === "folder" ? "max-h-24 overflow-y-auto py-1 leading-4 wrap-anywhere" : "truncate",
+      )
+      .children(field === "folder" ? PathText(h, label) : choiceLabel(h, key, label, picture)),
   ];
 
   const part = "flex min-w-0 items-center gap-1.5 ps-2 pe-1";
@@ -30,7 +34,7 @@ export function filterChip(
   return h.span
     .key(key)
     .class(
-      "flex h-8.5 max-w-64 shrink-0 items-stretch rounded-md border border-accent/50 bg-accent-soft text-[0.8125rem] text-accent-text max-md:h-auto max-md:max-w-full",
+      "flex min-h-8.5 max-w-64 shrink-0 items-stretch rounded-md border border-accent/50 bg-accent-soft text-[0.8125rem] text-accent-text max-md:max-w-full",
     )
     .children(
       editable

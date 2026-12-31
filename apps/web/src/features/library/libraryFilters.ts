@@ -9,11 +9,12 @@ import { LibraryFolderPath } from "@fleetfrog/protocol/library/libraryItem";
 import {
   choiceFilter,
   dateFilter,
+  linkedChoices,
   singleFilter,
   switchFilter,
 } from "../overview/filters/pageFilters.ts";
 import { SessionPeriod } from "../sessions/sessionDates.ts";
-import { projectOf } from "../sessions/sessionsView.ts";
+import { machineName, projectOf } from "../sessions/sessionsView.ts";
 import { LibraryType, typeNames } from "./libraryTypes.ts";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
@@ -113,6 +114,18 @@ export function libraryFilters<M>({
         label: (id) => projectOf(places, id).name,
         onChange: (projects) => onChange({ projects }),
       }),
+    linkedChoices({
+      id: "folder",
+      active: search.folders,
+      label: (folder) => folder ?? "No project subfolder",
+      onChange: (folders) => onChange({ folders }),
+    }),
+    linkedChoices({
+      id: "machine",
+      active: search.machines,
+      label: (id) => (id === null ? "No machine" : machineName(places, id)),
+      onChange: (machines) => onChange({ machines }),
+    }),
     dateFilter({ id: "saved", periods: SessionPeriod.literals, dates: search, onChange }),
   ];
 }
