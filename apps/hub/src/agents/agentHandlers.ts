@@ -65,10 +65,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
             const { id } = yield* CurrentMachine;
 
             yield* machines.recordConnection({ machineId: id, info });
-            yield* machines.recordPermissions(
-              id,
-              capabilities.policyReadable ? capabilities.allowedTiers : null,
-            );
+            yield* machines.recordPermissions(id, capabilities);
 
             yield* updates.connected({ machineId: id, agentVersion: info.agentVersion });
             yield* feed.invalidate;
@@ -207,20 +204,18 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => history.saveActivity(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
-        CurrentMachine.use(({ id }) =>
-          sessions
-            .advertise({ machineId: id, capabilities })
-            .pipe(
-              Effect.andThen(
-                machines.recordPermissions(
-                  id,
-                  capabilities.policyReadable ? capabilities.allowedTiers : null,
-                ),
-              ),
-              Effect.andThen(clearDisabledInventory(sql, id, capabilities)),
-              rpcStorage,
-            ),
-        ),
+        Effect.gen(function* () {
+          const { id } = yield* CurrentMachine;
+
+          yield* sessions.advertise({ machineId: id, capabilities });
+          const { repositoriesChanged } = yield* machines.recordPermissions(id, capabilities);
+          yield* clearDisabledInventory(sql, id, capabilities);
+
+          if (repositoriesChanged) {
+            yield* feed.invalidate;
+            yield* sessions.reconfigure(id);
+          }
+        }).pipe(rpcStorage),
       ReportContainerLogs: ({ requestId, page }) =>
         CurrentMachine.use(({ id }) => logs.answer({ machineId: id, requestId, value: page })),
       ReportContainerControl: ({ requestId, result }) =>

@@ -32,6 +32,7 @@ cfg_select! {
         #[cfg(target_os = "macos")]
         mod apple_sensors;
         mod audit;
+        mod browser_approval;
         mod checkout_disks;
         mod client;
         mod coding_agents;
@@ -68,6 +69,7 @@ cfg_select! {
         #[cfg(target_os = "macos")]
         mod process_memory;
         mod processor;
+        mod program_reports;
         mod protocol;
         #[cfg(test)]
         mod repository_tests;
