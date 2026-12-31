@@ -102,6 +102,7 @@ export const describeEntries = Effect.fnUntraced(function* (
     wanted as (select id,place from unnest(${ids}::uuid[]) with ordinality as w(id,place))
     select json_build_object('id',i.id,'name',i.title,'description',i.description,
         'parent',i.parent_id,'project',i.project,'path',i.names,'pinned',i.pinned,
+        'createdAt',${isoTime(sql, sql`i.created_at`)},
         'changedAt',${isoTime(sql, sql`i.changed_at`)},
         'opened',case when i.opened_at is not null then json_build_object(
           'at',${isoTime(sql, sql`i.opened_at`)},'in',i.opened_in) end,

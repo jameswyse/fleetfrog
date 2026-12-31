@@ -44,7 +44,7 @@ import { Collection, Scope, folderSort } from "./browse/Collection.ts";
 import { Drop, trackDrops } from "./browse/drag.ts";
 import { EditEntry, UndoEdit } from "./browse/EditEntry.ts";
 import { Entry, Request } from "./browse/entry.ts";
-import { columns, sorts } from "./browse/entryRow.ts";
+import { listColumns, sorts } from "./browse/entryRow.ts";
 import { FolderHeader, folderAncestors, projectsHeader } from "./browse/FolderHeader.ts";
 import { Destination, keptAncestor } from "./browse/location.ts";
 import { RestoreTarget, Change, Organize, Outcome, Confirmation } from "./browse/organize.ts";
@@ -142,6 +142,20 @@ const withOrder = (saved: LibraryView, { sort, sections }: LibraryView) => ({
   sort,
   sections,
 });
+
+function withFolderColumns(view: LibraryView): LibraryView {
+  return {
+    ...view,
+    hiddenColumns: view.folderHiddenColumns ?? [
+      "project",
+      "machine",
+      "files",
+      "size",
+      "created",
+      ...view.hiddenColumns.filter((column) => column === "version" || column === "saved"),
+    ],
+  };
+}
 
 function listingView(
   saved: LibraryView,
@@ -544,7 +558,6 @@ export const LibraryOverview = Html.component({
       const places = loadedPlaces(projects) ?? noPlaces;
       const saved = loadedValue(preferences)?.library ?? defaultLibraryView;
       const { view } = listingView(saved, { viewing, phone, details });
-      const editing = viewing?.view ?? saved;
       const showLayout = !phone || (viewing?.details ?? details);
       const edit = (next: LibraryView) => Message.ToggledView({ draft: editView(viewing, next) });
 
@@ -607,6 +620,8 @@ export const LibraryOverview = Html.component({
           : Scope.Recent();
 
       const tree = !filtered && base._tag !== "Recent";
+      const folderView = tree && !viewing?.preview ? withFolderColumns(view) : view;
+      const editing = viewing?.view ?? (tree ? withFolderColumns(saved) : saved);
 
       const scope =
         filtered && day
@@ -682,13 +697,10 @@ export const LibraryOverview = Html.component({
               onChange: (layout) => changeView(withLayout(saved, layout)),
             }),
             DisplayOptions(h, {
-              view: saved,
+              view: tree ? withFolderColumns(saved) : saved,
               ...(phone && { phoneDetails: details }),
-              defaultView: defaultLibraryView,
-              columns: tree
-                ? columns.map((c) => (c.column === "version" ? { ...c, label: "Details" } : c))
-                : columns,
-              offers: (column) => !tree || column === "version" || column === "saved",
+              defaultView: tree ? withFolderColumns(defaultLibraryView) : defaultLibraryView,
+              columns: listColumns(!tree),
               columnTitle: tree ? "Folder list columns" : "List columns",
 
               layout:
@@ -712,7 +724,16 @@ export const LibraryOverview = Html.component({
               ],
               draft: viewing,
               onDraft: (draft) => Message.ToggledView({ draft }),
-              onApply: changeView,
+              onApply: (next) =>
+                changeView(
+                  tree
+                    ? {
+                        ...next,
+                        hiddenColumns: saved.hiddenColumns,
+                        folderHiddenColumns: next.hiddenColumns,
+                      }
+                    : next,
+                ),
             }),
             Menu(h, {
               key: "add",
@@ -818,7 +839,7 @@ export const LibraryOverview = Html.component({
                   scope,
                   base,
                   project,
-                  view,
+                  view: folderView,
                   after: null,
                   depth: 0,
                   dragging,

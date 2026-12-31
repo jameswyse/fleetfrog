@@ -119,7 +119,15 @@ export const defaultSessionsView: SessionsView = {
   columnOrder: [],
 };
 
-export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;
+export const libraryColumns = [
+  "project",
+  "version",
+  "machine",
+  "files",
+  "size",
+  "created",
+  "saved",
+] as const;
 export type LibraryColumn = (typeof libraryColumns)[number];
 
 export const LibrarySectioning = Schema.Literals(["folder", "date", "none"]);
@@ -135,6 +143,7 @@ export const LibraryView = Schema.Struct({
   sidebar: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   compact: Schema.Boolean,
   hiddenColumns: Schema.Array(Schema.Literals(libraryColumns)),
+  folderHiddenColumns: Schema.optionalKey(Schema.Array(Schema.Literals(libraryColumns))),
   columnOrder: columnOrder(libraryColumns).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 });
 export type LibraryView = typeof LibraryView.Type;
@@ -146,7 +155,7 @@ export const defaultLibraryView: LibraryView = {
   sections: "folder",
   sidebar: false,
   compact: false,
-  hiddenColumns: ["size", "machine", "files"],
+  hiddenColumns: ["size", "machine", "files", "created"],
   columnOrder: [],
 };
 
@@ -369,6 +378,7 @@ const patches = {
     sections: LibraryView.fields.sections.to,
     sidebar: LibraryView.fields.sidebar.to,
     columnOrder: LibraryView.fields.columnOrder.to,
+    folderHiddenColumns: LibraryView.fields.folderHiddenColumns.schema,
   }),
 };
 

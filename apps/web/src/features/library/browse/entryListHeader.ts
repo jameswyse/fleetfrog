@@ -27,6 +27,7 @@ export function entryListHeader<M>(
 ) {
   const { descending } = view.sort;
   const sortedBy = view.sort.by === "files" ? "saved" : view.sort.by;
+  const sortName = { title: "name", saved: paths ? "date" : "updated", size: "size" }[sortedBy];
   const direction = descending ? "descending" : "ascending";
 
   const label = (text: string, by?: LibrarySort["by"]) => {
@@ -65,8 +66,6 @@ export function entryListHeader<M>(
         h.span
           .attr("role", "status")
           .class("sr-only")
-          .children(
-            `Sorted by ${sortedBy === "title" ? "name" : sortedBy === "saved" ? "date" : "size"}, ${direction}`,
-          ),
+          .children(`Sorted by ${sortName}, ${direction}`),
     );
 }

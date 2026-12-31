@@ -179,6 +179,7 @@ import { packageCacheEvents } from "./0181_packageCacheEvents.ts";
 import { linkedMachines } from "./0182_linkedMachines.ts";
 import { libraryTree } from "./0183_libraryTree.ts";
 import { libraryCommentApprovals } from "./0184_libraryCommentApprovals.ts";
+import { libraryCreatedColumn } from "./0185_libraryCreatedColumn.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -362,4 +363,5 @@ export const migrations = {
   "0182_linkedMachines": linkedMachines,
   "0183_libraryTree": libraryTree,
   "0184_libraryCommentApprovals": libraryCommentApprovals,
+  "0185_libraryCreatedColumn": libraryCreatedColumn,
 };

@@ -364,6 +364,31 @@ test(
 );
 
 test(
+  "Folder columns keep Details and Updated on and let files show their creation date",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { browse: "folders" } }),
+      );
+
+      const created = HtmlLocator.role("checkbox", { name: "Created" });
+
+      yield* play.click(button("View options"));
+      assert(HtmlLocator.checked(play.root.get(HtmlLocator.role("checkbox", { name: "Updated" }))));
+      yield* play.change(created, { checked: true });
+      yield* play.click(button("Apply"));
+      yield* TestHost.settle;
+      const library = (yield* SubscriptionRef.get(preferences.state)).library;
+
+      assert(library.hiddenColumns.includes("created"));
+      assert(library.folderHiddenColumns);
+      assert(library.folderHiddenColumns.includes("files"));
+      assert(!library.folderHiddenColumns.includes("created"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a slow folder stays closed until its files are ready, and a failed open can be retried",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1528,6 +1553,7 @@ test(
         "project",
         "machine",
         "size",
+        "created",
         "saved",
       ]);
     }).pipe(Effect.provide(TestHost.layer())),

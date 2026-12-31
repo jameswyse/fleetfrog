@@ -41,12 +41,13 @@ export const columns = [
   { column: "machine", label: "Machine" },
   { column: "files", label: "Files" },
   { column: "size", label: "Size" },
+  { column: "created", label: "Created" },
   { column: "saved", label: "Date" },
 ] as const;
 
 export const sorts = [
   { by: "title", label: "Name" },
-  { by: "saved", label: "Date" },
+  { by: "saved", label: "Updated" },
   { by: "size", label: "Size" },
 ] as const;
 export type Activity = Pick<LibraryRecent[number], "at" | "why">;
@@ -83,23 +84,35 @@ const activity = (entry: Entry, recent?: Activity) => {
   return data.version > 1 ? `Updated by ${who}` : `Saved by ${who}`;
 };
 
+export const listColumns = (paths: boolean) =>
+  columns.map((column) => {
+    if (!paths && column.column === "version") {
+      return { ...column, label: "Details" };
+    }
+
+    if (!paths && column.column === "saved") {
+      return { ...column, label: "Updated" };
+    }
+
+    return column;
+  });
+
 export function entryColumns(view: LibraryView, paths: boolean) {
   const widths = {
-    project: "w-[min(21cqw,14rem)] @3xl:block",
-    version: paths ? "w-[min(17cqw,11rem)] @2xl:block" : "w-[min(24cqw,15rem)] @2xl:block",
+    project: "w-[min(16cqw,12rem)] @3xl:block",
+    version: "w-[min(17cqw,11rem)] @2xl:block",
     saved: "w-[max(5rem,min(12cqw,8rem))] @xl:block",
-    size: "w-20 @5xl:block",
-    files: "w-20 @5xl:block",
+    created: "w-[max(5rem,min(10cqw,7rem))] @xl:block",
+    size: "w-16 @5xl:block",
+    files: "w-16 @5xl:block",
     machine: "w-24 @5xl:block",
   };
 
-  return shownColumns(columns, view)
-    .filter(({ column }) => paths || column === "version" || column === "saved")
-    .map(({ column, label }) => ({
-      column,
-      label: !paths && column === "version" ? "Details" : label,
-      width: "shrink-0 " + widths[column],
-    }));
+  return shownColumns(listColumns(paths), view).map(({ column, label }) => ({
+    column,
+    label,
+    width: "shrink-0 " + widths[column],
+  }));
 }
 
 export function entryRow<M>(
@@ -141,8 +154,8 @@ export function entryRow<M>(
 
   const at = instant(recent?.at ?? archived?.at ?? entry.changedAt);
 
-  const time = (prefix: string) =>
-    at && RelativeTime(h, { key: prefix + key, props: { at, format: "short" } });
+  const time = (prefix: string, date = at) =>
+    date && RelativeTime(h, { key: prefix + key, props: { at: date, format: "short" } });
 
   const isProject = projectFolder(entry);
   const { icon, group } = projectOf(places, entry.project);
@@ -212,10 +225,14 @@ export function entryRow<M>(
       .children(mark, h.span.class("truncate").children(text));
 
   const cells = {
-    project: withIcon(
-      entry.project && !isProject ? picked("project-" + key, "size-4") : Icon(h, Folder, "size-4"),
-      location || (entry.project ? projectOf(places, entry.project).name : "Unsorted"),
-    ),
+    project:
+      entry.id !== "projects" &&
+      withIcon(
+        entry.project && !isProject
+          ? picked("project-" + key, "size-4")
+          : Icon(h, Folder, "size-4"),
+        location || (entry.project ? projectOf(places, entry.project).name : "Unsorted"),
+      ),
     version: tree
       ? summary
       : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activity(entry, recent)),
@@ -231,6 +248,7 @@ export function entryRow<M>(
     files: folder ? amount : null,
     size: contents && formatBytes(contents.size),
     saved: time("time-"),
+    created: entry.createdAt && time("created-", instant(entry.createdAt)),
   };
 
   const filePicture =

@@ -90,6 +90,7 @@ export const LibraryEntry = Schema.Struct({
   project: Schema.NullOr(Id),
   path: Schema.Array(Schema.String),
   pinned: Schema.Boolean,
+  createdAt: Schema.optionalKey(Schema.String),
   changedAt: Schema.String,
   opened: Schema.NullOr(
     Schema.Struct({ at: Schema.String, in: Schema.Literals(["dashboard", "chat"]) }),
@@ -166,6 +167,7 @@ export const LibraryFolders = Schema.Array(
     opensTo: Schema.NullOr(Id),
     archived: Schema.Boolean,
     files: Count,
+    createdAt: LibraryEntry.fields.createdAt,
     changedAt: Schema.String,
   }),
 );
