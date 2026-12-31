@@ -328,8 +328,10 @@ export function pullRequestPage(
     demo,
     allowed,
     watched = true,
+    include,
   }: {
     readonly watched?: boolean;
+    readonly include?: (row: PullRequestRow) => boolean;
     readonly demo: boolean;
     readonly allowed?: ReadonlySet<string> | undefined;
   },
@@ -501,6 +503,7 @@ export function pullRequestPage(
 
       if (
         query &&
+        query !== `${path} #${pr.number}` &&
         ![
           path,
           ...group.aliases,
@@ -534,7 +537,7 @@ export function pullRequestPage(
         reviewDecision: detail?.reviewDecision ?? null,
       };
 
-      sections[section].push({
+      const row: PullRequestRow = {
         ...pr,
         url,
         repository: repo.key,
@@ -554,7 +557,11 @@ export function pullRequestPage(
         updatedAt: detail?.updatedAt ?? null,
         readAt: at,
         copies,
-      });
+      };
+
+      if (!include || include(row)) {
+        sections[section].push(row);
+      }
     }
   }
 

@@ -30,6 +30,9 @@ import {
   MobileSessionsV1,
   MobileConversationV1,
   MobileProjectsV1,
+  MobileProblemPageV1,
+  MobileProjectOverviewV1,
+  MobileRepositoriesV1,
   MobileProblemsV1,
   MobilePullRequestsV1,
 } from "@fleetfrog/protocol/dashboard/mobileV1";
@@ -607,7 +610,94 @@ describe("DemoFleet", () => {
           assert.match(await otherUsage.json(), { groups: [], series: [], tokens: 0 });
           assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);
           assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
+          const base = "projects/" + project.id;
+          const overview = await read(base + "/overview", MobileProjectOverviewV1);
+          assert.equal(overview.counts.repositories, project.repositories);
+          assert.equal(overview.counts.openProblems, project.problems);
+          assert.deepEqual(
+            overview.openProblem,
+            details.problems[0] ? { ...details.problems[0], status: "open" } : null,
+          );
+          const all = await read(base + "/problems", MobileProblemPageV1);
+          assert.equal(all.total, overview.counts.problems);
+          const opened = await read(base + "/problems?status=open", MobileProblemPageV1);
+          assert.equal(opened.total, project.problems);
+          assert.deepEqual(opened.rows[0] ?? null, overview.openProblem);
+          assert(opened.rows.every(({ status }) => status === "open"));
+          const fixes = await read(base + "/workarounds", MobileProblemPageV1);
+          assert.equal(fixes.total, overview.counts.workarounds);
+          assert(fixes.rows.every(({ workaround }) => workaround !== null));
+          const end = await read(base + "/problems?page=100", MobileProblemPageV1);
+          assert.deepEqual(end, { total: all.total, rows: [] });
+          const repos = await read(base + "/repos", MobileRepositoriesV1);
+          assert.equal(repos.total, project.repositories);
+          const copies = await read(`machines/${laptop.id}/repos`, MobileRepositoriesV1);
+          assert.greaterThan(copies.total, 0);
+          assert(
+            copies.rows.every((row) =>
+              row.copies.every(({ machineId }) => machineId === laptop.id),
+            ),
+          );
+          const scoped = await read(base + "/pull-requests", MobilePullRequestsV1);
+          assert.equal(overview.counts.pullRequests, scoped.partial ? null : scoped.total);
+          assert(
+            scoped.rows.every((row) =>
+              repos.rows.some(({ repository }) => row.repository === repository),
+            ),
+          );
+          assert.equal((await request(base + "/problems?status=invalid", { headers })).status, 404);
+          assert.equal((await request(base + "/repos?page=-1", { headers })).status, 404);
+
+          for (const path of ["overview", "repos", "problems", "workarounds", "pull-requests"]) {
+            assert.equal((await request(base + "/" + path, otherAccount)).status, 404);
+          }
+
           const pulls = await read("pull-requests", MobilePullRequestsV1);
+          assert(
+            pulls.rows.every((row) => row.repository === undefined && row.openedAt === undefined),
+          );
+          const oldRow = pulls.rows.find((row) => row.copies.length > 0);
+          assert(oldRow);
+          assert.deepEqual(
+            Object.keys(oldRow)
+              .filter((key) => key !== "actions")
+              .toSorted(),
+            [
+              "additions",
+              "author",
+              "branch",
+              "checks",
+              "copies",
+              "deletions",
+              "draft",
+              "label",
+              "number",
+              "section",
+              "stale",
+              "status",
+              "title",
+              "updatedAt",
+              "url",
+            ],
+          );
+          assert.deepEqual(Object.keys(oldRow.copies[0] ?? {}).toSorted(), [
+            "machine",
+            "session",
+            "state",
+          ]);
+          const extended = await read("pull-requests?filter=all", MobilePullRequestsV1);
+          assert.equal(extended.total, pulls.total);
+          assert(
+            extended.rows.every(
+              (row) => row.repository && row.readAt && row.openedAt !== undefined,
+            ),
+          );
+          const review = await read("pull-requests?filter=review", MobilePullRequestsV1);
+          assert.greaterThan(review.total, 0);
+          assert(review.rows.every(({ section }) => section === "review"));
+          const searched = await read("pull-requests?q=unmatched-zz-lilypad", MobilePullRequestsV1);
+          assert.equal(searched.total, 0);
+          assert.equal((await request("pull-requests?filter=invalid", { headers })).status, 404);
           const sections = pulls.rows.map((row) => row.section);
           assert.deepEqual(
             sections.filter((section, index) => section !== sections[index - 1]),
@@ -720,6 +810,8 @@ describe("DemoFleet", () => {
           assert(features.includes("notifications"));
           assert(features.includes("liveReadings"));
           assert(features.includes("usagePeriods"));
+          assert(features.includes("projectPages"));
+          assert(features.includes("pullRequestDetails"));
           assert.equal((await request("/notifications")).status, 401);
           assert.equal((await request("/notifications", { method: "POST" })).status, 401);
 

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { UsageReport } from "../domain/usage.ts";
-import { PullRequestActions } from "./pullRequests.ts";
+import { PullRequestActions, PullRequestReviewers } from "./pullRequests.ts";
 
 const text = Schema.NullOr(Schema.String);
 const number = Schema.NullOr(Schema.Finite);
@@ -271,23 +271,80 @@ export const MobileProjectsV1 = Schema.Struct({
   ),
 });
 
+const problem = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  description: text,
+  workaround: text,
+  reportedAt: Schema.String,
+  descriptionBlocks: Schema.Array(MobileBlock),
+  workaroundBlocks: Schema.Array(MobileBlock),
+  reports: Schema.Int,
+});
+
 export const MobileProblemsV1 = Schema.Struct({
   links: Schema.Array(
     Schema.Struct({ id: Schema.String, label: Schema.String, detail: Schema.String }),
   ),
-  problems: Schema.Array(
+  problems: Schema.Array(problem),
+  more: Schema.Int,
+});
+
+export const MobileProblemV1 = Schema.Struct({
+  ...problem.fields,
+  status: Schema.Literals(["open", "fixed", "dismissed"]),
+});
+
+export const MobileProblemPageV1 = Schema.Struct({
+  total: Schema.Int,
+  rows: Schema.Array(MobileProblemV1),
+});
+
+export const MobileProjectOverviewV1 = Schema.Struct({
+  links: Schema.Array(
     Schema.Struct({
-      id: Schema.String,
-      title: Schema.String,
-      description: text,
-      workaround: text,
-      reportedAt: Schema.String,
-      descriptionBlocks: Schema.Array(MobileBlock),
-      workaroundBlocks: Schema.Array(MobileBlock),
-      reports: Schema.Int,
+      ...MobileProblemsV1.fields.links.value.fields,
+      url: text,
     }),
   ),
-  more: Schema.Int,
+  counts: Schema.Struct({
+    repositories: Schema.Int,
+    pullRequests: Schema.NullOr(Schema.Int),
+    problems: Schema.Int,
+    openProblems: Schema.Int,
+    workarounds: Schema.Int,
+  }),
+  pullRequestsPartial: Schema.Boolean,
+  openProblem: Schema.NullOr(MobileProblemV1),
+});
+
+export const MobileRepositoriesV1 = Schema.Struct({
+  total: Schema.Int,
+  rows: Schema.Array(
+    Schema.Struct({
+      repository: Schema.String,
+      label: Schema.String,
+      url: text,
+      defaultBranch: text,
+      copies: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          machineId: Schema.String,
+          machine: Schema.String,
+          online: Schema.Boolean,
+          branch: text,
+          path: Schema.String,
+          archived: Schema.Boolean,
+          unavailable: Schema.Boolean,
+          observedAt: Schema.String,
+          dirty: Schema.NullOr(Schema.Boolean),
+          ahead: number,
+          behind: number,
+          conflicts: number,
+        }),
+      ),
+    }),
+  ),
 });
 
 export const MobilePullRequestsV1 = Schema.Struct({
@@ -300,12 +357,22 @@ export const MobilePullRequestsV1 = Schema.Struct({
       author: text,
       checks: text,
       actions: Schema.optionalKey(PullRequestActions),
+      repository: Schema.optionalKey(Schema.String),
+      defaultBranch: Schema.optionalKey(text),
+      openedAt: Schema.optionalKey(text),
+      readAt: Schema.optionalKey(Schema.String),
+      comments: Schema.optionalKey(number),
+      reviewDecision: Schema.optionalKey(text),
+      mergeStateStatus: Schema.optionalKey(text),
+      reviewers: Schema.optionalKey(Schema.NullOr(PullRequestReviewers)),
       status: Schema.String,
       additions: number,
       deletions: number,
       updatedAt: text,
       copies: Schema.Array(
         Schema.Struct({
+          id: Schema.optionalKey(Schema.String),
+          machineId: Schema.optionalKey(Schema.String),
           machine: Schema.String,
           state: text,
           session: Schema.NullOr(MobileSessionsV1.fields.sessions.value),
