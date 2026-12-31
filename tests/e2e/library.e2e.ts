@@ -500,15 +500,23 @@ testOwner(
       await expect(shown.getByText("The spare pump.")).toBeVisible();
       await expect(messages).not.toContainText("pagehide");
 
-      for (const event of ["visibilitychange", "online", "Try again"]) {
+      for (const [event, elapsed] of [
+        ["online", 2_000],
+        ["visibilitychange", 8_100],
+        ["online", 8_100],
+        ["Try again", 8_100],
+      ] as const) {
         const stalled = Promise.withResolvers<void>();
         pending = stalled.promise;
-        failuresLeft = event === "online" ? 1 : 0;
+        failuresLeft = event === "online" && elapsed > 8_000 ? 1 : 0;
 
         try {
           await browser.goto(shortChat.url);
-          await browser.clock.runFor(8_100);
-          await expect(again).toBeVisible();
+          await browser.clock.runFor(elapsed);
+
+          if (elapsed > 8_000) {
+            await expect(again).toBeVisible();
+          }
 
           if (event === "Try again") {
             await again.click();

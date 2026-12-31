@@ -34,7 +34,7 @@ const script = `
       const button = document.querySelector("button");
       const retryDelays = () => [1000, 3000, 10000];
       let attempts = 0;
-      let state = "waiting";
+      let opened = false;
       let delays = retryDelays();
       let retryTimer;
       let partialDownload = false;
@@ -51,26 +51,23 @@ const script = `
       };
 
       const open = async (manual = false) => {
-        if (state !== "ready" && state !== "stalled") return;
+        if (opened) return;
         clearTimeout(retryTimer);
-        state = "opening";
         attempts += 1;
         const attempt = attempts;
         const url = viewer + "?attempt=" + attempt;
         const feedback = manual ? new Promise((resolve) => setTimeout(resolve, 600)) : undefined;
         const timeout = setTimeout(() => {
-          if (state === "opened") return;
-          state = "stalled";
-          showNotice();
+          if (!opened && attempt === attempts) showNotice();
         }, 8000);
         try {
           await import(url);
-          state = "opened";
+          opened = true;
           stopRetries();
-        } catch {
+        } catch (error) {
           await feedback;
-          if (state === "opened" || attempt !== attempts) return;
-          state = "ready";
+          if (opened || attempt !== attempts) return;
+          partialDownload = error?.name === "ChatViewerDownloadError";
           showNotice();
           const delay = delays.shift();
           if (delay === undefined) return;
@@ -82,14 +79,9 @@ const script = `
       };
 
       const openAgain = () => {
-        if (document.visibilityState !== "visible") return;
-        if (state === "opening" && delays.length === 0) delays = [0];
-        open();
+        if (attempts > 0 && document.visibilityState === "visible") open();
       };
 
-      addEventListener("fleetfrog:viewer-download-failed", () => {
-        partialDownload = true;
-      });
       button.addEventListener("click", () => {
         stopRetries();
         button.textContent = "Trying…";
@@ -103,10 +95,7 @@ const script = `
         openAgain();
       });
       document.addEventListener("visibilitychange", openAgain);
-      addEventListener("load", () => {
-        state = "ready";
-        open();
-      });
+      addEventListener("load", () => open());
     `;
 
 const scriptHash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
