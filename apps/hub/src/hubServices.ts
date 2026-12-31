@@ -27,7 +27,6 @@ import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardAddresses } from "./dashboard/dashboardAddresses.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { ActionsUsageReader } from "./github/actionsUsage.ts";
-import { GithubBilling } from "./github/githubBilling.ts";
 import { GithubJobs } from "./github/githubJobs.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
@@ -111,12 +110,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(TransferRelay.layer),
   Layer.provideMerge(ReleaseCheck.layer),
   Layer.provideMerge(
-    Layer.mergeAll(
-      GithubBilling.layer,
-      GithubJobs.layer,
-      GithubReadings.layer,
-      TailscaleReadings.layer,
-    ),
+    Layer.mergeAll(GithubJobs.layer, GithubReadings.layer, TailscaleReadings.layer),
   ),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
