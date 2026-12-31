@@ -75,6 +75,8 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     var detailed by remember { mutableStateOf<Boolean?>(null) }
     val query = if (screen == Screen.Pulls && detailed != false) search.trim() else ""
     val scroll = rememberLazyListState()
+    var result by remember(page, query, filter) { mutableStateOf<WorkPage?>(null) }
+    var previousPulls by remember(filter) { mutableStateOf(emptyList<Pull>()) }
     fun changeSearch(text: String, choice: PullFilter) {
         val changed = text.trim() != search.trim() || choice != filter
         search = text
@@ -82,10 +84,12 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         filter = choice
         model.pullReading = null
         selection = null
-        if (detailed == true) page = 0
+        if (detailed == true) {
+            result?.let { previousPulls = it.rows.filterIsInstance<Pull>() }
+            page = 0
+        }
         scroll.requestScrollToItem(0)
     }
-    var result by remember(page, query, filter) { mutableStateOf<WorkPage?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
 
@@ -139,20 +143,21 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
             if (screen == Screen.Usage && selection != null && data.rows.none { it.id == selection }) model.usageReading = null
             if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
+            previousPulls = emptyList()
             problem = null
             if (data.rows.none { it.id == selection }) selection = null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            previousPulls = emptyList()
             if ((error as? HubProblem)?.expired == true) {
                 result = null
                 selection = null
                 model.reload()
             }
             problem = failure(error)
-        } finally {
-            loading = false
         }
+        loading = false
     }
     LaunchedEffect(screen, lifecycle) {
         while (screen == Screen.Usage && lifecycle == Lifecycle.State.RESUMED) {
@@ -236,7 +241,10 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                 }
                             }
                         }
-                        if (data == null) return@LazyColumn
+                        if (data == null) {
+                            itemsIndexed(previousPulls) { _, pull -> PullCard(pull, false, Modifier) }
+                            return@LazyColumn
+                        }
                         val emptyPage = data.rows.isEmpty()
                         val notice = pullNotice(screen == Screen.Pulls && data.partial, emptyPage)
                         if (notice != null) item { Note(notice) }
