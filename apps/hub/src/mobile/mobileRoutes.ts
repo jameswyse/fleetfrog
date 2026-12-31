@@ -38,6 +38,7 @@ import {
   connectMobile,
   exchangeMobileCode,
   mobileAccount,
+  mobileUnauthorized,
   requestedMobileHash,
   signedInHeaders,
 } from "./mobileSessions.ts";
@@ -68,7 +69,7 @@ function read<A, E, R>(
     const account = yield* mobileAccount;
 
     if (!account) {
-      return HttpServerResponse.empty({ status: 401, headers });
+      return yield* mobileUnauthorized;
     }
 
     const data = yield* query.pipe(
@@ -149,7 +150,7 @@ const signIn = Effect.gen(function* () {
   const account = yield* mobileAccount;
 
   if (!account) {
-    return HttpServerResponse.empty({ status: 401, headers });
+    return yield* mobileUnauthorized;
   }
 
   return yield* encodeSignIn(

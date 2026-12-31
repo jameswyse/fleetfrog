@@ -3,12 +3,20 @@ use std::time::Duration;
 
 use crate::instance;
 
+const IDENTIFIER: &str = "net.fleetfrog.app";
 const PROGRAM: &str = "Contents/MacOS/FleetFrog";
 const CHECK_EVERY: Duration = Duration::from_secs(15);
 const CHECKS_IN_A_MINUTE: u32 = 4;
 
 pub fn identifier() -> String {
-    instance::named("net.fleetfrog.app")
+    instance::named(IDENTIFIER)
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_identifier(identifier: &str) -> bool {
+    identifier
+        .strip_prefix(IDENTIFIER)
+        .is_some_and(|instance| instance.is_empty() || instance.starts_with('-'))
 }
 
 pub fn around(program: &Path) -> Option<&Path> {
@@ -79,6 +87,14 @@ pub fn swap(_: &Path, _: &Path) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
+#[cfg(target_os = "macos")]
+pub fn instance_in(identifier: &str) -> Option<&str> {
+    identifier
+        .strip_prefix(IDENTIFIER)?
+        .strip_prefix('-')
+        .filter(|name| instance::is_valid(name))
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
@@ -105,6 +121,18 @@ mod tests {
             around("/Applications/FleetFrog.app/Contents/MacOS/other"),
             None
         );
+    }
+
+    #[test]
+    fn knows_the_app_whichever_instance_its_agent_runs_as() {
+        assert!(is_identifier("net.fleetfrog.app"));
+        assert!(is_identifier("net.fleetfrog.app-dev"));
+        assert!(!is_identifier("net.fleetfrog.menu-bar"));
+        assert!(!is_identifier("net.fleetfrog.apple"));
+
+        assert_eq!(instance_in("net.fleetfrog.app-dev"), Some("dev"));
+        assert_eq!(instance_in("net.fleetfrog.app"), None);
+        assert_eq!(instance_in("net.fleetfrog.menu-bar-dev"), None);
     }
 
     #[tokio::test(start_paused = true)]

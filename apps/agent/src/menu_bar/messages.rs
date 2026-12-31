@@ -33,7 +33,10 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn is_unreachable(&self) -> bool {
-        matches!(self.hub, HubState::Unreachable { .. })
+        matches!(
+            self.hub,
+            HubState::Unreachable { .. } | HubState::NotRunning
+        )
     }
 
     pub fn choices_of_limits(&self) -> Vec<&'static str> {
@@ -64,6 +67,7 @@ pub struct Reset {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum HubState {
+    NotRunning,
     Connecting,
     Connected,
     Unreachable {
@@ -104,6 +108,7 @@ pub enum Event {
     OpenedLimits,
     Closed,
     Refresh,
+    ReloadSettings,
     ChoseVisible(bool),
     ChoseManagement(bool),
     ChoseIcon(IconStyle),
