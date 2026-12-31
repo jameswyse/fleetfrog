@@ -30,6 +30,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,16 +77,19 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     val query = if (screen == Screen.Pulls && detailed != false) search.trim() else ""
     val scroll = rememberLazyListState()
     var result by remember(page, query, filter) { mutableStateOf<WorkPage?>(null) }
-    var previousPulls by remember(filter) { mutableStateOf(emptyList<Pull>()) }
-    fun changeSearch(text: String, choice: PullFilter) {
+    var previousPulls by remember { mutableStateOf(emptyList<Pull>()) }
+    fun changeSearch(text: String, choice: PullFilter, keepRows: Boolean = true) {
         val changed = text.trim() != search.trim() || choice != filter
         search = text
         if (screen != Screen.Pulls || !changed) return
         filter = choice
-        model.pullReading = null
-        selection = null
+        if (!keepPullSelection(selection, result, text, detailed == true)) {
+            model.pullReading = null
+            selection = null
+        }
         if (detailed == true) {
-            result?.let { previousPulls = it.rows.filterIsInstance<Pull>() }
+            if (!keepRows) previousPulls = emptyList()
+            else result?.let { previousPulls = it.rows.filterIsInstance<Pull>() }
             page = 0
         }
         scroll.requestScrollToItem(0)
@@ -106,8 +110,8 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         }
         val polling = timer != lastTimer
         lastTimer = timer
-        loading = result == null || refresh != lastRefresh
-        lastRefresh = refresh
+        val requestedRefresh = refresh != lastRefresh
+        loading = result == null || requestedRefresh
         if (loading) problem = null
         try {
             val path = when (screen) {
@@ -139,7 +143,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                 if (totals?.current?.dollars == null) cost = false
                 model.saveLimits(hub, data)
             }
-            if (!polling || model.usageReading == null) refreshedDetail++
+            if (requestedRefresh || previousPulls.isEmpty() && (!polling || model.usageReading == null)) refreshedDetail++
             if (screen == Screen.Usage && selection != null && data.rows.none { it.id == selection }) model.usageReading = null
             if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
@@ -149,14 +153,16 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            previousPulls = emptyList()
             if ((error as? HubProblem)?.expired == true) {
+                previousPulls = emptyList()
                 result = null
                 selection = null
+                model.pullReading = null
                 model.reload()
             }
             problem = failure(error)
         }
+        lastRefresh = refresh
         loading = false
     }
     LaunchedEffect(screen, lifecycle) {
@@ -169,7 +175,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         val sidebar = columnWidth(maxWidth)
-        val allRows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
+        val allRows = (data?.rows ?: previousPulls).sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
         val rows = if (detailed == true) allRows else allRows.filter { it.matches(search.trim()) }
         val candidates = if (screen == Screen.Pulls || screen == Screen.Projects && wide) rows else data?.rows.orEmpty()
         val item = candidates.firstOrNull { it.id == selection }
@@ -223,7 +229,8 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
             }
             }
         }) { padding ->
-            PullToRefreshBox(loading, { refresh++ }, Modifier.padding(padding)) {
+            val searching = wide && loading && previousPulls.isNotEmpty()
+            PullToRefreshBox(loading && !searching, { refresh++ }, Modifier.padding(padding)) {
             Column {
                 problem?.let { Retry(it) { refresh++ } }
                 if (data == null && detailed != true) return@Column
@@ -234,7 +241,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                         if (screen == Screen.Pulls && detailed == true) item {
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                                 PullFilter.entries.forEachIndexed { index, choice ->
-                                    SegmentedButton(filter == choice, { changeSearch(search, choice) }, icon = {},
+                                    SegmentedButton(filter == choice, { changeSearch(search, choice, keepRows = wide) }, icon = {},
                                         shape = SegmentedButtonDefaults.itemShape(index, PullFilter.entries.size),
                                         colors = SegmentedButtonDefaults.colors(activeContainerColor = selectionColor(),
                                             activeContentColor = MaterialTheme.colorScheme.onSurface)) { Text(choice.label) }
@@ -242,7 +249,10 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                             }
                         }
                         if (data == null) {
-                            itemsIndexed(previousPulls) { _, pull -> PullCard(pull, false, Modifier) }
+                            itemsIndexed(previousPulls) { _, pull ->
+                                val active = wide && item == pull
+                                PullCard(pull, active, if (wide) Modifier.semantics(mergeDescendants = true) { selected = active } else Modifier)
+                            }
                             return@LazyColumn
                         }
                         val emptyPage = data.rows.isEmpty()
@@ -336,6 +346,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                     }
                 }
             }
+            if (searching) LoadingBar(Modifier.width(sidebar))
             }
         }
     }

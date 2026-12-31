@@ -15,6 +15,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
+internal fun keepPullSelection(selection: String?, page: WorkPage?, query: String, remote: Boolean): Boolean =
+    remote || page?.rows?.any { it.id == selection && it.matches(query.trim()) } == true
+
 fun Entry.matches(query: String): Boolean = query.isBlank() || title.contains(query, true) || when (this) {
     is Session -> agent.contains(query, true) || machine.contains(query, true)
     is Pull -> id.contains(query, true) || branch.contains(query, true) || author?.contains(query, true) == true
