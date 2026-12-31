@@ -152,7 +152,7 @@ export function entryRow<M>(
     session ??
     (paths && entry.opens ? entry.opens.name : options.fullName ? entry.name : nameOf(entry));
 
-  const at = instant(recent?.at ?? archived?.at ?? entry.changedAt);
+  const at = instant(recent?.at ?? (paths ? archived?.at : undefined) ?? entry.changedAt);
 
   const time = (prefix: string, date = at) =>
     date && RelativeTime(h, { key: prefix + key, props: { at: date, format: "short" } });

@@ -465,13 +465,27 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { saveFiles, organize, dashboard } = yield* setup;
-      const [outer, pinnedFolder, ordinaryFolder] = [randomUUID(), randomUUID(), randomUUID()];
+
+      const [outer, pinnedFolder, ordinaryFolder, bundle] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+
       const place = { folder: outer };
 
       yield* organize(
         { _tag: "CreateFolder", id: outer, name: "Workshop", in: null },
         { _tag: "CreateFolder", id: pinnedFolder, name: "Parts", in: place },
         { _tag: "CreateFolder", id: ordinaryFolder, name: "Drawings", in: place },
+        {
+          _tag: "CreateFolder",
+          id: bundle,
+          name: "Workshop bundle",
+          in: place,
+          keepTogether: true,
+        },
         { _tag: "Pin", id: pinnedFolder, pinned: true },
       );
 
@@ -504,10 +518,31 @@ test(
 
         assert.deepEqual(all, [
           ...(descending ? ["Parts", "Checklist.md"] : ["Checklist.md", "Parts"]),
-          "Drawings",
+          ...(descending ? ["Workshop bundle", "Drawings"] : ["Drawings", "Workshop bundle"]),
           "Stock.md",
         ]);
       }
+
+      const grid = {
+        in: place,
+        sort: { by: "name", descending: false },
+        keptTogetherAsFiles: true,
+        limit: 4,
+      } as const;
+
+      const first = yield* dashboard("LibraryFolder", grid);
+
+      assert.deepEqual(
+        first.entries.map(({ name }) => name),
+        ["Checklist.md", "Parts", "Drawings", "Stock.md"],
+      );
+      assert(first.next);
+      const last = yield* dashboard("LibraryFolder", { ...grid, after: first.next });
+
+      assert.deepEqual(
+        last.entries.map(({ name }) => name),
+        ["Workshop bundle"],
+      );
     }),
   ),
 );

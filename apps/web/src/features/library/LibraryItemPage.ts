@@ -418,7 +418,8 @@ export const LibraryItemPage = Html.component({
       { opened, deleted, restoring, problem, adding, unfolded, editing, position: reading },
     ) => {
       const { owner, route, overview } = h.props;
-      const { project, standalone } = route.search;
+      const { standalone, ...normalSearch } = route.search;
+      const { project } = normalSearch;
       const search = openedFrom(project);
 
       const back =
@@ -653,7 +654,7 @@ export const LibraryItemPage = Html.component({
         props: {
           owner,
           progress: route._tag === "LibraryItem" ? reading.progress : 0,
-          standalone: Boolean(standalone),
+          ...(standalone && { standaloneFrom: AppRoute.print({ ...route, search: normalSearch }) }),
           editable: !standalone && current && available && route._tag === "LibraryItem",
           item: item.item,
           title: item.title,

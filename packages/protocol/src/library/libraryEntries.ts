@@ -129,6 +129,7 @@ export const LibraryTreeRead = {
     in: Schema.optionalKey(LibraryPlace),
     sort: EntrySort,
     archived: Schema.optionalKey(Schema.Boolean),
+    keptTogetherAsFiles: Schema.optionalKey(Schema.Literal(true)),
     ...page,
   }),
   Search: Schema.Struct({

@@ -68,9 +68,19 @@ const patchEntry = (entry: Entry, steps: readonly OrganizeStep[]) => {
   return changed;
 };
 
-const folderRank = (entry: Entry) => (entry.pinned ? 0 : entry.folder ? 1 : 2);
+const folderRank = (entry: Entry, keptTogetherAsFiles: boolean | undefined) => {
+  if (entry.pinned) {
+    return 0;
+  }
 
-const compareFolderEntries = (a: Entry, b: Entry, sort: EntrySort) => {
+  return entry.folder && !(keptTogetherAsFiles && entry.folder.keepTogether) ? 1 : 2;
+};
+
+const compareFolderEntries = (
+  a: Entry,
+  b: Entry,
+  { sort, keptTogetherAsFiles }: { sort: EntrySort; keptTogetherAsFiles?: true },
+) => {
   const order =
     sort.by === "name"
       ? a.name.toLowerCase().localeCompare(b.name.toLowerCase())
@@ -79,7 +89,7 @@ const compareFolderEntries = (a: Entry, b: Entry, sort: EntrySort) => {
         : (a.contents?.size ?? 0) - (b.contents?.size ?? 0);
 
   return (
-    folderRank(a) - folderRank(b) ||
+    folderRank(a, keptTogetherAsFiles) - folderRank(b, keptTogetherAsFiles) ||
     (sort.descending ? -1 : 1) * (order || a.id.localeCompare(b.id))
   );
 };
@@ -135,7 +145,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
         return {
           ...page,
           entries: pinChanged
-            ? entries.toSorted((a, b) => compareFolderEntries(a, b, args.sort))
+            ? entries.toSorted((a, b) => compareFolderEntries(a, b, args))
             : entries,
         };
       }),

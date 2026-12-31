@@ -19,7 +19,7 @@ import { MediaPreview } from "./MediaPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { PreviewFile } from "./previewFile.ts";
 import { type PreviewKind, previewKind } from "./previewKind.ts";
-import { previewNotice } from "./previewNotice.ts";
+import { openInLibrary, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 import { TextPreview } from "./TextPreview.ts";
 
@@ -56,6 +56,7 @@ export const FileView = Html.component({
     showsSource: Schema.Boolean,
     files: Schema.Array(PreviewFile),
     place: PreviewPlace,
+    standaloneFrom: Schema.optionalKey(Schema.String),
     pageScrolls: Schema.Boolean,
     wantsPicture: Schema.Boolean,
     ticks: Schema.NullOr(ShownTicks),
@@ -77,8 +78,18 @@ export const FileView = Html.component({
     Ticked: ($, ticked) => $.emit(ticked),
   },
   view: (h) => {
-    const { title, kind, file, showsSource, files, place, pageScrolls, wantsPicture, ticks } =
-      h.props;
+    const {
+      title,
+      kind,
+      file,
+      showsSource,
+      files,
+      place,
+      pageScrolls,
+      wantsPicture,
+      ticks,
+      standaloneFrom,
+    } = h.props;
 
     const source = file.address;
     const name = fileName(file.path);
@@ -108,6 +119,7 @@ export const FileView = Html.component({
           kinds[kind].icon,
           name,
           `${formatBytes(file.size)}. There’s no preview for this kind of file. ${advice.open}`,
+          standaloneFrom ? openInLibrary(h, standaloneFrom) : null,
         );
       }
 
@@ -161,7 +173,13 @@ export const FileView = Html.component({
         case "page":
           return PagePreview(h, {
             key: source,
-            props: { source, title: `${title}: ${file.path}`, fileName: name, place },
+            props: {
+              source,
+              title: `${title}: ${file.path}`,
+              fileName: name,
+              place,
+              ...(standaloneFrom && { standaloneFrom }),
+            },
             onEmit: {
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),

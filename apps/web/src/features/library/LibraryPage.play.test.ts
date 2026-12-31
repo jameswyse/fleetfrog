@@ -1231,6 +1231,43 @@ test(
 );
 
 test(
+  "a standalone tab links back to the Library when the preview cannot open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const route = AppRoute.LibraryItem({
+        params: { item: itemId(1) },
+        search: { standalone: true },
+      });
+
+      const source = yield* openPage(route, {
+        ...website,
+        page: () => SavedPage.cases.NeedsHttps.make({}),
+      });
+
+      assert.equal(
+        source.play.root.get(link("Open in Library")).attrs?.href,
+        `/library/${itemId(1)}`,
+      );
+
+      const binary = yield* openPage(route, {
+        items: [
+          savedItem(1, {
+            title: "Measurements",
+            kind: "file",
+            files: [savedFile("measurements.bin")],
+          }),
+        ],
+      });
+
+      assert.equal(
+        binary.play.root.get(link("Open in Library")).attrs?.href,
+        `/library/${itemId(1)}`,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "trying a file again says so when it has gone missing",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1382,6 +1419,39 @@ const openUnsortedGrid = Effect.fnUntraced(function* () {
 });
 
 const guides = AppRoute.Library.href({ search: { directory: itemId(998) } });
+
+test(
+  "a grid reloads its loaded pages when pinning moves the first page boundary",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const file = (index: number, title: string, pinned = false) =>
+        savedItem(index, { title, kind: "document", pinned, files: [savedFile("note.md")] });
+
+      const a = file(1, "Calibration");
+      const b = file(2, "Depth chart");
+      const c = file(3, "Tide table");
+
+      const { play, preferences, change } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(999) } }),
+        { items: [a, b, c], pageSize: 1 },
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: { ...saved.library, layout: "grid" as const },
+      }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* play.expect(link("Depth chart")).toExist();
+
+      yield* change([a, b, file(3, "Tide table", true)]);
+      yield* play.expect(link("Tide table")).toExist();
+      yield* play.expect(link("Calibration")).toExist();
+      yield* play.expect(link("Depth chart")).toBeAbsent();
+      assert.equal(play.root.all(link("Tide table")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "the cached grid and its path stay together until the next folder arrives after a trip to Recent",

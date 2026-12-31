@@ -85,9 +85,13 @@ export const readFolder = Effect.fn("Library.folder")(function* (
         order by number desc limit 1) v ${totalsOf(sql, reader, sql`v.id`)}),0)`,
   }[sort.by];
 
+  const ordinaryFolder = input.keptTogetherAsFiles
+    ? sql`i.is_folder and not i.keep_together`
+    : sql`i.is_folder`;
+
   const rank = activeByName
     ? sql`0`
-    : sql`case when i.pinned then 0 when i.is_folder then 1 else 2 end`;
+    : sql`case when i.pinned then 0 when ${ordinaryFolder} then 1 else 2 end`;
 
   const { page, next } = yield* readPage(
     tables,

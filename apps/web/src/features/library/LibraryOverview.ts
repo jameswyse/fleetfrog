@@ -242,7 +242,11 @@ export const LibraryOverview = Html.component({
           ? {
               owner,
               sort: folderSort(view),
-              ...(search.directory && { in: { folder: search.directory }, archived: false }),
+              ...(search.directory && {
+                in: { folder: search.directory },
+                archived: false,
+                keptTogetherAsFiles: true as const,
+              }),
             }
           : undefined;
       },
@@ -701,6 +705,7 @@ export const LibraryOverview = Html.component({
               ...(phone && { phoneDetails: details }),
               defaultView: tree ? withFolderColumns(defaultLibraryView) : defaultLibraryView,
               columns: listColumns(!tree),
+              offers: (column) => !tree || !projectsOnly || column !== "size",
               columnTitle: tree ? "Folder list columns" : "List columns",
 
               layout:
@@ -715,9 +720,13 @@ export const LibraryOverview = Html.component({
               order: [
                 tree &&
                   sortControl(h, {
-                    sorts,
+                    sorts: projectsOnly ? sorts.filter(({ by }) => by !== "size") : sorts,
                     sort:
-                      editing.sort.by === "files" ? { ...editing.sort, by: "saved" } : editing.sort,
+                      editing.sort.by === "files"
+                        ? { ...editing.sort, by: "saved" }
+                        : projectsOnly && editing.sort.by === "size"
+                          ? defaultLibraryView.sort
+                          : editing.sort,
                     startsAscending: "title",
                     onChange: (sort) => edit({ ...editing, sort: sort ?? defaultLibraryView.sort }),
                   }),

@@ -25,6 +25,12 @@ export const previewNotice = <M>(
       action,
     );
 
+export const openInLibrary = <M>(h: Html.H<M>, href: string) =>
+  h.a
+    .attr("href", href)
+    .class("font-medium text-accent-text hover:underline")
+    .children("Open in Library");
+
 export const previewFailure = <M>(
   h: Html.H<M>,
   { retrying, retry }: { readonly retrying: boolean; readonly retry: M },

@@ -147,7 +147,7 @@ const Props = Schema.Struct({
   owner: Schema.String,
   progress: Schema.Finite,
   editable: Schema.Boolean,
-  standalone: Schema.optionalKey(Schema.Boolean),
+  standaloneFrom: Schema.optionalKey(Schema.String),
   item: Schema.String,
   title: Schema.String,
   kind: LibraryKind,
@@ -292,8 +292,10 @@ export const FilePreview = Html.component({
         path,
         available,
         wantsPicture,
-        standalone,
+        standaloneFrom,
       } = h.props;
+
+      const standalone = standaloneFrom !== undefined;
 
       const files = Arr.map(h.props.files, addressIn(item, version, followed));
       const file = files.find((other) => other.path === path) ?? files[0];
@@ -432,6 +434,7 @@ export const FilePreview = Html.component({
                   showsSource,
                   files,
                   place: "dashboard",
+                  ...(standaloneFrom && { standaloneFrom }),
                   pageScrolls: false,
                   wantsPicture,
                   ticks: ticks && { waiting: ticks.waiting, saved: savedTicks },

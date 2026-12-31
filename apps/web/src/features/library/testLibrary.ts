@@ -857,11 +857,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
         const by = ({ name: "title", size: "size", changed: "saved" } as const)[sort.by];
 
-        const rows = yield* matching({
+        const rows = (yield* matching({
           sort: { by, descending: sort.descending },
           ...(archived && { archived }),
           ...("project" in place && { projects: [place.project] }),
-        });
+        })).toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 
         const start = after ? rows.findIndex((row) => row.item === after.id) + 1 : 0;
         const page = rows.slice(start, start + pageSize);
@@ -892,7 +892,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           archived: 0,
           next:
             last && start + pageSize < rows.length
-              ? { id: last.item, rank: 0, key: order[by](last) }
+              ? { id: last.item, rank: last.pinned ? 0 : 2, key: order[by](last) }
               : null,
         };
       }),
