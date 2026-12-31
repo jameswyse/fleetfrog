@@ -83,6 +83,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
                 .any(|entry| entry.file_name() == "FleetFrog Archive")
         }),
         menu_bar_visible: menu_bar.visible(),
+        link_group: crate::transfer::access::link_group(),
     }
 }
 

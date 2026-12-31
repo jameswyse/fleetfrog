@@ -176,6 +176,7 @@ import { t3Projects } from "./0178_t3Projects.ts";
 import { disconnectedDevices } from "./0179_disconnectedDevices.ts";
 import { syncRequests } from "./0180_syncRequests.ts";
 import { packageCacheEvents } from "./0181_packageCacheEvents.ts";
+import { linkedMachines } from "./0182_linkedMachines.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -356,4 +357,5 @@ export const migrations = {
   "0179_disconnectedDevices": disconnectedDevices,
   "0180_syncRequests": syncRequests,
   "0181_packageCacheEvents": packageCacheEvents,
+  "0182_linkedMachines": linkedMachines,
 };

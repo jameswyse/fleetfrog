@@ -225,6 +225,7 @@ const capabilities = {
   sharedArchive: true,
   deletesArchives: true,
   menuBarVisible: true,
+  linkGroup: "q7Yt2v0d3yB0mO1kq9Jp5u6rN8sX4wZaCeFgHiLbKjE",
 };
 
 const unreadablePolicy = {
@@ -1453,7 +1454,7 @@ export const wireMessages = {
   ReadMenuBar: rpc(
     [{ refresh: true }, { refresh: false }],
     [
-      { dashboard: null, alerts: [], resets: [], limits: [] },
+      { dashboard: null, alerts: [], resets: [], limits: [], linkedMachines: [] },
       {
         dashboard: "https://fleetfrog.example.com",
         alerts: [],
@@ -1477,6 +1478,7 @@ export const wireMessages = {
           checking: false,
           windows: [{ minutes: null, model: null, usedPercent: 99.5, resetsAt: null, pace: null }],
         })),
+        linkedMachines: ["Orchard", "Pond"],
       },
       {
         dashboard: "https://fleetfrog.example.com",
@@ -1509,6 +1511,7 @@ export const wireMessages = {
           },
           { tool: "codex", plan: null, readAt: at, checking: false, windows: [behind, ahead] },
         ],
+        linkedMachines: ["Orchard"],
       },
     ],
   ),
