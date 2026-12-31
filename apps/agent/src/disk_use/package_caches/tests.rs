@@ -36,6 +36,7 @@ pub(super) fn fixture(home: &Sandbox, tool: Tool) -> Program {
         version: "12.31.0".into(),
         root,
         others,
+        global_dir: (tool == Tool::Pnpm).then(|| home.path("pnpm/global").into()),
         identity: (0, 0),
     }
 }
@@ -708,13 +709,16 @@ fn pnpm_tmp_subfolders_must_not_contain_personal_files() {
 fn pnpm_prune_pins_the_reviewed_package_manager_store() {
     let home = Sandbox::new();
     let mut program = fixture(&home, Tool::Pnpm);
-    program.others[1] = home.path("custom/package-manager-store").into();
+    let configured = PathBuf::from(home.path("alt/custom"));
+    program.others[1] = home.path("alt/package-manager-store").into();
+    program.global_dir = Some(configured.clone());
     let command = program.cleanup();
     let global = command
         .as_std()
         .get_envs()
         .find_map(|(key, value)| (key == "PNPM_CONFIG_GLOBAL_DIR").then_some(value).flatten())
         .unwrap();
+    assert_eq!(std::path::Path::new(global), configured);
     assert_eq!(
         std::path::Path::new(global).with_file_name("package-manager-store"),
         program.others[1]

@@ -18,6 +18,7 @@ pub(super) struct Program {
     pub home: PathBuf,
     pub root: PathBuf,
     pub others: Vec<PathBuf>,
+    pub global_dir: Option<PathBuf>,
     pub(super) identity: (u64, u64),
 }
 
@@ -121,7 +122,7 @@ fn location(key: &str, fallback: PathBuf) -> PathBuf {
     paths::env(key).map_or(fallback, PathBuf::from)
 }
 
-fn manager_store(pnpm: &Path, configured: &str) -> Option<PathBuf> {
+fn global_dir(pnpm: &Path, configured: &str) -> Option<PathBuf> {
     let global = match configured {
         "undefined" => pnpm.join("global"),
         path => PathBuf::from(path),
@@ -129,7 +130,7 @@ fn manager_store(pnpm: &Path, configured: &str) -> Option<PathBuf> {
     if !global.is_absolute() || global.file_name().is_none() {
         return None;
     }
-    Some(global.with_file_name("package-manager-store"))
+    Some(global)
 }
 
 pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
@@ -164,7 +165,7 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
     }
     let identity = native(&binary)?;
     let get = async |args: &[&str]| query(&binary, &home, args, stop).await;
-    let (version, root, others) = match tool {
+    let (version, root, others, global_dir) = match tool {
         Tool::Pnpm => {
             let version = get(&["--version"]).await?;
             if !matches!(
@@ -190,8 +191,9 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
             if !cache.ends_with("pnpm") || !pnpm.ends_with("pnpm") {
                 return None;
             }
-            let managers = manager_store(&pnpm, &get(&["config", "get", "globalDir"]).await?)?;
-            (version, store, vec![cache, managers])
+            let global = global_dir(&pnpm, &get(&["config", "get", "globalDir"]).await?)?;
+            let managers = global.with_file_name("package-manager-store");
+            (version, store, vec![cache, managers], Some(global))
         }
         Tool::Go => {
             #[derive(serde::Deserialize)]
@@ -226,7 +228,7 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
             {
                 return None;
             }
-            (settings.goversion, cache, vec![])
+            (settings.goversion, cache, vec![], None)
         }
     };
     if !std::iter::once(&root)
@@ -243,6 +245,7 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
         version,
         root,
         others,
+        global_dir,
     })
 }
 
@@ -270,7 +273,7 @@ impl Program {
             Tool::Pnpm => {
                 cmd.env(
                     "PNPM_CONFIG_GLOBAL_DIR",
-                    self.others[1].with_file_name("global"),
+                    self.global_dir.as_ref().expect("pnpm global directory"),
                 )
                 .env("PNPM_CONFIG_CACHE_DIR", &self.others[0])
                 .args(["store", "prune", "--store-dir"])
@@ -395,17 +398,14 @@ mod tests {
     use crate::test_support::Sandbox;
 
     #[test]
-    fn package_manager_store_follows_the_global_directory() {
+    fn pnpm_uses_the_configured_global_directory_or_defaults_to_its_home() {
         let home = Path::new("/home/maple/pnpm");
+        assert_eq!(global_dir(home, "undefined").unwrap(), home.join("global"));
         assert_eq!(
-            manager_store(home, "undefined").unwrap(),
-            home.join("package-manager-store")
+            global_dir(home, "/home/maple/alt/custom").unwrap(),
+            Path::new("/home/maple/alt/custom")
         );
-        assert_eq!(
-            manager_store(home, "/home/maple/alt/custom").unwrap(),
-            Path::new("/home/maple/alt/package-manager-store")
-        );
-        assert!(manager_store(home, "relative").is_none());
+        assert!(global_dir(home, "relative").is_none());
     }
 
     #[test]
