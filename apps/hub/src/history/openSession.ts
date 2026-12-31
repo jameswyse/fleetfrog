@@ -26,7 +26,8 @@ export const openSession = Effect.fnUntraced(function* (
      coalesce(required_projects,'{}') as "requiredProjects",machine,events,numbering,events<target as incomplete,
      title,${latestCopy(sql, reader, "s")} as latest,${startedBy(sql, reader)},started_sessions.*
    from retained_history_sessions s cross join ${startedSessions(sql, reader)}
-   where ${visible} and s.session=${session} for share of s`.pipe(Effect.flatMap(decodeSessions));
+   where ${visible} and s.session=${session}
+   ${reader.repeatableRead ? sql`` : sql`for share of s`}`.pipe(Effect.flatMap(decodeSessions));
 
   return header ?? (yield* new Denied());
 });

@@ -39,7 +39,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
     );
   }
 
-  const { allowedTiers, updatesItself } = machine.connection.capabilities;
+  const { allowedTiers, permissions, updatesItself } = machine.connection.capabilities;
 
   const tiers = Tier.literals.filter((tier) => {
     if (tier !== "management" && !supportsPermission(machine, tier)) {
@@ -62,13 +62,17 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
     return tier === "update" ? updatesItself : feature === null || machine.features[feature];
   });
 
-  if (tiers.length === 0) {
+  if (tiers.length === 0 && !permissions?.["t3-projects"]) {
     return null;
   }
 
   const allowed = tiers.filter((tier) => allowedTiers.includes(tier));
   const denied = tiers.filter((tier) => !allowedTiers.includes(tier));
-  const allowedList = tierList.format(allowed.map((tier) => tierNames[tier]));
+
+  const allowedList = tierList.format([
+    ...allowed.map((tier) => tierNames[tier]),
+    ...(permissions?.["t3-projects"] ? [tierNames["t3-projects"]] : []),
+  ]);
 
   if (machine.connection.capabilities.settings && allowedTiers.includes("management")) {
     return h.span.children(allowedList ? "Allowed: " + allowedList : "No permissions on");
@@ -79,7 +83,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
   }
 
   return h.span.children(
-    (allowed.length === 0 ? "Nothing allowed" : "Allowed: " + allowedList) +
+    (allowedList ? "Allowed: " + allowedList : "Nothing allowed") +
       ". To allow the rest, update FleetFrog and run ",
     denied.map((tier, index) =>
       h.span

@@ -49,6 +49,9 @@ pub enum AuditEntry {
         id: String,
         action: crate::containers::control::Action,
     },
+    T3ProjectChange {
+        command: serde_json::Value,
+    },
     FileTransfer {
         id: String,
         peer: String,
@@ -133,6 +136,10 @@ fn loggable(entry: AuditEntry) -> AuditEntry {
     }
 }
 
+#[cfg_attr(
+    test,
+    expect(dead_code, reason = "unit tests keep their entries in memory")
+)]
 fn append(file: &str, line: &str) -> std::io::Result<()> {
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -157,11 +164,28 @@ fn append(file: &str, line: &str) -> std::io::Result<()> {
 
 /// Appends one JSON line. A log that cannot be written is reported but never stops an action.
 pub fn write(entry: AuditEntry) {
-    let file = audit_log_path();
     let body = serde_json::to_string(&loggable(entry)).expect("audit entries encode as JSON");
-    let line = format!("{{\"at\":\"{}\",{}\n", Utc::now().format_iso(), &body[1..]);
+
+    save(format!(
+        "{{\"at\":\"{}\",{}\n",
+        Utc::now().format_iso(),
+        &body[1..]
+    ));
+}
+
+#[cfg(not(test))]
+fn save(line: String) {
+    let file = audit_log_path();
 
     if let Err(error) = append(&file, &line) {
         crate::log::warning(&format!("Could not write the audit log at {file}"), error);
     }
+}
+
+#[cfg(test)]
+pub static SAVED_IN_TESTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn save(line: String) {
+    SAVED_IN_TESTS.lock().unwrap().push(line);
 }

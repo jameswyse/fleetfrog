@@ -109,7 +109,7 @@ export const RepositoryPanel = Html.component({
       .attrs({ id: repositoryPanelId, "aria-labelledby": headingId })
       .class("min-h-0 min-w-0 flex-1 overflow-y-auto")
       .children(
-        h.div.class("mx-auto max-w-7xl").children(
+        h.div.class("mx-auto max-w-repositories").children(
           CellPanel(h, {
             key,
             props: {

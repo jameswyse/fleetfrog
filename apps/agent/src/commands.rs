@@ -20,10 +20,10 @@ use crate::{
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
+            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
+            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects or management.")
         }),
     }
 }
@@ -919,7 +919,7 @@ pub fn main() -> ExitCode {
     let json = option.is_some();
     #[cfg(target_os = "macos")]
     if arguments.is_empty() && menu_bar::is_application() {
-        return menu_bar::open_notification();
+        return menu_bar::open();
     }
     if arguments.is_empty()
         || options

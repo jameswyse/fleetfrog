@@ -385,7 +385,8 @@ mod tests {
                 Tier::ContainerCleanup,
                 Tier::Send,
                 Tier::Receive,
-                Tier::Management
+                Tier::Management,
+                Tier::T3Projects
             ]
         );
         assert!(read.incomplete);
@@ -394,7 +395,7 @@ mod tests {
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","t3-projects","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -427,7 +428,8 @@ mod tests {
                 Tier::ContainerCleanup,
                 Tier::Send,
                 Tier::Receive,
-                Tier::Management
+                Tier::Management,
+                Tier::T3Projects
             ]
         );
         assert!(read.incomplete);
@@ -467,7 +469,8 @@ mod tests {
                     Tier::ContainerCleanup,
                     Tier::Send,
                     Tier::Receive,
-                    Tier::Management
+                    Tier::Management,
+                    Tier::T3Projects
                 ]
             );
             assert!(read.incomplete);
@@ -481,7 +484,12 @@ mod tests {
         );
         assert_eq!(
             read.defaulted,
-            vec![Tier::Repositories, Tier::ContainerCleanup, Tier::Management]
+            vec![
+                Tier::Repositories,
+                Tier::ContainerCleanup,
+                Tier::Management,
+                Tier::T3Projects
+            ]
         );
         assert!(!read.policy.allows(Tier::ContainerCleanup));
     }
@@ -499,7 +507,8 @@ mod tests {
                 Tier::ContainerCleanup,
                 Tier::Send,
                 Tier::Receive,
-                Tier::Management
+                Tier::Management,
+                Tier::T3Projects
             ]
         );
         assert_eq!(

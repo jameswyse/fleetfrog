@@ -28,7 +28,7 @@ use crate::protocol::{
 use crate::scanner::Scanner;
 use crate::silent_drives::{NOT_ANSWERING, Silent, ask, until_answering};
 use crate::store::default_trash_directory;
-use crate::t3_code;
+use crate::t3_code::{self, projects};
 use crate::tailscale::NodeReader;
 use crate::update;
 
@@ -52,10 +52,11 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         policy_readable: policy.is_ok(),
         permissions: ReportedPermissions {
             repositories: allowed_tiers.contains(&Tier::Repositories),
+            t3_projects: allowed_tiers.contains(&Tier::T3Projects),
         },
         allowed_tiers: allowed_tiers
             .into_iter()
-            .filter(|tier| *tier != Tier::Repositories)
+            .filter(|tier| !matches!(tier, Tier::Repositories | Tier::T3Projects))
             .collect(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
@@ -163,14 +164,14 @@ pub struct Session {
     watching_containers: watch::Sender<Option<bool>>,
     check_updates: Arc<Notify>,
     refresh_containers: mpsc::Sender<crate::containers::Refresh>,
-    container_changes: Mutex<Vec<JoinHandle<()>>>,
+    changes: Mutex<Vec<JoinHandle<()>>>,
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
     program_reports: ProgramReports,
     program_readers: Mutex<Vec<JoinHandle<()>>>,
-    program_readers_stop: crate::cancel::Cancel,
+    stopping: crate::cancel::Cancel,
     recovery: Arc<Recovery>,
     menu_bar: MenuBar,
     restart: watch::Sender<Option<PathBuf>>,
@@ -438,10 +439,43 @@ impl Session {
         if preparing {
             self.track(task);
         } else {
-            let mut tasks = self.container_changes.lock().unwrap();
-            tasks.retain(|task| !task.is_finished());
-            tasks.push(task);
+            self.finish_before_stopping(task);
         }
+    }
+
+    fn answer_t3_projects(self: &Arc<Self>, request_id: String, request: projects::Request) {
+        let session = self.clone();
+
+        self.finish_before_stopping(tokio::spawn(async move {
+            let repositories = async {
+                session
+                    .stopping
+                    .unless_cancelled(session.runner.wait_for_discovery())
+                    .await;
+                session
+                    .scanner
+                    .locations()
+                    .into_iter()
+                    .map(|location| location.path)
+                    .collect()
+            };
+            let reply = projects::answer(request, repositories, &session.stopping).await;
+
+            if let Err(error) = session
+                .client
+                .call(AgentRequest::ReportT3Projects { request_id, reply })
+                .await
+            {
+                log::warning("Could not report T3 Code projects", error);
+            }
+        }));
+    }
+
+    fn finish_before_stopping(&self, task: JoinHandle<()>) {
+        let mut changes = self.changes.lock().unwrap();
+
+        changes.retain(|change| !change.is_finished());
+        changes.push(task);
     }
 
     pub async fn handle(self: &Arc<Self>, received: Value) {
@@ -573,6 +607,10 @@ impl Session {
                     }
                 }));
             }
+            HubCommand::T3Projects {
+                request_id,
+                request,
+            } => self.answer_t3_projects(request_id, request),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
                 let home = self.home.clone();
@@ -761,7 +799,7 @@ impl Session {
             task.abort();
         }
 
-        self.program_readers_stop.cancel();
+        self.stopping.cancel();
 
         let program_readers = std::mem::take(&mut *self.program_readers.lock().unwrap());
 
@@ -772,7 +810,7 @@ impl Session {
         // Stopping the runner stops the actions that can stop, and any fetch an inspection is
         // running, then waits for the rest.
         self.runner.shut_down().await;
-        let changes = std::mem::take(&mut *self.container_changes.lock().unwrap());
+        let changes = std::mem::take(&mut *self.changes.lock().unwrap());
         for task in changes {
             let _ = task.await;
         }
@@ -944,14 +982,14 @@ impl Features {
             watching_containers: watch::channel(None).0,
             check_updates: Arc::default(),
             refresh_containers,
-            container_changes: Mutex::default(),
+            changes: Mutex::default(),
             log_reads: Mutex::default(),
             reads_t3_threads: watch::channel(false).0,
             saves_session_titles: watch::channel(false).0,
             records_coding_agents: watch::channel(false).0,
             program_reports: ProgramReports::default(),
             program_readers: Mutex::new(Vec::new()),
-            program_readers_stop: crate::cancel::Cancel::new(),
+            stopping: crate::cancel::Cancel::new(),
             recovery: self.recovery.clone(),
             menu_bar: self.menu_bar.clone(),
             restart: watch::channel(None).0,
@@ -985,21 +1023,21 @@ impl Features {
                 session.program_reports.clone(),
                 session.reads_t3_threads.subscribe(),
                 session.collected_tools.subscribe(),
-                session.program_readers_stop.clone(),
+                session.stopping.clone(),
             )),
             tokio::spawn(limits::report(
                 client.clone(),
                 session.limit_tools.subscribe(),
                 session.limits_refresh.clone(),
                 self.failing_limits.clone(),
-                session.program_readers_stop.clone(),
+                session.stopping.clone(),
             )),
             tokio::spawn(coding_agents::report(
                 client.clone(),
                 session.program_reports.clone(),
                 session.records_coding_agents.subscribe(),
                 self.agent_versions.clone(),
-                session.program_readers_stop.clone(),
+                session.stopping.clone(),
             )),
         ]);
 

@@ -445,60 +445,72 @@ export const PairMachine = Html.component({
       }
 
       const machine = fleet.machines.find((item) => item.id === model.paired);
+      const adding = known === undefined && machine === undefined;
 
-      return h.div.class("mx-auto w-full max-w-2xl space-y-5").children(
-        h.h2
-          .attrs({ tabindex: "-1", autofocus: "" })
-          .class("text-2xl font-semibold tracking-tight")
-          .children(known === undefined ? "Add a machine" : `Pair ${machineLabel(known)} again`),
-        known === undefined &&
-          machine === undefined &&
-          fleet.machines.length > 0 &&
-          h.p
-            .class("text-ink-muted")
-            .children("Already in Fleet? Use Pair again to keep your settings and history."),
-        known !== undefined &&
-          machine === undefined &&
-          h.p
-            .class("text-ink-muted")
-            .children(`${machineLabel(known)} keeps its name, settings and history.`),
-        known === undefined &&
-          machine === undefined &&
-          NewMachineFields(h, {
-            settings: model.settings,
-            disabled: h.isRunning(CreateOffer),
-            onChoosePurpose: (purpose) => PairMessage.ChosePurpose({ purpose }),
-            onSwitch: (feature, enabled) => PairMessage.SwitchedFeature({ feature, enabled }),
-          }),
-        h.div
-          .attrs({ [holdsPage]: machine === undefined ? "" : undefined })
-          .class("space-y-4 rounded-xl border border-line bg-surface p-5")
-          .children(
-            machine === undefined
-              ? instructions(
-                  h,
-                  model.pairing,
-                  fleet.hubVersion,
-                  known,
-                  known?.features ?? model.settings,
-                )
-              : null,
+      return h.div
+        .class("@container mx-auto w-full max-w-repositories space-y-5 wrap-anywhere")
+        .children(
+          h.h2
+            .attrs({ tabindex: "-1", autofocus: "" })
+            .class("text-2xl font-semibold tracking-tight")
+            .children(known === undefined ? "Add a machine" : `Pair ${machineLabel(known)} again`),
+          adding &&
+            fleet.machines.length > 0 &&
             h.p
-              .attr("role", "status")
-              .class(machine === undefined ? "text-ink-muted" : "")
-              .children(
-                machine === undefined ? pairingStatus(model.pairing) : pairedStatus(h, machine),
-              ),
-            machine !== undefined &&
-              h.a
-                .ref(openMachine)
-                .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+              .class("text-ink-muted")
+              .children("Already in Fleet? Use Pair again to keep your settings and history."),
+          known !== undefined &&
+            machine === undefined &&
+            h.p
+              .class("text-ink-muted")
+              .children(`${machineLabel(known)} keeps its name, settings and history.`),
+          h.div
+            .class(
+              "grid grid-cols-1 items-start gap-5 @min-[56rem]:gap-8",
+              adding && "@min-[56rem]:grid-cols-2",
+            )
+            .children(
+              adding &&
+                NewMachineFields(h, {
+                  settings: model.settings,
+                  disabled: h.isRunning(CreateOffer),
+                  onChoosePurpose: (purpose) => PairMessage.ChosePurpose({ purpose }),
+                  onSwitch: (feature, enabled) => PairMessage.SwitchedFeature({ feature, enabled }),
+                }),
+              h.div
+                .attrs({ [holdsPage]: machine === undefined ? "" : undefined })
                 .class(
-                  "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                  "min-w-0 space-y-4 rounded-xl border border-line bg-surface p-5 max-xs:p-3 [&>p]:max-w-[72ch]",
                 )
-                .children("Open " + machineLabel(machine)),
-          ),
-      );
+                .children(
+                  machine === undefined
+                    ? instructions(
+                        h,
+                        model.pairing,
+                        fleet.hubVersion,
+                        known,
+                        known?.features ?? model.settings,
+                      )
+                    : null,
+                  h.p
+                    .attr("role", "status")
+                    .class(machine === undefined ? "text-ink-muted" : "")
+                    .children(
+                      machine === undefined
+                        ? pairingStatus(model.pairing)
+                        : pairedStatus(h, machine),
+                    ),
+                  machine !== undefined &&
+                    h.a
+                      .ref(openMachine)
+                      .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+                      .class(
+                        "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                      )
+                      .children("Open " + machineLabel(machine)),
+                ),
+            ),
+        );
     },
   })
   .pipe(Component.provide(Layer.merge(CreateOffer.layer, Now.layer)));
