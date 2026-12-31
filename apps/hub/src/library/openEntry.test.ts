@@ -31,7 +31,8 @@ test(
           yield* Deferred.succeed(locked, undefined);
 
           yield* sql`select 1 from pg_locks where not granted
-            and database=(select oid from pg_database where datname=current_database())`.pipe(
+            and database=(select oid from pg_database where datname=current_database())
+            and relation='library_previews'::regclass`.pipe(
             Effect.repeat({ until: (waiting) => waiting.length > 0 }),
           );
 

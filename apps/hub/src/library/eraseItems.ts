@@ -102,22 +102,33 @@ const eraseItems = Effect.fnUntraced(function* (
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update library_items i
-    set last_folder=${folderBefore(sql)},parent_id=null,released=true,trashed_at=null
-    from library_versions erased join library_folder_files f on f.version_id=erased.id
-    where erased.id=${version} and i.id=f.file_id and i.trashed_at=erased.trashed_at
+  yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null,
+      released=true,trashed_at=null,left_out_of=null
+    from library_versions erased
+    where erased.id=${version} and i.left_out_of=erased.item_id
+      and i.trashed_at<=erased.trashed_at
+      and not exists (select 1 from library_comments where item_id=i.id)
       and not exists (select 1 from library_versions v where v.item_id=i.id
-        and not exists (select 1 from library_folder_files where file_version_id=v.id))`;
+        and (v.trashed_at is not null or not exists (select 1 from library_folder_files
+            where file_version_id=v.id and version_id=erased.id)
+          or exists (select 1 from library_folder_files
+            where file_version_id=v.id and version_id<>erased.id)))`;
   yield* sql`with recursive erased as (
-      delete from library_versions where id=${version} returning id,item_id
+      delete from library_versions where id=${version} returning id,item_id,trashed_at
     ), inside as (
       select item_id as id from erased
-      union all
-      select i.id from library_items i join inside f on i.parent_id=f.id
+      union
+      select i.id from library_items i join inside f on i.parent_id=f.id where i.trashed_at is null
+    ), files as (
+      select id from inside
+      union
+      select i.id from library_items i join erased on i.left_out_of=erased.item_id
+        and i.trashed_at<=erased.trashed_at
     )
     delete from library_versions v using library_folder_files l
     where l.version_id in (select id from erased) and v.id=l.file_version_id
-      and v.trashed_at is null and v.item_id in (select id from inside)
+      and v.trashed_at is null and v.item_id in (select id from files)
+      and not exists (select 1 from library_comments where item_id=v.item_id and version=v.number)
       and not exists (select 1 from library_folder_files
         where file_version_id=v.id and version_id<>l.version_id)
       and exists (select 1 from library_versions newer where newer.item_id=v.item_id

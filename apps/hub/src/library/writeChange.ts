@@ -142,12 +142,13 @@ const rowOf = ({ item }: Difference) => ({
   trashed: item.trashed,
   released: item.released,
   last_folder: item.lastFolder ?? null,
+  left_out_of: item.leftOutOf,
 });
 
 const rowType = (sql: SqlClient.SqlClient) =>
   sql`(id uuid,parent uuid,project text,is_folder boolean,name text,name_key text,description text,
     pinned boolean,keep_together boolean,opens_to uuid,page_storage text,archived boolean,
-    trashed boolean,released boolean,last_folder uuid)`;
+    trashed boolean,released boolean,last_folder uuid,left_out_of uuid)`;
 
 const writeItems = Effect.fnUntraced(function* (
   { owner }: LibraryTree,
@@ -176,7 +177,8 @@ const writeItems = Effect.fnUntraced(function* (
         page_storage_revision=i.page_storage_revision+(r.page_storage is not null)::integer,
         archived_at=case when r.archived then coalesce(i.archived_at,clock_timestamp()) end,
         trashed_at=case when r.trashed then coalesce(i.trashed_at,now()) end,
-        released=r.released,last_folder=coalesce(r.last_folder,i.last_folder)
+        released=r.released,last_folder=coalesce(r.last_folder,i.last_folder),
+        left_out_of=r.left_out_of
       from jsonb_to_recordset(${JSON.stringify(kept.map(rowOf))}::jsonb) r${rowType(sql)}
       where i.id=r.id`;
   }

@@ -58,10 +58,12 @@ const decodeFolders = Schema.decodeUnknownEffect(
 
 export const countFiles = (sql: Sql, wanted: Statement.Fragment) => sql`(
     select top.id,(sum(n.files) filter (where top.in_archive or not a.in_archive))::integer as files,
-      (sum(n.files) filter (where not top.in_archive and a.in_archive))::integer as archived
+      (sum(n.files) filter (where not top.in_archive and a.in_archive))::integer as archived,
+      max(n.changed_at) filter (where top.in_archive or not a.in_archive) as changed_at
     from folders f cross join unnest(f.inside) above(id) join folders top on top.id=above.id
       cross join lateral (
-        select ${marks.archive(sql)} as archived,${marks.trash(sql)} as trashed,count(*) as files
+        select ${marks.archive(sql)} as archived,${marks.trash(sql)} as trashed,count(*) as files,
+          max(i.changed_at) as changed_at
         from library_items i where i.parent_id=f.id and not i.is_folder group by 1,2
       ) n cross join lateral (select f.in_archive or n.archived as in_archive) a
     where f.inside&&array(${wanted}) and top.id in (${wanted})

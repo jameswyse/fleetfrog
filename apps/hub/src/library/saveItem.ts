@@ -14,13 +14,7 @@ import {
 import { requireProject } from "./libraryAccess.ts";
 import { labelOf, refuse } from "./libraryTree.ts";
 import { describeFiles } from "./saveContents.ts";
-import {
-  folderInside,
-  pathInside,
-  removeEmptyFolders,
-  splitPath,
-  trashFiles,
-} from "./treeEdits.ts";
+import { folderInside, pathInside, removeEmptyFolders, splitPath, leaveOut } from "./treeEdits.ts";
 
 import type { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import type { LibrarySave } from "@fleetfrog/protocol/library/libraryItem";
@@ -122,8 +116,9 @@ const placeSet = Effect.fnUntraced(function* (
   );
 
   const wanted = new Set(files.map(({ path }) => nameKey(path)));
-  trashFiles(
+  leaveOut(
     tree,
+    folder,
     [...existing].flatMap(([path, file]) => (wanted.has(path) ? [] : file)),
   );
   yield* removeEmptyFolders(tree, folder.id);

@@ -7,11 +7,13 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
+import { readHistory } from "./libraryHistory.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { removeErased } from "./libraryUpkeep.ts";
 import { filesIn, openLibrary } from "./openLibrary.ts";
 import {
   barn,
+  limitedTo,
   newFolder,
   orchard,
   organize,
@@ -52,6 +54,8 @@ const decodeTexts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ text: Schema.String })),
 );
 
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
+
 const decodeSaved = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ id: Schema.String, binned: Schema.Boolean })),
 );
@@ -71,18 +75,34 @@ const readableIn = Effect.fnUntraced(function* (project: string) {
   const sql = yield* SqlClient.SqlClient;
   const reach = { owner, projects: [project] } as const;
 
-  const found = yield* sql`with ${openLibrary(sql, reach)}
-    select distinct s.body as text from items i join library_versions v on v.item_id=i.id
-      cross join lateral ${filesIn(sql, reach, sql`v.id`)} s
-    where not i.in_trash and v.trashed_at is null and not v.released and s.body is not null`.pipe(
-    Effect.flatMap(decodeTexts),
+  const found = yield* sql`with ${openLibrary(sql, reach)}, shown as (
+      select s.body,s.path from items i join library_versions v on v.item_id=i.id
+        cross join lateral ${filesIn(sql, reach, sql`v.id`)} s
+      where not i.in_trash and v.trashed_at is null and not v.released
+    )
+    select body as text from shown where body is not null
+    union select regexp_split_to_table(path,'/') from shown
+    union select title from items where not in_trash`.pipe(Effect.flatMap(decodeTexts));
+
+  const folders = yield* sql`select id from library_items where project_id=${project}`.pipe(
+    Effect.flatMap(decodeIds),
   );
 
-  return new Set(found.map(({ text }) => text));
+  const histories = yield* Effect.forEach(folders, ({ id }) =>
+    readHistory({ id, limit: 1000 }).pipe(limitedTo(project)),
+  );
+
+  const told = histories.flatMap(({ changes }) =>
+    changes.flatMap(({ what }) =>
+      what.flatMap((did) => [did.name, ...("from" in did ? [did.from, did.to] : [])]),
+    ),
+  );
+
+  return new Set([...found.map(({ text }) => text), ...told.flatMap((name) => name ?? [])]);
 });
 
-const update = (text: string, id: string, version: number) =>
-  save({ "any.txt": text }, { details: { "any.txt": { replaces: { id, version } } } });
+const update = (name: string, text: string, id: string, version: number) =>
+  save({ [name]: text }, { details: { [name]: { replaces: { id, version } } } });
 
 const readable = Effect.all({ [orchard]: readableIn(orchard), [barn]: readableIn(barn) });
 
@@ -93,10 +113,18 @@ const textsOf = Effect.fnUntraced(function* (ids: readonly string[]) {
       select id from library_items where id=any(${ids}::uuid[])
       union
       select i.id from library_items i join inside f on coalesce(i.parent_id,i.last_folder)=f.id
-    ), own as (select id from library_versions where item_id in (select id from inside))
-    select distinct body as text from library_versions where body is not null
-      and (id in (select id from own) or id in (select file_version_id from library_folder_files
-        where version_id in (select id from own)))`.pipe(Effect.flatMap(decodeTexts));
+    ), own as (select id from library_versions where item_id in (select id from inside)),
+    listed as (select path,file_version_id from library_folder_files
+      where version_id in (select id from own))
+    select body as text from library_versions where body is not null
+      and (id in (select id from own) or id in (select file_version_id from listed))
+    union select regexp_split_to_table(path,'/') from listed
+    union select name from library_items where name is not null and id in (select id from inside)
+    union select told.name from library_change_steps s
+      cross join lateral (values (s.name),(s.before->>'name'),(s.after->>'name')) told(name)
+      where s.item_id in (select id from inside) and told.name is not null`.pipe(
+    Effect.flatMap(decodeTexts),
+  );
 
   return new Set(found.map(({ text }) => text));
 });
@@ -117,12 +145,100 @@ const savedVersions = Effect.gen(function* () {
     from library_versions v left join listed l on l.id=v.id`.pipe(Effect.flatMap(decodeSaved));
 });
 
-const expire = Effect.gen(function* () {
+const decodeTrashed = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      item: Schema.String,
+      version: Schema.NullOr(Schema.Int),
+      versionId: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
+const trashed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`update library_items set trashed_at=trashed_at-interval '31 days'`;
-  yield* sql`update library_versions set trashed_at=trashed_at-interval '31 days'`;
-  yield* eraseExpired;
+
+  return yield* sql`select i.id as item,null::integer as version,null::uuid as "versionId",
+        i.created_at
+      from library_items i where trashed_at is not null and not is_folder
+    union all
+    select i.id,v.number,v.id,i.created_at
+      from library_versions v join library_items i on i.id=v.item_id
+      where v.trashed_at is not null
+    order by created_at,version nulls first`.pipe(Effect.flatMap(decodeTrashed));
 });
+type Trashed = Effect.Success<typeof trashed>[number];
+
+const itemsInTrash = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const found = yield* sql`select id from library_items where trashed_at is not null`.pipe(
+    Effect.flatMap(decodeIds),
+  );
+
+  return new Set(found.map(({ id }) => id));
+});
+
+const decodeNeeded = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      by: Schema.Literals(["comment", "folder", "save", "trash"]),
+      item: Schema.String,
+      version: Schema.NullOr(Schema.String),
+      save: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
+const stillNeeded = Effect.fnUntraced(function* (thrownAway: ReadonlySet<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`with recursive binned as (
+      select id from library_items where trashed_at is not null or released
+      union
+      select i.id from library_items i join binned b on i.parent_id=b.id
+    )
+    select 'save' as by,file_id as item,file_version_id as version,version_id as save
+      from library_folder_files where file_version_id is not null
+    union all
+    (select distinct on (item_id) 'folder',item_id,id,null::uuid from library_versions
+      where trashed_at is null and not released and item_id not in (select id from binned)
+      order by item_id,number desc)
+    union all
+    select distinct 'comment',c.item_id,v.id,null::uuid from library_comments c
+      left join library_versions v on v.item_id=c.item_id and v.number=c.version
+    union all
+    select 'trash',i.id,v.id,null from library_items i join library_versions v on v.item_id=i.id
+      where v.trashed_at is not null
+        or i.trashed_at is not null and i.id=any(${[...thrownAway]}::uuid[])`.pipe(
+    Effect.flatMap(decodeNeeded),
+  );
+});
+type Needed = Effect.Success<ReturnType<typeof stillNeeded>>[number];
+
+const keyOf = ({ by, item, version, save: folderSave }: Needed) =>
+  [by, item, version, folderSave].join(" ");
+
+const isPartOf = ({ item, version, save: folderSave }: Needed, target: Trashed) =>
+  target.versionId === null
+    ? item === target.item
+    : version === target.versionId || folderSave === target.versionId;
+
+const expire = Effect.fnUntraced(function* (target: Trashed | null) {
+  const sql = yield* SqlClient.SqlClient;
+  const age = sql`set trashed_at=trashed_at-interval '31 days'`;
+
+  if (!target || target.versionId === null) {
+    yield* sql`update library_items ${age} ${target ? sql`where id=${target.item}` : sql``}`;
+  }
+
+  if (!target || target.versionId !== null) {
+    yield* sql`update library_versions ${age}
+      ${target ? sql`where id=${target.versionId}` : sql``}`;
+  }
+
+  yield* eraseExpired;
+}, Effect.orDie);
 
 const sweep = Effect.gen(function* () {
   const unrelated = yield* newFolder(`Sweep ${randomUUID()}`);
@@ -163,6 +279,19 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
         const files: string[] = [];
         const changes: Change[] = [];
         const steppingBack: Change[] = [];
+        const thrownAway = new Set<string>();
+
+        for (const [index, folder] of [site, inside, other, beds, stalls].entries()) {
+          const name = `start ${index}.txt`;
+          const saved = yield* save({ [name]: `Start ${index}` }, { into: { folder } });
+
+          for (const file of saved.files) {
+            files.push(file.id);
+            yield* update(name, `Second ${index}`, file.id, 1);
+          }
+        }
+
+        let before = yield* readable;
 
         const pick = <Item>(items: readonly Item[]) =>
           Random.nextIntBetween(0, Math.max(items.length, 1)).pipe(
@@ -209,18 +338,32 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
           const project = (yield* pick([orchard, barn])) ?? barn;
           const made = randomUUID();
 
+          const [current] = yield* sql`select max(number) as number from library_versions
+          where item_id=${kept} and trashed_at is null`;
+
+          const older = 1 + (version % Number(current?.number ?? 1));
+
+          const trashing: readonly OrganizeStep[] =
+            id === undefined
+              ? []
+              : [
+                  { _tag: "Trash", id },
+                  { _tag: "Trash", id, version: 1 + (version % 3) },
+                  { _tag: "Trash", id: kept, version: older },
+                  { _tag: "Trash", id: kept, version: older },
+                ];
+
           const steps: readonly OrganizeStep[] =
             id === undefined
               ? []
               : [
                   { _tag: "Move", id, to: { folder } },
                   { _tag: "Rename", id, name: `r${step}.txt` },
-                  { _tag: "Trash", id },
+                  ...trashing,
                   { _tag: "Restore", id },
                   { _tag: "Pin", id, pinned: version % 2 === 0 },
                   { _tag: "Archive", id },
                   { _tag: "Unarchive", id },
-                  { _tag: "Trash", id, version: 1 + (version % 3) },
                   { _tag: "Restore", id, version: 1 + (version % 3) },
                   { _tag: "RestoreVersion", id, version: 1 + (version % 3) },
                   { _tag: "Trash", id: outer },
@@ -230,8 +373,6 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
                   { _tag: "Unarchive", id: inside },
                   { _tag: "SetFolder", id: kept, keepTogether: version % 3 > 0 },
                   { _tag: "SetFolder", id: inside, keepTogether: version % 3 === 0 },
-                  { _tag: "Trash", id: kept, version },
-                  { _tag: "Trash", id: kept, version },
                   { _tag: "Restore", id: kept, version },
                   { _tag: "RestoreVersion", id: kept, version },
                 ];
@@ -241,16 +382,16 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
 
           const replaced = { id: id ?? "", version: Number(latest?.number ?? 1) };
 
-          const [current] = yield* sql`select max(number) as number from library_versions
-          where item_id=${kept} and trashed_at is null`;
-
-          const named = new Set<string>();
-          const before = yield* readable;
+          const madeNow = [step, `Edit ${step}`, `${step}.txt`, `r${step}.txt`, `New ${step}`];
+          const named = new Set(madeNow.map(String));
+          const reopened = new Map<string, ReadonlySet<string>>();
+          const readBefore = before;
+          const inTrash = yield* itemsInTrash;
           const savedBefore = yield* savedVersions;
 
           const share = (ids: readonly string[]) =>
             Effect.map(textsOf(ids), (texts) => {
-              for (const text of [...texts, ...ids.map(() => String(step))]) {
+              for (const text of texts) {
                 named.add(text);
               }
             });
@@ -259,17 +400,31 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
             Effect.gen(function* () {
               yield* share(chosen.map((one) => one.id));
               const { change } = yield* organize(...chosen);
-              changes.push({ id: change, before, isUndo: false });
+              changes.push({ id: change, before: readBefore, isUndo: false });
+
+              if (chosen.length > 1 && chosen.some(({ _tag }) => _tag === "RestoreVersion")) {
+                thrownAway.clear();
+              }
+
+              for (const one of chosen) {
+                if (one._tag === "Trash" && one.version === undefined) {
+                  thrownAway.add(one.id);
+                }
+              }
             });
 
           const undoing = (undone: Change) =>
             Effect.gen(function* () {
               const { change } = yield* undo(undone.id);
-              changes.push({ id: change, before, isUndo: true });
+              changes.push({ id: change, before: readBefore, isUndo: true });
 
               for (const place of [orchard, barn]) {
-                for (const text of undone.before[place] ?? []) {
-                  named.add(text);
+                reopened.set(place, undone.before[place] ?? new Set<string>());
+              }
+
+              for (const item of yield* itemsInTrash) {
+                if (!inTrash.has(item)) {
+                  thrownAway.add(item);
                 }
               }
             });
@@ -283,26 +438,19 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
 
           const updating = (text: string) =>
             share([replaced.id]).pipe(
-              Effect.andThen(update(text, replaced.id, replaced.version)),
-              Effect.andThen(Effect.sync(() => named.add(text))),
+              Effect.andThen(update(`${step}.txt`, text, replaced.id, replaced.version)),
             );
 
-          const expiring: Action = expire.pipe(Effect.orDie);
-
-          const erasing: readonly Action[] =
-            id === undefined
-              ? []
-              : [
-                  eraseFromLibrary({ item: id, version: null }),
-                  eraseFromLibrary({ item: id, version: 1 + (version % 3) }),
-                  eraseFromLibrary({ item: kept, version }),
-                  eraseFromLibrary({ item: kept, version }),
-                ].map((action) => attempt(action));
+          const target = yield* pick(yield* trashed);
+          const expiringAll = attempt(expire(null));
+          const expiringOne = target && attempt(expire(target));
+          const erasing = target && attempt(eraseFromLibrary(target));
 
           const [first, second] = [yield* pick(steps), yield* pick(steps)];
 
           const keeping: readonly Action[] = [
             ...steps.map((one) => run([one])),
+            ...trashing.flatMap((one) => Array.replicate(run([one]), 4)),
             ...Array.replicate(first && second ? run([first, second]) : Effect.void, 8),
             run([
               {
@@ -322,50 +470,94 @@ for (const seed of ["orchard", "barn", "pond", "reeds", "gate", "lane", "hedge",
             ),
             ...Array.replicate(
               save({ [`${step}.txt`]: String(step) }, { into: { folder } }).pipe(
-                Effect.map((saved) => {
-                  named.add(String(step));
-
-                  return files.push(...saved.files.map((file) => file.id));
-                }),
+                Effect.map((saved) => files.push(...saved.files.map((file) => file.id))),
               ),
               3,
             ),
             saveItem(
               { [`${step}.txt`]: String(step) },
               { _tag: "Version", item: kept, expectedVersion: Number(current?.number ?? 1) },
-            ).pipe(Effect.andThen(Effect.sync(() => named.add(String(step))))),
+            ),
             ...(id === undefined ? [] : Array.replicate(updating(`Edit ${step}`), 4)),
+            ...(id === undefined
+              ? []
+              : [
+                  sql`insert into library_comments(id,item_id,version,text)
+                    select ${randomUUID()},id,${latest?.number ?? null}::integer,'Water this'
+                    from library_items where id=${id}`,
+                ]),
             ...(past === undefined ? [] : Array.replicate(undoing(past), 10)),
             ...Array.replicate(startSteppingBack, 6),
           ].map((action) => attempt(action));
 
+          const deleting = [erasing, expiringOne].filter((action) => action !== undefined);
+
           const chosen =
             next === undefined
-              ? yield* pick([...erasing, ...keeping, expiring, expiring])
+              ? yield* pick([
+                  ...deleting.flatMap((action) => Array.replicate(action, 15)),
+                  ...keeping,
+                  expiringAll,
+                ])
               : attempt(undoing(next));
 
+          for (const thrown of thrownAway) {
+            if (!inTrash.has(thrown)) {
+              thrownAway.delete(thrown);
+            }
+          }
+
+          const neededBefore = yield* stillNeeded(thrownAway);
           yield* chosen ?? Effect.void;
           yield* sweep;
 
           assert.deepEqual(yield* broken, []);
           assert.deepEqual(yield* lostFiles, []);
-          const after = yield* readable;
+          before = yield* readable;
 
           for (const place of [orchard, barn]) {
-            const exposed = [...(after[place] ?? [])].filter(
-              (text) => before[place]?.has(text) !== true && !named.has(text),
+            const allowed = [readBefore[place], reopened.get(place), named];
+
+            const exposed = [...(before[place] ?? [])].filter(
+              (text) => !allowed.some((texts) => texts?.has(text)),
             );
 
             assert.deepEqual(exposed, []);
           }
 
-          if (chosen && !erasing.includes(chosen)) {
-            const saved = new Set((yield* savedVersions).map((found) => found.id));
+          const saved = new Set((yield* savedVersions).map((found) => found.id));
+
+          const isDeleting = [...deleting, expiringAll].some((action) => action === chosen);
+
+          if (isDeleting) {
+            const remaining = new Set((yield* stillNeeded(thrownAway)).map(keyOf));
+
+            const expired = new Set(
+              savedBefore.flatMap(({ id: old, binned }) => (binned ? old : [])),
+            );
+
+            const stillWanted = (needed: Needed) =>
+              chosen === expiringAll
+                ? needed.by === "save" ||
+                  (needed.by === "folder" && !expired.has(needed.version ?? ""))
+                : !target ||
+                  !isPartOf(needed, target) ||
+                  (chosen === expiringOne && needed.by === "save");
 
             assert.deepEqual(
-              savedBefore.filter(
-                (found) => !saved.has(found.id) && (chosen !== expiring || !found.binned),
+              neededBefore.filter(
+                (needed) =>
+                  !remaining.has(keyOf(needed)) &&
+                  stillWanted(needed) &&
+                  (needed.save === null || saved.has(needed.save)),
               ),
+              [],
+            );
+          }
+
+          if (chosen !== erasing) {
+            assert.deepEqual(
+              savedBefore.filter((found) => !saved.has(found.id) && !(isDeleting && found.binned)),
               [],
             );
           }

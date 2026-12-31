@@ -42,7 +42,8 @@ export const readFolders = Effect.fn("Library.folders")(function* () {
   return yield* sql`with ${openLibrary(sql, reader)}
     select i.id,i.title as name,i.description,i.parent_id as parent,i.project,i.pinned,
       i.keep_together as "keepTogether",${opensTo(sql)} as "opensTo",
-      i.in_archive as archived,coalesce(n.files,0) as files
+      i.in_archive as archived,coalesce(n.files,0) as files,
+      ${isoTime(sql, sql`coalesce(n.changed_at,i.changed_at)`)} as "changedAt"
     from items i left join ${countFiles(sql, sql`select id from folders`)} n on n.id=i.id
     where i.is_folder and not i.in_trash
     order by cardinality(i.names),lower(i.title),i.id`.pipe(Effect.flatMap(decodeFolders));

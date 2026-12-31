@@ -104,6 +104,38 @@ test(
 );
 
 test(
+  "the folder tree dates each folder by the newest file inside it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const beds = yield* newFolder("Beds", { in: { project: orchard } });
+      const notes = yield* newFolder("Notes", { in: { folder: beds } });
+      yield* newFolder("Empty", { in: { folder: beds } });
+      const old = yield* fileIn({ folder: beds }, "old.md");
+      const recent = yield* fileIn({ folder: notes }, "recent.md");
+      const trashed = yield* fileIn({ folder: notes }, "trashed.md");
+      yield* organize({ _tag: "Trash", id: trashed });
+
+      yield* sql`update library_items set changed_at=case id when ${old} then '2026-01-01'
+        when ${recent} then '2026-03-01' when ${trashed} then '2026-06-01'
+        else '2025-01-01' end::timestamptz`;
+
+      const dates = (yield* readFolders()).map(({ name, changedAt }) => [
+        name,
+        changedAt.slice(0, 7),
+      ]);
+
+      assert.deepEqual(dates, [
+        ["Orchard", "2026-03"],
+        ["Beds", "2026-03"],
+        ["Empty", "2025-01"],
+        ["Notes", "2026-03"],
+      ]);
+    }),
+  ),
+);
+
+test(
   "a folder opens to its file until that file leaves it",
   libraryTest(() =>
     Effect.gen(function* () {
@@ -717,6 +749,33 @@ test(
       const { results } = yield* organize({ _tag: "Move", id: site, to: { project: barn } });
       assert.match(results[0], { newReaders: [{ client, label: "Barn only" }] });
       assert.match(yield* seen, { shown: { files: [{ path: "12.txt" }] } });
+    }),
+  ),
+);
+
+test(
+  "an undo between projects never shows what was there in the meantime, even if that was undone",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      yield* fileIn({ folder: site }, "a.txt");
+      const secret = yield* fileIn({ project: barn }, "private.txt", "Secret");
+      const away = yield* organize({ _tag: "Move", id: site, to: { project: barn } });
+      const joined = yield* organize({ _tag: "Move", id: secret, to: { folder: site } });
+      yield* undo(joined.change);
+      const { shown } = yield* openFromLibrary({ id: site, version: 2 });
+      assert.equal(shown?.files.length, 2);
+      const restored = yield* organize({ _tag: "RestoreVersion", id: site, version: 2 });
+      yield* undo(restored.change);
+
+      assert.match(yield* refusalOf(undo(away.change)), { _tag: "ChangedSince" });
+
+      const file = yield* fileIn({ project: orchard }, "ok.txt");
+      const moved = yield* organize({ _tag: "Move", id: file, to: { project: barn } });
+      const renamed = yield* organize({ _tag: "Rename", id: file, name: "confidential.txt" });
+      yield* undo(renamed.change);
+      yield* organize({ _tag: "Pin", id: file, pinned: true });
+      assert.match(yield* refusalOf(undo(moved.change)), { _tag: "ChangedSince" });
     }),
   ),
 );
