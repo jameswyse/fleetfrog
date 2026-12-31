@@ -78,7 +78,7 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
-import { PairingRequest } from "../pairing/browserPairing.ts";
+import { MachineApproval, PairingRequest } from "../pairing/browserPairing.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
@@ -550,7 +550,7 @@ export const FleetRpcs = RpcGroup.make(
       challenge: PairingRequest.fields.challenge,
       target: Schema.Union([MachineId, NewMachineSettings]),
     },
-    success: Schema.Struct({ code: Schema.RedactedFromValue(Schema.String) }),
+    success: MachineApproval,
     error: Schema.Union([TailscaleServeUnavailable, MachineNotFound, MachineAlreadyApproved]),
   }),
 ).middleware(DashboardAuthentication);

@@ -8,6 +8,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { controlledHub, fleet, live, machine } from "#/features/fleet/testFleet.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { PairingOutcome } from "@fleetfrog/protocol/pairing/browserPairing";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -47,12 +48,17 @@ const laptop = {
   pairedAt,
 };
 
+const approved = PairingOutcome.cases.Approved.make({
+  machineId: laptop.id,
+  approvedAt: pairedAt,
+});
+
 function open({
   answer,
   mayAdd = true,
   now = expires - 60_000,
 }: {
-  answer?: "approved" | "declined";
+  answer?: typeof PairingOutcome.Type;
   mayAdd?: boolean;
   now?: number;
 } = {}) {
@@ -72,7 +78,7 @@ test("an approval goes back with its code only after the hub accepts it", () => 
   assert.equal(title(scene), "Add laptop to your fleet?");
   scene.change(radio("Yes"), { checked: true }).submit(Locator.tag("form"));
 
-  const code = Redacted.make("code");
+  const approval = { ...approved, code: Redacted.make("code") };
 
   scene
     .expectExact(
@@ -81,8 +87,8 @@ test("an approval goes back with its code only after the hub accepts it", () => 
         target: { purpose: null, features: { repositories: true, sessions: true } },
       }),
     )
-    .resolve(ApproveMachine, ConnectMessage.Approved({ code }))
-    .expectExact(AnswerMachine.make({ request: search, code }), focusHeading);
+    .resolve(ApproveMachine, ConnectMessage.Approved({ approval }))
+    .expectExact(AnswerMachine.make({ request: search, approval }), focusHeading);
 });
 
 test("a refused approval stays on the page and says why, without answering the machine", () => {
@@ -109,7 +115,7 @@ test("a machine that shares a name with one in Fleet is new until a person picks
 test("declining tells the machine without a code", () => {
   const scene = open().click(button("Decline"));
 
-  scene.expectExact(AnswerMachine.make({ request: search, code: null }), focusHeading);
+  scene.expectExact(AnswerMachine.make({ request: search, approval: null }), focusHeading);
   assert.equal(title(scene), "Add laptop to your fleet?");
 });
 
@@ -124,8 +130,8 @@ test("someone who isn't an admin can decline the request but not approve it", ()
 test("an expired or answered request offers nothing to approve", () => {
   for (const [scene, expected] of [
     [open({ now: expires + 1 }), "This request has expired"],
-    [open({ answer: "declined" }), "Request declined"],
-    [open({ answer: "approved" }), "laptop is approved"],
+    [open({ answer: PairingOutcome.cases.Declined.make({}) }), "Request declined"],
+    [open({ answer: approved }), "laptop is approved"],
   ] as const) {
     assert.equal(title(scene), expected);
     assert(!scene.query(Locator.tag("form")));
@@ -133,58 +139,68 @@ test("an expired or answered request offers nothing to approve", () => {
   }
 });
 
-test("the page follows the machine it approved, not another that joins first, even after a reload", () => {
-  const workstation = {
-    ...laptop,
-    id: MachineId.make(crypto.randomUUID()),
-    info: { ...info, hostname: "workstation" },
-  };
+test("the page follows the machine it approved, not another with its name, even after a reload", () => {
+  const namesake = { ...laptop, id: MachineId.make(crypto.randomUUID()) };
 
-  const earlier = {
-    ...laptop,
-    pairedAt: DateTime.subtract(pairedAt, { days: 1 }),
-    id: MachineId.make(crypto.randomUUID()),
-  };
-
-  const scene = open({ answer: "approved" }).loaded(
+  const scene = open({ answer: approved }).loaded(
     "fleet",
-    live({ ...fleet, machines: [machine, earlier, workstation] }),
+    live({ ...fleet, machines: [machine, namesake] }),
   );
 
   assert.equal(title(scene), "laptop is approved");
 
-  for (const page of [scene, open({ answer: "approved" })]) {
+  for (const page of [scene, open({ answer: approved })]) {
     page
-      .loaded("fleet", live({ ...fleet, machines: [machine, earlier, workstation, laptop] }))
+      .loaded("fleet", live({ ...fleet, machines: [machine, namesake, laptop] }))
       .resolve(HtmlCommand.Focus, { found: true });
     assert.equal(title(page), "laptop is in your fleet");
     assert(page.query(Locator.attr("href", "/fleet/" + laptop.id)));
   }
 });
 
-test("a machine that replaces another is found under the name it keeps", () => {
-  const office = { ...laptop, id: machine.id, customName: "Office" };
+test("a machine that replaces another is only connected once it pairs, whatever it was called", () => {
+  const answer = PairingOutcome.cases.Approved.make({
+    machineId: machine.id,
+    approvedAt: DateTime.add(machine.pairedAt, { minutes: 1 }),
+  });
 
-  const scene = open({ answer: "approved" })
-    .loaded("fleet", live({ ...fleet, machines: [office] }))
+  const again = { ...machine, pairedAt: DateTime.add(answer.approvedAt, { seconds: 1 }) };
+  const scene = open({ answer });
+
+  assert.equal(title(scene), "laptop is approved");
+  scene
+    .loaded("fleet", live({ ...fleet, machines: [again] }))
     .resolve(HtmlCommand.Focus, { found: true });
-
-  assert.equal(title(scene), "Office is in your fleet");
+  assert.equal(title(scene), "studio is in your fleet");
 });
 
 test("replacing a machine that sends sessions says the new one will too", () => {
   const warning = Locator.text("past and future coding sessions, unless you turn that off");
   const sending = { ...machine, features: { repositories: true, sessions: true } };
-  const quiet = { ...laptop, features: { repositories: true, sessions: false } };
+
+  const limited = {
+    ...laptop,
+    info: { ...info, supports: [] },
+    features: { repositories: false, sessions: false },
+  };
+
+  const quiet = {
+    ...laptop,
+    id: MachineId.make(crypto.randomUUID()),
+    features: { repositories: true, sessions: false },
+  };
 
   const scene = open()
-    .loaded("fleet", live({ ...fleet, machines: [sending, quiet] }))
+    .loaded("fleet", live({ ...fleet, machines: [sending, quiet, limited] }))
     .change(reconnect, { checked: true })
     .change(replaced, { value: quiet.id });
 
   assert(!scene.query(warning));
-  scene.change(replaced, { value: sending.id });
-  assert(scene.query(warning));
+
+  for (const { id } of [sending, limited]) {
+    scene.change(replaced, { value: id });
+    assert(scene.query(warning));
+  }
 });
 
 test("a request made with another of the hub's addresses explains why before anyone approves it", () => {

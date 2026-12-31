@@ -70,6 +70,7 @@ test(
       });
 
       assert(machine.machineId !== machineId);
+      assert.equal(machine.machineId, added.machineId);
 
       const reconnected = yield* dashboard.ApproveMachine(
         { challenge: second.challenge, target: machineId },
@@ -82,6 +83,7 @@ test(
       });
 
       assert.equal(known.machineId, machineId);
+      assert.equal(reconnected.machineId, machineId);
       const { entries } = yield* readActivity(admin, { filter: { kinds: ["Machines"] } });
       assert.deepEqual(
         entries.map((entry) => entry._tag === "Event" && [entry.event._tag, entry.by?.name]),

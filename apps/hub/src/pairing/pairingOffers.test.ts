@@ -1,7 +1,10 @@
-import { Duration, Effect, Layer } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { Duration, Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { pairingCodeLifetimeMinutes } from "@fleetfrog/protocol/pairing/pairingString";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -75,6 +78,7 @@ describe("PairingOffers", () => {
     kind: "NewMachine",
     createdBy: null,
     settings: { purpose: null, features: { repositories: true, sessions: true } },
+    machineId: MachineId.make(randomUUID()),
   } as const;
 
   const verifier = "v".repeat(43);
@@ -85,7 +89,7 @@ describe("PairingOffers", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const offers = yield* PairingOffers;
-        const code = yield* offers.approve(newMachine, challenge);
+        const code = Redacted.value((yield* offers.approve(newMachine, challenge)).code);
 
         const refusal = (exchange: { code: string; verifier: string }) =>
           offers.exchange(exchange).pipe(
@@ -110,7 +114,7 @@ describe("PairingOffers", () => {
       Effect.gen(function* () {
         const offers = yield* PairingOffers;
         const again = offers.approve(newMachine, challenge).pipe(Effect.flip);
-        const code = yield* offers.approve(newMachine, challenge);
+        const code = Redacted.value((yield* offers.approve(newMachine, challenge)).code);
 
         assert.equal((yield* again)._tag, "MachineAlreadyApproved");
         yield* offers.exchange({ code, verifier });
@@ -124,7 +128,7 @@ describe("PairingOffers", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const offers = yield* PairingOffers;
-        const code = yield* offers.approve(newMachine, challenge);
+        const code = Redacted.value((yield* offers.approve(newMachine, challenge)).code);
 
         yield* TestClock.adjust(Duration.seconds(61));
         assert.equal(

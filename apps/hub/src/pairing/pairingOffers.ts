@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, Redacted } from "effect";
 
 import { AgentEndpoint, MachineAlreadyApproved } from "@fleetfrog/protocol/dashboard/rpcs";
 import { pairingCodeLifetimeMinutes } from "@fleetfrog/protocol/pairing/pairingString";
@@ -19,13 +19,17 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
-import type { PairingExchange } from "@fleetfrog/protocol/pairing/browserPairing";
+import type { MachineApproval, PairingExchange } from "@fleetfrog/protocol/pairing/browserPairing";
 
 const offerLifetime = Duration.minutes(pairingCodeLifetimeMinutes);
 const approvalLifetime = Duration.minutes(1);
 
 export type PairingTarget = { readonly createdBy: UserId | null } & (
-  | { readonly kind: "NewMachine"; readonly settings: NewMachineSettings }
+  | {
+      readonly kind: "NewMachine";
+      readonly settings: NewMachineSettings;
+      readonly machineId?: MachineId;
+    }
   | { readonly kind: "KnownMachine"; readonly machineId: MachineId }
 );
 
@@ -48,9 +52,9 @@ export class PairingOffers extends Context.Service<
     ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
     readonly redeem: (code: string) => Effect.Effect<PairingTarget, InvalidPairingCode>;
     readonly approve: (
-      target: PairingTarget,
+      target: PairingTarget & { readonly machineId: MachineId },
       challenge: string,
-    ) => Effect.Effect<string, TailscaleServeUnavailable | MachineAlreadyApproved>;
+    ) => Effect.Effect<MachineApproval, TailscaleServeUnavailable | MachineAlreadyApproved>;
     readonly exchange: (
       exchange: typeof PairingExchange.Type,
     ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable | InvalidPairingCode>;
@@ -169,7 +173,7 @@ export class PairingOffers extends Context.Service<
             forgetAt: DateTime.addDuration(now, offerLifetime),
           });
 
-          return code;
+          return { code: Redacted.make(code), machineId: target.machineId, approvedAt: now };
         }),
         exchange: Effect.fn("PairingOffers.exchange")(function* ({ code, verifier }) {
           const now = yield* DateTime.now;

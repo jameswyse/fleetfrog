@@ -1,4 +1,6 @@
-import { DateTime, Effect, Equal, Redacted, Schema, Stream } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { DateTime, Effect, Equal, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -373,22 +375,20 @@ export const FleetHandlers = FleetRpcs.toLayer(
           const createdBy = yield* viewerId;
 
           if (!Schema.is(MachineId)(target)) {
-            const code = yield* offers.approve(
-              { kind: "NewMachine", createdBy, settings: target },
+            const machineId = MachineId.make(randomUUID());
+
+            return yield* offers.approve(
+              { kind: "NewMachine", createdBy, settings: target, machineId },
               challenge,
             );
-
-            return { code: Redacted.make(code) };
           }
 
           yield* machines.find(target);
 
-          const code = yield* offers.approve(
+          return yield* offers.approve(
             { kind: "KnownMachine", createdBy, machineId: target },
             challenge,
           );
-
-          return { code: Redacted.make(code) };
         }).pipe(rpcStorage),
     };
   }),

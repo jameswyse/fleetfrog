@@ -1,4 +1,4 @@
-import { Clock, DateTime, Duration, Effect, Layer, Redacted, Schema } from "effect";
+import { Clock, DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -14,11 +14,16 @@ import { Now } from "#/ui/RelativeTime.ts";
 import { Select } from "#/ui/Select.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { NewMachineSettings } from "@fleetfrog/protocol/dashboard/rpcs";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
-import { pairingCallback, PairingRequest } from "@fleetfrog/protocol/pairing/browserPairing";
-import { pairingCodeLifetimeMinutes } from "@fleetfrog/protocol/pairing/pairingString";
+import {
+  MachineApproval,
+  pairingCallback,
+  PairingOutcome,
+  PairingRequest,
+} from "@fleetfrog/protocol/pairing/browserPairing";
 
 import { MachineChoices, NewMachineFields } from "../fleet/NewMachineFields.ts";
 import { pairedStatus } from "../fleet/PairMachine.ts";
@@ -28,7 +33,6 @@ import type { View } from "effect/ui";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const Target = Schema.Union([MachineId, NewMachineSettings]);
-const Code = Schema.Redacted(Schema.String);
 
 export const ConnectMessage = UiSchema.TaggedEnum({
   ReceivedFleet: {},
@@ -38,7 +42,7 @@ export const ConnectMessage = UiSchema.TaggedEnum({
   SwitchedFeature: { feature: MachineFeature, enabled: Schema.Boolean },
   Submitted: {},
   Declined: {},
-  Approved: { code: Code },
+  Approved: { approval: Schema.toType(MachineApproval) },
   Expired: {},
   Failed: { message: Schema.String },
 });
@@ -59,7 +63,7 @@ export class ApproveMachine extends Command.Service<ApproveMachine>()("ConnectMa
           .pipe(
             Effect.match({
               onFailure: ({ message }) => ConnectMessage.Failed({ message }),
-              onSuccess: ({ code }) => ConnectMessage.Approved({ code }),
+              onSuccess: (approval) => ConnectMessage.Approved({ approval }),
             }),
           );
       }),
@@ -68,24 +72,32 @@ export class ApproveMachine extends Command.Service<ApproveMachine>()("ConnectMa
 }
 
 export class AnswerMachine extends Command.Service<AnswerMachine>()("ConnectMachine/answer", {
-  args: { request: PairingRequest, code: Schema.NullOr(Code) },
+  args: { request: PairingRequest, approval: Schema.NullOr(Schema.toType(MachineApproval)) },
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Router.Router,
       (router) =>
-        ({ request, code }) =>
+        ({ request, approval }) =>
           Effect.gen(function* () {
             yield* router.replace(
               AppRoute.ConnectMachine({
-                search: { ...request, answer: code === null ? "declined" : "approved" },
+                search: {
+                  ...request,
+                  answer:
+                    approval === null
+                      ? PairingOutcome.cases.Declined.make({})
+                      : PairingOutcome.cases.Approved.make(approval),
+                },
               }),
             );
             window.location.assign(
               pairingCallback(
                 request,
                 window.location.origin,
-                code === null ? { error: "access_denied" } : { code: Redacted.value(code) },
+                approval === null
+                  ? { error: "access_denied" }
+                  : { code: Redacted.value(approval.code) },
               ),
             );
           }),
@@ -114,20 +126,6 @@ function chosenTarget({ existing, machine, settings }: typeof Model.Type) {
   const { purpose, repositories, sessions } = settings;
 
   return sessions === null ? null : { purpose, features: { repositories, sessions } };
-}
-
-const clockDifferenceAllowed = Duration.minutes(pairingCodeLifetimeMinutes);
-
-function pairedBy({ name, expires }: PairingRequest, fleet: Fleet) {
-  const earliest = DateTime.makeUnsafe(expires).pipe(
-    DateTime.subtractDuration(Duration.minutes(pairingCodeLifetimeMinutes)),
-    DateTime.subtractDuration(clockDifferenceAllowed),
-  );
-
-  return fleet.machines.find(
-    ({ info, pairedAt }) =>
-      (info.prettyName ?? info.hostname) === name && DateTime.isGreaterThan(pairedAt, earliest),
-  );
 }
 
 type H = Html.H<typeof ConnectMessage.Type>;
@@ -210,7 +208,8 @@ function approvalForm(
               .children(
                 `${name} takes over that machine's name, settings and history. If another agent is connected as that machine, it's disconnected.`,
               ),
-            chosen?.features.sessions &&
+            chosen !== undefined &&
+              (chosen.features.sessions || !supports(chosen, "sessions")) &&
               h.p.children(
                 `${name} sends this hub its past and future coding sessions, unless you turn that off there first. `,
                 guideLink(
@@ -272,13 +271,16 @@ export const ConnectMachinePage = Html.component({
           return $.model;
         }
 
-        const request = $.props.route.search;
+        const { answer } = $.props.route.search;
 
-        if ($.model.paired !== null || request.answer !== "approved") {
+        if ($.model.paired !== null || answer?._tag !== "Approved") {
           return $.model;
         }
 
-        const found = pairedBy(request, fleet);
+        const found = fleet.machines.find(
+          ({ id, pairedAt }) =>
+            id === answer.machineId && !DateTime.isLessThan(pairedAt, answer.approvedAt),
+        );
 
         return found === undefined
           ? $.model
@@ -308,12 +310,14 @@ export const ConnectMachinePage = Html.component({
       },
       Declined: ($) =>
         $.run(
-          AnswerMachine.make({ request: $.props.route.search, code: null }).pipe(Command.asNoop),
+          AnswerMachine.make({ request: $.props.route.search, approval: null }).pipe(
+            Command.asNoop,
+          ),
           focusHeading,
         ),
-      Approved: ($, { code }) =>
+      Approved: ($, { approval }) =>
         $.run(
-          AnswerMachine.make({ request: $.props.route.search, code }).pipe(Command.asNoop),
+          AnswerMachine.make({ request: $.props.route.search, approval }).pipe(Command.asNoop),
           focusHeading,
         ),
       Expired: ($) => $.evolve({ expired: true }).run(focusHeading),
@@ -368,11 +372,11 @@ export const ConnectMachinePage = Html.component({
         );
       }
 
-      if (answer === "declined") {
+      if (answer?._tag === "Declined") {
         return page("Request declined", text(`${name} wasn't added. You can close this page.`));
       }
 
-      if (answer === "approved") {
+      if (answer?._tag === "Approved") {
         return page(
           `${name} is approved`,
           h.p.attr("role", "status").class("text-center").children("Waiting for it to connect…"),

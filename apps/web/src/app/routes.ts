@@ -43,7 +43,11 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolder, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
-import { pairingPagePath, PairingRequest } from "@fleetfrog/protocol/pairing/browserPairing";
+import {
+  PairingOutcome,
+  pairingPagePath,
+  PairingRequest,
+} from "@fleetfrog/protocol/pairing/browserPairing";
 import { ClosedAs, ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 const auditLog = {
@@ -385,7 +389,9 @@ export const AppRoute = Route.union({
       compare,
     },
   }),
-  ConnectMachine: Route.make(pairingPagePath, { search: PairingRequest.fields }),
+  ConnectMachine: Route.make(pairingPagePath, {
+    search: { ...PairingRequest.fields, answer: Schema.optionalKey(PairingOutcome) },
+  }),
   Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
   RetiredVersions: Route.make("/fleet/versions"),
   Machine: Route.make("/fleet/:machineId", {

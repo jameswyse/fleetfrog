@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { MachineId } from "../domain/machine.ts";
+
 export const browserPairingPath = "/pair/browser";
 export const pairingPagePath = "/fleet/connect";
 
@@ -12,9 +14,20 @@ export const PairingRequest = Schema.Struct({
   challenge: nonce,
   state: nonce,
   expires: Schema.Int,
-  answer: Schema.optionalKey(Schema.Literals(["approved", "declined"])),
 });
 export type PairingRequest = typeof PairingRequest.Type;
+
+export const MachineApproval = Schema.Struct({
+  code: Schema.RedactedFromValue(Schema.String),
+  machineId: MachineId,
+  approvedAt: Schema.DateTimeUtcFromString,
+});
+export type MachineApproval = typeof MachineApproval.Type;
+
+export const PairingOutcome = Schema.TaggedUnion({
+  Declined: {},
+  Approved: { machineId: MachineId, approvedAt: Schema.DateTimeUtcFromString },
+});
 
 export const PairingExchange = Schema.Struct({ code: nonce, verifier: nonce });
 
