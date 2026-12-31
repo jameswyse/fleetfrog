@@ -6,6 +6,10 @@ Start sign-in in the FleetFrog app. The browser opens your hub so you can sign i
 
 The app can read machines, alerts, requests, usage, plan limits, session conversations, projects and pull requests. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
 
+On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
+
+If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
+
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.
 
 Usage compares the last seven days in your device's time zone with the seven days before them. Tap a bar to see that day's totals. Tap it again to return to the week. Estimated costs are in US dollars. A ≥ marks a minimum when some prices are missing.

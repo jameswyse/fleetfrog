@@ -1,7 +1,7 @@
 import AuthenticationServices
 import SwiftUI
 
-struct FleetScreen<HubMenu: View>: View {
+struct FleetScreen: View {
     let hub: Hub
     @Binding var landing: CGRect
     let movingPond: Bool
@@ -19,10 +19,31 @@ struct FleetScreen<HubMenu: View>: View {
     @State private var refreshing = false
     @State private var armed = false
     @State var fleet: Fleet?
-    @ViewBuilder var hubMenu: () -> HubMenu
+    @AppStorage("showFleetStats") private var stats = true
+    @State private var live = LiveReadings()
+    @State private var connecting = false
+    @State private var features: [String]?
+    @State private var sandboxReport: SandboxReport?
+    @State private var sandboxProblem: String?
+    @State private var sandboxes = false
+    @State private var frozen: [String: MachineSample]?
+    @State private var capacities = [String: Double]()
+    @State private var chosenSandbox: SandboxKey?
+
+    private var supportsLive: Bool { features?.contains("liveReadings") == true }
+    private var streaming: Bool {
+        phase == .active && supportsLive && !sandboxes && fleet?.machines.isEmpty == false && problem == nil &&
+            ((stats && frozen == nil && (selection == nil || width == .regular)) || viewingMachine)
+    }
+
+    private var viewingMachine: Bool {
+        if case .machine = selection { return true }
+        return width == .regular && selection == nil
+    }
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.tabReturn) private var tabReturn
     @State private var selection: Destination?
     @State private var problem: String?
     @State private var reviewOpen = false
@@ -43,19 +64,34 @@ struct FleetScreen<HubMenu: View>: View {
                     }.navigationSplitViewColumnWidth(360)
                 } detail: { destination(selection) }
                     .navigationSplitViewStyle(.balanced)
-                    .focusable()
-                    .focused($browsing)
-                    .focusEffectDisabled()
-                    .onAppear { browsing = true }
-                    .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                        guard !typing, let id = nextMachine(down: press.key == .downArrow) else { return .ignored }
-                        selection = .machine(id)
-                        return .handled
-                    }
             } else {
                 NavigationStack {
                     sidebar.navigationDestination(item: $selection) { destination($0) }
                 }
+            }
+        }
+        .onChange(of: tabReturn) { _, _ in
+            if width == .compact { selection = nil }
+        }
+        .task(id: streaming) {
+            live = LiveReadings()
+            connecting = streaming
+            guard streaming else { return }
+            while !Task.isCancelled {
+                do {
+                    try await hub.readLive { batch in
+                        guard !Task.isCancelled else { return }
+                        live.apply(batch, capacities: capacities)
+                        connecting = false
+                    }
+                } catch HubError.expired {
+                    if !Task.isCancelled { expire() }
+                    return
+                } catch {}
+                guard !Task.isCancelled else { return }
+                live = LiveReadings()
+                connecting = false
+                try? await Task.sleep(for: .seconds(4))
             }
         }
         .task(id: phase) {
@@ -80,28 +116,54 @@ struct FleetScreen<HubMenu: View>: View {
                 }
             }
             if let fleet {
-                summary(fleet)
-                sections(fleet)
+                if sandboxReport != nil || sandboxProblem != nil {
+                    Picker("Fleet", selection: $sandboxes) {
+                        Text("Machines \(fleet.machines.count)").tag(false)
+                        Text("Sandboxes" + ((sandboxProblem == nil && problem == nil ? sandboxReport?.count : nil).map { " \($0)" } ?? "")).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: sandboxes) { _, _ in
+                        search = ""
+                        selection = nil
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+                if sandboxes {
+                    SandboxList(report: sandboxReport, problem: sandboxProblem, search: search, selection: $chosenSandbox,
+                                retry: pullRefresh, split: width == .regular)
+                } else {
+                    summary(fleet)
+                    sections(fleet)
+                }
             } else if problem == nil {
                 Pond().frame(maxWidth: 300).listRowBackground(Color.clear)
             }
+        }
+        .focusable(width == .regular)
+        .focused($browsing)
+        .focusEffectDisabled()
+        .onAppear { browsing = width == .regular && !searching }
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            guard width == .regular, !typing, let id = nextMachine(down: press.key == .downArrow) else { return .ignored }
+            selection = .machine(id)
+            return .handled
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(12)
         .navigationLinkIndicatorVisibility(width == .regular ? .hidden : .automatic)
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .background(LinearGradient(stops: [.init(color: .water, location: 0), .init(color: .shore, location: 0.42)],
-                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .background(Color.shore.ignoresSafeArea())
         .onScrollGeometryChange(for: Bool.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top > 85
         } action: { _, value in compact = value }
-        .navigationTitle(compact ? "" : "Fleet")
-        .toolbarTitleDisplayMode(width == .regular ? .inline : .inlineLarge)
+        .navigationTitle(compact && !sandboxes ? "" : "Fleet")
+        .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar(removing: .sidebarToggle)
         .safeAreaInset(edge: .top) {
             if searching {
-                TextField("Find a machine", text: $search)
+                TextField(sandboxes ? "Find a sandbox" : "Find a machine", text: $search)
                     .textFieldStyle(.roundedBorder).padding(.horizontal).autocorrectionDisabled()
                     .focused($typing).onAppear { typing = true }
             }
@@ -120,18 +182,20 @@ struct FleetScreen<HubMenu: View>: View {
                 if let anchor, let fleet {
                     let box = proxy[anchor]
                     Pond(face: String(fleet.face(unavailable: problem != nil).dropFirst(5)), pull: pull, refreshing: refreshing)
-                        .opacity(movingPond ? 0 : 1)
+                        .opacity(movingPond ? 0 : refreshing ? 1 : pull)
                         .frame(width: box.width, height: box.height)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if movingPond { landing = $0 } }
                         .mask(LinearGradient(stops: [.init(color: .black, location: 0.80), .init(color: width == .regular ? .clear : .black, location: 0.99)], startPoint: .leading, endPoint: .trailing))
-                        .position(x: proxy.size.width - box.width / 2, y: box.midY)
+                        .position(x: proxy.size.width - box.width / 2, y: refreshing ? max(30, box.midY) : box.midY)
+                } else if refreshing {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top)
                 }
             }.allowsHitTesting(false).clipped()
         }
         .accessibilityAction(named: "Refresh", pullRefresh)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                if compact, let fleet {
+                if compact && !sandboxes, let fleet {
                     HStack(spacing: 6) {
                         Art(fleet.face(unavailable: problem != nil)).frame(width: 33, height: 28)
                         Text(fleet.online).font(.subheadline.bold()).minimumScaleFactor(0.7)
@@ -145,7 +209,15 @@ struct FleetScreen<HubMenu: View>: View {
                     if !searching && width == .regular { browsing = true }
                 }
                 .keyboardShortcut("f", modifiers: .command)
-                hubMenu()
+                if !sandboxes, fleet?.machines.isEmpty == false {
+                    Button("Stats", systemImage: stats ? "chart.bar.fill" : "chart.bar") {
+                        stats.toggle()
+                        frozen = nil
+                    }
+                        .tint(stats ? Color.group("green") : .secondary)
+                        .accessibilityValue(stats ? "Shown" : "Hidden")
+                }
+                AccountButton()
             }
         }
     }
@@ -153,66 +225,82 @@ struct FleetScreen<HubMenu: View>: View {
     @ViewBuilder
     private func destination(_ selection: Destination?) -> some View {
         if let fleet {
-            switch selection {
-            case .machine(let id):
-                if let machine = fleet.machines.first(where: { $0.id == id }) {
-                    if width == .compact && !reduce {
-                        MachineScreen(hub: hub, machine: machine, offline: problem != nil, refresh: refresh).navigationTransition(.zoom(sourceID: id, in: zoom))
-                    } else {
-                        MachineScreen(hub: hub, machine: machine, offline: problem != nil, refresh: refresh)
-                    }
-                } else {
-                    ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
-                }
-            case .requests:
-                List {
-                    RefreshProblem(problem: problem)
-                    ForEach(fleet.requests) { item in
-                        Button { review(item) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name).foregroundStyle(.primary)
-                                Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }.navigationTitle("Waiting for you").refreshable { await refresh() }
-            case .alerts:
-                List {
-                    RefreshProblem(problem: problem)
-                    ForEach(fleet.alerts) { alert in
-                        let summary = VStack(alignment: .leading, spacing: 4) {
-                            Text(alert.title).font(.headline)
-                            Text(alert.detail).foregroundStyle(.secondary)
-                        }
-                        if let id = alert.machineId, fleet.machines.contains(where: { $0.id == id }) {
-                            Button { self.selection = .machine(id) } label: { summary }.tint(.primary)
-                        } else {
-                            summary
-                        }
-                    }
-                }.navigationTitle("Alerts").refreshable { await refresh() }
-            case nil:
-                if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
-                    MachineScreen(hub: hub, machine: first, offline: problem != nil, refresh: refresh)
-                } else {
-                    ContentUnavailableView("Select a machine", systemImage: "desktopcomputer")
-                }
+            if sandboxes {
+                SandboxDetails(report: sandboxReport, search: search, selection: chosenSandbox)
+            } else {
+                machineDestination(fleet, selection)
             }
         }
+    }
+
+    @ViewBuilder
+    private func machineDestination(_ fleet: Fleet, _ selection: Destination?) -> some View {
+        switch selection {
+        case .machine(let id):
+            if let machine = fleet.machines.first(where: { $0.id == id }) {
+                if width == .compact && !reduce {
+                    machineScreen(machine).navigationTransition(.zoom(sourceID: id, in: zoom))
+                } else {
+                    machineScreen(machine)
+                }
+            } else {
+                ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
+            }
+        case .requests:
+            List {
+                RefreshProblem(problem: problem)
+                ForEach(fleet.requests) { item in
+                    Button { review(item) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.name).foregroundStyle(.primary)
+                            Text([item.action, item.machine, item.client].compactMap { $0 }.joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }.navigationTitle("Waiting for you").refreshable { await refresh() }
+        case .alerts:
+            List {
+                RefreshProblem(problem: problem)
+                ForEach(fleet.alerts) { alert in
+                    let summary = VStack(alignment: .leading, spacing: 4) {
+                        Text(alert.title).font(.headline)
+                        Text(alert.detail).foregroundStyle(.secondary)
+                    }
+                    if let id = alert.machineId, fleet.machines.contains(where: { $0.id == id }) {
+                        Button { self.selection = .machine(id) } label: { summary }.tint(.primary)
+                    } else {
+                        summary
+                    }
+                }
+            }.navigationTitle("Alerts").refreshable { await refresh() }
+        case nil:
+            if let first = splitItem(fleet.machines, selection: nil, wide: width == .regular) {
+                machineScreen(first)
+            } else {
+                ContentUnavailableView("Select a machine", systemImage: "desktopcomputer")
+            }
+        }
+    }
+
+    private func machineScreen(_ machine: Fleet.Machine) -> some View {
+        MachineScreen(hub: hub, machine: machine, readings: supportsLive ? live.samples[machine.id] ?? [] : nil,
+                      connecting: streaming && connecting, offline: problem != nil, refresh: refresh)
     }
 
     private func machineRows(_ machines: [Fleet.Machine]) -> some View {
         ForEach(machines) { machine in
             let selected = width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id))
             Button { selection = .machine(machine.id) } label: {
-                FleetRow(machine: machine, zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id), wide: width == .regular).foregroundStyle(Color.ink)
+                FleetRow(machine: machine, stats: stats, reading: frozen == nil ? live.samples[machine.id]?.last : frozen?[machine.id], zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
             }
             .contentShape(Rectangle())
             .hoverEffect(.highlight)
             .id(machine.id)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .listRowBackground(SelectionBackground(selected: selected))
+            .listRowBackground(SelectionBackground(selected: selected).clipShape(.rect(cornerRadius: 20)).padding(.vertical, 5))
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
             .contextMenu {
                 Button("Copy hostname", systemImage: "doc.on.doc") { UIPasteboard.general.string = machine.hostname }
             }
@@ -222,10 +310,14 @@ struct FleetScreen<HubMenu: View>: View {
     @ViewBuilder
     private func summary(_ fleet: Fleet) -> some View {
         if search.isEmpty {
-            FleetOverview(fleet: fleet, unavailable: problem != nil)
+            if !fleet.machines.isEmpty {
+                FleetOverview(fleet: fleet, stats: stats, canPause: supportsLive && problem == nil, paused: frozen != nil) {
+                    frozen = frozen == nil ? live.samples.compactMapValues(\.last) : nil
+                }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+            }
             if !fleet.requests.isEmpty {
                 Section {
                     Button {
@@ -260,7 +352,7 @@ struct FleetScreen<HubMenu: View>: View {
     }
 
     private func nextMachine(down: Bool) -> String? {
-        guard let fleet else { return nil }
+        guard !sandboxes, let fleet else { return nil }
         let groups = fleet.groups ?? []
         let matches = matching(fleet)
         let visible = groups.filter { !collapsed.contains($0.id) || !search.isEmpty }
@@ -325,7 +417,8 @@ struct FleetScreen<HubMenu: View>: View {
         Task {
             await refresh()
             refreshing = false
-            AccessibilityNotification.Announcement(problem ?? "Fleet updated").post()
+            let failure = problem ?? (sandboxes ? sandboxProblem : nil)
+            AccessibilityNotification.Announcement(failure ?? "Fleet updated").post()
         }
     }
 
@@ -336,11 +429,35 @@ struct FleetScreen<HubMenu: View>: View {
             let snapshot = try await hub.read("/fleet", as: Fleet.self)
             try Task.checkCancellation()
             guard current == generation else { return }
+            capacities = snapshot.machines.reduce(into: [:]) { $0[$1.id] = $1.memory }
             loaded = .now
             fleet = snapshot
             problem = nil
             if selection == .requests && snapshot.requests.isEmpty { selection = nil }
             if selection == .alerts && snapshot.alerts.isEmpty { selection = nil }
+            if features == nil {
+                let discovery = Hub(origin: hub.origin, token: "")
+                if let version = try? await discovery.read("", as: MobileVersion.self), !Task.isCancelled, current == generation {
+                    features = version.features ?? []
+                }
+            }
+            guard features?.contains("sandboxes") == true, current == generation, !Task.isCancelled else { return }
+            do {
+                let report = try await hub.read("/sandboxes", as: SandboxReport.self)
+                guard current == generation, !Task.isCancelled else { return }
+                sandboxReport = report
+                sandboxProblem = nil
+            } catch {
+                guard current == generation, !Task.isCancelled else { return }
+                if error as? HubError == .expired { throw error }
+                if error as? HubError == .version {
+                    sandboxReport = nil
+                    sandboxProblem = nil
+                    sandboxes = false
+                } else {
+                    sandboxProblem = error.localizedDescription
+                }
+            }
         } catch {
             guard current == generation else { return }
             if Task.isCancelled || error is CancellationError {
@@ -348,12 +465,21 @@ struct FleetScreen<HubMenu: View>: View {
                 return
             }
             if (error as? HubError) == .expired {
-                if (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
-                fleet = nil
-                selection = nil
+                expire()
             }
             problem = error.localizedDescription
         }
+    }
+
+    private func expire() {
+        generation += 1
+        if (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
+        fleet = nil
+        sandboxReport = nil
+        sandboxProblem = nil
+        frozen = nil
+        selection = nil
+        problem = HubError.expired.rawValue
     }
 
     private func review(_ item: Fleet.Review) {
@@ -377,7 +503,8 @@ struct FleetScreen<HubMenu: View>: View {
 struct MachineScreen: View {
     let hub: Hub
     let machine: Fleet.Machine
-    let offline: Bool
+    let readings: [MachineSample]?
+    let connecting, offline: Bool
     let refresh: () async -> Void
     @State private var historyRefresh = 0
     @Environment(\.horizontalSizeClass) private var width
@@ -385,20 +512,22 @@ struct MachineScreen: View {
 
     var body: some View {
         List {
-            VStack(spacing: 5) {
-                MachinePicture(machine: machine).frame(width: width == .regular ? 108 : 154, height: width == .regular ? 86 : 123)
-                if width == .compact { Text(machine.name).font(.title.bold()).onScrollVisibilityChange { compact = !$0 } }
-                Text([machine.processor, machine.os].compactMap { $0 }.joined(separator: " · "))
-                    .foregroundStyle(.secondary).font(.subheadline)
-                HStack(spacing: 8) {
-                    if offline { Text("Hub unavailable").foregroundStyle(Color.warning) }
-                    else if machine.online {
-                        if let since = instant(machine.bootedAt) {
-                            Text("Online · Up " + uptime(since)).foregroundStyle(Color.group("green"))
-                        } else { Text("Online").foregroundStyle(Color.group("green")) }
-                    }
-                }.font(.footnote)
-            }.frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            HStack(spacing: 14) {
+                MachinePicture(machine: machine).frame(width: 60, height: 54)
+                VStack(alignment: .leading, spacing: 4) {
+                    if width == .compact { Text(machine.name).font(.title2.bold()).onScrollVisibilityChange { compact = !$0 } }
+                    Text([machine.processor, machine.memory.flatMap { Int64(exactly: $0)?.formatted(.byteCount(style: .memory)) }].compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(.secondary).font(.subheadline)
+                    Group {
+                        if offline { Text("Hub unavailable").foregroundStyle(Color.warning) }
+                        else if machine.online {
+                            if let since = instant(machine.bootedAt) {
+                                Text("Online · Up " + uptime(since)).foregroundStyle(Color.group("green"))
+                            } else { Text("Online").foregroundStyle(Color.group("green")) }
+                        }
+                    }.font(.footnote)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).listRowBackground(Color.clear).listRowSeparator(.hidden)
 
             if !machine.online || machine.outdated {
                 Section {
@@ -406,11 +535,8 @@ struct MachineScreen: View {
                     if machine.outdated { Label("Agent update available", systemImage: "arrow.down.circle") }
                 }
             }
-            Performance(hub: hub, machine: machine, refresh: historyRefresh).id(machine.id)
+            Performance(hub: hub, machine: machine, live: readings, connecting: connecting, refresh: historyRefresh).id(machine.id + (readings == nil ? "/history" : "/live"))
                 .listRowBackground(Color.pond(0xffffff, 0x1d211e))
-            if let time = instant(machine.sampledAt), time.timeIntervalSinceNow < -180 {
-                Text("Updated \(time, style: .relative) ago").font(.footnote).foregroundStyle(.secondary)
-            }
             if !machine.disks.isEmpty {
                 Section("Storage") {
                     ForEach(machine.disks.indices, id: \.self) { index in
