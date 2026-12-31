@@ -11,6 +11,8 @@ import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
+import { allowsPermission } from "@fleetfrog/protocol/domain/agentSettings";
+import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -32,6 +34,7 @@ import {
   Scan,
   scanStatus,
 } from "./measureCopies.ts";
+import { PackageCaches } from "./PackageCaches.ts";
 import { FollowCleanup, ReviewRemoval, reviewClosed } from "./ReviewRemoval.ts";
 import { Choice, Completed, choice } from "./selection.ts";
 import { stepCount, stepLabel } from "./stepCount.ts";
@@ -46,6 +49,8 @@ const Message = UiSchema.TaggedEnum({
   Stopped: { machineId: MachineId },
   Tick: {},
   Back: {},
+  ChoseCaches: {},
+  ReviewingCaches: { open: Schema.Boolean },
   ChangedMode: { builds: Schema.Boolean },
   Expanded: { keys: Schema.Array(Schema.String) },
   Toggled: { id: Schema.String, open: Schema.Array(Schema.String) },
@@ -103,6 +108,8 @@ export const CleanUpPage = Html.component({
   model: Schema.Struct({
     open: Schema.NullOr(Schema.Array(Schema.String)),
     archiving: Schema.Boolean,
+    caches: Schema.Boolean,
+    reviewingCaches: Schema.Boolean,
     builds: Schema.Boolean,
     ids: Schema.Array(Schema.String),
     picked: Schema.Array(MachineId),
@@ -119,6 +126,8 @@ export const CleanUpPage = Html.component({
       return {
         open: null,
         archiving: false,
+        caches: false,
+        reviewingCaches: false,
         builds: false,
         ids: [],
         picked: machine ? [machine] : [],
@@ -136,6 +145,7 @@ export const CleanUpPage = Html.component({
           ),
         ),
       model.scans.length > 0 &&
+        !model.caches &&
         !model.review &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
@@ -183,13 +193,21 @@ export const CleanUpPage = Html.component({
           ),
         }),
       Back: ($) =>
-        $.evolve({ scans: [], ids: [], open: null }).run(
+        $.evolve({ scans: [], ids: [], open: null, caches: false, reviewingCaches: false }).run(
           focusStep,
           Command.interrupt(MeasureCopies),
           Command.interrupt(FollowCleanup),
         ),
+      ChoseCaches: ($) => $.evolve({ caches: true, ids: [] }),
+      ReviewingCaches: ($, { open }) => {
+        const next = $.evolve({ reviewingCaches: open });
+
+        return open ? next : next.run(focusStep);
+      },
       ChangedMode: ($, { builds }) =>
-        builds === $.model.builds ? $.model : $.evolve({ builds, ids: [] }),
+        !$.model.caches && builds === $.model.builds
+          ? $.model
+          : $.evolve({ builds, ids: [], caches: false }),
       Expanded: ($, { keys }) => $.evolve({ open: keys }),
       Toggled: ($, { id, open }) =>
         $.evolve({
@@ -288,7 +306,7 @@ export const CleanUpPage = Html.component({
 
       const { scans, picked, builds, ids, review } = model;
       const machines = fleet.machines.filter((machine) => machine.features.repositories);
-      const step = review ? 3 : scans.length ? 2 : 1;
+      const step = review || model.reviewingCaches ? 3 : scans.length ? 2 : 1;
 
       const names = ["Measure", "Choose", "Review"];
 
@@ -300,7 +318,7 @@ export const CleanUpPage = Html.component({
 
       const steps = h.ol
         .attr("aria-label", "Clean up")
-        .class("flex items-center gap-4 py-2 text-sm max-md:hidden")
+        .class("flex items-center gap-4 py-2 text-sm max-md:hidden", model.caches && "md:min-h-15")
         .children(
           names.map((name, index) => {
             const active = step === index + 1;
@@ -390,6 +408,69 @@ export const CleanUpPage = Html.component({
         );
       }
 
+      const mode = (value: boolean, label: string) =>
+        Button(h, {
+          tone: !model.caches && builds === value ? "secondary" : "quiet",
+          size: "compact",
+          className: "max-md:min-h-11",
+          onPress: Message.ChangedMode({ builds: value }),
+        })
+          .attr("aria-pressed", !model.caches && builds === value ? "true" : "false")
+          .children(label);
+
+      const hosts = machines.flatMap((machine) =>
+        scans.some((scan) => scan.machineId === machine.id) &&
+        machine.connection._tag === "Online" &&
+        machine.connection.capabilities.cleansPackageCaches &&
+        allowsPermission(machine.connection.capabilities, "repositories")
+          ? [{ machine: machine.id, name: cleanupMachineName(machine, fleet.machines) }]
+          : [],
+      );
+
+      const modes = h.div
+        .attrs({ role: "group", "aria-label": "What to clear" })
+        .class(
+          "flex items-center rounded-lg bg-fill-hover p-1 max-md:w-full max-md:*:flex-1 max-md:*:whitespace-normal max-md:*:px-1 max-xs:flex-col max-xs:*:w-full max-xs:*:flex-auto max-xs:*:wrap-anywhere",
+        )
+        .children(
+          mode(false, "Remove folders"),
+          mode(true, "Clear build files"),
+          (model.caches || hosts.length > 0) &&
+            Button(h, {
+              tone: model.caches ? "secondary" : "quiet",
+              size: "compact",
+              className: "max-md:min-h-11",
+              onPress: Message.ChoseCaches(),
+            })
+              .attr("aria-pressed", model.caches ? "true" : "false")
+              .children("Package caches"),
+        );
+
+      if (model.caches) {
+        return page.children(
+          heading,
+          navigation,
+          steps,
+          !model.reviewingCaches &&
+            h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+              h.h2
+                .class(
+                  "flex flex-wrap items-center justify-between gap-2 text-xl font-semibold max-md:w-full",
+                )
+                .children("Choose caches", stepLabel(h, 2)),
+              backToMeasure()
+                .class("md:hidden")
+                .children(Icon(h, ArrowLeft, "size-4"), "Measure"),
+              modes,
+            ),
+          PackageCaches(h, {
+            key: "caches",
+            props: { hosts },
+            onEmit: { Reviewing: Message.ReviewingCaches, Done: () => Message.Back() },
+          }),
+        );
+      }
+
       const { search } = h.props.route;
       const readings = scans.flatMap(({ result }) => (result?._tag === "Measured" ? [result] : []));
       const copies = workingCopies(fleet, readings).filter((copy) => copy.use);
@@ -463,16 +544,6 @@ export const CleanUpPage = Html.component({
       const suggestedCount = Math.min(suggested.length, maximumBatchRuns);
       const saving = selectedItems.reduce((sum, item) => sum + item.saving, 0);
 
-      const mode = (value: boolean, label: string) =>
-        Button(h, {
-          tone: builds === value ? "secondary" : "quiet",
-          size: "compact",
-          className: "max-md:min-h-11",
-          onPress: Message.ChangedMode({ builds: value }),
-        })
-          .attr("aria-pressed", builds === value ? "true" : "false")
-          .children(label);
-
       return page.children(
         heading,
         navigation,
@@ -512,12 +583,7 @@ export const CleanUpPage = Html.component({
               !summariseMachines &&
                 h.div.class("flex flex-wrap items-center gap-x-4").children(statuses),
             ),
-          h.div
-            .attrs({ role: "group", "aria-label": "What to clear" })
-            .class(
-              "flex items-center rounded-lg bg-fill-hover p-1 max-md:w-full max-md:*:grow max-xs:flex-col max-xs:*:w-full",
-            )
-            .children(mode(false, "Remove folders"), mode(true, "Clear build files")),
+          modes,
         ),
         FilterBar(h, {
           key: "filters",

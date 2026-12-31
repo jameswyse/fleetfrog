@@ -258,6 +258,10 @@ pub fn allowed(tier: Tier) -> Result<Settings, String> {
 }
 
 impl Settings {
+    pub fn is_for_this_pairing(&self) -> bool {
+        paired_machine().is_ok_and(|machine| machine == self.identity.machine)
+    }
+
     pub fn code(&self) -> Result<&str, String> {
         self.code.as_deref().ok_or_else(|| NO_CODE.into())
     }
@@ -478,11 +482,20 @@ pub fn set_up(group: Group, folders: &[(Tier, String)]) -> Result<Joined, String
     Ok(Joined { settings, new_code })
 }
 
+pub fn link_group() -> Option<String> {
+    let settings = linked().ok()?;
+
+    settings
+        .is_for_this_pairing()
+        .then(|| settings.identity.group())?
+}
+
+pub fn linked() -> Result<Settings, String> {
+    configured()?.ok_or_else(|| NOT_LINKED.into())
+}
+
 pub fn linking_code() -> Result<String, String> {
-    configured()?
-        .ok_or(NOT_LINKED)?
-        .code()
-        .map(ToOwned::to_owned)
+    linked()?.code().map(ToOwned::to_owned)
 }
 
 pub fn unlink() -> Result<(), String> {

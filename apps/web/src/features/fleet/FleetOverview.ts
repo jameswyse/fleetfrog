@@ -505,7 +505,7 @@ export const FleetOverview = Html.component({
         !onlySandboxes && plural(foundMachines, "machine"),
         shownSandboxes !== null &&
           (onlySandboxes || foundSandboxes > 0) &&
-          (awake === null ? "GitHub Actions cost" : plural(foundSandboxes, "sandbox", "sandboxes")),
+          plural(foundSandboxes, "sandbox", "sandboxes"),
       ].filter((text) => text !== false);
 
       const sectionsBefore = view.grouped

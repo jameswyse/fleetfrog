@@ -5,7 +5,6 @@ import { Html } from "effect/ui/html";
 
 import { LoginPage } from "#/features/account/LoginPage.ts";
 import { SetUpPage } from "#/features/account/SetUpPage.ts";
-import { ApprovalPage } from "#/features/approvals/ApprovalPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
@@ -17,6 +16,10 @@ import { firstLoading, PageFallback } from "./PageFallback.ts";
 import { redirectFor } from "./redirectFor.ts";
 import { Reload, ReloadUnlessEditing } from "./reload.ts";
 import { AppRoute, insightNames, titles } from "./routes.ts";
+
+const ApprovalPage = Component.lazy("ApprovalPage", () =>
+  import("#/features/approvals/ApprovalPage.ts").then((module) => module.ApprovalPage),
+);
 
 const ConnectMachinePage = Component.lazy("ConnectMachinePage", () =>
   import("#/features/connectMachine/ConnectMachinePage.ts").then(
@@ -249,7 +252,12 @@ export const App = Html.component({
       const user = state._tag === "SignedIn" ? state.user : null;
       const { id } = route.params;
 
-      return ApprovalPage(h, { key: `${user?.id ?? "open"}:${id}`, props: { id, user } });
+      return ApprovalPage(h, {
+        fallback: ({ _tag }) =>
+          PageFallback(h, { key: `loading:${_tag}`, props: { route, status: _tag } }),
+        key: `${user?.id ?? "open"}:${id}`,
+        props: { id, user },
+      });
     }
 
     return AppShell(h, {

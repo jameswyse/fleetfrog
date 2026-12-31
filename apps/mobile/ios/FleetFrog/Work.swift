@@ -96,6 +96,22 @@ struct Projects: Decodable {
         let problems, repositories: Int
         let icon, groupId: String?
     }
+
+    struct Section: Identifiable {
+        let group: Fleet.Group?
+        let rows: [Project]
+        var id: String? { group?.id }
+    }
+
+    func sections(matching search: String) -> [Section] {
+        let groups = groups ?? []
+        let ids = Set(groups.map(\.id))
+        let visible = projects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        let grouped = Dictionary(grouping: visible) { $0.groupId.flatMap { ids.contains($0) ? $0 : nil } }
+        return (groups.map(Optional.some) + [nil]).compactMap { group in
+            grouped[group?.id].map { Section(group: group, rows: $0) }
+        }
+    }
 }
 
 enum WorkPage {

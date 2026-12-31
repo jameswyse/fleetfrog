@@ -61,7 +61,7 @@ If you don't want to connect an owner, ignore it there and the hub stops checkin
 
 To see running jobs in [Fleet](fleet.md#see-cloud-sandboxes), add read access to **Actions**. Billing access is separate.
 
-To see GitHub Actions costs on [Fleet](fleet.md#see-cloud-sandboxes) and by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Organization permissions** › **Administration** if you're an organisation owner. Organisation access also covers other settings. You can leave billing access off and still see pull requests. If you add billing access later, allow five minutes before checking Usage again.
+To see GitHub Actions costs by repo in [Usage](usage.md#github-actions), give the token read access to **Plan** for a personal account or **Organization permissions** › **Administration** if you're an organisation owner. Organisation access also covers other settings. You can leave billing access off and still see pull requests. If you add billing access later, allow five minutes before checking Usage again.
 
 You can't create a token for an organisation that you aren't a member of, or one that doesn't allow them. Machines signed in to the GitHub CLI still find the pull requests for their branches there.
 
@@ -91,6 +91,13 @@ You can also switch branches and stash changes on the repo page. In **Other bran
 In **Repos → Clean up**, choose the machines to measure. You can start choosing folders as soon as one machine finishes. Each machine has up to an hour to finish its scan. These measurements last until you leave the page. They don't replace the daily figures on the Disk tab.
 
 To change which machines you measure, go back to **Measure**. This clears the folder selections and stops any scans still running.
+
+Choose **Package caches** to measure the pnpm store and Go build cache for the account running each agent. The sizes describe the folders. Shared files and disk snapshots can keep taking up space after cleanup.
+
+- **pnpm** runs `pnpm store prune`. It can remove unused packages and tools, cached downloads and registry data. Keep the store if you rely on offline installs or packages you can no longer download. After moving a project, run `pnpm install` there to register its links again. FleetFrog checks known projects, but links in untracked subfolders or outside the scan can break.
+- **Go** runs `go clean -cache`. The next build recompiles packages. Downloaded modules stay on the machine.
+
+Finish installs and builds before cleaning up. If a cache changes or its machine reconnects, measure again. Pruning needs a v11 store and pnpm 12.x from 12.29.0 onwards.
 
 **Finished** means no local edits, conflicts or Git operations in progress and either a merged branch or no file changes for seven days. The filter shows both worktrees and main copies. You can select finished worktrees in one go. Tick any main copies individually.
 

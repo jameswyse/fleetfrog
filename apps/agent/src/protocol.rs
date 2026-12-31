@@ -487,6 +487,8 @@ pub struct AgentCapabilities {
     pub deletes_archives: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar_visible: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_group: Option<String>,
 }
 
 // Checkouts.
@@ -1885,6 +1887,8 @@ pub struct MenuBarReading {
     #[serde(default)]
     pub resets: Vec<MenuBarReset>,
     pub limits: Vec<MenuBarAccount>,
+    #[serde(rename = "linkedMachines")]
+    pub linked_machines: Option<Vec<String>>,
 }
 
 impl Request for AgentRequest {

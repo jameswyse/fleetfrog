@@ -39,10 +39,11 @@ struct Issues: Decodable {
     let links: [Link]?
     struct Link: Decodable, Identifiable {
         let id, label, detail: String
+        let url: String?
     }
     struct Problem: Decodable, Identifiable {
         let id, title: String
-        let description, workaround: String?
+        let description, workaround, status: String?
         let reports: Int
         let reportedAt: String?
         let descriptionBlocks, workaroundBlocks: [Conversation.Block]?

@@ -5,11 +5,20 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { controlledHub, fleet, live, machine, offline, takeRequest } from "../fleet/testFleet.ts";
+import {
+  at,
+  controlledHub,
+  fleet,
+  live,
+  machine,
+  offline,
+  takeRequest,
+} from "../fleet/testFleet.ts";
 import { SyncToT3CodePage } from "./SyncToT3CodePage.ts";
 
 import type {
   PlannedT3Project,
+  T3MachineProblem,
   T3MachineResult,
   T3ProjectsPlan,
 } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
@@ -292,20 +301,111 @@ test(
   ),
 );
 
+const managedBirch: Machine = {
+  ...machine,
+  customName: "Birch",
+  allowsT3Projects: false,
+  connection: {
+    _tag: "Online",
+    since: at,
+    capabilities: {
+      allowedTiers: ["management"],
+      policyReadable: true,
+      updatesItself: false,
+      permissions: { "t3-projects": false },
+      settings: { revision: "first", hasSend: true, hasReceive: true },
+    },
+  },
+};
+
+const allBlocked = (...problems: readonly T3MachineProblem[]): T3ProjectsPlan => ({
+  projects: [],
+  machines: [birch, willow].flatMap(({ id, customName }, index) => {
+    const problem = problems[index];
+
+    return problem ? { machineId: id, label: customName ?? "", problem } : [];
+  }),
+});
+
+const getStarted = Locator.text("Turn on syncing for a machine to get started.");
+const syncingIsOff = Locator.text("Syncing is off.");
+
 test(
   "a machine without the permission says how to turn it on",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, answerPlan } = yield* openPage([{ ...birch, allowsT3Projects: false }]);
-      yield* answerPlan({
-        projects: [],
-        machines: [{ machineId: birch.id, label: "Birch", problem: "NotAllowed" }],
-      });
+      yield* answerPlan(allBlocked("NotAllowed"));
       yield* play.expect(Locator.text("fleetfrog agent allow t3-projects")).toExist();
+      yield* play.expect(syncingIsOff).toExist();
+      yield* play.expect(getStarted).toExist();
       assert.equal(play.root.query(update), undefined);
-      yield* play
-        .expect(Locator.text("FleetFrog couldn't check T3 Code on any machine."))
-        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "turning syncing on asks one short question, without saying it's off as well",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerPlan } = yield* openPage([managedBirch]);
+      yield* answerPlan(allBlocked("NotAllowed"));
+      yield* play.expect(syncingIsOff).toExist();
+      yield* play.click(button("Turn on “Sync projects to T3 Code” on Birch"));
+      yield* play.expect(Locator.text("Sync projects to T3 Code on Birch?")).toExist();
+      assert.equal(play.root.query(syncingIsOff), undefined);
+      yield* play.click(button("Cancel"));
+      yield* play.expect(syncingIsOff).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a machine that was just turned on is checked without leaving an empty box behind",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, show, answerPlan } = yield* openPage([managedBirch]);
+      const notIncluded = Locator.text("Not included");
+      yield* answerPlan(allBlocked("NotAllowed"));
+      yield* play.expect(notIncluded).toExist();
+      yield* show([{ ...managedBirch, allowsT3Projects: true }]);
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Checking T3 Code…")).toExist();
+      assert.equal(play.root.query(getStarted), undefined);
+      assert.equal(play.root.query(notIncluded), undefined);
+      yield* answerPlan(plan);
+      yield* play.expect(checkbox("Sync Orchard")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "machines that are only offline or out of date are left to their own lines",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerPlan } = yield* openPage();
+      yield* answerPlan(allBlocked("Offline", "OldAgent"));
+      yield* play.expect(Locator.text("Offline.")).toExist();
+      yield* play.expect(Locator.text("Update the FleetFrog agent.")).toExist();
+      assert.equal(play.root.query(Locator.text("No machine is ready to sync.")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+for (const { problems, line } of [
+  { problems: ["NotAllowed", "Offline"], line: getStarted },
+  { problems: ["NotAllowed", "Failed"], line: Locator.text("No machine is ready to sync.") },
+  { problems: ["VersionMismatch"], line: Locator.text("No machine is ready to sync.") },
+] as const) {
+  test(
+    `the page says what to do when each machine is ${problems.join(" or ")}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, answerPlan } = yield* openPage();
+        yield* answerPlan(allBlocked(...problems));
+        yield* play.expect(line).toExist();
+        assert.equal(play.root.query(update), undefined);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

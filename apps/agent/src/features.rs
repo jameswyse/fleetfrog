@@ -83,6 +83,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
                 .any(|entry| entry.file_name() == "FleetFrog Archive")
         }),
         menu_bar_visible: menu_bar.visible(),
+        link_group: crate::transfer::access::link_group(),
     }
 }
 
@@ -542,8 +543,10 @@ impl Session {
                     let result = stop
                         .unless_cancelled(package_caches::scan(&scanner, &stop))
                         .await
-                        .unwrap_or_else(|| package_caches::Outcome::Skipped {
-                            message: "The scan stopped. Scan again to check the caches.".into(),
+                        .unwrap_or_else(|| {
+                            package_caches::skipped(
+                                "The scan stopped. Scan again to check the caches.",
+                            )
                         });
                     let _ = client
                         .call(AgentRequest::ReportPackageCaches { request_id, result })

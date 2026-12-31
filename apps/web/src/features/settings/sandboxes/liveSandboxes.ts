@@ -77,8 +77,6 @@ export const connectedSandboxes = (
 ) =>
   AsyncResult.isSuccess(sandboxes) &&
   sandboxes.value._tag === "Ready" &&
-  (sandboxes.value.value.connected.length > 0 ||
-    sandboxes.value.value.actionsCost !== undefined ||
-    sandboxes.value.value.jobs?.length)
+  (sandboxes.value.value.connected.length > 0 || sandboxes.value.value.jobs?.length)
     ? sandboxes.value.value
     : null;

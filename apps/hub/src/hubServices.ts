@@ -27,7 +27,6 @@ import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardAddresses } from "./dashboard/dashboardAddresses.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { ActionsUsageReader } from "./github/actionsUsage.ts";
-import { GithubBilling } from "./github/githubBilling.ts";
 import { GithubJobs } from "./github/githubJobs.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
@@ -47,7 +46,7 @@ import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
-import { PackageCacheQueries } from "./machines/packageCaches.ts";
+import { PackageCacheActions } from "./machines/packageCacheActions.ts";
 import { PhonePush } from "./mobile/notifications/applePush.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
@@ -111,12 +110,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(TransferRelay.layer),
   Layer.provideMerge(ReleaseCheck.layer),
   Layer.provideMerge(
-    Layer.mergeAll(
-      GithubBilling.layer,
-      GithubJobs.layer,
-      GithubReadings.layer,
-      TailscaleReadings.layer,
-    ),
+    Layer.mergeAll(GithubJobs.layer, GithubReadings.layer, TailscaleReadings.layer),
   ),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
@@ -138,7 +132,7 @@ const Requests = Layer.mergeAll(
   T3ProjectRequests.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
-  PackageCacheQueries.layer,
+  PackageCacheActions.layer,
 );
 
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
