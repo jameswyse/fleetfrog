@@ -1,4 +1,4 @@
-import { Context, DateTime, Duration, Effect, Layer } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
@@ -12,8 +12,15 @@ import { Connection, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HubEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
 import { ActivityStore } from "../activity/activityStore.ts";
-import { hubVersion } from "../hubBuild.ts";
+import { hubVersion, releaseBuild } from "../hubBuild.ts";
+import { HubConfig } from "../hubConfig.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import {
+  type AgentRelease,
+  missingDownload,
+  waitingForRelease,
+  watchAgentRelease,
+} from "./agentRelease.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { FileTransfers } from "./fileTransfers.ts";
 
@@ -37,6 +44,7 @@ export class AgentUpdates extends Context.Service<
   AgentUpdates,
   {
     readonly targetVersion: string;
+    readonly release: SubscriptionRef.SubscriptionRef<AgentRelease>;
     readonly start: (update: {
       readonly machineId: MachineId;
       readonly automatic: boolean;
@@ -67,19 +75,26 @@ export class AgentUpdates extends Context.Service<
       const targetVersion = hubVersion;
       const hubStartedAt = yield* DateTime.now;
 
-      const failedAnotherVersion = ({ update }: Pick<MachineRecord, "update">) =>
-        update?._tag === "Failed" && update.version !== targetVersion;
+      const checkRelease = !releaseBuild && (yield* HubConfig).checkForReleases;
+      const release = yield* watchAgentRelease(checkRelease);
 
-      for (const machine of (yield* machines.all).filter(failedAnotherVersion)) {
+      const obsoleteFailure = ({ update }: Pick<MachineRecord, "update">) =>
+        update?._tag === "Failed" &&
+        (update.version !== targetVersion ||
+          (checkRelease && !update.rolledBack && missingDownload(targetVersion, update.message)));
+
+      for (const machine of (yield* machines.all).filter(obsoleteFailure)) {
         yield* machines.changeAgentUpdate(machine.id, (current) =>
-          failedAnotherVersion(current) ? null : current.update,
+          obsoleteFailure(current) ? null : current.update,
         );
       }
 
       return {
         targetVersion,
+        release,
         start: Effect.fn("AgentUpdates.start")(function* ({ machineId, automatic }) {
           const machineName = machineLabel(yield* machines.find(machineId));
+          const files = yield* SubscriptionRef.get(release);
           const agent = (yield* sessions.online).get(machineId);
           const since = yield* DateTime.now;
           let before: AgentUpdate | null = null;
@@ -97,7 +112,8 @@ export class AgentUpdates extends Context.Service<
 
                 before = machine.update;
 
-                return canUpdateAgent({ ...machine, connection }, targetVersion)
+                return !waitingForRelease(files, machine.info) &&
+                  canUpdateAgent({ ...machine, connection }, targetVersion)
                   ? AgentUpdate.cases.Updating.make({
                       version: targetVersion,
                       failures: automatic ? (machine.update?.failures ?? 0) : 0,
@@ -168,7 +184,9 @@ export class AgentUpdates extends Context.Service<
 
           const at = yield* DateTime.now;
 
-          yield* machines.changeAgentUpdate(machineId, ({ update }) => {
+          const files = yield* SubscriptionRef.get(release);
+
+          yield* machines.changeAgentUpdate(machineId, ({ update, info }) => {
             const failure =
               update?._tag === "Failed" && update.version === version
                 ? update
@@ -176,6 +194,14 @@ export class AgentUpdates extends Context.Service<
 
             if (rolledBack) {
               return { ...failure, message, rolledBack: true };
+            }
+
+            if (
+              !failure.rolledBack &&
+              (files === "unknown" || waitingForRelease(files, info)) &&
+              missingDownload(version, message)
+            ) {
+              return { ...failure, message, failures: 0 };
             }
 
             return failure.message === message ? failure : { ...failure, message };

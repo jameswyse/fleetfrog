@@ -156,7 +156,9 @@ function updateAnswer(
     return clear(asked);
   }
 
-  return update._tag === "Updating" ||
+  return machine.waitingForRelease ||
+    update._tag === "Updating" ||
+    (update.failures === 0 && !update.rolledBack) ||
     machine.connection._tag === "Offline" ||
     willRetryUpdate(update, automation)
     ? unknown(asked)

@@ -129,6 +129,7 @@ export const Machine = Schema.Struct({
   diskFigure: DiskFigure,
   trash: Schema.Array(RecordedTrashedCheckout),
   update: Schema.NullOr(AgentUpdate),
+  waitingForRelease: Schema.optionalKey(Schema.Literal(true)),
   sessionCollection: Schema.Array(SessionCollection),
   t3CodeVersion: Schema.NullOr(Schema.String),
   codingAgents: Schema.NullOr(Schema.Array(CodingAgentProgram)),

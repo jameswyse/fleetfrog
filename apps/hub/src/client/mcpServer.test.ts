@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Logger, Schema } from "effect";
+import { Effect, Logger, Schema, SubscriptionRef } from "effect";
 import { McpProtocol } from "effect/ai";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -136,6 +136,28 @@ test(
       for (const authorization of [`Bearer ${token}`, `bearer ${token}`, `BEARER  ${token}`]) {
         assert.equal((yield* send(url, { authorization })).status, 200);
       }
+    }),
+  ),
+);
+
+test(
+  "the signed-in CLI waits for the release while other MCP clients can still start sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { url, signIn, grant, updates } = yield* installation;
+      const { env } = yield* grant(yield* signIn("owner"), "read");
+      const headers = bearer(env.FLEETFROG_TOKEN);
+
+      const probe = {
+        ...initialize,
+        params: { ...initialize.params, clientInfo: { name: "fleetfrog", version: "1.3.0" } },
+      };
+
+      yield* SubscriptionRef.set(updates.release, new Set());
+      assert.equal((yield* send(url, headers, probe)).status, 503);
+      yield* startSession(url, env.FLEETFROG_TOKEN);
+      yield* SubscriptionRef.set(updates.release, null);
+      assert.equal((yield* send(url, headers, probe)).status, 200);
     }),
   ),
 );

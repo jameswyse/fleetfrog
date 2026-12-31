@@ -11,7 +11,7 @@ import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { SettingsRow } from "#/ui/SettingsSection.ts";
 import {
-  agentBehindHub,
+  agentUpdateAvailable,
   agentsToUpdate,
   canUpdateAgent,
   replaceByHand,
@@ -135,7 +135,7 @@ export function describeAgentUpdate(
     return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
   }
 
-  if (!agentBehindHub(machine, hubVersion)) {
+  if (!agentUpdateAvailable(machine, hubVersion)) {
     return null;
   }
 
