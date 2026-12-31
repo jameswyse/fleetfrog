@@ -450,12 +450,12 @@ function confirmation(h: H, model: Model, machine: Machine) {
 
 const headings = {
   git: "Git",
-  cleanup: "Clean-up",
+  cleanup: "Clean up",
   update: "Updates",
   sessions: "Sessions",
-  containers: "Inventory",
+  containers: "Show",
   "container-control": "Control",
-  "container-cleanup": "Clean-up",
+  "container-cleanup": "Clean up",
   send: "Send",
   receive: "Receive",
 } satisfies Record<AgentPermission, string>;
