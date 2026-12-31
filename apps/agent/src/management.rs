@@ -4,7 +4,8 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::{self, AuditEntry};
-use crate::config::{self, AgentPolicy};
+use crate::config;
+use crate::policy::{self, AgentPolicy};
 use crate::protocol::Tier;
 use crate::{private_folders, transfer::access};
 
@@ -38,7 +39,7 @@ pub enum Operation {
 }
 
 pub fn enabled() -> bool {
-    config::load_policy().is_ok_and(|p| p.allows(Tier::Management))
+    policy::load_policy().is_ok_and(|p| p.allows(Tier::Management))
 }
 
 #[derive(PartialEq, Eq)]
@@ -51,7 +52,7 @@ static CURRENT: Mutex<Option<Version>> = Mutex::new(None);
 
 fn revision() -> String {
     let files = [
-        config::policy_path(),
+        policy::policy_path(),
         private_folders::list_path(),
         access::file(),
     ]
@@ -75,10 +76,10 @@ fn revision() -> String {
 }
 
 pub fn snapshot() -> Result<(AgentPolicy, Option<Status>), config::ConfigUnavailable> {
-    let Some(_lock) = config::try_lock_policy() else {
-        return config::load_policy().map(|policy| (policy, None));
+    let Some(_lock) = policy::try_lock_policy() else {
+        return policy::load_policy().map(|policy| (policy, None));
     };
-    let policy = config::load_policy()?;
+    let policy = policy::load_policy()?;
     let transfers = policy
         .allows(Tier::Management)
         .then(access::read)
@@ -114,7 +115,7 @@ fn authorised(policy: &AgentPolicy, operation: &Operation) -> Result<(), String>
 }
 
 fn check(expected: &str, operation: &Operation) -> Result<(), String> {
-    let policy = config::load_policy().map_err(|e| e.message)?;
+    let policy = policy::load_policy().map_err(|e| e.message)?;
     authorised(&policy, operation)?;
     if expected != revision() {
         return Err(STALE.into());
@@ -125,7 +126,7 @@ fn check(expected: &str, operation: &Operation) -> Result<(), String> {
 fn set(tier: Tier, allow: bool) -> Result<(), String> {
     let tiers = [tier];
     let (on, off): (&[Tier], &[Tier]) = if allow { (&tiers, &[]) } else { (&[], &tiers) };
-    config::change_locked(on, off).map_err(|e| e.message)?;
+    policy::change_locked(on, off).map_err(|e| e.message)?;
     Ok(())
 }
 
@@ -167,7 +168,7 @@ pub fn apply(
         }
         _ => None,
     };
-    let _lock = config::lock_policy().map_err(|e| e.message)?;
+    let _lock = policy::lock_policy().map_err(|e| e.message)?;
     check(expected, &operation)?;
     match &operation {
         Operation::Folders => {
@@ -252,7 +253,7 @@ mod tests {
         let allow = |tier| Operation::Permission { tier, allow: true };
         assert!(!enabled());
         {
-            let _lock = config::lock_policy().unwrap();
+            let _lock = policy::lock_policy().unwrap();
             let (policy, settings) = snapshot().unwrap();
             assert!(policy.allows(Tier::Git));
             assert!(settings.is_none());
@@ -276,12 +277,12 @@ mod tests {
             assert!(change(deny(tier)).is_err());
             assert!(change(allow(tier)).is_err());
         }
-        assert!(config::load_policy().unwrap().allows(Tier::Git));
-        config::change_policy(&[Tier::Management], &[]).unwrap();
+        assert!(policy::load_policy().unwrap().allows(Tier::Git));
+        policy::change_policy(&[Tier::Management], &[]).unwrap();
         assert!(change(allow(Tier::Management)).is_err());
         assert!(change(deny(Tier::Management)).is_err());
         change(deny(Tier::Git)).unwrap();
-        assert!(!config::load_policy().unwrap().allows(Tier::Git));
+        assert!(!policy::load_policy().unwrap().allows(Tier::Git));
         assert!(change(allow(Tier::Receive)).is_err());
         assert!(!std::path::Path::new(&access::file()).exists());
         assert!(
@@ -296,12 +297,12 @@ mod tests {
         );
         let old = snapshot().unwrap().1.unwrap().revision;
         apply(&old, "admin".into(), allow(Tier::Containers)).unwrap();
-        config::change_policy(&[], &[Tier::Containers]).unwrap();
+        policy::change_policy(&[], &[Tier::Containers]).unwrap();
         assert_eq!(
             apply(&old, "admin".into(), allow(Tier::Containers)).unwrap_err(),
             STALE
         );
-        assert!(!config::load_policy().unwrap().allows(Tier::Containers));
+        assert!(!policy::load_policy().unwrap().allows(Tier::Containers));
         change(allow(Tier::Containers)).unwrap();
         let home = crate::paths::home();
         let clients = crate::paths::join(&home, "clients");
@@ -380,7 +381,7 @@ mod tests {
             receive: true,
         })
         .unwrap();
-        assert!(!config::load_policy().unwrap().allows(Tier::Receive));
+        assert!(!policy::load_policy().unwrap().allows(Tier::Receive));
         assert!(change(allow(Tier::Receive)).is_err());
         let project = folders.receive[0].clone();
         let dist = crate::paths::join(&project, "dist");
@@ -404,10 +405,10 @@ mod tests {
         );
         assert!(std::path::Path::new(&folders.receive[0]).is_dir());
         let before = snapshot().unwrap().1.unwrap().revision;
-        config::change_policy(&[], &[Tier::Management]).unwrap();
+        policy::change_policy(&[], &[Tier::Management]).unwrap();
         assert!(apply(&before, "admin".into(), Operation::Folders).is_err());
         assert!(change(deny(Tier::Containers)).is_err());
-        assert!(config::load_policy().unwrap().allows(Tier::Containers));
+        assert!(policy::load_policy().unwrap().allows(Tier::Containers));
         assert!(
             change(Operation::Include {
                 path: "/clients".into()

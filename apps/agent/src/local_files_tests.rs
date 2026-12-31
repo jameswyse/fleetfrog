@@ -5,10 +5,11 @@ use std::time::Duration;
 use crate::actions::archive::Folders;
 use crate::actions::git_actions::{discard_changes, pull_checkout, stash_changes, switch_branch};
 use crate::actions::{Context, trash, worktree};
+use crate::cancel::Cancel;
 use crate::git::{CheckoutLocation, locate_checkout};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::output::ActionOutput;
-use crate::process::{Cancel, GitError};
+use crate::process::GitError;
 use crate::protocol::{
     ActionOutcome, ActionResult, Inspection, Operation, RemoteCheck, SizedPath, SkipReason,
     UnpushedBranch, WorktreeInspection,

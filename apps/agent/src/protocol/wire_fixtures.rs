@@ -49,14 +49,72 @@ fn agent_requests_match_the_hub_payloads() {
             .collect()
     });
     for request in REQUESTS.iter() {
-        let decoded = AgentRequest::deserialize(request)
-            .unwrap_or_else(|error| panic!("{}: {error}", request["tag"]));
+        let tag = request["tag"].as_str().unwrap();
+        let sent = if variants::<CoreRequest>("tag").contains(&tag) {
+            CoreRequest::deserialize(request).map(|request| request.message(7))
+        } else {
+            AgentRequest::deserialize(request).map(|request| request.message(7))
+        }
+        .unwrap_or_else(|error| panic!("{tag}: {error}"));
         assert_eq!(
-            decoded.message(7),
+            sent,
             json!({
                 "_tag":"Request", "id":7, "headers":[], "tag":request["tag"], "payload":request["payload"]
             })
         );
+    }
+}
+
+#[test]
+fn connecting_sends_the_capabilities_advertised_later() {
+    for request in &MESSAGES["Connect"].payload {
+        let capabilities = &request["capabilities"];
+
+        assert_eq!(
+            json!(AgentCapabilities::deserialize(capabilities).unwrap()),
+            *capabilities
+        );
+    }
+}
+
+#[test]
+fn the_connection_reads_its_own_settings_from_every_command() {
+    for value in &MESSAGES["Connect"].stream {
+        let read = match CoreCommand::deserialize(value).unwrap() {
+            CoreCommand::Configure(settings) => Some((
+                settings.decompressed_message_limit,
+                settings.schedule.live_usage_seconds,
+            )),
+            CoreCommand::Other => None,
+        };
+        let sent = match HubCommand::deserialize(value).unwrap() {
+            HubCommand::Configure(configuration) => Some((
+                configuration.decompressed_message_limit,
+                configuration.schedule.live_usage_seconds,
+            )),
+            _ => None,
+        };
+
+        assert_eq!(read, sent);
+    }
+}
+
+#[test]
+fn repeats_only_the_reports_the_hub_must_store() {
+    for (tag, examples) in MESSAGES.iter() {
+        for payload in &examples.payload {
+            let Ok(request) = AgentRequest::deserialize(json!({"tag":tag, "payload":payload}))
+            else {
+                continue;
+            };
+            let must_store = match tag.as_str() {
+                "ReportAction" => payload["update"]["_tag"] == "Finished",
+                "ReportUpdateFailure" => true,
+                _ => false,
+            };
+
+            assert_eq!(request.repeats_until_stored(), must_store, "{tag}");
+        }
     }
 }
 
@@ -189,7 +247,11 @@ fn covered<T: Deserialize<'static>>(messages: &[Value], path: &str) {
 fn rust_variants_have_examples() {
     assert_eq!(
         MESSAGES.keys().map(String::as_str).collect::<BTreeSet<_>>(),
-        variants::<AgentRequest>("tag").iter().copied().collect()
+        variants::<CoreRequest>("tag")
+            .iter()
+            .chain(variants::<AgentRequest>("tag"))
+            .copied()
+            .collect()
     );
     let commands = &MESSAGES["Connect"].stream;
     covered::<HubCommand>(commands, "_tag");

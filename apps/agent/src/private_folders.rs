@@ -3,9 +3,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::{self, AuditEntry};
-use crate::config::{ConfigUnavailable, config_directory, describe_io, lock_policy, read_optional};
+use crate::config::{ConfigUnavailable, config_directory, describe_io, read_optional};
 use crate::files::replace_private;
 use crate::paths;
+use crate::policy::lock_policy;
 use crate::silent_drives::ask;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

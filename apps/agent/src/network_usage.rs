@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::protocol::NetworkSpeed;
+use crate::core_protocol::NetworkSpeed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Traffic {

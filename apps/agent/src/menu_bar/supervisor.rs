@@ -10,10 +10,10 @@ use super::application::prepare;
 use super::launch::{Connection, open};
 use super::messages::Event;
 use super::state::Menu;
+use crate::cancel::Cancel;
 use crate::cpu_usage::read_ticks;
 use crate::log;
 use crate::memory_usage::{read_memory_used, read_total_memory};
-use crate::process::Cancel;
 
 const SETTINGS_CHECK: Duration = Duration::from_secs(15);
 const MEASURE_WHILE_OPEN: Duration = Duration::from_secs(3);
@@ -179,7 +179,7 @@ async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedRead
             Ok(Event::ChoseManagement(on)) => {
                 let tiers = [crate::protocol::Tier::Management];
                 let (allow, deny): (&[_], &[_]) = if on { (&tiers, &[]) } else { (&[], &tiers) };
-                if let Err(e) = crate::config::change_policy(allow, deny) {
+                if let Err(e) = crate::policy::change_policy(allow, deny) {
                     crate::log::warning_only(&e.message);
                 }
             }

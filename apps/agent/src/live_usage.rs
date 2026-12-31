@@ -4,10 +4,10 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::core_protocol::CoreRequest;
 use crate::hub::rpc::HubClient;
 use crate::log;
-use crate::machine::LiveUsageReader;
-use crate::protocol::AgentRequest;
+use crate::usage::LiveUsageReader;
 
 const SHORTEST_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -45,7 +45,7 @@ async fn report_every(interval: Duration, client: &HubClient) {
         let due = Instant::now() + interval;
         let usage = reader.read().await;
 
-        match client.call(AgentRequest::ReportLiveUsage { usage }).await {
+        match client.call(CoreRequest::ReportLiveUsage { usage }).await {
             Ok(_) => failing = false,
             Err(error) if !failing => {
                 failing = true;

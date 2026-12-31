@@ -9,7 +9,7 @@ use tokio::net::TcpStream;
 use url::{Position, Url};
 
 use crate::hub::tls;
-use crate::machine::AGENT_VERSION;
+use crate::version::AGENT_VERSION;
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 

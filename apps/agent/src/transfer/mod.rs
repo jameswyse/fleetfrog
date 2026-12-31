@@ -5,8 +5,8 @@ mod stream;
 
 use crate::{
     audit::{self, AuditEntry},
+    cancel::Cancel,
     config,
-    process::Cancel,
     protocol::Tier,
 };
 use folders::{Entry, Folder, Manifest, Omissions, Plan};

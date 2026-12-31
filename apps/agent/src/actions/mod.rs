@@ -12,8 +12,9 @@ pub mod stashes;
 pub mod trash;
 pub mod worktree;
 
+use crate::cancel::Cancel;
 use crate::output::ActionOutput;
-use crate::process::{Cancel, GitError};
+use crate::process::GitError;
 use crate::protocol::{ActionOutcome, failed};
 
 /// What an action writes its output to, and what stops it part-way.

@@ -66,7 +66,7 @@ fn top(out: &mut impl Write, json: bool) -> io::Result<()> {
     let title = format!(
         "{} {}",
         lines.next().unwrap(),
-        crate::machine::AGENT_VERSION
+        crate::version::AGENT_VERSION
     );
     let description = lines.next().unwrap();
     let screen = page_screen(json);

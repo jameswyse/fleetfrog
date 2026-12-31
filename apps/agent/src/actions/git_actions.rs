@@ -2,13 +2,14 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use crate::config::load_clone_rules;
+use crate::cancel::Cancel;
 use crate::git::{
     self, CheckoutLocation,
     remote::{cloneable_url, remote_identity},
 };
 use crate::paths::{self, DestinationCheck};
-use crate::process::{Cancel, CommandFailed, GitAction, GitError, run_git, run_git_action};
+use crate::policy::load_clone_rules;
+use crate::process::{CommandFailed, GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
     ActionOutcome, ActionResult, BranchAtCommit, Count, DELETED_BRANCH_PREFIX, GitStatus, Head,
     RepositoryIdentity, SkipReason, SkippedBranch, failed, parse_deleted_ref, skipped, succeeded,

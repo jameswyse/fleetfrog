@@ -6,8 +6,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use super::listing::{Entry, Folder};
+use crate::cancel::Cancel;
 use crate::inspect::cache_folder_name;
-use crate::process::{Cancel, ignored_by_git};
+use crate::process::ignored_by_git;
 use crate::protocol::BuildFolder;
 use crate::time::Utc;
 

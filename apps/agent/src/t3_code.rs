@@ -9,12 +9,12 @@ use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::cancel::Cancel;
 use crate::history::permitted_tools;
 use crate::history::private_sessions::are_shared;
 use crate::hub::rpc::HubClient;
 use crate::installed_programs::{self, PATIENCE, Patience, find_installed, is_version};
 use crate::log;
-use crate::process::Cancel;
 use crate::protocol::{AgentRequest, HistoryTool, T3CodeTurn, T3ThreadAnswer};
 
 const VERSION_INTERVAL: Duration = Duration::from_secs(10 * 60);

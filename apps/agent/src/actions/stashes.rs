@@ -294,8 +294,8 @@ pub async fn purge_stash(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cancel::Cancel;
     use crate::output::ActionOutput;
-    use crate::process::Cancel;
     use std::path::PathBuf;
     use std::process::Command;
 

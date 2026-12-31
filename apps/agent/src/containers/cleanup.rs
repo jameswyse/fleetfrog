@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Container, Image, Network, Volume, control, get, list, request, socket};
 use crate::audit::{self, AuditEntry};
-use crate::config::load_policy;
+use crate::policy::load_policy;
 use crate::protocol::Tier;
 use crate::time::Utc;
 

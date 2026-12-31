@@ -16,9 +16,9 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use url::Url;
 
+use crate::cancel::Cancel;
 use crate::config::AgentConfig;
-use crate::process::Cancel;
-use crate::protocol::{ActionUpdate, AgentRequest};
+use crate::core_protocol::Request;
 
 use super::{hub_endpoint, tls};
 use crate::http::open_stream;
@@ -400,7 +400,7 @@ impl HubClient {
         self.decompressed_limit.load(Ordering::Relaxed)
     }
 
-    fn next_message(&self, request: &AgentRequest) -> (u64, String) {
+    fn next_message(&self, request: &impl Request) -> (u64, String) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
 
         (id, request.message(id).to_string())
@@ -426,14 +426,14 @@ impl HubClient {
         result.await.unwrap_or(Err(RpcError::Disconnected))
     }
 
-    async fn call_once(&self, request: &AgentRequest) -> Result<Value, RpcError> {
+    async fn call_once(&self, request: &impl Request) -> Result<Value, RpcError> {
         let (id, message) = self.next_message(request);
 
         self.reply_to(id, frame(message, self.decompressed_limit()))
             .await
     }
 
-    pub async fn upload(&self, request: &AgentRequest) -> Result<(Value, Sent), RpcError> {
+    pub async fn upload(&self, request: &impl Request) -> Result<(Value, Sent), RpcError> {
         let (id, message) = self.next_message(request);
         let message_bytes = message.len();
         let limit = self.decompressed_limit();
@@ -449,21 +449,10 @@ impl HubClient {
     }
 
     /// Sends a request and waits for its result.
-    pub async fn call(
-        &self,
-        request: impl std::borrow::Borrow<AgentRequest>,
-    ) -> Result<Value, RpcError> {
-        let request = request.borrow();
-        let terminal = matches!(
-            request,
-            AgentRequest::ReportAction {
-                update: ActionUpdate::Finished { .. },
-                ..
-            } | AgentRequest::ReportUpdateFailure { .. }
-        );
-        let mut result = self.call_once(request).await;
+    pub async fn call(&self, request: impl Request) -> Result<Value, RpcError> {
+        let mut result = self.call_once(&request).await;
         let mut delay = Duration::from_secs(1);
-        while terminal
+        while request.repeats_until_stored()
             && result
                 .as_ref()
                 .is_err_and(|error| error.is_tagged("StorageUnavailable"))
@@ -473,7 +462,7 @@ impl HubClient {
                 () = self.stop_retries.cancelled() => break,
                 next = async {
                     tokio::time::sleep(delay).await;
-                    self.call_once(request).await
+                    self.call_once(&request).await
                 } => result = next,
             }
             delay = (delay * 2).min(Duration::from_secs(15));
@@ -484,7 +473,7 @@ impl HubClient {
     /// Sends a streaming request, whose values and end arrive on the returned channel.
     pub fn stream(
         &self,
-        request: AgentRequest,
+        request: impl Request,
     ) -> Result<mpsc::UnboundedReceiver<StreamItem>, RpcError> {
         let (items, received) = mpsc::unbounded_channel();
         let (id, message) = self.next_message(&request);
@@ -514,6 +503,19 @@ impl HubClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core_protocol::CoreRequest;
+
+    #[derive(serde::Serialize)]
+    struct Report {
+        text: String,
+        lasting: bool,
+    }
+
+    impl Request for Report {
+        fn repeats_until_stored(&self) -> bool {
+            self.lasting
+        }
+    }
 
     #[tokio::test]
     async fn a_hub_that_answers_slowly_keeps_its_connection() {
@@ -538,7 +540,7 @@ mod tests {
         });
         let client = HubClient::connect(&config).await.unwrap();
 
-        client.call(AgentRequest::Heartbeat(())).await.unwrap();
+        client.call(CoreRequest::Heartbeat(())).await.unwrap();
         assert!(!client.dropped.is_cancelled());
         client.close().await;
         hub.await.unwrap();
@@ -585,9 +587,9 @@ mod tests {
         ] {
             client.compress_up_to(limit);
             client
-                .call(AgentRequest::ReportAction {
-                    run_id: "x".repeat(length),
-                    update: ActionUpdate::Started,
+                .call(Report {
+                    text: "x".repeat(length),
+                    lasting: false,
                 })
                 .await
                 .unwrap();
@@ -629,10 +631,10 @@ mod tests {
         (client, lengths)
     }
 
-    fn report(length: usize) -> AgentRequest {
-        AgentRequest::ReportAction {
-            run_id: "mango".repeat(length / 5),
-            update: ActionUpdate::Started,
+    fn report(length: usize) -> Report {
+        Report {
+            text: "mango".repeat(length / 5),
+            lasting: false,
         }
     }
 
@@ -665,7 +667,7 @@ mod tests {
             tokio::select! {
                 biased;
                 _ = &mut upload => panic!("compressed on the connection's thread"),
-                reply = client.call(AgentRequest::Heartbeat(())) => reply.unwrap(),
+                reply = client.call(CoreRequest::Heartbeat(())) => reply.unwrap(),
             };
             assert!(lengths.recv().await.unwrap() < 1000);
 
@@ -676,7 +678,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retries_only_the_report_when_storage_recovers() {
+    async fn retries_only_lasting_reports_until_storage_recovers() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let config = AgentConfig {
             agent_url: format!("ws://{}", listener.local_addr().unwrap()),
@@ -690,11 +692,11 @@ mod tests {
             let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
             let failure = json!({"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"StorageUnavailable"}}]});
             let mut replies = [
-                ("Started", failure.clone()),
-                ("Finished", failure.clone()),
-                ("Finished", failure.clone()),
-                ("Finished", json!({"_tag":"Success"})),
-                ("Finished", failure),
+                (false, failure.clone()),
+                (true, failure.clone()),
+                (true, failure.clone()),
+                (true, json!({"_tag":"Success"})),
+                (true, failure),
             ]
             .into_iter();
             let mut sent = Some(sent);
@@ -707,38 +709,33 @@ mod tests {
                         .unwrap();
                     continue;
                 }
-                assert_eq!(request["tag"], "ReportAction");
-                assert_eq!(request["payload"]["runId"], "r1");
-                let Some((update, exit)) = replies.next() else {
-                    assert_eq!(request["payload"]["update"]["_tag"], "Finished");
+                assert_eq!(request["text"], "harvested");
+                let Some((lasting, exit)) = replies.next() else {
+                    assert_eq!(request["lasting"], true);
                     sent.take().unwrap().send(()).unwrap();
                     continue;
                 };
-                assert_eq!(request["payload"]["update"]["_tag"], update);
+                assert_eq!(request["lasting"], lasting);
                 let reply = json!({"_tag":"Exit","requestId":request["id"],"exit":exit});
                 socket.send(Message::text(reply.to_string())).await.unwrap();
             }
         });
         let client = HubClient::connect(&config).await.unwrap();
-        let report = |update| {
-            client.call(AgentRequest::ReportAction {
-                run_id: "r1".into(),
-                update,
+        let report = |lasting| {
+            client.call(Report {
+                text: "harvested".into(),
+                lasting,
             })
         };
-        let finished = ActionUpdate::Finished {
-            outcome: crate::protocol::ActionOutcome::Cancelled,
-            output: Vec::new(),
-        };
         assert!(
-            report(ActionUpdate::Started)
+            report(false)
                 .await
                 .unwrap_err()
                 .is_tagged("StorageUnavailable")
         );
-        report(finished.clone()).await.unwrap();
+        report(true).await.unwrap();
         assert!(!client.dropped.is_cancelled());
-        let pending = report(finished);
+        let pending = report(true);
         tokio::pin!(pending);
         tokio::select! {
             received = retry => received.unwrap(),

@@ -285,7 +285,7 @@ impl Account {
         let message = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
             "name":tool,"arguments":input,"_meta":{
                 "io.modelcontextprotocol/protocolVersion":VERSION,
-                "io.modelcontextprotocol/clientInfo":{"name":app,"version":crate::machine::AGENT_VERSION},
+                "io.modelcontextprotocol/clientInfo":{"name":app,"version":crate::version::AGENT_VERSION},
                 "io.modelcontextprotocol/clientCapabilities":{}
             }
         }});
@@ -398,7 +398,7 @@ impl Account {
 }
 
 fn initialize() -> Value {
-    json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fleetfrog","version":crate::machine::AGENT_VERSION}}})
+    json!({"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fleetfrog","version":crate::version::AGENT_VERSION}}})
 }
 
 #[test]

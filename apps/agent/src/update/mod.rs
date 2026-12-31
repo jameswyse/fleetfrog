@@ -25,10 +25,11 @@ use crate::audit::{self, AuditEntry};
 use crate::config::{self, AgentConfig};
 use crate::http::{self, GetError};
 use crate::hub::rpc::HubClient;
-use crate::machine::AGENT_VERSION;
+use crate::policy;
 use crate::process::run_tool;
 use crate::protocol::AgentRequest;
 use crate::service;
+use crate::version::AGENT_VERSION;
 
 /// Whether this binary came from a GitHub release, whose later releases can replace it. The
 /// release workflow builds with `FLEETFROG_RELEASE=1`, and `build.rs` turns that into this cfg.
@@ -75,7 +76,7 @@ pub async fn check(mode: Check) -> Result<(), &'static str> {
             .and_then(|file| file.sync_all())
             .map_err(|_| "Couldn't save the new agent to disk. Check the drive and try again.")?;
     }
-    config::load_policy().map_err(|_| "The new agent couldn't read the saved policy.")?;
+    policy::load_policy().map_err(|_| "The new agent couldn't read the saved policy.")?;
     if matches!(mode, Check::Pair) {
         return Ok(());
     }

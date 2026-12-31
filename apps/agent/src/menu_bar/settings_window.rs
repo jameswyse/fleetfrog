@@ -18,8 +18,8 @@ use super::drawing::{
 use super::messages::{LIMIT_TOOLS, Snapshot};
 use super::settings::{IconStyle, Topic};
 use crate::client::views::agent_name;
-use crate::machine::agent_build;
 use crate::process_memory::footprint;
+use crate::version::agent_build;
 
 const WIDTH: f64 = 500.0;
 const HEIGHT_WITHOUT_LIMITS: f64 = 532.0;

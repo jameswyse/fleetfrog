@@ -38,9 +38,10 @@ use serde::de::DeserializeOwned;
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, watch};
 use tokio::time::Instant;
 
-use crate::config::{AgentConfig, load_policy};
+use crate::config::AgentConfig;
 use crate::hub::rpc::HubClient;
 use crate::log;
+use crate::policy::load_policy;
 use crate::private_folders::{self, PrivateFolders};
 use crate::protocol::{
     ActivityPosition, AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryActivity,

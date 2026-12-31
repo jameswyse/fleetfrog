@@ -11,8 +11,8 @@ use url::Url;
 use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
 use super::supervisor;
+use crate::cancel::Cancel;
 use crate::log;
-use crate::process::Cancel;
 use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert, MenuBarReset};
 use crate::time::Utc;
 

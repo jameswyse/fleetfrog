@@ -13,11 +13,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{Notify, watch};
 
+use crate::cancel::Cancel;
 use crate::history::sources::{ToolHome, homes_used_since};
 use crate::history::{in_background, permitted_tools};
 use crate::hub::rpc::HubClient;
 use crate::log;
-use crate::process::Cancel;
 use crate::protocol::{
     AgentRequest, HistoryTool, HomeLimits, LimitCredits, LimitReset, LimitSpending, LimitWindow,
     LimitsTurn,

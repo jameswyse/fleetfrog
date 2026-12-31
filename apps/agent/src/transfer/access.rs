@@ -7,7 +7,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::checkout_disks::{NetworkShare, network_share};
-use crate::{config, files::replace_private, paths, protocol::Tier};
+use crate::{config, files::replace_private, paths, policy, protocol::Tier};
 
 use super::folders::{absolute_directory, inside_build_folder, protected};
 use super::identity::{Identity, create_code};
@@ -239,7 +239,7 @@ fn save(settings: &Settings) -> Result<(), String> {
 }
 
 pub fn allowed(tier: Tier) -> Result<Settings, String> {
-    if !config::load_policy().is_ok_and(|policy| policy.allows(tier)) {
+    if !policy::load_policy().is_ok_and(|policy| policy.allows(tier)) {
         return Err(format!(
             "This machine doesn't allow {}. Check its file transfer settings.",
             tier.as_str()
@@ -344,7 +344,7 @@ pub enum Change {
 }
 
 pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, String> {
-    let _lock = config::lock_policy().map_err(|e| e.message)?;
+    let _lock = policy::lock_policy().map_err(|e| e.message)?;
     let mut settings = read()?;
     if let Some(path) = folder
         && !add
@@ -375,7 +375,7 @@ pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, Str
             .iter()
             .find(|r| r.path == resolved)
             .or_else(|| settings.covering_parent(tier, &resolved))
-            && config::load_policy()
+            && policy::load_policy()
                 .map_err(|e| check_failed(removed, &e.message))?
                 .allows(tier)
         {
@@ -439,7 +439,7 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
                     Tier::Receive
                 };
                 let folder = if let Some(path) = args.next_if(|s| !s.starts_with('-')) {
-                    crate::full_path(path).map_err(|_| UNAVAILABLE)?
+                    crate::commands::full_path(path).map_err(|_| UNAVAILABLE)?
                 } else if tier == Tier::Receive {
                     default_inbox()?
                 } else {
@@ -474,7 +474,7 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
     } else {
         None
     };
-    let lock = config::lock_policy().map_err(|e| e.message)?;
+    let lock = policy::lock_policy().map_err(|e| e.message)?;
     let existing = configured()?;
     let created = if !join && (new || existing.is_none()) {
         Some(create_code()?)
@@ -506,7 +506,7 @@ pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
     save(&settings)?;
     drop(lock);
     if !allow.is_empty() {
-        config::change_policy(&allow, &[]).map_err(|e| e.message)?;
+        policy::change_policy(&allow, &[]).map_err(|e| e.message)?;
     }
     Ok(listing(Some(&settings), created))
 }

@@ -8,8 +8,9 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::messages::Event;
+use crate::cancel::Cancel;
 use crate::instance;
-use crate::process::{Cancel, run_tool};
+use crate::process::run_tool;
 use crate::service::launchd_log_path;
 
 const LONGEST_START: Duration = Duration::from_secs(30);
