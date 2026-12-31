@@ -50,7 +50,7 @@ Your browser opens the hub. Sign in as an admin, check the computer's name and c
 
 Over SSH or on a computer with no browser, use a pairing code instead.
 
-If the hub's address starts with `http://`, this works on your own network and over Tailscale. Anywhere else, use HTTPS.
+If the hub's address starts with `http://`, use a pairing code instead, or add `--insecure` if something else encrypts the connection, such as Tailscale.
 
 ### If it doesn't appear or stays offline
 

@@ -152,6 +152,7 @@ test("someone who isn't an admin can decline the request but not approve it", ()
 test("an expired or answered request offers nothing to approve", () => {
   for (const [scene, expected] of [
     [open({ now: expires + 1 }), "This request has expired"],
+    [open({ now: expires - 600_001 }), "This request has expired"],
     [open({ answer: null }), "Request declined"],
     [open({ answer: approved }), "laptop is approved"],
   ] as const) {
@@ -316,6 +317,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, hub } = yield* controlledHub;
+      yield* TestClock.setTime(expires - 60_000);
 
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ConnectMachinePage, {

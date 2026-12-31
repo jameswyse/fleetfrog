@@ -203,10 +203,7 @@ pub async fn login(raw: Option<&str>, manual: bool, insecure: bool) -> Result<Va
             .ok_or("Give the hub address or set FLEETFROG_HUB_URL.")?,
     )?;
     let url = Url::parse(&hub).map_err(|_| FAILED)?;
-    if !insecure
-        && url.scheme() == "http"
-        && !crate::pairing::LOOPBACK_HOSTS.contains(&url.host_str().unwrap_or(""))
-    {
+    if !insecure && url.scheme() == "http" && !crate::pairing::stays_on_this_computer(&url) {
         return Err("Use HTTPS to protect your sign-in. Pass --insecure only when another service such as Tailscale encrypts the connection.".into());
     }
     let _lock = lock()?;

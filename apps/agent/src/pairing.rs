@@ -91,7 +91,12 @@ impl PairError {
 }
 
 const PREFIX: &str = "ffp1_";
-pub(crate) const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
+pub(crate) fn stays_on_this_computer(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(|host| LOOPBACK_HOSTS.contains(&host))
+}
 
 /// Everything an agent needs to pair with a hub, packed into one pasteable string.
 pub struct PairingInvite {
@@ -201,7 +206,7 @@ pub async fn check_invite(
     })?;
     let host = url.host_str().unwrap_or("");
 
-    if url.scheme() == "ws" && !LOOPBACK_HOSTS.contains(&host) && !insecure {
+    if url.scheme() == "ws" && !stays_on_this_computer(&url) && !insecure {
         let authority = match url.port() {
             Some(port) => format!("{host}:{port}"),
             None => host.to_string(),

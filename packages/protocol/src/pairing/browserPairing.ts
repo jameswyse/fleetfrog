@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { MachineId } from "../domain/machine.ts";
+import { plainText } from "../domain/plainText.ts";
 
 export const browserPairingPath = "/pair/browser";
 export const pairingPagePath = "/fleet/connect";
@@ -8,7 +9,7 @@ export const pairingPagePath = "/fleet/connect";
 const nonce = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u));
 
 export const PairingRequest = Schema.Struct({
-  name: Schema.String,
+  name: Schema.String.check(plainText, Schema.isMaxLength(64)),
   hub: Schema.String,
   port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
   challenge: nonce,
@@ -16,6 +17,12 @@ export const PairingRequest = Schema.Struct({
   expires: Schema.Int,
 });
 export type PairingRequest = typeof PairingRequest.Type;
+
+const requestLifetime = 10 * 60 * 1000;
+
+export function hasExpired({ expires }: Pick<PairingRequest, "expires">, now: number) {
+  return now >= expires || expires - now > requestLifetime;
+}
 
 export const MachineApproval = Schema.Struct({
   code: Schema.RedactedFromValue(Schema.String),

@@ -1,5 +1,4 @@
 use std::env;
-use std::net::IpAddr;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -8,7 +7,10 @@ use tokio::net::TcpListener;
 use tokio::time::{Instant, timeout_at};
 use url::Url;
 
-use super::{LOCAL_NETWORK_HELP, PairingInvite, suggest_local_network_access, while_macos_asks};
+use super::{
+    LOCAL_NETWORK_HELP, PairingInvite, stays_on_this_computer, suggest_local_network_access,
+    while_macos_asks,
+};
 use crate::browser_approval::{self, Answer, challenge_for, nonce};
 use crate::client::connection::origin;
 use crate::hub::tls;
@@ -16,6 +18,7 @@ use crate::time::Utc;
 use crate::{http, machine};
 
 const LIFETIME: Duration = Duration::from_secs(600);
+const LONGEST_NAME: usize = 64;
 const HUB_HEADER: &str = "x-fleetfrog-hub";
 const STAY_ON_THE_PAGE: &str =
     "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
@@ -42,7 +45,7 @@ impl ApprovalError {
         match self {
             ApprovalError::InvalidAddress => "Give the address you open FleetFrog at, such as https://hub.example.com, or a pairing string from the dashboard.".into(),
             ApprovalError::NoBrowser => format!("There's no browser here to approve this machine in. {ADD_MACHINE}"),
-            ApprovalError::NotEncrypted => format!("{address} isn't on a private network, and its connection isn't encrypted. Use its https address. Pass --insecure only if something else encrypts the connection."),
+            ApprovalError::NotEncrypted => format!("The connection to {address} isn't encrypted, so someone on the network could take over this machine. Use the hub's https address, or a pairing code if it doesn't have one. {ADD_MACHINE}\nPass --insecure only if something else encrypts the connection, such as Tailscale."),
             ApprovalError::Unreachable(message) => {
                 let hint = if suggest_local_network_access(message) {
                     format!("\n{LOCAL_NETWORK_HELP}")
@@ -98,7 +101,6 @@ pub struct ApprovalRequest {
 pub struct Hub {
     url: Url,
     origin: String,
-    insecure: bool,
 }
 
 impl Hub {
@@ -112,8 +114,11 @@ impl Hub {
         let hub = Hub {
             url: Url::parse(&origin).map_err(|_| ApprovalError::InvalidAddress)?,
             origin,
-            insecure,
         };
+
+        if hub.url.scheme() == "http" && !stays_on_this_computer(&hub.url) && !insecure {
+            return Err(ApprovalError::NotEncrypted);
+        }
 
         check_support(hub.send("GET", b"").await?)?;
 
@@ -130,7 +135,9 @@ impl Hub {
         let expires = Utc::now().millis() + LIFETIME.as_millis() as i64;
         let name = machine::read_pretty_name()
             .await
-            .unwrap_or_else(machine::hostname);
+            .map(|name| request_name(&name))
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| request_name(&machine::hostname()));
         let mut link = self.url.clone();
 
         link.set_path("/fleet/connect");
@@ -195,32 +202,19 @@ impl Hub {
         let mut url = self.url.clone();
         url.set_path("/pair/browser");
 
-        let stream: http::Stream = if url.scheme() == "https" {
-            let config = tls::client_config(None).map_err(ApprovalError::Unreachable)?;
-
-            while_macos_asks(async || http::open_stream(&url, Some(config.clone())).await)
-                .await
-                .map_err(ApprovalError::Unreachable)?
-        } else {
-            let tcp = while_macos_asks(async || http::connect(&url).await)
+        let tls = (url.scheme() == "https")
+            .then(|| tls::client_config(None))
+            .transpose()
+            .map_err(ApprovalError::Unreachable)?;
+        let headers = [
+            ("Accept", "application/json, text/html"),
+            ("Content-Type", "application/json"),
+        ];
+        let mut reader =
+            while_macos_asks(async || http::send(&url, tls.clone(), method, &headers, body).await)
                 .await
                 .map_err(ApprovalError::Unreachable)?;
-            let reached = tcp
-                .peer_addr()
-                .map_err(|error| ApprovalError::Unreachable(error.to_string()))?;
-
-            if !self.insecure && !is_private(reached.ip()) {
-                return Err(ApprovalError::NotEncrypted);
-            }
-
-            Box::pin(tcp)
-        };
         let reply = async {
-            let headers = [
-                ("Accept", "application/json, text/html"),
-                ("Content-Type", "application/json"),
-            ];
-            let mut reader = http::send_over(stream, &url, method, &headers, body).await?;
             let head = http::read_head(&mut reader).await?;
             let header = |name| head.header(name).map(String::from);
 
@@ -285,16 +279,19 @@ fn has_browser() -> bool {
         && (cfg!(target_os = "macos") || set("DISPLAY") || set("WAYLAND_DISPLAY"))
 }
 
-fn is_private(address: IpAddr) -> bool {
-    match address.to_canonical() {
-        IpAddr::V4(ip) => {
-            let [first, second, ..] = ip.octets();
-            let is_tailscale = first == 100 && (64..128).contains(&second);
+fn request_name(name: &str) -> String {
+    let mut length = 0;
+    let shown = name.chars().filter(|&character| {
+        !character.is_control()
+            && !matches!(character, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    });
 
-            ip.is_loopback() || ip.is_private() || ip.is_link_local() || is_tailscale
-        }
-        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
-    }
+    shown
+        .take_while(|character| {
+            length += character.len_utf16();
+            length <= LONGEST_NAME
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -359,34 +356,11 @@ mod tests {
     }
 
     #[test]
-    fn plain_http_is_only_private_on_local_and_tailscale_addresses() {
-        let private = |address: &str| is_private(address.parse().unwrap());
-
-        for address in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "172.16.0.9",
-            "192.168.1.20",
-            "169.254.7.7",
-            "100.64.0.1",
-            "100.127.255.254",
-            "::1",
-            "fd7a:115c:a1e0::1",
-            "fe80::1",
-            "::ffff:192.168.1.20",
-        ] {
-            assert!(private(address), "{address}");
-        }
-        for address in [
-            "8.8.8.8",
-            "172.32.0.1",
-            "100.63.255.255",
-            "100.128.0.1",
-            "2001:4860:4860::8888",
-            "::ffff:8.8.8.8",
-        ] {
-            assert!(!private(address), "{address}");
-        }
+    fn a_request_names_the_machine_in_text_the_hub_accepts() {
+        assert_eq!(request_name("Ada's studio 🐸"), "Ada's studio 🐸");
+        assert_eq!(request_name("lap\u{202e}top\n\u{2066}"), "laptop");
+        assert_eq!(request_name(&"a".repeat(65)), "a".repeat(64));
+        assert_eq!(request_name(&"🐸".repeat(40)), "🐸".repeat(32));
     }
 
     #[test]

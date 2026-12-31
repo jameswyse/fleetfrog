@@ -96,6 +96,10 @@ test(
         /no browser here.*create a pairing code/u,
       );
       assert.match(yield* failure("https://user:private@hub.example"), /Give the address/u);
+      assert.match(
+        yield* failure("http://hub.example"),
+        /isn't encrypted.*https address.*create a pairing code.*--insecure/su,
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

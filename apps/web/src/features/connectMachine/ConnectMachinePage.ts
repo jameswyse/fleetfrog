@@ -19,6 +19,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import {
+  hasExpired,
   MachineApproval,
   pairingCallback,
   PairingRequest,
@@ -53,13 +54,15 @@ export class ApproveMachine extends Command.Service<ApproveMachine>()("ConnectMa
 }) {
   static readonly layer = this.toLayer(
     Effect.map(Hub, (hub) =>
-      Effect.fnUntraced(function* ({ request: { challenge, expires }, target }) {
-        if ((yield* Clock.currentTimeMillis) >= expires) {
+      Effect.fnUntraced(function* ({ request, target }) {
+        if (hasExpired(request, yield* Clock.currentTimeMillis)) {
           return ConnectMessage.Expired();
         }
 
         return yield* hub
-          .write((client) => client.ApproveMachine({ challenge, target }), { whenLate: "ignore" })
+          .write((client) => client.ApproveMachine({ challenge: request.challenge, target }), {
+            whenLate: "ignore",
+          })
           .pipe(
             Effect.match({
               onFailure: ({ message }) => ConnectMessage.Failed({ message }),
@@ -334,7 +337,7 @@ export const ConnectMachinePage = Html.component({
     },
     view: (h, model) => {
       const { route, mayAdd, origin } = h.props;
-      const { answer, expires, hub } = route.search;
+      const { answer, hub } = route.search;
       const name = route.search.name.trim() || "This machine";
       const fleet = currentFleet(h.queries.fleet);
       const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
@@ -393,7 +396,7 @@ export const ConnectMachinePage = Html.component({
         );
       }
 
-      if (model.expired || now >= expires) {
+      if (model.expired || hasExpired(route.search, now)) {
         return page(
           "This request has expired",
           text(`${name} wasn't added. To try again, go back to FleetFrog on ${name}.`),

@@ -377,8 +377,12 @@ test("a machine's request survives signing in, and reaches people who can't appr
   }
 });
 
-test("a machine's request can't name anywhere to send the answer but a port on this computer", () => {
+test("a machine's request can't hide what it's called, or send the answer anywhere but a port on this computer", () => {
   const hostile = [
+    { name: "" },
+    { name: "a".repeat(65) },
+    { name: "lap\ntop" },
+    { name: "lap\u202Etop" },
     { port: "0" },
     { port: "65536" },
     { port: "80.5" },
