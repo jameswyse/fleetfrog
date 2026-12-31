@@ -538,6 +538,7 @@ testOwner(
       assert(sandbox !== null);
       await page.goto(fleet.url + standalone);
       await page.frameLocator(iframe).getByRole("heading", { name: "Harbour map" }).waitFor();
+      assert.equal(await page.title(), "Harbour prototype");
       assert.equal(await page.locator(iframe).getAttribute("sandbox"), sandbox);
       assert.equal(await page.getByRole("link", { name: "Download", exact: true }).count(), 0);
       await page.frameLocator(iframe).getByRole("link", { name: "Tides" }).click();

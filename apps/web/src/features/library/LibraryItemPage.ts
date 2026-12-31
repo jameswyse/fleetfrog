@@ -408,10 +408,14 @@ export const LibraryItemPage = Html.component({
           : added;
       },
     },
-    head: ({ queries }) => {
+    head: ({ props, queries }) => {
       const item = loadedValue(queries.item);
 
-      return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
+      if (item === null) {
+        return [];
+      }
+
+      return [Head.title(props.route.search.standalone ? item.title : item.title + " · FleetFrog")];
     },
     view: (
       h,
