@@ -176,9 +176,9 @@ const createTables = Effect.gen(function* () {
     path text not null,
     item_id uuid not null,
     version_id uuid not null references library_versions on delete cascade,
-    primary key (folder,path)
+    primary key (version_id,folder,path)
   )`;
-  yield* sql`create index library_stored_files_version on library_stored_files(version_id)`;
+  yield* sql`create index library_stored_files_place on library_stored_files(folder,path)`;
 
   yield* sql`create table library_previews (
     version_id uuid primary key references library_versions on delete cascade,
@@ -206,6 +206,7 @@ const createTables = Effect.gen(function* () {
     size bigint not null,
     sha256 text,
     received boolean not null default false,
+    same_as uuid references library_versions on delete set null,
     body text,
     visible_text text,
     primary key (upload_id,position),
@@ -252,7 +253,8 @@ const watchForRemovals = Effect.gen(function* () {
 
   yield* sql`create function queue_library_file_removal() returns trigger language plpgsql as $$
   begin
-    insert into library_removals(item_id,folder,path) values (old.item_id,old.folder,old.path);
+    insert into library_removals(item_id,folder,path) select old.item_id,old.folder,old.path
+      where not exists (select 1 from library_stored_files where folder=old.folder and path=old.path);
     return null;
   end
   $$`;
