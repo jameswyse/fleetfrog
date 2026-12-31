@@ -157,7 +157,7 @@ const createTables = Effect.gen(function* () {
   yield* sql`create index library_versions_change on library_versions(change_id)`;
   yield* sql`create index library_versions_sha256 on library_versions(sha256)`;
   yield* sql`create index library_versions_text on library_versions
-    using gin ((coalesce(visible_text,body)) public.gin_trgm_ops) with (fastupdate=off)`;
+    using gin ((coalesce(visible_text,body) collate pg_c_utf8) public.gin_trgm_ops) with (fastupdate=off)`;
 
   yield* sql`create table library_folder_files (
     version_id uuid not null references library_versions on delete cascade,
