@@ -777,7 +777,7 @@ test(
           (e) =>
             e._tag === "Event" &&
             e.event._tag === "AgentPermissionUnconfirmed" &&
-            e.event.request === "turn on Container inventory",
+            e.event.request === "turn on “Show containers”",
         ),
       );
 

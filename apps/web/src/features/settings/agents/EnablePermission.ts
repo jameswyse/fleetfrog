@@ -9,7 +9,7 @@ import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import {
   AgentPermission,
   consequences,
-  permissionNames,
+  quotedPermission,
 } from "@fleetfrog/protocol/domain/agentSettings";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -39,7 +39,7 @@ class Enable extends Command.Service<Enable>()("web/EnablePermission", {
                   revision,
                   operation: { _tag: "Permission", tier, allow: true },
                 }),
-              { task: "turn on " + permissionNames[tier] },
+              { task: "turn on " + quotedPermission(tier) },
             )
             .pipe(
               Effect.match({
@@ -113,8 +113,7 @@ export const EnablePermission = Html.component({
         !caps.allowedTiers.includes("container-control") &&
         !caps.allowedTiers.includes("container-cleanup");
 
-      const label =
-        "Turn on " + permissionNames[tier].toLowerCase() + " on " + machineLabel(machine);
+      const label = "Turn on " + quotedPermission(tier) + " on " + machineLabel(machine);
 
       const request = direct ? Message.Submitted({ revision }) : Message.Requested({ revision });
 
@@ -145,11 +144,7 @@ export const EnablePermission = Html.component({
           ? start
           : h.div.class("space-y-2").children(
               h.strong.children(
-                "Turn on " +
-                  permissionNames[tier].toLowerCase() +
-                  " on " +
-                  machineLabel(machine) +
-                  "?",
+                "Turn on " + quotedPermission(tier) + " on " + machineLabel(machine) + "?",
               ),
               h.p.children(
                 review === revision

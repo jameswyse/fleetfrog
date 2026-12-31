@@ -329,7 +329,9 @@ test(
         play.root.query(HtmlLocator.role("textbox", { name: "Archive folder" })),
         undefined,
       );
-      assert(play.root.query(Locator.text("Agent updates allowed", { exact: true })));
+      assert(
+        play.root.query(Locator.text("Allowed: Let the hub update FleetFrog", { exact: true })),
+      );
     }).pipe(
       Effect.provide(
         unconfirmedHub(
