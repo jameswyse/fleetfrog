@@ -54,13 +54,19 @@ If the hub's address starts with `http://`, use a pairing code instead, or add `
 
 ### Add a Windows PC
 
-Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11.
 
 1. In the dashboard, choose **Add machine** and create a pairing code.
 2. Within 10 minutes, open PowerShell on the PC and run the Windows command. It downloads the agent and installs it.
 3. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed for Windows. If **Smart App Control** is on, it blocks the agent for the same reason.
 
 The agent now runs in the background and starts with the PC, before anyone signs in. You can delete `fleetfrog.exe` from your user folder.
+
+If `fleetfrog.exe` is already on the PC, you don't need a code. In its folder, run this with the address you open the dashboard at, then [approve the PC in your browser](#add-a-computer-that-already-has-fleetfrog):
+
+```powershell
+.\fleetfrog.exe agent install https://hub.example.com
+```
 
 A frog near the clock shows how it's going. It's green when the agent is connected, red when it can't reach the hub for a few minutes, and grey with its eyes closed when the agent has stopped. Windows 11 hides new icons, so choose the arrow near the clock to find it, and drag it to the taskbar to keep it in view.
 
@@ -181,15 +187,13 @@ Fleet puts awake CI runners and inactive sandboxes in separate rows and keeps en
 
 exe.dev updates its CPU, memory and disk readings about every 10 minutes. If Fleet shows no VMs, compare `ssh exe.dev ls` with the VMs the token can see. A token made with `--tag` can only see VMs with that tag.
 
-A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. When Fly.io reports a Sprite's estimated cost for the current UTC month, Fleet shows it in US dollars. The total covers only the Sprites in the last list Fly.io returned and appears when each has an estimate. Estimates use list prices before credits and exclude cold storage and outbound traffic.
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. The CPU, memory and disk figures are the Sprite's limits. When Fly.io reports a Sprite's estimated cost for the current UTC month, Fleet shows it in US dollars. Estimates use list prices before credits and exclude cold storage and outbound traffic.
 
 Reorder this group with your own in **View options › Groups**.
 
-FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat shows machine time at list price, before anything your plan includes.
+FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and Boat's costs are at list price, before anything your plan includes.
 
 With [Actions access](repos.md#show-pull-requests-from-github), admins can follow running jobs in **CI runners**. Fleet checks recently pushed repos and repos with active runs first. It checks other repos in turn, so it can miss short scheduled or manually started jobs. Add a custom runner label and its price in **Settings › Prices** to include jobs outside GitHub's default runner group. Fleet counts Boat runners once.
-
-With [billing access](repos.md#show-pull-requests-from-github), admins can also see this month's GitHub Actions cost, even without a sandbox provider. It includes storage and runner time after discounts for accounts the hub can read. GitHub's figures can lag. The hub checks hourly while the dashboard is open. For runner costs by repo and day, see [Usage](usage.md#github-actions).
 
 ## Watch your Tailscale network
 
@@ -243,7 +247,7 @@ fleetfrog agent deny receive
 
 ### Who can read the files
 
-The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read. It never sends that file to the hub, and it removes linking codes from the coding agent sessions it collects. Both agents check that the other's certificate was signed with the same code and names the expected machine.
+The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read. It never sends that file to the hub. It does send a fingerprint of the public key the code makes, which is how the hub knows which machines are linked, and nobody can work out the code from it. It also removes linking codes from the coding agent sessions it collects. Both agents check that the other's certificate was signed with the same code and names the expected machine.
 
 Transfers use hybrid X25519 and ML-KEM-768 key exchange, so someone who records one now can't decrypt it later with a quantum computer. New linking codes and the certificates they sign use ML-DSA-65. A code from version 1.6 or earlier still uses Ed25519, including for machines you link with it now, until you create a new code.
 
@@ -274,6 +278,8 @@ Measuring and cleaning package caches require both **Show repos** and **Clean up
 
 Pruning the pnpm store can break package links in untracked projects or projects outside the folders FleetFrog scans until you run `pnpm install` there again.
 
+pnpm deletes entire registry metadata folders when it prunes the store. If FleetFrog finds files it doesn't recognise there, it skips pruning. Check the folder it names and move any work you keep there out of the cache before scanning again.
+
 Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
 
 In **Settings › Agents**, a signed-in admin can change permissions, session exclusions and transfer settings on connected machines that allow management. Only the machine can add transfer folders. Turning off a transfer direction keeps the folders for next time. Removing the last folder turns that direction off.
@@ -300,6 +306,8 @@ With **Sync projects to T3 Code** on, the agent signs in to the T3 Code server o
 T3 Code's coding agents can read and change every folder in a project. The agent adds repos it has found itself, but the hub names any other folder. Leave this off if you don't trust the hub with that choice.
 
 With T3 Connect on, `t3` gives only the server's public address. The agent then reads the local address from `server-runtime.json` in T3 Code's data folder, and checks that both addresses reach the same server before it signs in.
+
+T3 Code can update its server before its `t3` command. The agent reads the server's version from the same file and runs that version of `t3` when it's in T3 Code's data folder.
 
 ### Limit where the agent can clone
 

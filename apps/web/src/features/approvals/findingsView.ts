@@ -11,6 +11,7 @@ import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 import { savedCopy } from "../archive/savedCopy.ts";
 import { cleanupDetails, cleanupSize } from "../containers/cleanupDetails.ts";
 import { serviceDetails } from "../containers/ServiceUpdate.ts";
+import { syncedProjects } from "../t3Projects/syncedProjects.ts";
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
 import { emptyingLoss, settingBefore } from "./automaticEmptying.ts";
 import { machineFacts, machineLoss } from "./machineRemoval.ts";
@@ -101,7 +102,7 @@ function details<M>(
   findings: ApprovalFindings,
   revision: string,
   phase: Phase,
-  askedBy: Child<M>,
+  { askedBy, machines }: { askedBy: Child<M>; machines: readonly PicturedMachine[] },
 ): ReadonlyArray<Child<M>> {
   switch (findings._tag) {
     case "ChangeSettings": {
@@ -243,6 +244,16 @@ function details<M>(
       return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
     case "UpdateService":
       return [serviceDetails(h, findings.review, findings.action)];
+    case "CleanPackageCache":
+      return [
+        h.ul
+          .class("space-y-1")
+          .children(
+            [findings.cache.path, ...findings.cache.otherPaths].map((path) =>
+              h.li.children(h.code.attr("translate", "no").class("block break-all").children(path)),
+            ),
+          ),
+      ];
     case "CleanContainers":
       return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
@@ -272,6 +283,10 @@ function details<M>(
       return emptyingLoss(h, findings, revision, phase);
     case "RemoveMachine":
       return machineLoss(h, findings, revision);
+    case "SyncToT3Code":
+      return [
+        scrollingList(h, "Changes in T3 Code", revision, [syncedProjects(h, findings, machines)]),
+      ];
 
     default: {
       const _exhaustive: never = findings;
@@ -286,7 +301,7 @@ export function whatIsLost<M>(
   findings: ApprovalFindings,
   revision: string,
   phase: Phase,
-  askedBy: Child<M>,
+  { askedBy, machines }: { askedBy: Child<M>; machines: readonly PicturedMachine[] },
 ) {
   const how = howItIsLost(findings, phase);
 
@@ -302,7 +317,7 @@ export function whatIsLost<M>(
         how !== null &&
           h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
       ),
-    ...details(h, findings, revision, phase, askedBy),
+    ...details(h, findings, revision, phase, { askedBy, machines }),
   ];
 }
 
@@ -315,8 +330,15 @@ export function whereItIs<M>(
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = reviewLink(h, phase);
 
-  if (findings._tag === "UpdateService") {
+  if (findings._tag === "UpdateService" || findings._tag === "SyncToT3Code") {
     return [];
+  }
+
+  if (findings._tag === "CleanPackageCache") {
+    return [
+      ["Version", findings.cache.version],
+      ["Size", formatBytes(findings.cache.bytes)],
+    ];
   }
 
   if (findings._tag === "CleanContainers") {

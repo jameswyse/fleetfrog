@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use self::address::find_program;
 use crate::cancel::Cancel;
 use crate::history::permitted_tools;
 use crate::history::private_sessions::are_shared;
@@ -74,8 +75,8 @@ async fn run(
 }
 
 pub async fn read_limits(stop: &Cancel) -> io::Result<Vec<u8>> {
-    let launcher = find_installed("t3").ok_or(io::ErrorKind::NotFound)?;
-    let finished = run(&launcher, &["usage", "limits"], PATIENCE, stop).await?;
+    let program = find_program().ok_or(io::ErrorKind::NotFound)?;
+    let finished = run(&program, &["usage", "limits"], PATIENCE, stop).await?;
 
     if !finished.status.success() {
         return Err(io::Error::other("T3 Code could not report its limits"));
@@ -225,7 +226,8 @@ async fn follow(
                 }
 
                 let started = Instant::now();
-                let found = read_thread(launcher, thread.clone(), PATIENCE, stop).await;
+                let program = find_program().unwrap_or_else(|| launcher.clone());
+                let found = read_thread(&program, thread.clone(), PATIENCE, stop).await;
 
                 if stop.is_cancelled() {
                     return;

@@ -1,4 +1,5 @@
-use crate::{config, http, hub::tls, paths};
+use crate::hub::{origin, tls};
+use crate::{config, http, paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
@@ -25,22 +26,6 @@ pub struct Refresh {
 
 pub fn path() -> String {
     paths::join(&config::config_directory(), "client.json")
-}
-
-pub fn origin(raw: &str) -> Result<String, String> {
-    let problem =
-        "Give the hub address, such as https://hub.example.com, without a path or credentials.";
-    let url = Url::parse(raw).map_err(|_| problem)?;
-    if !matches!(url.scheme(), "https" | "http")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(problem.into());
-    }
-    Ok(url.origin().ascii_serialization())
 }
 
 pub fn saved() -> Result<Option<Account>, String> {
@@ -151,12 +136,14 @@ fn response_timeout(message: &Value) -> Option<Duration> {
         {
             Some(Duration::from_secs(190))
         }
+        "actions-list" if input["area"] == "sync-to-t3-code" => Some(Duration::from_secs(190)),
+        "actions-run" if input["action"] == "SyncToT3Code" => Some(Duration::from_secs(190)),
         _ => None,
     }
 }
 
 #[test]
-fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
+fn only_syncs_and_targeted_shared_archive_reviews_get_the_full_window() {
     let timeout = |name: &str, arguments: Value| {
         response_timeout(
             &json!({"method": "tools/call", "params": {"name": name, "arguments": arguments}}),
@@ -175,6 +162,12 @@ fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
         assert_eq!(timeout("actions-list", json!({"area":area})), None);
         assert_eq!(timeout("actions-run", input.clone()), None);
         assert!(timeout("actions-list", input).is_some_and(|window| window.as_secs() > 180));
+    }
+    for (name, input) in [
+        ("actions-list", json!({"area":"sync-to-t3-code"})),
+        ("actions-run", json!({"action":"SyncToT3Code"})),
+    ] {
+        assert!(timeout(name, input).is_some_and(|window| window.as_secs() > 180));
     }
 }
 
@@ -295,6 +288,7 @@ impl Account {
                 "actions-run"
                     | "containers-control"
                     | "containers-cleanup"
+                    | "caches-cleanup"
                     | "containers-update"
                     | "library-save"
                     | "library-archive"

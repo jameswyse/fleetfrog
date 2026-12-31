@@ -139,6 +139,7 @@ async fn keep_app_open(menu_bar: &MenuBar, app: &Path, stopping: &Cancel) {
             Err(error) => Err(error),
         };
 
+        menu_bar.show_links(false);
         menu_bar.open_menu(None);
         wait = if shown.is_ok() || started.elapsed() >= HEALTHY {
             ROOM_TO_RECONNECT
@@ -256,6 +257,7 @@ async fn follow_events(
             Ok(Event::ChoseLimit { tool, shown }) => menu_bar.show_limit(tool, shown),
             Ok(Event::Notified(topic, ids)) => menu_bar.record_notified(topic, ids),
             Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
+            Ok(Event::ShowedLinks(shows)) => menu_bar.show_links(shows),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
         }
     }

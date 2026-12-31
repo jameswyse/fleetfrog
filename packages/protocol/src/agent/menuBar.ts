@@ -41,5 +41,6 @@ export const MenuBarReading = Schema.Struct({
       windows: Schema.NonEmptyArray(MenuBarWindow),
     }),
   ),
+  linkedMachines: Schema.Array(Schema.String),
 });
 export type MenuBarReading = typeof MenuBarReading.Type;

@@ -7,6 +7,7 @@
 )]
 #![cfg_attr(windows, deny(clippy::disallowed_methods))]
 
+mod browser_approval;
 mod cancel;
 mod config;
 mod connection;
@@ -35,7 +36,6 @@ cfg_select! {
         #[cfg(target_os = "macos")]
         mod apple_sensors;
         mod audit;
-        mod browser_approval;
         mod checkout_disks;
         mod client;
         mod coding_agents;

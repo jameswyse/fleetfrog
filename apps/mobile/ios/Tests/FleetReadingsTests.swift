@@ -101,6 +101,18 @@ private func batch(_ time: String, _ fields: String) throws -> LiveBatch {
     #expect(same.chart(\.temperature, until: end, length: 3600).selected(at: at, gap: 1500)?.temperature == 90)
 }
 
+@Test func draggingPastTheFinalOfflineReadingClearsTheSelectedTimestamp() throws {
+    let last = MachineSample(at: "2026-01-01T09:45:00.000Z", cpu: 0.4, memory: nil, gpu: nil,
+                             temperature: nil, receivedBytesPerSecond: nil, sentBytesPerSecond: nil)
+    let at = try #require(instant(last.at))
+    let history = MachineReadout(samples: [last], snapshot: last, live: false)
+    let chart = history.chart(\.cpu, until: at.addingTimeInterval(900), length: 86400)
+
+    #expect(chart.selected(at: at, gap: 1500)?.at == last.at)
+    #expect(chart.selected(at: at.addingTimeInterval(750), gap: 1500)?.at == last.at)
+    #expect(chart.selected(at: chart.range.upperBound, gap: 1500) == nil)
+}
+
 @Test func historyOnLiveHubsUsesTheLatestReadingBeforeAndAfterTheStreamStarts() throws {
     func sample(_ at: String, _ temperature: Double?) -> MachineSample {
         MachineSample(at: "2026-01-01T00:\(at).000Z", cpu: nil, memory: nil, gpu: nil, temperature: temperature,

@@ -29,6 +29,8 @@ pub struct Snapshot {
     pub dashboard: Option<String>,
     pub hub_name: String,
     pub agent_process: u32,
+    #[serde(default)]
+    pub linked_machines: Option<Vec<String>>,
 }
 
 impl Snapshot {
@@ -116,4 +118,5 @@ pub enum Event {
     ChoseLimit { tool: String, shown: bool },
     Notified(Topic, Vec<String>),
     OpenedAlerts(Vec<String>),
+    ShowedLinks(bool),
 }
