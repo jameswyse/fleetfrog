@@ -1,6 +1,5 @@
 //! Redeeming a pairing string with the hub and saving the credentials it returns.
 
-#[cfg(unix)]
 pub mod browser;
 
 use std::sync::{Arc, Mutex};

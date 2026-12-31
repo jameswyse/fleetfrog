@@ -5,11 +5,10 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::browser_approval::open_browser;
 #[cfg(target_os = "macos")]
 use crate::menu_bar;
 use crate::pairing::PairingInvite;
-use crate::pairing::browser::{ADD_MACHINE, ApprovalError, Hub};
+use crate::pairing::browser::Hub;
 use crate::protocol::Tier;
 use crate::{
     cancel, client, config, connection, installed_app, instance, log, management, pairing, paths,
@@ -31,20 +30,6 @@ fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
 enum Pairing {
     Invite(PairingInvite),
     Approval(Hub),
-}
-
-async fn approve_in_browser(hub: Hub) -> Result<PairingInvite, ApprovalError> {
-    let request = hub.request_approval().await?;
-
-    if !open_browser(request.link()) {
-        return Err(ApprovalError::NoBrowser);
-    }
-
-    eprintln!(
-        "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}\nNo browser here? {ADD_MACHINE}",
-        request.link()
-    );
-    request.wait().await
 }
 
 fn pair(arguments: &[String], json: bool) -> ExitCode {
@@ -113,7 +98,7 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
     }
     let invite = match pairing {
         Pairing::Invite(invite) => invite,
-        Pairing::Approval(hub) => match runtime.block_on(approve_in_browser(hub)) {
+        Pairing::Approval(hub) => match runtime.block_on(hub.approve()) {
             Ok(invite) => invite,
             Err(error) => return report_failure(&error.describe(&target)),
         },

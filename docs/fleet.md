@@ -54,13 +54,19 @@ If the hub's address starts with `http://`, use a pairing code instead, or add `
 
 ### Add a Windows PC
 
-Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11.
 
 1. In the dashboard, choose **Add machine** and create a pairing code.
 2. Within 10 minutes, open PowerShell on the PC and run the Windows command. It downloads the agent and installs it.
 3. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed for Windows. If **Smart App Control** is on, it blocks the agent for the same reason.
 
 The agent now runs in the background and starts with the PC, before anyone signs in. You can delete `fleetfrog.exe` from your user folder.
+
+If `fleetfrog.exe` is already on the PC, you don't need a code. In its folder, run this with the address you open the dashboard at, then [approve the PC in your browser](#add-a-computer-that-already-has-fleetfrog):
+
+```powershell
+.\fleetfrog.exe agent install https://hub.example.com
+```
 
 A frog near the clock shows how it's going. It's green when the agent is connected, red when it can't reach the hub for a few minutes, and grey with its eyes closed when the agent has stopped. Windows 11 hides new icons, so choose the arrow near the clock to find it, and drag it to the taskbar to keep it in view.
 

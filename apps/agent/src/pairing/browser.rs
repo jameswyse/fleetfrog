@@ -11,9 +11,8 @@ use super::{
     LOCAL_NETWORK_HELP, PairingInvite, stays_on_this_computer, suggest_local_network_access,
     while_macos_asks,
 };
-use crate::browser_approval::{self, Answer, challenge_for, nonce};
-use crate::client::connection::origin;
-use crate::hub::tls;
+use crate::browser_approval::{self, Answer, challenge_for, nonce, open_browser};
+use crate::hub::{origin, tls};
 use crate::time::Utc;
 use crate::{http, machine};
 
@@ -38,7 +37,7 @@ pub enum ApprovalError {
     Refused,
 }
 
-pub const ADD_MACHINE: &str = "In the dashboard, open Fleet, choose Add machine and create a pairing code. Then run the command it shows on this machine.";
+const ADD_MACHINE: &str = "In the dashboard, open Fleet, choose Add machine and create a pairing code. Then run the command it shows on this machine.";
 
 impl ApprovalError {
     pub fn describe(&self, address: &str) -> String {
@@ -89,7 +88,7 @@ struct Reply {
     body: Vec<u8>,
 }
 
-pub struct ApprovalRequest {
+struct ApprovalRequest {
     hub: Hub,
     listener: TcpListener,
     verifier: String,
@@ -125,7 +124,21 @@ impl Hub {
         Ok(hub)
     }
 
-    pub async fn request_approval(self) -> Result<ApprovalRequest, ApprovalError> {
+    pub async fn approve(self) -> Result<PairingInvite, ApprovalError> {
+        let request = self.request_approval().await?;
+
+        if !open_browser(&request.link) {
+            return Err(ApprovalError::NoBrowser);
+        }
+
+        eprintln!(
+            "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}\nNo browser here? {ADD_MACHINE}",
+            request.link
+        );
+        request.wait().await
+    }
+
+    async fn request_approval(self) -> Result<ApprovalRequest, ApprovalError> {
         let unavailable = |error: std::io::Error| ApprovalError::Unreachable(error.to_string());
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -161,11 +174,7 @@ impl Hub {
 }
 
 impl ApprovalRequest {
-    pub fn link(&self) -> &Url {
-        &self.link
-    }
-
-    pub async fn wait(self) -> Result<PairingInvite, ApprovalError> {
+    async fn wait(self) -> Result<PairingInvite, ApprovalError> {
         let answer = browser_approval::answer(
             self.listener,
             &self.hub.origin,
@@ -275,7 +284,7 @@ fn has_browser() -> bool {
 
     !set("SSH_CONNECTION")
         && !set("SSH_TTY")
-        && (cfg!(target_os = "macos") || set("DISPLAY") || set("WAYLAND_DISPLAY"))
+        && (cfg!(any(target_os = "macos", windows)) || set("DISPLAY") || set("WAYLAND_DISPLAY"))
 }
 
 fn request_name(names: [String; 2]) -> String {
