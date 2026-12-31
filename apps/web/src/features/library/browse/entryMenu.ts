@@ -15,6 +15,7 @@ import {
 import { openInNewTab, type MenuSections } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 
+import { standaloneAddress } from "../OpenItemTab.ts";
 import { addressOf, downloadOf, projectFolder, type Entry, type Request } from "./entry.ts";
 
 import type { Html } from "effect/ui/html";
@@ -42,7 +43,10 @@ export function entryMenu<M>(
       ...(entry.folder
         ? [{ kind: "link" as const, href, label: "Open folder", icon: Icon(h, FolderOpen) }]
         : []),
-      openInNewTab(h, href),
+      openInNewTab(
+        h,
+        !entry.folder || entry.folder.keepTogether ? standaloneAddress(entry.id) : href,
+      ),
       action("Copy", "Copy link", Link),
       ...(download
         ? [

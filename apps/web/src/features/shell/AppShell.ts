@@ -233,6 +233,13 @@ export const AppShell = Html.component({
               ? PageFallback(h, { key: "remembering", props: { route, status: "Remembering" } })
               : page(h, remembered ?? route, user, pageRevision, asked);
 
+          if (
+            (route._tag === "LibraryItem" || route._tag === "LibraryVersion") &&
+            route.search.standalone
+          ) {
+            return h.main.attr("id", "content").class("flex min-h-dvh flex-col").children(body);
+          }
+
           return h.div
             .class(
               "flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh max-xs:has-[[data-fills-viewport]]:h-auto",

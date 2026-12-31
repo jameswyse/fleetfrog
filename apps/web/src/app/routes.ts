@@ -96,6 +96,7 @@ const orNone = <Value extends string>(value: Schema.Codec<Value, string>) =>
   ]);
 
 const shownItem = {
+  standalone: Schema.optionalKey(Schema.Literal(true)),
   file: Schema.optionalKey(FilePath),
   project: Schema.optionalKey(ProjectId),
 };

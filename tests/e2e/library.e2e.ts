@@ -510,6 +510,45 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] a Library website opens alone in a new tab with the same sandbox",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Harbour prototype", {
+      "index.html": '<h1>Harbour map</h1><a href="tides.html">Tides</a>',
+      "tides.html": "<h1>Tide chart</h1>",
+    });
+
+    const item = await itemIdFromAddress(browser);
+    const normal = await browser.url();
+    const iframe = 'iframe[title="Harbour prototype: index.html"]';
+
+    await expect(
+      browser.frameLocator(iframe).getByRole("heading", { name: "Harbour map" }),
+    ).toBeVisible();
+    const standalone = await link(screen, "Open in new tab").getAttribute("href");
+
+    assert.equal(standalone, `/library/${item}?standalone=true`);
+
+    const chromiumBrowser = await chromium.launch();
+
+    try {
+      const page = await chromiumBrowser.newPage();
+      await page.context().addCookies(await browser.cookies(fleet.url));
+      await page.goto(normal);
+      const sandbox = await page.locator(iframe).getAttribute("sandbox");
+      assert(sandbox !== null);
+      await page.goto(fleet.url + standalone);
+      await page.frameLocator(iframe).getByRole("heading", { name: "Harbour map" }).waitFor();
+      assert.equal(await page.locator(iframe).getAttribute("sandbox"), sandbox);
+      assert.equal(await page.getByRole("link", { name: "Download", exact: true }).count(), 0);
+      await page.frameLocator(iframe).getByRole("link", { name: "Tides" }).click();
+      await page.frameLocator(iframe).getByRole("heading", { name: "Tide chart" }).waitFor();
+    } finally {
+      await chromiumBrowser.close();
+    }
+  },
+);
+
+testOwner(
   "[deterministic] a nested Library folder downloads as a ZIP at desktop and phone widths",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library`);

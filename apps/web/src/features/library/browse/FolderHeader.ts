@@ -9,6 +9,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { PathBar } from "#/ui/PathBar.ts";
 
 import { CopyLink } from "../CopyLink.ts";
+import { OpenItemTab, standaloneAddress } from "../OpenItemTab.ts";
 import { Entry, Request, addressOf, filesOf, downloadOf } from "./entry.ts";
 import { entryMenu } from "./entryMenu.ts";
 import { actionButtons } from "./mounts.ts";
@@ -101,6 +102,9 @@ export const FolderHeader = Html.component({
               key: id,
               props: { item: id, version: entry.contents?.version ?? null, file: h.props.file },
             }),
+          preview &&
+            folder?.keepTogether &&
+            OpenItemTab(h, standaloneAddress(id, h.props.file ? { file: h.props.file } : {})),
           preview &&
             download &&
             h.a

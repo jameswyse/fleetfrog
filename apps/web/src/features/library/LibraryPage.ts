@@ -105,7 +105,12 @@ const OpenPage = Html.component({
       EnteredFolder: ($, { id, draft }) => {
         const { route } = $.props;
 
-        if (route._tag !== "LibraryItem" || route.params.item !== id || route.search.file) {
+        if (
+          route._tag !== "LibraryItem" ||
+          route.params.item !== id ||
+          route.search.file ||
+          (route.search.standalone && loadedValue($.queries.entry)?.entry.folder?.keepTogether)
+        ) {
           return $.model;
         }
 
@@ -187,6 +192,7 @@ const OpenPage = Html.component({
       const landing = loadedValue(h.queries.landing)?.entry;
 
       const folderHeader =
+        !route.search.standalone &&
         entry &&
         folder &&
         route._tag === "LibraryItem" &&
