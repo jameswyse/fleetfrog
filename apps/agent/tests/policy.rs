@@ -24,6 +24,6 @@ fn a_restrictive_creation_mask_does_not_block_later_denials() {
     let policy: serde_json::Value = serde_json::from_slice(&policy.unwrap()).unwrap();
     assert_eq!(
         policy["allowedTiers"],
-        serde_json::json!(["git", "sessions"])
+        serde_json::json!(["repositories", "git", "sessions"])
     );
 }

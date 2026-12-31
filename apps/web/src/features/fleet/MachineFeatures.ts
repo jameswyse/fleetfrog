@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { EnablePermission, managed } from "#/features/settings/agents/EnablePermission.ts";
 import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
@@ -47,6 +48,9 @@ export const MachineFeatures = Html.component({
     const sessionsId = "sessions-" + machineId;
     const menuBarId = "menu-bar-" + machineId;
 
+    const repositoriesOffOnMachine =
+      supports(machine, "repositories") && machine.allowsRepositories === false;
+
     const menuBarVisible =
       machine.connection._tag === "Online"
         ? machine.connection.capabilities.menuBarVisible
@@ -64,7 +68,25 @@ export const MachineFeatures = Html.component({
       title: "Features",
       status: SaveStatus(h, { state: latest.state }),
       children: [
+        repositoriesOffOnMachine &&
+          SettingsRow(h, {
+            title: featureLabels.repositories,
+            description: managed(machine)
+              ? "Turned off on the machine."
+              : h.span.children(
+                  "Turned off on the machine. To turn it on, run ",
+                  h.code.children("fleetfrog agent allow repositories"),
+                  " there.",
+                ),
+            ...(managed(machine) && {
+              control: EnablePermission(h, {
+                key: "enable-repositories",
+                props: { machine, tier: "repositories" },
+              }),
+            }),
+          }),
         supports(machine, "repositories") &&
+          !repositoriesOffOnMachine &&
           SettingsRow(h, {
             title: featureLabels.repositories,
             description:

@@ -90,8 +90,13 @@ test("[deterministic] container clean-up needs opt-in and a fresh review after t
       .first()
       .click();
     await button("Clean up").click();
-    await button("Turn on “Clean up containers” on Mac Studio").click();
+    const turnOn = button("Turn on “Clean up containers” on Mac Studio");
+    await turnOn.click();
     await expect(screen.getByText(/deleted volume.s data is gone for good/)).toBeVisible();
+    await expect(button("Cancel")).toBeFocused();
+    await browser.keyboard.press("Enter");
+    await expect(turnOn).toBeFocused();
+    await browser.keyboard.press("Enter");
     await button("Turn on").click();
     await expect(screen.getByText("Reopen Clean up to include Mac Studio.")).toBeVisible();
     await expect(screen.getByRole("checkbox", { name: /Unused networks/ })).toHaveCount(0);

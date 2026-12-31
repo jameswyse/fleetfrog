@@ -345,6 +345,29 @@ test(
 );
 
 test(
+  "the machine settings list the repositories permission only when the agent supports it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, read } = yield* setup;
+      const { machineId, machines } = hub;
+      const { info } = yield* machines.find(machineId);
+
+      yield* machines.recordPermissions(machineId, {
+        allowedTiers: ["git"],
+        permissions: { repositories: true },
+        policyReadable: true,
+      });
+
+      const current = read("machines").pipe(Effect.map((page) => page.current));
+      assert.match(yield* current, { agent: { allowed: ["repositories", "git"] } });
+
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: ["sessions"] } });
+      assert.match(yield* current, { agent: { allowed: ["git"] } });
+    }),
+  ),
+);
+
+test(
   "approval rechecks the admin role, client access and sign-in options",
   liveEffect(() =>
     Effect.gen(function* () {

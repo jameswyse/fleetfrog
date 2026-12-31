@@ -24,6 +24,7 @@ export function fleetMachine(
         ? Connection.cases.Offline.make({ lastSeenAt, ...(lastPermissions && { lastPermissions }) })
         : Connection.cases.Online.make({ since: agent.since, capabilities: agent.capabilities }),
     discoveryRoots: discoveryRoots.map((path) => statuses.get(path) ?? { path, status: null }),
+    trash: record.allowsRepositories ? record.trash : [],
     archiveFolder,
     archiveFolderStatus: archive?.status ?? null,
     ...(archive?.resolvedPath && { resolvedArchiveFolder: archive.resolvedPath }),
