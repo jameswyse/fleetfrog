@@ -1343,6 +1343,24 @@ impl Scanner {
             .then(|| first.clone())
     }
 
+    pub async fn package_cache_checkouts(&self) -> (Vec<String>, Vec<String>) {
+        let folders = self.folders.lock().unwrap().clone();
+        let found = discover_checkouts(&folders.roots, folders.archive_folder.as_deref()).await;
+        let mut unavailable = found.silent;
+        unavailable.extend(found.denied);
+        unavailable.extend(self.state.lock().unwrap().unavailable.iter().cloned());
+        let known = find_present(&self.locations()).await;
+        unavailable.extend(known.unavailable);
+        unavailable.extend(known.removed_paths);
+        let roots: HashSet<_> = found
+            .locations
+            .into_iter()
+            .chain(known.checkouts)
+            .map(|location| location.path)
+            .collect();
+        (roots.into_iter().collect(), unavailable)
+    }
+
     pub fn locations(&self) -> Vec<CheckoutLocation> {
         let state = self.state.lock().unwrap();
         state

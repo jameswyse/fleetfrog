@@ -556,6 +556,9 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
               : inspect(machine, { path, worktree }),
           }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
+      MeasurePackageCaches: () => Effect.void,
+      StopMeasuringPackageCaches: () => Effect.void,
+      CleanPackageCache: () => Effect.void,
       MeasureDiskUse: ({ requestId }) =>
         DateTime.now.pipe(
           Effect.flatMap((now) => {

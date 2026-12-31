@@ -208,6 +208,7 @@ const capabilities = {
   reportsContainers: true,
   controlsContainers: true,
   cleansContainers: true,
+  cleansPackageCaches: true,
   readsContainerLogs: true,
   updatesServices: true,
   checksContainerUpdates: true,
@@ -423,6 +424,11 @@ const stream = [
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
   tag("Inspect", { requestId, path, worktree: null, sharedArchive: true }),
+  tag("MeasurePackageCaches", { requestId }),
+  tag("StopMeasuringPackageCaches", { requestId }),
+  ...["pnpm", "go"].map((tool) =>
+    tag("CleanPackageCache", { requestId, tool, stamp: "a".repeat(64) }),
+  ),
   tag("MeasureDiskUse", { requestId }),
   tag("MeasureDiskUse", { requestId, repositoriesOnly: true }),
   tag("StopMeasuringDiskUse"),
@@ -1066,6 +1072,53 @@ export const wireMessages = {
       },
     },
     { usage: { cpuUsedShare: null, memoryUsedBytes: null } },
+  ]),
+  ReportPackageCaches: rpc([
+    {
+      requestId: "fixture",
+      result: {
+        _tag: "Measured",
+        caches: [
+          {
+            tool: "pnpm",
+            version: "12.30.1",
+            path: "/fixture/store/v11",
+            otherPaths: ["/fixture/cache/pnpm", "/fixture/pnpm/package-manager-store"],
+            bytes: 8192,
+            stamp: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+          {
+            tool: "go",
+            version: "go1.26.8",
+            path: "/fixture/go-build",
+            otherPaths: [],
+            bytes: 8192,
+            stamp: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        ],
+      },
+    },
+    {
+      requestId: "fixture",
+      result: {
+        _tag: "Measured",
+        caches: [
+          {
+            tool: "pnpm",
+            version: "12.29.0",
+            path: "/fixture/store/v11",
+            otherPaths: ["/fixture/cache/pnpm", "/fixture/pnpm/package-manager-store"],
+            bytes: 8192,
+            stamp: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            blocked:
+              "Run pnpm install in /fixture/plum to register it with this store, then scan again.",
+          },
+        ],
+      },
+    },
+    { requestId: "fixture", result: { _tag: "Cleaned" } },
+    { requestId: "fixture", result: { _tag: "Skipped", message: "Busy" } },
+    { requestId: "fixture", result: { _tag: "Failed", message: "Failed" } },
   ]),
   ReportDiskUse: rpc([
     { requestId, result: tag("Measured", { use: diskUse }) },

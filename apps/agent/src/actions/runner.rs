@@ -1050,7 +1050,8 @@ impl ActionRunner {
         if shared_archive {
             if policy_refusal(Tier::Cleanup).is_some() {
                 return InspectionResult::Failed {
-                    message: "Turn on “Clean up repos” on this machine first.".into(),
+                    message: "Turn on “Clean up repos and package caches” on this machine first."
+                        .into(),
                 };
             }
             let source = if path.is_empty() {
@@ -1089,7 +1090,9 @@ impl ActionRunner {
         let stopped = || failed("The inspection was stopped.".into());
 
         if policy_refusal(Tier::Cleanup).is_some() {
-            return failed("“Clean up repos” is turned off on this machine.".into());
+            return failed(
+                "“Clean up repos and package caches” is turned off on this machine.".into(),
+            );
         }
 
         match unless_cancelled(stop, self.wait_for_discovery()).await {

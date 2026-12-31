@@ -374,6 +374,10 @@ export class AgentSessions extends Context.Service<
           if (
             session === undefined ||
             (expectedSince !== undefined && session.since !== expectedSince) ||
+            ((command._tag === "MeasurePackageCaches" ||
+              command._tag === "StopMeasuringPackageCaches" ||
+              command._tag === "CleanPackageCache") &&
+              session.capabilities.cleansPackageCaches !== true) ||
             (command._tag === "RunCleanup" &&
               (session.capabilities.checksCleanup !== true ||
                 ((command.request._tag === "ClearRebuildable" ||

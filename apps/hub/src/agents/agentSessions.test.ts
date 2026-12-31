@@ -73,6 +73,46 @@ const onlineSession = AgentSessions.use(({ online }) =>
 
 describe("AgentSessions", () => {
   test(
+    "only sends package cache commands when the agent advertises support",
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* pairStudio;
+        const sessions = yield* AgentSessions;
+
+        for (const support of [{}, { cleansPackageCaches: false }, { cleansPackageCaches: true }]) {
+          const commands = yield* sessions.connect({
+            machineId: studio,
+            capabilities: {
+              allowedTiers: ["cleanup"],
+              policyReadable: true,
+              updatesItself: false,
+              ...support,
+            },
+          });
+
+          const requests = [
+            { _tag: "MeasurePackageCaches", requestId: "scan" },
+            { _tag: "StopMeasuringPackageCaches", requestId: "scan" },
+            { _tag: "CleanPackageCache", requestId: "cleanup", tool: "go", stamp: "a".repeat(64) },
+          ] as const;
+
+          for (const request of requests) {
+            const sent = yield* sessions.send(studio, request);
+            assert.equal(sent !== null, support.cleansPackageCaches === true);
+          }
+
+          yield* sessions.disconnect(studio);
+          const messages = yield* Stream.runCollect(commands);
+          assert.deepEqual(
+            messages.filter((command) => requests.some((request) => request._tag === command._tag)),
+            support.cleansPackageCaches ? [...requests] : [],
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
     "only sends guarded removals to an agent that checks disk measurements",
     testEffect(() =>
       Effect.gen(function* () {

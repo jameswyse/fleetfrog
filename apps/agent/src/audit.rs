@@ -41,6 +41,10 @@ pub enum AuditEntry {
         id: String,
         image: String,
     },
+    PackageCacheCleanup {
+        tool: crate::disk_use::package_caches::Tool,
+        path: std::path::PathBuf,
+    },
     ContainerDeletion {
         kind: crate::containers::cleanup::Kind,
         id: String,

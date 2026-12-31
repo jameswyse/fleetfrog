@@ -461,7 +461,7 @@ const headings = {
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
-  ["Repos", 2],
+  ["Repos and package caches", 2],
   ["Agent", 2],
   ["Containers", 3],
   ["Files", 2],

@@ -11,7 +11,7 @@ use crate::actions::runner::{ActionRunner, PendingReports};
 use crate::cancel::Cancel;
 use crate::coding_agents::{self, AnsweredVersions};
 use crate::config::AgentConfig;
-use crate::disk_use::{self, MeasuredFolders};
+use crate::disk_use::{self, MeasuredFolders, package_caches};
 use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::HubClient;
@@ -63,6 +63,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        cleans_package_caches: true,
         sends_project_files: true,
         shared_archive: std::fs::read_dir(crate::paths::home()).is_ok_and(|entries| {
             entries
@@ -134,6 +135,7 @@ pub struct Session {
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
     disk_use: Mutex<Cancel>,
+    cache_scan: Mutex<Option<(String, Cancel)>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
@@ -141,13 +143,13 @@ pub struct Session {
     watching_containers: watch::Sender<Option<bool>>,
     check_updates: Arc<Notify>,
     refresh_containers: mpsc::Sender<crate::containers::Refresh>,
-    container_changes: Mutex<Vec<JoinHandle<()>>>,
+    machine_changes: Mutex<Vec<JoinHandle<()>>>,
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
     program_readers: Mutex<Vec<JoinHandle<()>>>,
-    program_readers_stop: crate::cancel::Cancel,
+    session_stop: crate::cancel::Cancel,
     recovery: Arc<Recovery>,
     menu_bar: MenuBar,
     restart: watch::Sender<Option<PathBuf>>,
@@ -347,10 +349,14 @@ impl Session {
         if preparing {
             self.track(task);
         } else {
-            let mut tasks = self.container_changes.lock().unwrap();
-            tasks.retain(|task| !task.is_finished());
-            tasks.push(task);
+            self.track_change(task);
         }
+    }
+
+    fn track_change(&self, task: JoinHandle<()>) {
+        let mut tasks = self.machine_changes.lock().unwrap();
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(task);
     }
 
     pub async fn handle(self: &Arc<Self>, received: Value) {
@@ -448,6 +454,52 @@ impl Session {
                 target,
             } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::MeasurePackageCaches { request_id } => {
+                let stop = Cancel::new();
+                if let Some((_, old)) = self
+                    .cache_scan
+                    .lock()
+                    .unwrap()
+                    .replace((request_id.clone(), stop.clone()))
+                {
+                    old.cancel();
+                }
+                let client = self.client.clone();
+                let scanner = self.scanner.clone();
+                self.track(tokio::spawn(async move {
+                    let result = stop
+                        .unless_cancelled(package_caches::scan(&scanner, &stop))
+                        .await
+                        .unwrap_or_else(|| package_caches::Outcome::Skipped {
+                            message: "The scan stopped. Scan again to check the caches.".into(),
+                        });
+                    let _ = client
+                        .call(AgentRequest::ReportPackageCaches { request_id, result })
+                        .await;
+                }));
+            }
+            HubCommand::StopMeasuringPackageCaches { request_id } => {
+                if let Some((id, stop)) = self.cache_scan.lock().unwrap().as_ref()
+                    && *id == request_id
+                {
+                    stop.cancel();
+                }
+            }
+            HubCommand::CleanPackageCache {
+                request_id,
+                tool,
+                stamp,
+            } => {
+                let client = self.client.clone();
+                let stop = self.session_stop.child();
+                let scanner = self.scanner.clone();
+                self.track_change(tokio::spawn(async move {
+                    let result = package_caches::clean(&scanner, tool, &stamp, &stop).await;
+                    let _ = client
+                        .call(AgentRequest::ReportPackageCaches { request_id, result })
+                        .await;
+                }));
+            }
             HubCommand::CheckContainerUpdates {} => self.check_updates.notify_one(),
             HubCommand::ReadContainerLogs { request_id, window } => {
                 let mut reads = self.log_reads.lock().unwrap();
@@ -709,7 +761,10 @@ impl Session {
             task.abort();
         }
 
-        self.program_readers_stop.cancel();
+        self.session_stop.cancel();
+        if let Some((_, stop)) = self.cache_scan.lock().unwrap().take() {
+            stop.cancel();
+        }
 
         let program_readers = std::mem::take(&mut *self.program_readers.lock().unwrap());
 
@@ -720,7 +775,7 @@ impl Session {
         // Stopping the runner stops the actions that can stop, and any fetch an inspection is
         // running, then waits for the rest.
         self.runner.shut_down().await;
-        let changes = std::mem::take(&mut *self.container_changes.lock().unwrap());
+        let changes = std::mem::take(&mut *self.machine_changes.lock().unwrap());
         for task in changes {
             let _ = task.await;
         }
@@ -884,6 +939,7 @@ impl Features {
             tasks: Mutex::new(Vec::new()),
             inspections: Mutex::new(Vec::new()),
             disk_use: Mutex::new(Cancel::new()),
+            cache_scan: Mutex::default(),
             collected_tools: watch::channel(Vec::new()).0,
             dashboard_visible: watch::channel(false).0,
             limit_tools: watch::channel(Vec::new()).0,
@@ -891,13 +947,13 @@ impl Features {
             watching_containers: watch::channel(None).0,
             check_updates: Arc::default(),
             refresh_containers,
-            container_changes: Mutex::default(),
+            machine_changes: Mutex::default(),
             log_reads: Mutex::default(),
             reads_t3_threads: watch::channel(false).0,
             saves_session_titles: watch::channel(false).0,
             records_coding_agents: watch::channel(false).0,
             program_readers: Mutex::new(Vec::new()),
-            program_readers_stop: crate::cancel::Cancel::new(),
+            session_stop: crate::cancel::Cancel::new(),
             recovery: self.recovery.clone(),
             menu_bar: self.menu_bar.clone(),
             restart: watch::channel(None).0,
@@ -930,20 +986,20 @@ impl Features {
                 client.clone(),
                 session.reads_t3_threads.subscribe(),
                 session.collected_tools.subscribe(),
-                session.program_readers_stop.clone(),
+                session.session_stop.clone(),
             )),
             tokio::spawn(limits::report(
                 client.clone(),
                 session.limit_tools.subscribe(),
                 session.limits_refresh.clone(),
                 self.failing_limits.clone(),
-                session.program_readers_stop.clone(),
+                session.session_stop.clone(),
             )),
             tokio::spawn(coding_agents::report(
                 client.clone(),
                 session.records_coding_agents.subscribe(),
                 self.agent_versions.clone(),
-                session.program_readers_stop.clone(),
+                session.session_stop.clone(),
             )),
         ]);
 
