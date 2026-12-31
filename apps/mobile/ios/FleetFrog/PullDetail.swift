@@ -9,8 +9,10 @@ struct ProjectGlyph: View {
     let color: Color
 
     var body: some View {
-        let name = (icon ?? "").replacingOccurrences(of: "-", with: "_")
-        if name.wholeMatch(of: /[a-z0-9_]{1,40}/) != nil, let image = Art.image("mark_" + name) {
+        let name = icon ?? "box"
+        if let data = Dashboard.picture(name), let image = UIImage(data: data) {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: 24, height: 24).accessibilityHidden(true)
+        } else if let png = Dashboard.icons[name], let data = Data(base64Encoded: png), let image = UIImage(data: data) {
             Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
                 .frame(width: 24, height: 24).foregroundStyle(color).accessibilityHidden(true)
         } else {
@@ -54,6 +56,7 @@ extension Pulls.Pull {
 struct PullDetail: View {
     let hub: Hub
     let pull: Pulls.Pull
+    let problem: String?
     @Environment(\.horizontalSizeClass) private var width
     @State private var scrolled = false
 
@@ -71,6 +74,7 @@ struct PullDetail: View {
 
     var body: some View {
         List {
+            RefreshProblem(problem: problem)
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(pull.title).font(.title2.bold()).onScrollVisibilityChange { scrolled = !$0 }

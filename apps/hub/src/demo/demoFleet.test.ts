@@ -355,7 +355,9 @@ describe("DemoFleet", () => {
             [200, 400],
           );
 
-          const access = decodeAccess(await replies.find((r) => r.ok)?.json());
+          const tokenBody = await replies.find((r) => r.ok)?.json();
+          const access = decodeAccess(tokenBody);
+          assert.deepEqual(tokenBody, { token: access.token });
 
           const headers = { authorization: "Bearer " + access.token };
           assert.equal((await request("fleet")).status, 401);
@@ -367,6 +369,14 @@ describe("DemoFleet", () => {
           const fleet = await request("fleet", { headers });
           assert.equal(fleet.status, 200);
           assert.equal(fleet.headers.get("cache-control"), "no-store");
+
+          const expiresAt = fleet.headers.get("fleetfrog-expires-at");
+          assert(expiresAt);
+          assert.match(expiresAt, /T23:59:59.999Z$/u);
+          assert.equal((await request("sign-in")).status, 401);
+          const signIn = await request("sign-in", { headers });
+          assert.equal(signIn.headers.get("cache-control"), "no-store");
+          assert.deepEqual(await signIn.json(), { accountId: owner, expiresAt });
 
           const snapshot = decodeSnapshot(await fleet.json());
 

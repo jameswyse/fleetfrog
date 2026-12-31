@@ -19,16 +19,7 @@ enum class Screen(val label: String, val path: String) {
     val title get() = if (this == Pulls) "Pull requests" else label
 }
 
-fun agentName(tool: String) = when (tool) {
-    "codex" -> "Codex"
-    "claude-code" -> "Claude Code"
-    "grok-build" -> "Grok Build"
-    "opencode" -> "OpenCode"
-    "deepseek" -> "DeepSeek"
-    "kimi-code" -> "Kimi Code"
-    "zcode" -> "ZCode"
-    else -> tool.replaceFirstChar { it.uppercase() }
-}
+fun agentName(tool: String) = Dashboard.agents.optString(tool, tool.replaceFirstChar { it.uppercase() })
 
 fun instant(value: String?) = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
 

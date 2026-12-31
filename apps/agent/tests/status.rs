@@ -16,7 +16,7 @@ fn keeps_the_pairing_and_implicit_cleanup_denial_from_an_older_agent() {
     let data: serde_json::Value = serde_json::from_str(&status).unwrap();
     assert_eq!(
         data["agent"]["allowed"],
-        serde_json::json!(["git", "update", "sessions"])
+        serde_json::json!(["repositories", "git", "update", "sessions"])
     );
     assert_eq!(data["client"], serde_json::Value::Null);
     assert!(!status.contains("fixture-only"));

@@ -42,11 +42,6 @@ class Machine(json: JSONObject) {
     val name = json.getString("name")
     val groupId = json.text("groupId")
     val picture = json.text("picture")
-    val runningAgents = json.number("runningAgents")?.toInt()
-    val repoProblems = json.number("repoProblems")?.toInt()
-    val repositories = if (json.has("repositories")) json.items("repositories") {
-        it.getString("label") to it.getString("reason")
-    } else emptyList()
     val hostname = json.getString("hostname")
     val os = json.getString("os")
     val agent = json.getString("agent")

@@ -35,7 +35,7 @@ fn folders(home: &Sandbox, checkouts: Vec<CheckoutLocation>) -> MeasuredFolders 
     MeasuredFolders {
         checkouts,
         archive: None,
-        trash: home.path("trash"),
+        trash: Some(home.path("trash")),
         home: home.path(""),
         sessions: Vec::new(),
     }
@@ -412,6 +412,22 @@ async fn counts_a_cloned_file_once_and_what_changed_in_each_copy() {
             .private_bytes
             .is_some_and(|private| (LARGE_BYTES / 2..LARGE_BYTES).contains(&private))
     );
+}
+
+#[tokio::test]
+async fn leaves_out_a_trash_folder_it_was_not_given() {
+    let home = Sandbox::new();
+    write(&home.path("trash/out"), LARGE);
+
+    let given = measure_now(folders(&home, Vec::new())).await;
+    let kept_private = measure_now(MeasuredFolders {
+        trash: None,
+        ..folders(&home, Vec::new())
+    })
+    .await;
+
+    assert!(given.group(DiskUseKind::Trash).bytes >= LARGE_BYTES);
+    assert_eq!(kept_private.group(DiskUseKind::Trash).bytes, 0);
 }
 
 #[tokio::test]

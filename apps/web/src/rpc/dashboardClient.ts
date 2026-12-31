@@ -31,6 +31,7 @@ const failureMessages = {
   MachineAlreadyApproved:
     "This request was already approved. If the machine isn't in Fleet, start again on it.",
   FeatureUnsupported: "The agent on this machine can't do that.",
+  FeatureOffOnMachine: "This is turned off on the machine. Turn it on there first.",
   RepositoryNotFound: "That repository is no longer on any machine.",
   NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",
   NoCloneSource:

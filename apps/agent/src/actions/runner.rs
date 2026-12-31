@@ -191,6 +191,10 @@ pub struct ActionRunner(Arc<Shared>);
 /// or None when it allows it. An unreadable policy allows nothing, and says so.
 fn policy_refusal(tier: Tier) -> Option<(String, ActionOutcome)> {
     match load_policy() {
+        Ok(policy) if !policy.allows(Tier::Repositories) => Some((
+            "The repositories tier is not allowed".into(),
+            skipped(SkipReason::RepositoriesOff),
+        )),
         Ok(policy) if policy.allows(tier) => None,
         Ok(_) => Some((
             format!("The {} tier is not allowed", tier.as_str()),
@@ -825,9 +829,7 @@ impl ActionRunner {
         let cancel = &run.cancel;
         let by_owner = &run.by_owner;
         let output = ActionOutput::new();
-        let tier = request.tier();
-
-        if let Some((reason, outcome)) = policy_refusal(tier) {
+        if let Some((reason, outcome)) = policy_refusal(request.tier()) {
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
@@ -887,7 +889,7 @@ impl ActionRunner {
             None
         };
 
-        if let Some((reason, outcome)) = policy_refusal(tier) {
+        if let Some((reason, outcome)) = policy_refusal(request.tier()) {
             drop((slot, repository));
             return self.refuse(run_id, request, reason, outcome).await;
         }
