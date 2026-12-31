@@ -85,6 +85,27 @@ On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/su
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
+### How the agent is built
+
+The agent has three parts, so a build for another system can start small and add features later.
+
+| Part             | What it does                                                                                               | Where                                                                                                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core             | Pairs, stays connected and reports the machine's readings. Every build has it                              | [`connection.rs`](../../apps/agent/src/connection.rs), [`core_protocol.rs`](../../apps/agent/src/core_protocol.rs), [`pairing.rs`](../../apps/agent/src/pairing.rs) and [`usage.rs`](../../apps/agent/src/usage.rs) |
+| System functions | Ask the operating system for something the core needs, such as a private file, the disks or the CPU's load | `files`, `disks` and `machine`, with the Windows version of each in its own `windows.rs`. Short readings, such as [`cpu_usage.rs`](../../apps/agent/src/cpu_usage.rs), keep every system's version in one file      |
+| Features         | Everything else, such as repositories, sessions and updates                                                | [`features.rs`](../../apps/agent/src/features.rs) starts them and handles the hub's commands. A build without features uses [`features/absent.rs`](../../apps/agent/src/features/absent.rs) in its place            |
+
+The core calls only what both `features` files offer, and never names a feature. [`main.rs`](../../apps/agent/src/main.rs) lists the modules that each system compiles. Windows has the core and no features.
+
+To bring a feature to Windows:
+
+1. Move the feature's modules out of the `unix` list in `main.rs`, and its crates out of the `cfg(unix)` dependencies in `Cargo.toml`. The compiler then names each system call that needs a Windows version.
+2. Give Windows its own `features/windows.rs`, based on `absent.rs`, that starts the feature and handles its commands.
+3. Add the feature to `supports` in [`machine/windows.rs`](../../apps/agent/src/machine/windows.rs) and its abilities to `capabilities`. The hub and dashboard then offer it for that machine without a change.
+4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
+
+A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).
+
 ### What an agent supports
 
 Some agents do less than others. An agent lists its features in `supports`, part of the machine details it sends when it pairs and connects: `repositories`, `sessions`, `containers`, `disk-use`, `files` and `updates`. An agent that leaves the list out has all six. A feature added later is off unless the agent names it.

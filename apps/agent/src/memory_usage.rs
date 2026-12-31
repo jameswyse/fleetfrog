@@ -1,4 +1,4 @@
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 mod system {
     fn parse_meminfo(info: &str, key: &str) -> Option<u64> {
         info.lines()
@@ -91,9 +91,31 @@ mod system {
     }
 }
 
+#[cfg(windows)]
+mod system {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    fn read_memory() -> Option<MEMORYSTATUSEX> {
+        let mut memory = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+
+        (unsafe { GlobalMemoryStatusEx(&mut memory) } != 0).then_some(memory)
+    }
+
+    pub fn read_total_memory() -> Option<u64> {
+        read_memory().map(|memory| memory.ullTotalPhys)
+    }
+
+    pub fn read_memory_used() -> Option<u64> {
+        read_memory().map(|memory| memory.ullTotalPhys.saturating_sub(memory.ullAvailPhys))
+    }
+}
+
 pub use system::*;
 
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::system::parse_reclaimable_zfs_cache;
 

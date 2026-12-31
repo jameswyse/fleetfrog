@@ -1,77 +1,103 @@
-mod actions;
-#[cfg(target_os = "macos")]
-mod apple_sensors;
-mod audit;
+#![cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        reason = "only features this build leaves out use the rest of these modules"
+    )
+)]
+
 mod cancel;
-mod checkout_disks;
-mod client;
-mod coding_agents;
-mod commands;
 mod config;
 mod connection;
-mod containers;
 mod core_protocol;
 mod cpu_temperature;
 mod cpu_usage;
-mod discovery;
-mod disk_use;
-mod disks;
-mod features;
-mod files;
-mod folders;
-mod git;
-mod github;
 mod gpu_usage;
-mod history;
 mod http;
 mod hub;
-mod inspect;
-mod installed_programs;
 mod instance;
-mod limits;
 mod live_usage;
-#[cfg(test)]
-mod local_files_tests;
 mod log;
-#[cfg(target_os = "macos")]
-mod mach_host;
-mod machine;
-mod management;
 mod memory_usage;
-#[cfg(target_os = "macos")]
-mod menu_bar;
-#[cfg(not(target_os = "macos"))]
-#[path = "menu_bar/absent.rs"]
-mod menu_bar;
 mod network_usage;
-mod output;
 mod pairing;
 mod paths;
-mod policy;
-mod private_folders;
-mod process;
-#[cfg(target_os = "macos")]
-mod process_memory;
-mod processor;
-mod protocol;
-#[cfg(test)]
-mod repository_tests;
-mod scan_pace;
-mod scanner;
-mod service;
-mod silent_drives;
-#[cfg(target_os = "macos")]
-mod startup_volume;
-mod store;
-mod t3_code;
-mod tailscale;
-#[cfg(test)]
-mod test_support;
 mod time;
-mod transfer;
-mod update;
 mod usage;
 mod version;
+
+cfg_select! {
+    unix => {
+        mod actions;
+        #[cfg(target_os = "macos")]
+        mod apple_sensors;
+        mod audit;
+        mod checkout_disks;
+        mod client;
+        mod coding_agents;
+        mod commands;
+        mod containers;
+        mod discovery;
+        mod disk_use;
+        mod disks;
+        mod features;
+        mod files;
+        mod folders;
+        mod git;
+        mod github;
+        mod history;
+        mod inspect;
+        mod installed_programs;
+        mod limits;
+        #[cfg(test)]
+        mod local_files_tests;
+        #[cfg(target_os = "macos")]
+        mod mach_host;
+        mod machine;
+        mod management;
+        #[cfg(target_os = "macos")]
+        mod menu_bar;
+        #[cfg(not(target_os = "macos"))]
+        #[path = "menu_bar/absent.rs"]
+        mod menu_bar;
+        mod output;
+        mod policy;
+        mod private_folders;
+        mod process;
+        #[cfg(target_os = "macos")]
+        mod process_memory;
+        mod processor;
+        mod protocol;
+        #[cfg(test)]
+        mod repository_tests;
+        mod scan_pace;
+        mod scanner;
+        mod service;
+        mod silent_drives;
+        #[cfg(target_os = "macos")]
+        mod startup_volume;
+        mod store;
+        mod t3_code;
+        mod tailscale;
+        #[cfg(test)]
+        mod test_support;
+        mod transfer;
+        mod update;
+    }
+    windows => {
+        #[path = "commands/windows.rs"]
+        mod commands;
+        #[path = "disks/windows.rs"]
+        mod disks;
+        #[path = "features/absent.rs"]
+        mod features;
+        #[path = "files/windows.rs"]
+        mod files;
+        #[path = "machine/windows.rs"]
+        mod machine;
+        mod windows_text;
+    }
+}
 
 use std::io::Write;
 use std::process::ExitCode;

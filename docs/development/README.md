@@ -90,6 +90,8 @@ GitHub hosts CI by default. Setting the repository's `USE_BOAT` Actions variable
 
 Before requesting a Mac, CI checks for a previous macOS test result with the same inputs. When Turbo finds one, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac.
 
+The **Windows agent** workflow runs when the agent changes. It tests the [Windows build](../../apps/agent/README.md#try-it-on-windows) and saves the program for x64 and ARM PCs with the run. It isn't required to merge.
+
 Describe each change that people will notice in a [changeset](releasing.md#versions).
 
 ## Update the screenshots

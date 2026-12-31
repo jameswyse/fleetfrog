@@ -1,8 +1,30 @@
 //! Writing the agent's own files.
 
 use std::io::Write;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+
+pub fn create_private_folder(folder: &str) -> std::io::Result<()> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)
+}
+
+pub fn make_folder_private(folder: &str) -> std::io::Result<()> {
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+}
+
+pub fn check_writable(folder: &str) -> std::io::Result<()> {
+    let path = std::ffi::CString::new(folder).unwrap_or_default();
+
+    // SAFETY: `access` only reads the NUL-terminated path.
+    if unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
 
 /// Replaces a file only the current user can read, in one step, so a crash or a full disk leaves
 /// the earlier version instead of half a file.

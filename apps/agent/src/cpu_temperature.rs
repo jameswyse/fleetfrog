@@ -1,4 +1,4 @@
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 mod system {
     use std::path::{Path, PathBuf};
 
@@ -72,11 +72,18 @@ mod system {
     }
 }
 
+#[cfg(windows)]
+mod system {
+    pub fn read_processor_celsius() -> Option<f64> {
+        None
+    }
+}
+
 pub fn read_cpu_celsius() -> Option<f64> {
     system::read_processor_celsius().map(|celsius| (celsius * 10.0).round() / 10.0)
 }
 
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use std::path::Path;
 

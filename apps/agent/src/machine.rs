@@ -7,7 +7,7 @@ use crate::paths;
 use crate::process::run_tool;
 use crate::processor::processor_name;
 use crate::time::Utc;
-use crate::version::{AGENT_COMMIT, AGENT_VERSION};
+use crate::version::{AGENT_COMMIT, AGENT_VERSION, architecture};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -445,22 +445,6 @@ async fn read_os_name() -> String {
 
     parse_os_release(&std::fs::read_to_string("/etc/os-release").unwrap_or_default())
         .unwrap_or_else(|| "Linux".into())
-}
-
-/// Node's name for the processor architecture.
-fn architecture() -> String {
-    match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "ia32",
-        "arm" => "arm",
-        "powerpc64" => "ppc64",
-        "s390x" => "s390x",
-        "riscv64" => "riscv64",
-        "loongarch64" => "loong64",
-        other => other,
-    }
-    .to_string()
 }
 
 fn cpu_model() -> String {

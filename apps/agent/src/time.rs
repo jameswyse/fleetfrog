@@ -27,6 +27,7 @@ impl Utc {
         self.0
     }
 
+    #[cfg(unix)]
     pub fn local_offset(self) -> i64 {
         local_parts(self).tm_gmtoff
     }
@@ -168,6 +169,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+#[cfg(unix)]
 fn local_parts(at: Utc) -> libc::tm {
     let seconds = at.millis().div_euclid(1000) as _;
     // SAFETY: `localtime_r` writes only into the zeroed struct it is given.
@@ -181,6 +183,7 @@ fn local_parts(at: Utc) -> libc::tm {
 }
 
 /// A time such as 27/09/2026 14:05 in the machine's own time zone, for a stash message.
+#[cfg(unix)]
 pub fn stash_date(now: Utc) -> String {
     let parts = local_parts(now);
 

@@ -1,7 +1,7 @@
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use std::path::Path;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn busiest_card(drm: &Path) -> Option<u8> {
     std::fs::read_dir(drm)
         .ok()?
@@ -41,6 +41,12 @@ fn busiest_accelerator(registry: &str) -> Option<u8> {
         .max()
 }
 
+#[cfg(windows)]
+pub async fn read_gpu_used_share() -> Option<f64> {
+    None
+}
+
+#[cfg(unix)]
 pub async fn read_gpu_used_share() -> Option<f64> {
     #[cfg(target_os = "macos")]
     let percent = busiest_accelerator(
@@ -56,7 +62,7 @@ pub async fn read_gpu_used_share() -> Option<f64> {
         .ok()?
         .ok()?,
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let percent = busiest_card(Path::new("/sys/class/drm"));
 
     percent.map(|value| f64::from(value) / 100.0)
@@ -86,7 +92,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     #[test]
     fn reports_only_cards_with_runtime_suspend_disabled() {
         let sandbox = crate::test_support::Sandbox::new();
