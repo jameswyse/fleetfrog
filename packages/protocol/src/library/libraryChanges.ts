@@ -138,6 +138,15 @@ export const LibraryRefusal = Schema.TaggedUnion({
   DeletedSince: affected,
   FileNeedsFolder: {},
   FolderGone: { id: Id },
+  InAnotherProject: {
+    entries: Schema.NonEmptyArray(
+      Schema.Struct({
+        ...Named.fields,
+        project: Schema.String,
+        to: Schema.Struct({ folder: Id, path: Schema.Array(Schema.String) }),
+      }),
+    ),
+  },
   InsideItself: { id: Id },
   KeptTogether: Named.fields,
   NameTaken: {
