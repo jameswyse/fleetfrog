@@ -11,6 +11,7 @@ import { shownClient } from "../approvals/untrustedText.ts";
 import { DashboardSessions, hashSessionToken } from "../auth/dashboardSessions.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
+import { PhonePush } from "./notifications/applePush.ts";
 
 const nonce = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 
@@ -19,6 +20,7 @@ const consent = Schema.Struct({
   challenge: nonce,
   state: nonce,
   scope: Schema.Literal("mobile-read"),
+  notifications: Schema.optionalKey(Schema.Literal("1")),
 });
 
 const exchange = Schema.Struct({
@@ -73,6 +75,7 @@ export const connectMobile = Effect.gen(function* () {
       const code = token();
       const now = yield* DateTime.now;
       yield* sql`insert into dashboard_sessions ${sql.insert({
+        notification_consent: input.value.notifications === "1" && (yield* PhonePush).send !== null,
         token_hash: codeKey(origin, code, challenge),
         user_id: owner,
         created_at: DateTime.formatIso(now),

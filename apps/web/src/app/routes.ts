@@ -188,7 +188,11 @@ export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
   SetUp: Route.make("/set-up"),
   MobileSignIn: Route.make("/mobile/connect", {
-    search: { challenge: Schema.String, state: Schema.String },
+    search: {
+      challenge: Schema.String,
+      state: Schema.String,
+      notifications: Schema.optionalKey(Schema.Literal("1")),
+    },
   }),
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Approval: Route.make(approvalPath(":id"), { params: { id: Schema.String } }),

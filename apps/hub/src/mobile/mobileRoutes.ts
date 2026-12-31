@@ -24,6 +24,8 @@ import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
 import { connectMobile, exchangeMobileCode, mobileAccount } from "./mobileSessions.ts";
 import { usage, sessions, conversation, projects, problems, pullRequests } from "./mobileWork.ts";
+import { PhonePush } from "./notifications/applePush.ts";
+import { subscription } from "./notifications/subscription.ts";
 
 import type { Schema } from "effect";
 
@@ -87,7 +89,7 @@ export const MobileRoutes = Layer.mergeAll(
   HttpRouter.add(
     "GET",
     "/mobile/v1",
-    Effect.succeed(
+    PhonePush.useSync(({ send }) =>
       HttpServerResponse.jsonUnsafe(
         {
           version: 1,
@@ -100,6 +102,7 @@ export const MobileRoutes = Layer.mergeAll(
             "sessions",
             "projects",
             "pullRequests",
+            ...(send ? ["notifications"] : []),
           ],
         },
         { headers },
@@ -108,6 +111,8 @@ export const MobileRoutes = Layer.mergeAll(
   ),
   HttpRouter.add("POST", "/mobile/v1/authorize", connectMobile),
   HttpRouter.add("POST", "/mobile/v1/token", exchangeMobileCode),
+  HttpRouter.add("GET", "/mobile/v1/notifications", subscription),
+  HttpRouter.add("POST", "/mobile/v1/notifications", subscription),
   HttpRouter.add("POST", "/mobile/v1/logout", signOut),
   HttpRouter.add("GET", "/mobile/v1/fleet", fleet),
   HttpRouter.add("GET", "/mobile/v1/machines/:machineId/:range", read(MobileReadingsV1, readings)),

@@ -198,6 +198,17 @@ export const App = Html.component({
                 h.p(
                   "For 30 days, the app can read your fleet, requests, usage, sessions, projects and pull requests. It can't change them.",
                 ),
+                state._tag === "SignedIn" &&
+                  state.mobileNotifications &&
+                  route.search.notifications === "1" &&
+                  h.label
+                    .class("flex min-h-11 cursor-pointer items-start gap-3")
+                    .children(
+                      h.input
+                        .class("mt-0.5 size-5 shrink-0 accent-accent")
+                        .attrs({ type: "checkbox", name: "notifications", value: "1" }),
+                      "Allow notifications about approvals and limit resets on this device",
+                    ),
                 h.input.attrs({ type: "hidden", name: "owner", value: user.id }),
                 h.input.attrs({ type: "hidden", name: "scope", value: "mobile-read" }),
                 h.input.attrs({ type: "hidden", name: "challenge", value: challenge }),
