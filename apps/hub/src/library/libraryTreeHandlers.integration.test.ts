@@ -569,39 +569,49 @@ test(
   "changing, clearing and undoing the start page preserves each earlier website",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { saveFiles, organize, dashboard, project } = yield* setup;
+      const { save, organize, dashboard, project } = yield* setup;
 
-      const { folder, files } = yield* saveFiles(
-        { ...pond, "map.html": "Map" },
-        {
-          into: { create: { name: "Site", in: { project } } },
-          keepTogether: true,
-        },
+      const { item: id } = yield* save(
+        { "guide.md": "Guide", "home.html": "Home", "map.html": "Map" },
+        { to: { _tag: "New", title: "Site", project }, kind: "website" },
       );
 
-      const map = files.find(({ name }) => name === "map.html");
-      assert(folder && map);
-      const { id } = folder;
+      const { entries } = yield* dashboard("LibraryFolder", {
+        in: { folder: id },
+        sort: { by: "name", descending: false },
+      });
+
+      const map = entries.find(({ name }) => name === "map.html");
+      assert(map);
 
       const check = Effect.fnUntraced(function* (path: string, version?: number) {
         const requested = version === undefined ? {} : { version };
         assert.match(yield* dashboard("OpenFromLibrary", { id, ...requested }), {
           shown: { lead: path },
         });
-        assert.match(yield* dashboard("LibraryItem", { item: id, ...requested }), {
-          shown: { lead: { path } },
-        });
+        const opened = yield* dashboard("LibraryItem", { item: id, ...requested });
+        assert.equal(opened.shown.lead.path, path);
+        assert.equal(
+          opened.versions.find((v) => v.version === opened.shown.version)?.kind,
+          "website",
+        );
       });
 
       yield* organize({ _tag: "SetFolder", id, opensTo: map.id });
       yield* check("map.html");
       const { change } = yield* organize({ _tag: "SetFolder", id, opensTo: null });
-      yield* check("index.html");
+      yield* check("home.html");
       yield* dashboard("UndoInLibrary", { change: randomUUID(), undo: change });
       yield* check("map.html");
-      yield* check("index.html", 1);
+      yield* check("home.html", 1);
       yield* check("map.html", 2);
-      yield* check("index.html", 3);
+      yield* check("home.html", 3);
+      yield* organize(
+        { _tag: "Rename", id: map.id, name: "plan.html" },
+        { _tag: "SetFolder", id, opensTo: null },
+      );
+      yield* check("home.html");
+      yield* check("map.html", 4);
     }),
   ),
 );
@@ -651,6 +661,72 @@ test(
       assert.match(entry(home.id, 1), { usedByOtherVersions: true });
       assert.match(entry(home.id, 2), { usedByOtherVersions: false });
       assert.match(entry(folder.id), { usedByOtherVersions: false });
+    }),
+  ),
+);
+
+for (const revert of ["RestoreVersion", "TrashFromLibrary"] as const) {
+  test(
+    `${revert} restores the previous website's opening page in both read APIs`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { saveFiles, organize, dashboard, project } = yield* setup;
+
+        const { folder, files } = yield* saveFiles(
+          { "index.html": "Home", "second.html": "Second" },
+          { into: { create: { name: "Site", in: { project } } }, keepTogether: true },
+        );
+
+        const [, second] = files;
+        assert(folder && second);
+        const { id } = folder;
+        yield* organize({ _tag: "SetFolder", id, opensTo: second.id });
+
+        if (revert === "RestoreVersion") {
+          yield* organize({ _tag: "RestoreVersion", id, version: 1 });
+        } else {
+          yield* dashboard("TrashFromLibrary", { item: id, version: 2 });
+        }
+
+        assert.match(yield* dashboard("OpenFromLibrary", { id }), {
+          shown: { version: 3, lead: "index.html" },
+        });
+        const opened = yield* dashboard("LibraryItem", { item: id });
+        assert.equal(opened.shown.lead.path, "index.html");
+      }),
+    ),
+  );
+}
+
+test(
+  "restoring a website opens the restored copy of a page that moved away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard, project } = yield* setup;
+
+      const { folder, files } = yield* saveFiles(
+        { "index.html": "Home", "second.html": "Second" },
+        {
+          into: { create: { name: "Site", in: { project } } },
+          keepTogether: true,
+          opensTo: "second.html",
+        },
+      );
+
+      const [home, second] = files;
+      assert(folder && home && second);
+      const { id } = folder;
+      yield* organize(
+        { _tag: "SetFolder", id, opensTo: home.id },
+        { _tag: "Move", id: second.id, to: { project } },
+      );
+      yield* organize({ _tag: "RestoreVersion", id, version: 1 });
+
+      const { entry, shown } = yield* dashboard("OpenFromLibrary", { id });
+      const copy = shown?.files.find(({ path }) => path === "second.html");
+      assert(copy?.id && copy.id !== second.id);
+      assert.equal(entry.folder?.opensTo, copy.id);
+      assert.equal(shown?.lead, "second.html");
     }),
   ),
 );

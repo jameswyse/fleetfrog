@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 
+import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { nameKey } from "@fleetfrog/protocol/library/libraryNames";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -27,6 +28,8 @@ export interface LibraryChange {
   readonly upload?: string;
   readonly written?: { readonly text: string; readonly pattern: string | null };
 }
+
+const decodeKind = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ kind: LibraryKind })]));
 
 const decodeBodies = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ body: Schema.NullOr(Schema.String) })),
@@ -409,16 +412,35 @@ const writeFolder = Effect.fnUntraced(function* (
   const { previous, next } = yield* nextList(tree, folder);
   const { saved = false, kind: chosen = null } = tree.kept.get(folder.id) ?? {};
 
-  if (!saved && sameState(previous, next)) {
+  const unchanged = sameState(previous, next);
+
+  if (!saved && unchanged) {
     return [];
   }
 
   const sql = yield* SqlClient.SqlClient;
+  const original = tree.originals.get(folder.id);
+  const settingChanged = original && original.opensTo !== folder.opensTo;
+
+  const keepKind =
+    settingChanged &&
+    folder.versionId !== null &&
+    chosen === null &&
+    previous.length === next.length &&
+    previous.every(({ version }, index) => version === next[index]?.version);
+
+  const kind = keepKind
+    ? yield* sql`select kind from library_versions where id=${folder.versionId}`.pipe(
+        Effect.flatMap(decodeKind),
+        Effect.map(([version]) => version.kind),
+      )
+    : chosen;
+
   const paths = next.map(({ path }) => path);
   const opensTo = next.findIndex(({ file }) => file === folder.opensTo);
 
   const described = Array.isReadonlyArrayNonEmpty(paths)
-    ? yield* describeFiles(paths, chosen, (position) =>
+    ? yield* describeFiles(paths, kind, (position) =>
         sql`select body from library_versions where id=${next[position]?.version ?? null}`.pipe(
           Effect.flatMap(decodeBodies),
           Effect.map(([found]) => found?.body ?? null),
@@ -494,12 +516,33 @@ const writeSteps = Effect.fnUntraced(function* (
       : [];
   });
 
-  const states = changed.map(({ removed, before, ...difference }) => ({
-    ...difference,
-    before: removed ? { ...before, removed: difference.id } : before,
-  }));
+  const states = new Map(
+    changed.map(({ id, item, removed, before, after }) => [
+      id,
+      {
+        id,
+        item,
+        before: removed ? { ...before, removed: id } : before,
+        after,
+      },
+    ]),
+  );
 
-  const steps = [...states, ...versions].map(({ id, item, before, after }, position) => ({
+  for (const [id, contents] of tree.versions) {
+    if (contents.from !== "Version" || !contents.copiedFor) {
+      continue;
+    }
+
+    const item = tree.items.get(id);
+
+    if (item) {
+      const state = states.get(id) ?? { id, item, before: {}, after: {} };
+      const after = { ...state.after, copiedFor: contents.copiedFor };
+      states.set(id, { ...state, after });
+    }
+  }
+
+  const steps = [...states.values(), ...versions].map(({ id, item, before, after }, position) => ({
     position,
     id,
     name: labelOf(item),

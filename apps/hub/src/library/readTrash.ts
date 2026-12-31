@@ -27,6 +27,13 @@ export const listedElsewhere = (
   where l.file_id=${file} and l.file_version_id is not null and s.item_id not in (${doomed})
 )`;
 
+export const versionListed = (
+  sql: SqlClient.SqlClient,
+  version: Statement.Fragment,
+  except?: Statement.Fragment,
+) => sql`exists (select 1 from library_folder_files
+    where file_version_id=${version} ${except ? sql`and version_id<>${except}` : sql``})`;
+
 const decodeTrash = Schema.decodeUnknownEffect(LibraryTrash);
 
 export const readTrash = Effect.fn("Library.readTrash")(function* () {
@@ -55,7 +62,7 @@ export const readTrash = Effect.fn("Library.readTrash")(function* () {
       with recursive ${itemsToErase(sql, sql`select t.item as id where t.version is null`)}
       select case when t.version is null then exists (
           select 1 from doomed d where ${listedElsewhere(sql, sql`d.id`, sql`select id from doomed`)})
-        else exists (select 1 from library_folder_files where file_version_id=t.shown)
+        else ${versionListed(sql, sql`t.shown`)}
         end as referenced,
         coalesce(sum(f.size),0)::float8 as size,
         greatest(count(*) filter (where f.item_id=t.item),(select count(*) from library_versions

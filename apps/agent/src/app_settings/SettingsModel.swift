@@ -1,7 +1,25 @@
 import Foundation
 import Observation
+import ServiceManagement
 
 struct Shown: Decodable, Equatable {
+    struct LaunchAgent: Decodable, Equatable {
+        var startAtLogin: Bool
+        let blocked: Bool
+
+        private enum Key: CodingKey { case startAtLogin, path }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: Key.self)
+            startAtLogin = try values.decode(Bool.self, forKey: .startAtLogin)
+            let path = try values.decode(String.self, forKey: .path)
+            if #available(macOS 13, *) {
+                blocked = SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: path)) == .requiresApproval
+            } else {
+                blocked = false
+            }
+        }
+    }
     struct Live: Decodable, Equatable {
         enum Connection: String, Decodable { case connecting, connected, unreachable, notRunning }
         let connection: Connection
@@ -39,6 +57,7 @@ struct Shown: Decodable, Equatable {
     }
     let problem: String?
     let version: String
+    var launchAgent: LaunchAgent?
     let live: Live
     var permissions: [String: Permission]
     let unreadablePermissions: String?
@@ -74,6 +93,7 @@ enum Choice {
     case permission(Tier, Bool)
     case leaveOut(String)
     case shareAgain(String)
+    case startAtLogin(Bool)
     case visible(Bool)
     case icon(Shown.Icon)
     case notifications(Topic, Bool)
@@ -103,6 +123,7 @@ extension Choice: Encodable {
         case let .permission(tier, allow): try container.encode(["permission": Permission(tier: tier, allow: allow)])
         case let .leaveOut(folder): try container.encode(["leaveOut": Folder(folder: folder)])
         case let .shareAgain(folder): try container.encode(["shareAgain": Folder(folder: folder)])
+        case let .startAtLogin(on): try container.encode(["startAtLogin": on])
         case let .visible(visible): try container.encode(["visible": visible])
         case let .icon(icon): try container.encode(["icon": icon])
         case let .notifications(topic, on): try container.encode(["notifications": Notifications(topic: topic, on: on)])
@@ -193,6 +214,7 @@ final class SettingsModel {
         switch choice {
         case let .permission(tier, allow): shown?.permissions[tier.rawValue]?.on = allow
         case let .shareAgain(folder): shown?.leftOut.removeAll { $0 == folder }
+        case let .startAtLogin(on): shown?.launchAgent?.startAtLogin = on
         case let .visible(visible): shown?.menuBar.visible = visible
         case let .icon(icon): shown?.menuBar.icon = icon
         case let .notifications(.alerts, on): shown?.menuBar.alerts = on

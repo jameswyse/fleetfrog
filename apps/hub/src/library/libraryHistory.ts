@@ -12,7 +12,7 @@ import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { snapshot } from "../persistence/transaction.ts";
-import { laterSteps, laterVersions } from "./laterChanges.ts";
+import { laterSteps, laterVersions, stateSteps } from "./laterChanges.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
 import { ItemState } from "./libraryTree.ts";
@@ -146,7 +146,7 @@ export const readHistory = Effect.fn("Library.history")(function* ({
       : sql`(exists (select 1 from library_versions where change_id=c.id
             and item_id in (select id from scope) and trashed_at is null and not released)
           or c.kind<>'save' and exists (
-            select 1 from library_change_steps s where s.change_id=c.id and ${stepsHere}))`;
+            select 1 from ${stateSteps(sql)} s where s.change_id=c.id and ${stepsHere}))`;
 
   const rows = yield* sql`${tables}, scope as materialized (
       select i.id,i.is_folder from items i left join folders f on f.id=i.parent_id
@@ -154,7 +154,7 @@ export const readHistory = Effect.fn("Library.history")(function* ({
     ), involved as materialized (
       select v.change_id as id from library_versions v where v.item_id in (select id from scope)
       union
-      select s.change_id from library_change_steps s join library_changes c on c.id=s.change_id
+      select s.change_id from ${stateSteps(sql)} s join library_changes c on c.id=s.change_id
       where c.owner=${reader.owner} and ${stepsHere}
     ), page as (
       select c.* from library_changes c where c.id in (select id from involved)
@@ -166,12 +166,12 @@ export const readHistory = Effect.fn("Library.history")(function* ({
       c.sequence::float8 as "order",
       (select max(number) from library_versions where change_id=c.id and item_id=${id}) as version,
       ${canEdit} and c.kind<>'save' and not exists (
-        select 1 from library_change_steps own left join library_items i on i.id=own.item_id
+        select 1 from ${stateSteps(sql)} own left join library_items i on i.id=own.item_id
         where own.change_id=c.id and (own.item_id is null and own.before->>'removed' is null
           or (own.after->>'pinned')::boolean<>i.pinned
           or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`)}))
       ) and not exists (
-        select 1 from library_change_steps own left join items i on i.id=own.item_id
+        select 1 from ${stateSteps(sql)} own left join items i on i.id=own.item_id
           left join folders was on was.id=(own.before->>'parent')::uuid
           cross join lateral (select case when own.before->'parent' is null then i.project
             else was.project end as project,coalesce(i.project,(select project from folders
@@ -199,7 +199,7 @@ export const readHistory = Effect.fn("Library.history")(function* ({
               and path is not null))),'[]') as saved,
       coalesce((select json_agg(json_build_object('id',s.item_id,'name',s.name,
           'before',s.before,'after',s.after) order by s.position)
-        from library_change_steps s where s.change_id=c.id and ${stepsHere}),'[]') as steps
+        from ${stateSteps(sql)} s where s.change_id=c.id and ${stepsHere}),'[]') as steps
     from page c join items i on i.id=${id} order by c.sequence desc`.pipe(
     Effect.flatMap(decodeChanges),
   );

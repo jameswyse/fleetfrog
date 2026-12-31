@@ -59,6 +59,7 @@ export type Contents =
   | { readonly from: "Upload"; readonly position: number; readonly kind?: LibraryKind }
   | {
       readonly from: "Version";
+      readonly copiedFor?: string | undefined;
       readonly version: string;
       readonly path?: string;
       readonly kind?: LibraryKind;

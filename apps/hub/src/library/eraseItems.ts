@@ -13,7 +13,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryOwner } from "./libraryAccess.ts";
 import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
-import { itemsToErase, keptInTrash, listedElsewhere } from "./readTrash.ts";
+import { itemsToErase, keptInTrash, listedElsewhere, versionListed } from "./readTrash.ts";
 import { readVersions } from "./treeEdits.ts";
 
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
@@ -48,7 +48,7 @@ const dropUnlisted = Effect.fnUntraced(function* (owner: UserId) {
 
   yield* sql`delete from library_versions v using library_items i
     where i.id=v.item_id and i.owner=${owner} and (i.released or v.released)
-      and not exists (select 1 from library_folder_files where file_version_id=v.id)`;
+      and not ${versionListed(sql, sql`v.id`)}`;
   yield* sql`delete from library_items i where i.owner=${owner} and i.released
     and not exists (select 1 from library_versions where item_id=i.id)`;
 });
@@ -95,10 +95,14 @@ const eraseItems = Effect.fnUntraced(function* (
 const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const savedWithFolder = sql`(exists (select 1 from library_changes c
-      where c.id=v.change_id and c.item_id=erased.item_id)
+  const onlyForFolder = sql`(exists (select 1 from library_changes c
+      where c.id=v.change_id and c.item_id=erased.item_id
+        and not exists (
+          select 1 from library_change_steps s join library_changes later on later.id=s.change_id
+          where s.item_id=c.item_id and s.after @> '{"keepTogether":true}' and later.sequence>c.sequence))
     or exists (select 1 from library_change_steps s
-      where s.change_id=v.change_id and s.item_id=erased.item_id and s.after->'versions' is not null))`;
+      where s.change_id=v.change_id and s.item_id=v.item_id and s.after->>'copiedFor'=erased.item_id::text))
+    and not ${versionListed(sql, sql`v.id`, sql`erased.id`)}`;
 
   yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null,
       released=true,trashed_at=null,left_out_of=null
@@ -107,10 +111,8 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
       and i.trashed_at<=erased.trashed_at
       and not exists (select 1 from library_comments where item_id=i.id)
       and not exists (select 1 from library_versions v where v.item_id=i.id
-        and (not ${savedWithFolder} or not exists (select 1 from library_folder_files
-            where file_version_id=v.id and version_id=erased.id)
-          or exists (select 1 from library_folder_files
-            where file_version_id=v.id and version_id<>erased.id)))`;
+        and (not (${onlyForFolder}) or not exists (select 1 from library_folder_files
+            where file_version_id=v.id and version_id=erased.id)))`;
   yield* sql`with recursive erased as (
       delete from library_versions where id=${version} returning id,item_id,trashed_at
     ), inside as (
@@ -124,11 +126,9 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
         and i.trashed_at<=erased.trashed_at
     )
     delete from library_versions v using library_folder_files l,erased
-    where l.version_id=erased.id and v.id=l.file_version_id and ${savedWithFolder}
+    where l.version_id=erased.id and v.id=l.file_version_id and ${onlyForFolder}
       and v.trashed_at is null and v.item_id in (select id from files)
       and not exists (select 1 from library_comments where item_id=v.item_id and version=v.number)
-      and not exists (select 1 from library_folder_files
-        where file_version_id=v.id and version_id<>l.version_id)
       and exists (select 1 from library_versions newer where newer.item_id=v.item_id
         and newer.number>v.number and newer.trashed_at is null and not newer.released)`;
   yield* dropUnlisted(owner);
@@ -199,7 +199,7 @@ const eraseExpiredOf = Effect.fnUntraced(function* (owner: UserId) {
 
   yield* sql`update library_versions v set released=true,trashed_at=null
     where id=any(${versions.map(({ id }) => id)}::uuid[])
-      and exists (select 1 from library_folder_files where file_version_id=v.id)`;
+      and ${versionListed(sql, sql`v.id`)}`;
 
   for (const { id } of versions) {
     yield* sql`select 1 from library_versions where id=${id} and not released`.pipe(
