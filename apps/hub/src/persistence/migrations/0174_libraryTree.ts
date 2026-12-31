@@ -76,6 +76,7 @@ const createTables = Effect.gen(function* () {
     trashed_at timestamptz,
     released boolean not null default false,
     last_folder uuid,
+    left_out_of uuid,
     foreign key (owner,project_id) references projects,
     constraint library_items_folder_only check (
       is_folder or (project_id is null and not keep_together and opens_to is null)),

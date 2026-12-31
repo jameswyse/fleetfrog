@@ -547,6 +547,162 @@ test(
 );
 
 test(
+  "deleting a folder's version for good leaves a file in the Trash that someone commented on",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A", "c.txt": "C" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* sql`insert into library_comments(id,item_id,text)
+        values (${randomUUID()},${a.id},'Keep this one')`;
+
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: site, expectedVersion: 1 });
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+      assert.deepEqual(yield* contentsOf(a.id), ["A"]);
+    }),
+  ),
+);
+
+test(
+  "deleting a folder's version for good leaves a file that was put in the Trash in the same change",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      yield* save({ "b.txt": "B" }, keptIn(site));
+      const { files } = yield* save({ "a.txt": "A" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* organize({ _tag: "Trash", id: a.id }, { _tag: "Trash", id: site, version: 2 });
+      yield* eraseFromLibrary({ item: site, version: 2 });
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+      assert.deepEqual(yield* contentsOf(a.id), ["A"]);
+    }),
+  ),
+);
+
+test(
+  "deleting a folder's version for good leaves a file with a version that was put in the Trash on its own",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A1", "b.txt": "B" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+      yield* organize({ _tag: "Trash", id: a.id, version: 1 });
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: site, expectedVersion: 2 });
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+
+      const kept = yield* sql`select body from library_versions where item_id=${a.id}
+        order by number`;
+
+      assert.deepEqual(kept, [{ body: "A1" }, { body: "A2" }]);
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+    }),
+  ),
+);
+
+test(
+  "a folder's version leaving the Trash takes nothing from a file that went there after it",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A1" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* sql`update library_versions set trashed_at=trashed_at-interval '31 days'
+        where item_id=${site}`;
+      yield* organize({ _tag: "Trash", id: a.id });
+      yield* eraseExpired;
+      yield* organize({ _tag: "Restore", id: a.id });
+      assert.deepEqual(yield* contentsOf(a.id), ["A1", "A2"]);
+    }),
+  ),
+);
+
+test(
+  "deleting a folder's version for good leaves a file that another folder's save left out",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const wiki = yield* newFolder("Wiki", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A", "s.txt": "S" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* organize({ _tag: "Move", id: a.id, to: { folder: wiki } });
+      yield* saveItem({ "w.txt": "W" }, { _tag: "Version", item: wiki, expectedVersion: 1 });
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+      yield* organize({ _tag: "Restore", id: a.id });
+      assert.deepEqual(yield* contentsOf(a.id), ["A"]);
+    }),
+  ),
+);
+
+test(
+  "deleting a folder's version for good takes older contents of a file that a later save left out",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A1", "b.txt": "B" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: site, expectedVersion: 2 });
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* contentsOf(a.id), ["A2"]);
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+
+      yield* organize({ _tag: "Trash", id: site, version: 2 });
+      yield* eraseFromLibrary({ item: site, version: 2 });
+      assert.deepEqual(yield* inTrash, []);
+    }),
+  ),
+);
+
+test(
+  "undoing the return of a file that had left the Trash puts it back there with its new versions",
+  inLibrary(
+    Effect.gen(function* () {
+      const plain = yield* newFolder("Plain");
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A1", "b.txt": "B" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+      yield* organize({ _tag: "Trash", id: a.id });
+      yield* age;
+      yield* eraseExpired;
+
+      const { change } = yield* organize({
+        _tag: "RestoreVersion",
+        id: a.id,
+        version: 1,
+        to: { folder: plain },
+      });
+
+      yield* undo(change);
+      yield* sweep;
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
+      assert.deepEqual(yield* contentsOf(a.id), ["A1", "A2", "A1"]);
+      yield* organize({ _tag: "Restore", id: a.id });
+      assert.deepEqual(yield* readTree, ["Plain/", "Plain/a.txt v3", "Site/ v3", "Site/b.txt v1"]);
+    }),
+  ),
+);
+
+test(
   "undoing a new folder that already lists files puts it in the Trash with its version",
   inLibrary(
     Effect.gen(function* () {

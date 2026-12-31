@@ -1,7 +1,7 @@
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { laterSteps, laterVersions } from "./laterChanges.ts";
+import { laterSteps, laterVersions, type Counting } from "./laterChanges.ts";
 import { findRecorded, ItemState, labelOf, projectAbove, refuse } from "./libraryTree.ts";
 import { flipVersion, readVersions, requireApart } from "./treeEdits.ts";
 import { fieldsIn, pick, sameState } from "./writeChange.ts";
@@ -36,6 +36,8 @@ const decodeSaved = Schema.decodeUnknownEffect(
 );
 
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })));
+
+const bringsBack = ({ before }: Step) => before === null || before.released === true;
 
 interface Changed {
   readonly id: string | null;
@@ -97,7 +99,7 @@ const reverse = Effect.fnUntraced(function* (
 ) {
   const { versions = [], removed: _, ...before } = step.before ?? {};
 
-  if (step.before === null) {
+  if (bringsBack(step)) {
     if (!item.isFolder) {
       trashCreated(tree, item, created);
     }
@@ -132,6 +134,7 @@ const describeChanged = (tree: LibraryTree, id: string): Changed => {
 
 const placeOf = (tree: LibraryTree, id: string) => ({
   project: projectAbove(tree, id),
+  keptIn: tree.keptAbove(id)?.id,
   hidden: tree.stateOf(id) === "Trashed",
 });
 
@@ -160,35 +163,43 @@ const findTouched = Effect.fnUntraced(function* (
   change: string,
   named: readonly string[],
   places: Effect.Success<ReturnType<typeof readPlaces>>,
+  counting: Counting,
 ) {
-  const affected = [...places].flatMap(([id, before]) => {
-    const { project, hidden } = placeOf(tree, id);
-
-    return project !== before.project || (hidden && !before.hidden) ? id : [];
-  });
-
   const sql = yield* SqlClient.SqlClient;
+
+  const after = [...places].flatMap(([id, before]) =>
+    tree.items.has(id) ? { id, before, now: placeOf(tree, id) } : [],
+  );
+
+  const idsWhere = (matches: (place: (typeof after)[number]) => boolean) =>
+    sql`select unnest(${after.flatMap((place) => (matches(place) ? place.id : []))}::uuid[])`;
+
+  const hidden = idsWhere(({ before, now }) => now.hidden && !before.hidden);
+
+  const moved = idsWhere(
+    ({ before, now }) => now.project !== before.project || now.keptIn !== before.keptIn,
+  );
 
   const sequence = sequenceOf(sql, change);
 
   const touched = yield* sql`${laterSteps(
     sql,
     sequence,
-    sql`select unnest(${[...named, ...affected]}::uuid[])
+    sql`select unnest(${named}::uuid[]) union ${hidden}
       union select item_id from library_versions where change_id=${change}`,
+    counting,
   )}
-    union
-    ${laterVersions(sql, sequence, sql`select unnest(${affected}::uuid[])`)}`.pipe(
-    Effect.flatMap(decodeIds),
-  );
+    union ${laterVersions(sql, sequence, hidden, counting)}
+    union ${laterSteps(sql, sequence, moved, "every")}
+    union ${laterVersions(sql, sequence, moved, "every")}`.pipe(Effect.flatMap(decodeIds));
 
   return touched.map(({ id }) => describeChanged(tree, id));
 });
 
 const findMisplaced = (tree: LibraryTree, steps: readonly Step[]) =>
-  steps.flatMap(({ id, before, project }) =>
-    id !== null && before !== null && projectAbove(tree, id) !== project
-      ? describeChanged(tree, id)
+  steps.flatMap((step) =>
+    step.id !== null && !bringsBack(step) && projectAbove(tree, step.id) !== step.project
+      ? describeChanged(tree, step.id)
       : [],
   );
 
@@ -215,6 +226,7 @@ const reverseSaves = Effect.fnUntraced(function* (
   tree: LibraryTree,
   change: string,
   steps: readonly Step[],
+  counting: Counting,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -222,7 +234,7 @@ const reverseSaves = Effect.fnUntraced(function* (
     steps.some((step) => step.id === id && matches(step));
 
   const saved = yield* sql`select own.item_id as item,own.number,exists (
-      ${laterVersions(sql, sequenceOf(sql, change), sql`own.item_id`)}) as "isReplaced"
+      ${laterVersions(sql, sequenceOf(sql, change), sql`own.item_id`, counting)}) as "isReplaced"
     from library_versions own
     where own.change_id=${change} and own.path is not null`.pipe(Effect.flatMap(decodeSaved));
 
@@ -236,7 +248,7 @@ const reverseSaves = Effect.fnUntraced(function* (
         return { id, name: item ? labelOf(item) : "" };
       }
 
-      if (isStep(id, ({ before }) => before === null)) {
+      if (isStep(id, bringsBack)) {
         return null;
       }
 
@@ -348,9 +360,15 @@ export const undoChange = Effect.fnUntraced(function* (
     steps.flatMap(({ id }) => id ?? []),
   );
 
-  const created = steps.filter(({ before }) => before === null);
+  const created = steps.filter(bringsBack);
   const createdIds = new Set(created.map(({ id }) => id));
-  yield* refuseChanged(yield* reverseSaves(tree, change, steps));
+
+  const copiedFiles = created.some(
+    ({ id }) => id !== null && tree.items.get(id)?.isFolder === false,
+  );
+
+  const counting = copiedFiles ? "every" : "standing";
+  yield* refuseChanged(yield* reverseSaves(tree, change, steps, counting));
 
   yield* remakeFolders(tree, everyStep);
 
@@ -373,7 +391,7 @@ export const undoChange = Effect.fnUntraced(function* (
   const recorded = yield* sql`select item_id as id from library_comments
       where item_id=any(${folderIds}::uuid[])
     union
-    ${laterVersions(sql, sequenceOf(sql, change), sql`select unnest(${folderIds}::uuid[])`)}`.pipe(
+    ${laterVersions(sql, sequenceOf(sql, change), sql`select unnest(${folderIds}::uuid[])`, "standing")}`.pipe(
     Effect.flatMap(decodeIds),
   );
 
@@ -396,7 +414,7 @@ export const undoChange = Effect.fnUntraced(function* (
 
   yield* refuseChanged(yield* checkPlaces(tree, ids));
   yield* refuseChanged(findMisplaced(tree, steps));
-  yield* refuseChanged(yield* findTouched(tree, change, ids, places));
+  yield* refuseChanged(yield* findTouched(tree, change, ids, places, counting));
 
   return ids;
 });

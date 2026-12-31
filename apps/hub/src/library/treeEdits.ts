@@ -223,9 +223,9 @@ export const readVersions = Effect.fnUntraced(function* (tree: LibraryTree, item
   }));
 });
 
-export const trashFiles = (tree: LibraryTree, files: readonly TreeItem[]) => {
+export const leaveOut = (tree: LibraryTree, folder: TreeItem, files: readonly TreeItem[]) => {
   for (const file of files) {
-    tree.change(file, { trashed: true });
+    tree.change(file, { trashed: true }, folder.id);
   }
 };
 
@@ -256,8 +256,9 @@ export const restoreFolder = Effect.fnUntraced(function* (
   yield* tree.load(listed.flatMap(({ file }) => file ?? []));
   const inFolder = yield* tree.filesUnder(folder.id);
   const wanted = new Set(listed.map(({ file, version }) => (version === null ? null : file)));
-  trashFiles(
+  leaveOut(
     tree,
+    folder,
     inFolder.filter(({ id }) => !wanted.has(id)),
   );
 
