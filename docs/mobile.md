@@ -16,10 +16,10 @@ Usage compares the last seven days in your device's time zone with the seven day
 
 The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
 
-Open **Repos** from a project to compare branches and uncommitted changes across machines. Open it from a machine to see just the copies on that machine. In a long list, tap the page number to jump to another page.
-
-On older hubs, pull request search covers only the current page. Keep your search open and choose **Next page** to check the next set of results.
+Search across pull requests or filter by **Review** or **Blocked**. On older hubs, search covers only the current page. Keep your search open and choose **Next page** to check the next set of results. Open checks on GitHub to see which jobs failed. Open a review or the comment count to read the conversation.
 
 In a pull request, open a session under Local work to read where the agent left off. In a long conversation, tap the down arrow to jump to the latest message. Scroll up and choose **Read earlier** to go back through the session. On wide screens you can keep the list open beside the conversation.
+
+Open **Repos** from a project to compare branches and uncommitted changes across machines. Open it from a machine to see just the copies on that machine. In a long list, tap the page number to jump to another page.
 
 To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.
