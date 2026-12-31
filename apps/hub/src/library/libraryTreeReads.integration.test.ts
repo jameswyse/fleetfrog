@@ -103,6 +103,38 @@ test(
 );
 
 test(
+  "the folder tree dates each folder by the newest file inside it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const beds = yield* newFolder("Beds", { in: { project: orchard } });
+      const notes = yield* newFolder("Notes", { in: { folder: beds } });
+      yield* newFolder("Empty", { in: { folder: beds } });
+      const old = yield* fileIn({ folder: beds }, "old.md");
+      const recent = yield* fileIn({ folder: notes }, "recent.md");
+      const trashed = yield* fileIn({ folder: notes }, "trashed.md");
+      yield* organize({ _tag: "Trash", id: trashed });
+
+      yield* sql`update library_items set changed_at=case id when ${old} then '2026-01-01'
+        when ${recent} then '2026-03-01' when ${trashed} then '2026-06-01'
+        else '2025-01-01' end::timestamptz`;
+
+      const dates = (yield* readFolders()).map(({ name, changedAt }) => [
+        name,
+        changedAt.slice(0, 7),
+      ]);
+
+      assert.deepEqual(dates, [
+        ["Orchard", "2026-03"],
+        ["Beds", "2026-03"],
+        ["Empty", "2025-01"],
+        ["Notes", "2026-03"],
+      ]);
+    }),
+  ),
+);
+
+test(
   "a folder opens to its file until that file leaves it",
   libraryTest(() =>
     Effect.gen(function* () {
