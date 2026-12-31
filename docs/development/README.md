@@ -115,3 +115,5 @@ Docker can't see the commit, so pass it when you build the hub's image:
 ```sh
 docker build -f apps/hub/Dockerfile --build-arg FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9 --dirty) .
 ```
+
+A hub you build from source checks GitHub for its version's agent downloads before it offers updates. While any are missing, it checks again every two minutes. If the hub can't reach GitHub, hits a rate limit or has [release checks turned off](../hosting.md#turn-off-the-check-for-new-versions), agents can still update using their own connections. The published hub image skips this check.

@@ -29,7 +29,7 @@ import {
   quotedPermission,
   settingProblem,
 } from "@fleetfrog/protocol/domain/agentSettings";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { agentUpdateAvailable } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -216,14 +216,14 @@ function state(machine: Machine, hubVersion: string) {
   }
 
   if (!caps.settings) {
-    return agentBehindHub(machine, hubVersion) ? "Update available" : "Update required";
+    return agentUpdateAvailable(machine, hubVersion) ? "Update available" : "Update required";
   }
 
   if (!caps.allowedTiers.includes("management")) {
     return "Not managed from here";
   }
 
-  return agentBehindHub(machine, hubVersion) ? "Update available" : "";
+  return agentUpdateAvailable(machine, hubVersion) ? "Update available" : "";
 }
 
 function identity(h: H, machine: Machine, hubVersion: string, key: string, summary = false) {

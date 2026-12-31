@@ -3,7 +3,7 @@ import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { MobileFleetV1 } from "@fleetfrog/protocol/dashboard/mobileV1";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { agentUpdateAvailable } from "@fleetfrog/protocol/domain/agentUpdate";
 import { problemOf, summariseCheckout } from "@fleetfrog/protocol/domain/checkoutSummary";
 import { machineLabel, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetStats } from "@fleetfrog/protocol/domain/fleetStats";
@@ -176,12 +176,12 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         hostname: info.hostname,
         picture: picture(machine),
         groupId: machine.groupId,
-        runningAgents: usage?.runningCodingAgents ?? null,
+        runningAgents: null,
         repoProblems: copies.some(({ checkout }) => checkout.unavailable) ? null : problems.length,
         repositories: problems,
         online: machine.connection._tag === "Online",
         bootedAt: info.system ? DateTime.formatIso(info.system.bootedAt) : null,
-        outdated: agentBehindHub(machine, fleet.hubVersion),
+        outdated: agentUpdateAvailable(machine, fleet.hubVersion),
         os: info.system?.os ?? info.platform,
         processor: info.system?.cpu.model ?? null,
         agent: info.agentVersion,
