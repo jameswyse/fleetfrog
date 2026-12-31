@@ -210,6 +210,25 @@ test(
 );
 
 test(
+  "a saved folder filter matches only the named paths within the selected project",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { in: { project: orchard } });
+      const beds = yield* newFolder("Beds", { in: { folder: plans } });
+      const other = yield* newFolder("Plans", { in: { project: barn } });
+      yield* fileIn({ folder: beds }, "Lettuce.md");
+      yield* fileIn({ folder: plans }, "Herbs.md");
+      yield* fileIn({ folder: other }, "Carrots.md");
+      yield* fileIn({ project: orchard }, "Tools.md");
+      const filter = { projects: [orchard], folders: ["plans", "Plans/Beds"] } as const;
+      assert.deepEqual((yield* search(filter)).names.toSorted(), ["Herbs.md", "Lettuce.md"]);
+      const root = { projects: [orchard], folders: [null] } as const;
+      assert.deepEqual((yield* search(root)).names, ["Tools.md"]);
+    }),
+  ),
+);
+
+test(
   "search finds names, descriptions, notes and text, and a kept-together folder once with its file",
   libraryTest(() =>
     Effect.gen(function* () {

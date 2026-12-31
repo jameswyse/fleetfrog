@@ -35,7 +35,7 @@ import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { loadedPlaces, noPlaces, noText, settled } from "../sessions/sessionList.ts";
+import { inProject, loadedPlaces, noPlaces, noText, settled } from "../sessions/sessionList.ts";
 import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { Choice } from "./adding/chosenFiles.ts";
@@ -46,7 +46,7 @@ import { EditEntry, UndoEdit } from "./browse/EditEntry.ts";
 import { Entry, Request } from "./browse/entry.ts";
 import { columns, sorts } from "./browse/entryRow.ts";
 import { FolderHeader } from "./browse/FolderHeader.ts";
-import { Destination, folderAt, keptAncestor } from "./browse/location.ts";
+import { Destination, keptAncestor } from "./browse/location.ts";
 import { RestoreTarget, Change, Organize, Outcome, Confirmation } from "./browse/organize.ts";
 import { RestoreLocation } from "./browse/RestoreLocation.ts";
 import {
@@ -250,7 +250,7 @@ export const LibraryOverview = Html.component({
           owner,
           overview: { search },
         },
-      }) => (search.browse || search.directory || search.folders?.length ? { owner } : undefined),
+      }) => (search.browse || search.directory ? { owner } : undefined),
     },
     authors: { query: Authors, args: ({ props }) => ({ owner: props.owner }) },
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
@@ -567,14 +567,15 @@ export const LibraryOverview = Html.component({
       const searching = h.queries.typed.waiting;
       const ancestors = loadedValue(h.queries.ancestors);
 
-      const directoryId =
-        search.directory ??
-        (search.folders?.length === 1 && search.projects?.length === 1
-          ? folderAt(ancestors ?? [], search.projects[0] ?? null, search.folders[0] ?? "")
-          : undefined);
-
+      const directoryId = search.directory;
       const place = directoryId ? { folder: directoryId } : project ? { project } : null;
-      const filtered = typedText(typed) !== "" || isFiltered(filters) || search.archived;
+
+      const filtered =
+        typedText(typed) !== "" ||
+        isFiltered(filters) ||
+        search.archived ||
+        Boolean(search.folders?.length) ||
+        Boolean(search.machines?.length);
 
       const gridPage = h.queries.gridPage;
       const loading = AsyncResult.isInitial(gridPage) && gridPage.waiting;
@@ -615,7 +616,7 @@ export const LibraryOverview = Html.component({
           ? Scope.Search({
               text: typed,
               filter: {
-                ...libraryFilter(search, day),
+                ...libraryFilter(inProject(search, project), day),
                 ...(search.authors &&
                   Arr.isReadonlyArrayNonEmpty(search.authors) && { authors: search.authors }),
                 ...(place && { in: place }),

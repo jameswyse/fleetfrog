@@ -122,22 +122,3 @@ export function keptAncestor(folders: LibraryFolders, id: string | undefined) {
 
   return folder?.keepTogether ? folder : null;
 }
-
-export function folderAt(folders: LibraryFolders, project: string | null, path: string) {
-  let id = folders.find((f) => f.project === project && !f.parent)?.id;
-
-  if (!id || !project) {
-    return undefined;
-  }
-
-  for (const part of path.split("/").filter(Boolean)) {
-    const parentId: string = id;
-    id = folders.find((f) => f.parent === parentId && f.name === part)?.id;
-
-    if (!id) {
-      return undefined;
-    }
-  }
-
-  return id;
-}

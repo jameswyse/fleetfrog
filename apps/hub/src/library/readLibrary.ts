@@ -138,7 +138,7 @@ export function oneOf(
     ${choices.includes(null) ? sql`or ${column} is null` : sql``})`;
 }
 
-function inFolder(sql: SqlClient.SqlClient, folders: ReadonlyArray<string | null>) {
+export function inFolder(sql: SqlClient.SqlClient, folders: ReadonlyArray<string | null>) {
   const folder = folderInProject(sql);
 
   return sql`(lower(${folder}) in (

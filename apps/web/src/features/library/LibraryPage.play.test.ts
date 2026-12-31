@@ -1750,6 +1750,28 @@ test(
 );
 
 test(
+  "saved machine and folder filters still narrow the Library and stay within the project tab",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, play, visit } = yield* openPage(
+        AppRoute.Library({ search: { machines: [MachineId.make(studio)] } }),
+      );
+
+      assert.deepEqual(hub.listed.at(-1)?.machines, [MachineId.make(studio)]);
+      yield* visit(
+        AppRoute.Project.href({
+          params: { projectId: orchard },
+          search: { tab: "library", folders: ["Guides", "Drawings"] },
+        }),
+      );
+      assert.deepEqual(hub.listed.at(-1)?.folders, ["Guides", "Drawings"]);
+      assert.deepEqual(hub.listed.at(-1)?.projects, [orchard]);
+      yield* play.expect(link("Pump report")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a long nested folder still works in search, filters and Edit, and a safe move can be undone",
   testEffect(() =>
     Effect.gen(function* () {
