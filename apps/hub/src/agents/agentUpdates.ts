@@ -206,7 +206,7 @@ export class AgentUpdates extends Context.Service<
 
             if (
               !failure.rolledBack &&
-              (files === "unknown" || waitingForRelease(files, info)) &&
+              ((!releaseBuild && files === "unknown") || waitingForRelease(files, info)) &&
               missingDownload(version, message)
             ) {
               return { ...failure, message, failures: 0 };

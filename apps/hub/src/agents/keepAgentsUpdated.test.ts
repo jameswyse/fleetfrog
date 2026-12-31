@@ -17,10 +17,11 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../activity/activityStore.ts";
+import { machineAnswers } from "../alerts/machineConditions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
-import { hubVersion } from "../hubBuild.ts";
+import { hubVersion, releaseBuild } from "../hubBuild.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
@@ -282,6 +283,66 @@ test(
       });
 
       yield* scenario.pipe(
+        Effect.provide(
+          HubServices.pipe(
+            Layer.provide([
+              testHubConfig({ demo: true, checkForReleases: true, dataDirectory }),
+              releases,
+            ]),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  ),
+);
+
+test(
+  "an unreachable release check preserves the build's update retries and alerts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const dataDirectory = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
+
+      const releases = Layer.succeed(FetchHttpClient.Fetch, () =>
+        Promise.reject(new TypeError("fetch failed")),
+      );
+
+      yield* Effect.gen(function* () {
+        const { agents, pass, targetVersion } = yield* setUp;
+        const [first, second, third] = agents;
+        const updates = yield* AgentUpdates;
+        const feed = yield* FleetFeed;
+        yield* second.leave;
+        yield* third.leave;
+
+        assert.deepEqual(yield* pass(3), ["Updating", null, null]);
+
+        for (const attempt of [1, 2, 3]) {
+          yield* updates.fail({
+            machineId: first.id,
+            version: targetVersion,
+            message: `There is no FleetFrog ${targetVersion} release on GitHub.`,
+          });
+          yield* feed.invalidate;
+
+          const fleet = yield* feed.current("admin");
+          const machine = fleet.machines.find(({ id }) => id === first.id);
+          assert.match(machine?.update, { _tag: "Failed", failures: releaseBuild ? attempt : 0 });
+
+          const alerts = machineAnswers(fleet, {
+            now: yield* DateTime.now,
+            hubStartedAt: DateTime.makeUnsafe(0),
+            tailscaleCurrent: false,
+          });
+
+          const alert = alerts.find(
+            ({ condition, subject }) => condition === "agent-update-failed" && subject === first.id,
+          );
+
+          const exhausted = releaseBuild && attempt === 3;
+          assert.equal(alert?.state, exhausted ? "holds" : "unknown");
+          assert.deepEqual(yield* pass(30), [exhausted ? "Failed" : "Updating", null, null]);
+        }
+      }).pipe(
         Effect.provide(
           HubServices.pipe(
             Layer.provide([
