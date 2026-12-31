@@ -1034,8 +1034,10 @@ test("approving a new pairing code for a Windows machine asks for the Windows co
     { _tag: "ReconnectMachine", input: { machineId: statsOnly.id, reconnect: true } },
     {},
     "Pair a machine again",
-  ).loaded("fleet", live({ ...fleet, machines: [statsOnly] }));
+  );
 
+  assert(isOff(scene, "Approve"));
+  scene.loaded("fleet", live({ ...fleet, machines: [statsOnly] }));
   assert(!isOff(scene, "Approve"));
   scene.click(button("Approve")).expectExact(
     Decide.make({
