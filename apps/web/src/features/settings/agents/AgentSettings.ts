@@ -446,7 +446,7 @@ const headings = {
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
-  ["Repos", 3],
+  ["Repos and package caches", 3],
   ["Agent", 2],
   ["Containers", 3],
   ["Files", 2],
@@ -765,7 +765,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 h.p
                   .class("text-ink-muted")
                   .children(
-                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders.",
+                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.",
                   ),
               ),
           !permitted && h.p.children("This agent has no permissions to change."),

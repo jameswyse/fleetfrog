@@ -61,7 +61,7 @@ On AWS, a lifecycle rule that moves files to Glacier Instant Retrieval after 35 
 
 ### Encrypt automatic backups
 
-Without encryption, anyone who can read the backup files can read everyone's sessions and connect as any of your machines. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
+Without encryption, anyone who can read the backup files can read everyone's sessions, connect as any of your machines and use the keys for services you've connected, such as GitHub. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
 
 The hub shows you a key. Save it somewhere other than the hub, such as a password manager, before you turn encryption on. **If you lose both the hub and the key, nobody can open the backups.** While the hub is running, an admin can see the key again with **Show backup key**. The hub keeps its copy in its data folder, so losing that disk loses the copy too.
 

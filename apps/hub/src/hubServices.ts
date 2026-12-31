@@ -47,6 +47,7 @@ import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
+import { PackageCacheQueries } from "./machines/packageCaches.ts";
 import { PhonePush } from "./mobile/notifications/applePush.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
@@ -137,6 +138,7 @@ const Requests = Layer.mergeAll(
   T3ProjectRequests.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
+  PackageCacheQueries.layer,
 );
 
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));

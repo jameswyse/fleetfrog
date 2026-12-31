@@ -318,6 +318,22 @@ pub async fn install() -> Result<String, ServiceError> {
     Ok(unit)
 }
 
+#[cfg(target_os = "macos")]
+pub async fn start() -> Result<(), String> {
+    let plist = launchd_plist_path();
+    let service = format!("{}/{}", launchd_domain(), launchd_label());
+
+    if !Path::new(&plist).exists() {
+        return Err("FleetFrog isn't set up on this Mac yet.".into());
+    }
+
+    let _ = run("launchctl", &["bootstrap", &launchd_domain(), &plist]).await;
+    run_tool("launchctl", &paths::home(), &["kickstart", &service])
+        .await
+        .map(drop)
+        .map_err(|error| error.message)
+}
+
 pub fn forget_removed_app(program: &Path) {
     let plist = launchd_plist_path();
     let argument = format!(

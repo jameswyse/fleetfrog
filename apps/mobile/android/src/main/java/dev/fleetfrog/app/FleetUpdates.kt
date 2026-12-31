@@ -12,6 +12,8 @@ class FleetUpdates {
         private set
     var sandboxError by mutableStateOf(false)
         private set
+    var projectPages by mutableStateOf(false)
+        private set
     var live by mutableStateOf(false)
         private set
     var disconnected by mutableStateOf(false)
@@ -27,8 +29,8 @@ class FleetUpdates {
     suspend fun discover(hub: Hub) {
         var advertised = sandboxes != null || sandboxError
         try {
-            val features = Hub(hub.origin, "").request("").optJSONArray("features")
-            val available = features?.let { names -> List(names.length()) { names.getString(it) } }.orEmpty()
+            val available = hub.features()
+            projectPages = "projectPages" in available
             live = "liveReadings" in available
             if (!live) readings = LiveReadings()
             advertised = "sandboxes" in available

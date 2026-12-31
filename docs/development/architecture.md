@@ -85,7 +85,9 @@ On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/su
 
 The agent can also [run from `FleetFrog.app` itself](../../apps/agent/src/installed_app.rs), which then holds the agent, the menu bar and the commands in one program. It works out from its own path whether it does. An app downloads `FleetFrog.zip` to update, tries the new version beside the installed one, then swaps the two apps in one step. If the app is missing for a minute, the agent removes its launch agent and stops. Releases don't publish this app yet.
 
-This app connects to its agent through [`app.sock`](../../apps/agent/src/menu_bar/agent_socket.rs) in the agent's config folder, whether the agent or a person opened it. The agent accepts one app at a time, and only the app it runs from at the same version, so a second copy or an earlier version quits. If the agent stops, the app stays open and tries to reconnect for 10 seconds, which covers a restart. The agent gives an open app 2 seconds to reconnect before it opens one. The app changes the machine's permissions itself, so the agent ignores permission changes sent over this socket.
+This app connects to its agent through [`app.sock`](../../apps/agent/src/menu_bar/agent_socket.rs) in the agent's config folder, whether the agent or a person opened it. The agent accepts one app at a time, and only the app it runs from at the same version, so a second copy or an earlier version quits. If the agent stops, the app tries to reconnect for 10 seconds, which covers a restart, then quits. An app a person opened, or one with its Settings window open, stays and shows that the agent isn't running. The agent gives an open app 2 seconds to reconnect before it opens one.
+
+Opening this app shows its [Settings window](../../apps/agent/src/app_settings/mod.rs), except when the agent opens it. The views are SwiftUI, which `build.rs` compiles into the agent's binary. The window works the same with the agent stopped, because it reads and saves the files the commands use. It asks for the current settings every second, passes each choice back as JSON and tells the agent to read the menu bar settings again after changing them. The agent ignores permission changes sent over its socket.
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
@@ -109,6 +111,8 @@ To bring a feature to Windows:
 4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
 
 On Windows, `agent install` sets up [a service](../../apps/agent/src/windows_service/setup.rs) that runs `agent service` under an account of its own, `NT SERVICE\FleetFrogAgent`, with no administrator rights. Services can't draw on anyone's screen. The program, the pairing and the log are in `C:\Program Files\FleetFrog`. In that folder the service can write only to `log`, and only administrators and the updater can change the program. Ordinary users can read the log but not the pairing.
+
+The hub can replace its ML-DSA certificate, so the service has to save the fingerprint of the new one. `agent install` copies the fingerprint from pairing into `settings`, where the service can only read it. The service saves later ones to `log\hub-certificate.json` and uses that file first. The updater can read it but not change it.
 
 Only `agent install` and `agent uninstall` ask for approval. They start the same program again as an administrator and learn the result from [its exit code](../../apps/agent/src/windows_service/setup.rs). The service writes whether the hub accepted it to `log\connection`, which `agent status` reads.
 

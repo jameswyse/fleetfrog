@@ -110,6 +110,7 @@ export type AgentEndpoint = typeof AgentEndpoint.Type;
 export const PairingDetails = Schema.Struct({
   hubVersion: Schema.String,
   certificateFingerprint: Schema.NullOr(Schema.String),
+  postQuantumFingerprint: Schema.optionalKey(Schema.String),
   endpoint: AgentEndpoint,
   expiresAt: Schema.DateTimeUtc,
 });

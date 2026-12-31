@@ -261,7 +261,7 @@ If a client can only start a local program, use [the command line's MCP server](
 | 401 Unauthorized                                           | The token is missing, wrong or revoked. Connect the client again.                                                      |
 | 404 Not Found                                              | The hub restarted. Reconnect the client.                                                                               |
 | "Not found, or this token doesn't have access"             | Check any ID you gave, then what the client can do in **Settings › Clients**.                                          |
-| An item in a chat says "This device can't reach FleetFrog" | Connect to the hub's network and choose **Try again**. If that doesn't help, close the conversation and open it again. |
+| An item in a chat says "This device can't reach FleetFrog" | Reconnect to the hub's network. The item retries automatically. If it stalls, choose **Try again** or reopen the chat. |
 
 ### Check the hub's address
 

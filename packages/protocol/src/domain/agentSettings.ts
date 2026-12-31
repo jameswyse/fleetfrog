@@ -35,7 +35,7 @@ export type AgentSettingsResult = typeof AgentSettingsResult.Type;
 export const permissionNames = {
   repositories: "Show repos",
   git: "Perform Git actions",
-  cleanup: "Clean up repos",
+  cleanup: "Clean up repos and package caches",
   update: "Let the hub update FleetFrog",
   sessions: "Share AI coding sessions",
   containers: "Show containers",
@@ -53,10 +53,10 @@ export const tierNames = {
 
 export const consequences = {
   repositories:
-    "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos, those work again too.",
+    "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too.",
   git: "Fetch, pull, clone, switch branches and stash changes. These actions can change working files.",
   cleanup:
-    "Archive repos, delete repos, branches, stashes and worktrees, clear build files and discard changes when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees and build files don't.",
+    "Archive repos, delete repos, branches, stashes and worktrees, discard changes and clear build files and package caches when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees, build files and caches don't.",
   update:
     "The hub can install signed updates and restart the agent. It does this by itself only if automatic updates are on.",
   sessions:

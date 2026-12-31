@@ -5,7 +5,9 @@ use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
 
 use super::MenuBar;
-use super::launch::{Connection, LONGEST_START, TOOK_TOO_LONG, open_application, read_started};
+use super::launch::{
+    Connection, LONGEST_START, OPENED_BY_AGENT, TOOK_TOO_LONG, open_application, read_started,
+};
 use super::messages::Build;
 use crate::config::config_directory;
 
@@ -52,9 +54,12 @@ impl AgentSocket {
             tokio::time::sleep(opens_after).await;
             let _ = state.wait_for(|state| state.settings.runs()).await;
 
-            let settings = format!("FLEETFROG_CONFIG_DIR={}", config_directory());
+            let environment = [
+                format!("FLEETFROG_CONFIG_DIR={}", config_directory()),
+                format!("{OPENED_BY_AGENT}=1"),
+            ];
 
-            open_application(&self.application, &[settings], &[]).await?;
+            open_application(&self.application, &environment, &[]).await?;
             tokio::time::sleep(LONGEST_START).await;
             Err(TOOK_TOO_LONG.into())
         };
@@ -149,6 +154,12 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    async fn until_programs_other_tests_start_close_it(path: &Path) {
+        while UnixStream::connect(path).await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     #[tokio::test]
     async fn a_leftover_socket_is_replaced_and_a_running_agents_is_left_alone() {
         let (home, path) = in_a_short_folder();
@@ -156,6 +167,7 @@ mod tests {
 
         drop(AgentSocket::bind(&path, &application).await.unwrap());
         assert!(path.exists());
+        until_programs_other_tests_start_close_it(&path).await;
 
         let running = AgentSocket::bind(&path, &application).await.unwrap();
 

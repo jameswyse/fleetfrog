@@ -11,7 +11,7 @@ use crate::actions::runner::{ActionRunner, PendingReports};
 use crate::cancel::Cancel;
 use crate::coding_agents::{self, AnsweredVersions};
 use crate::config::AgentConfig;
-use crate::disk_use::{self, MeasuredFolders};
+use crate::disk_use::{self, MeasuredFolders, package_caches};
 use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::HubClient;
@@ -74,6 +74,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        cleans_package_caches: true,
         sends_project_files: true,
         deletes_archives: true,
         shared_archive: std::fs::read_dir(crate::paths::home()).is_ok_and(|entries| {
@@ -157,6 +158,7 @@ pub struct Session {
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
     disk_use: Mutex<Cancel>,
+    cache_scan: Mutex<Option<(String, Cancel)>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
@@ -523,6 +525,54 @@ impl Session {
                 target,
             } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::MeasurePackageCaches { request_id } => {
+                self.apply_configuration();
+                let stop = Cancel::new();
+                if let Some((_, old)) = self
+                    .cache_scan
+                    .lock()
+                    .unwrap()
+                    .replace((request_id.clone(), stop.clone()))
+                {
+                    old.cancel();
+                }
+                let client = self.client.clone();
+                let scanner = self.scanner.clone();
+                self.track(tokio::spawn(async move {
+                    let result = stop
+                        .unless_cancelled(package_caches::scan(&scanner, &stop))
+                        .await
+                        .unwrap_or_else(|| package_caches::Outcome::Skipped {
+                            message: "The scan stopped. Scan again to check the caches.".into(),
+                        });
+                    let _ = client
+                        .call(AgentRequest::ReportPackageCaches { request_id, result })
+                        .await;
+                }));
+            }
+            HubCommand::StopMeasuringPackageCaches { request_id } => {
+                if let Some((id, stop)) = self.cache_scan.lock().unwrap().as_ref()
+                    && *id == request_id
+                {
+                    stop.cancel();
+                }
+            }
+            HubCommand::CleanPackageCache {
+                request_id,
+                tool,
+                stamp,
+            } => {
+                self.apply_configuration();
+                let client = self.client.clone();
+                let stop = self.stopping.child();
+                let scanner = self.scanner.clone();
+                self.finish_before_stopping(tokio::spawn(async move {
+                    let result = package_caches::clean(&scanner, tool, &stamp, &stop).await;
+                    let _ = client
+                        .call(AgentRequest::ReportPackageCaches { request_id, result })
+                        .await;
+                }));
+            }
             HubCommand::CheckContainerUpdates {} => self.check_updates.notify_one(),
             HubCommand::ReadContainerLogs { request_id, window } => {
                 let mut reads = self.log_reads.lock().unwrap();
@@ -800,6 +850,9 @@ impl Session {
         }
 
         self.stopping.cancel();
+        if let Some((_, stop)) = self.cache_scan.lock().unwrap().take() {
+            stop.cancel();
+        }
 
         let program_readers = std::mem::take(&mut *self.program_readers.lock().unwrap());
 
@@ -975,6 +1028,7 @@ impl Features {
             tasks: Mutex::new(Vec::new()),
             inspections: Mutex::new(Vec::new()),
             disk_use: Mutex::new(Cancel::new()),
+            cache_scan: Mutex::default(),
             collected_tools: watch::channel(Vec::new()).0,
             dashboard_visible: watch::channel(false).0,
             limit_tools: watch::channel(Vec::new()).0,

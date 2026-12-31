@@ -12,6 +12,7 @@ use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
 use super::supervisor;
 use crate::cancel::Cancel;
+use crate::config::load_agent_config;
 use crate::frog::LONG_WITHOUT_HUB;
 use crate::installed_app;
 use crate::log;
@@ -113,6 +114,27 @@ impl State {
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
             agent_process: std::process::id(),
+        }
+    }
+
+    pub fn without_agent() -> Snapshot {
+        let state = Self {
+            settings: settings::load(),
+            machine: Machine {
+                name: crate::machine::hostname(),
+                ..Machine::default()
+            },
+            hub_address: load_agent_config()
+                .ok()
+                .flatten()
+                .map(|config| config.agent_url)
+                .unwrap_or_default(),
+            ..Self::default()
+        };
+
+        Snapshot {
+            hub: HubState::NotRunning,
+            ..state.snapshot()
         }
     }
 
@@ -345,6 +367,11 @@ impl MenuBar {
 
     pub fn reload_settings(&self) {
         self.apply(settings::load());
+    }
+
+    pub fn reload_changed_settings(&self) {
+        self.reload_settings();
+        self.0.outdated.notify_one();
     }
 
     fn change_settings(&self, change: impl FnOnce(&mut Settings)) {

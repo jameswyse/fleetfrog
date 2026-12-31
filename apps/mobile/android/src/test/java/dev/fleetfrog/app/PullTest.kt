@@ -14,6 +14,17 @@ class PullTest {
         assertEquals("/pull-requests?page=2", pullPath(2, PullFilter.Review, "atlas", false))
     }
 
+    @Test fun searchKeepsTheSelectedPullUntilTheResultsExcludeIt() {
+        val first = JSONObject(legacy).put("number", 15)
+        val page = WorkPage(JSONObject("""{"rows":[$first,$legacy]}"""), Screen.Pulls)
+        val selected = page.rows.last().id
+        assertTrue(keepPullSelection(selected, page, "new query", remote = true))
+        assertTrue(keepPullSelection(selected, null, "next letter", remote = true))
+        assertTrue(keepPullSelection(selected, page, " maps ", remote = false))
+        assertFalse(keepPullSelection(selected, page, "#15", remote = false))
+        assertFalse(keepPullSelection(selected, page, "unknown", remote = false))
+    }
+
     @Test fun olderHubsOmitReviewCountsAndStillAllowLocalSearch() {
         val pull = Pull(JSONObject(legacy))
         assertNull(pull.comments)

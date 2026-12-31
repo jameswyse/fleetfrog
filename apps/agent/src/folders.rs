@@ -28,7 +28,7 @@ pub fn create_repository_folder(
     } else if archive_folder == Some(path) {
         (
             Tier::Cleanup,
-            "“Clean up repos” is turned off on this machine. It includes creating the Archive folder.",
+            "“Clean up repos and package caches” is turned off on this machine. It includes creating the Archive folder.",
         )
     } else {
         return failed(format!(

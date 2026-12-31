@@ -203,7 +203,6 @@ async fn the_menu_runs_as_an_app_while_its_agent_runs_as_background_work() {
     const BACKGROUND_WORK: i32 = 20;
 
     let mut world = World::new().await;
-    let in_front = output("lsappinfo", &["front"]);
 
     world.write("config/menu-bar.json", SHOWS_THE_MENU, 0);
     world.start_command(world.command_at(
@@ -217,11 +216,15 @@ async fn the_menu_runs_as_an_app_while_its_agent_runs_as_background_work() {
         ],
     ));
 
+    until_the_hub_is_read(&world).await;
+
     let menu = until_the_menu_runs(&world).await;
 
-    until_the_hub_is_read(&world).await;
     assert!(menu.priority > BACKGROUND_WORK, "{menu:?}");
-    assert_eq!(output("lsappinfo", &["front"]), in_front);
+    assert!(
+        !output("lsappinfo", &["info", &output("lsappinfo", &["front"])]).contains(&menu.pid),
+        "it came to the front"
+    );
     assert!(
         output(
             "lsappinfo",
@@ -348,6 +351,21 @@ async fn uninstalling_the_agent_removes_the_app() {
     assert!(!registered());
 }
 
+fn windows(process: &str) -> usize {
+    let script = format!(
+        "ObjC.import('CoreGraphics');
+        ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)))
+            .filter(window => window.kCGWindowOwnerPID === {process})
+            .filter(window => window.kCGWindowLayer === 0 && window.kCGWindowIsOnscreen)
+            .length"
+    );
+
+    output("osascript", &["-l", "JavaScript", "-e", &script])
+        .trim()
+        .parse()
+        .unwrap()
+}
+
 struct App {
     path: String,
     settings: String,
@@ -380,14 +398,36 @@ impl App {
         world.command_at(Path::new(&self.program()), &["agent", "run"])
     }
 
-    fn open_another(&self) {
+    fn open_as_the_agent_does(&self) {
+        self.open(&["--env", "FLEETFROG_OPENED_BY_AGENT=1"]);
+    }
+
+    fn open_as_a_person_does(&self) {
+        self.open(&[]);
+    }
+
+    fn open(&self, arguments: &[&str]) {
         let opened = Command::new("open")
             .args(["-g", "-n", "--env", "FLEETFROG_INSTANCE=dev", "--env"])
-            .args([&self.settings, &self.path])
+            .arg(&self.settings)
+            .args(arguments)
+            .arg(&self.path)
             .status()
             .unwrap();
 
         assert!(opened.success());
+    }
+
+    async fn until_its_windows_are(&self, process: &str, count: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+
+        while windows(process) != count {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for {count} windows"
+            );
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     fn running(&self) -> Vec<String> {
@@ -425,7 +465,39 @@ impl App {
     }
 }
 
+impl Drop for App {
+    fn drop(&mut self) {
+        for process in self.running() {
+            let _ = Command::new("kill").arg(process).status();
+        }
+    }
+}
+
 const LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT: Duration = Duration::from_secs(12);
+
+#[tokio::test]
+async fn an_apps_commands_change_its_own_instance() {
+    let world = World::new().await;
+    let app = App::packaged(&world, "Applications").await;
+
+    assert!(
+        world
+            .command_at(Path::new(&app.program()), &["agent", "deny", "git"])
+            .env_remove("FLEETFROG_INSTANCE")
+            .env_remove("FLEETFROG_CONFIG_DIR")
+            .env("HOME", world.path("person"))
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    assert!(
+        world
+            .path("person/.config/fleetfrog-dev/policy.json")
+            .exists()
+    );
+    assert!(!world.path("person/.config/fleetfrog").exists());
+}
 
 #[tokio::test]
 async fn the_app_stays_open_while_its_agent_restarts() {
@@ -437,7 +509,7 @@ async fn the_app_stays_open_while_its_agent_restarts() {
 
     world.start_command(app.agent(&world));
     app.until_one_runs().await;
-    app.open_another();
+    app.open_as_the_agent_does();
     tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
 
     let connected = app.running();
@@ -478,11 +550,50 @@ async fn a_hidden_menu_leaves_after_its_app_is_opened() {
 
     world.start_command(app.agent(&world));
     until_the_agent_listens(&world).await;
-    app.open_another();
+    app.open_as_the_agent_does();
     app.until_one_runs().await;
     app.until("the hidden menu has left", <[_]>::is_empty).await;
     tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
     assert!(app.running().is_empty());
+}
+
+#[tokio::test]
+async fn an_app_a_person_opens_shows_its_settings_and_stays_without_its_agent() {
+    let mut world = World::new().await;
+    let app = App::packaged(&world, "Applications").await;
+
+    world.write("config/menu-bar.json", r#"{"visible":false}"#, 0);
+    app.open_as_a_person_does();
+
+    let opened = app.until_one_runs().await;
+
+    app.until_its_windows_are(&opened, 1).await;
+    tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
+    assert_eq!(app.running(), [opened.as_str()]);
+
+    world.start_command(app.agent(&world));
+    until_the_agent_listens(&world).await;
+    tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
+    assert_eq!(app.running(), [opened.as_str()]);
+}
+
+#[tokio::test]
+async fn opening_an_app_its_agent_opened_shows_its_settings() {
+    let mut world = World::new().await;
+
+    world.write("config/menu-bar.json", SHOWS_THE_MENU, 0);
+
+    let app = App::packaged(&world, "Applications").await;
+
+    world.start_command(app.agent(&world));
+
+    let running = app.until_one_runs().await;
+
+    until_the_hub_is_read(&world).await;
+    assert_eq!(windows(&running), 0);
+    output("open", &[&app.path]);
+    app.until_its_windows_are(&running, 1).await;
+    assert_eq!(app.running(), [running.as_str()]);
 }
 
 #[tokio::test]

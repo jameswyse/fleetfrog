@@ -144,6 +144,8 @@ pub struct ConnectionSettings {
     pub schedule: ReportSchedule,
     #[serde(default)]
     pub decompressed_message_limit: Option<usize>,
+    #[serde(default)]
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
