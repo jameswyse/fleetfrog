@@ -6,6 +6,7 @@ import { Folder, ArrowUp } from "lucide";
 import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { Select } from "#/ui/Select.ts";
 import { FileResult } from "@fleetfrog/protocol/domain/fileTransfer";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -147,7 +148,7 @@ export const TransferFolder = Html.component({
                 })
               : h.span.attr("title", folder).class("wrap-anywhere").children(folder),
           ),
-        h.div.class("max-h-96 divide-y divide-line overflow-y-auto").children(
+        h.div.class("max-h-96 overflow-y-auto").children(
           entries.length === 0 &&
             h.p
               .class(row + " text-ink-muted")
@@ -165,7 +166,7 @@ export const TransferFolder = Html.component({
             if (size !== null) {
               return h.label
                 .key(name)
-                .class(row + " cursor-pointer hover:bg-surface-raised")
+                .class(row + " cursor-pointer " + rowHighlight)
                 .children(
                   checkbox,
                   h.span.class("grow wrap-anywhere").children(name),
@@ -175,7 +176,7 @@ export const TransferFolder = Html.component({
 
             return h.div
               .key(name)
-              .class(row + " hover:bg-surface-raised")
+              .class(row + " " + rowHighlight)
               .children(
                 !receive &&
                   h.label

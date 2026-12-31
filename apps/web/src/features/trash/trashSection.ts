@@ -19,7 +19,7 @@ export const LoadingTrash = Html.component({
   view: (h) => pageLoadingMark(h, h.props.reason),
 });
 
-export const trashList = `divide-y divide-line text-sm ${sectionBody}`;
+export const trashList = `text-sm ${sectionBody}`;
 
 export function trashSection<M, R>(
   h: Html.H<M>,

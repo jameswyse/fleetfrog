@@ -127,42 +127,39 @@ export const CloudSandboxes = Html.component({
 
       const rows = (key: string, items: typeof shown) =>
         items.length > 0 &&
-        h.ul
-          .key(key)
-          .class("border-b border-line")
-          .children(
-            items.map((item) => {
-              if ("job" in item) {
-                return jobRow(h, item.job, { columns, compact, now });
-              }
+        h.ul.key(key).children(
+          items.map((item) => {
+            if ("job" in item) {
+              return jobRow(h, item.job, { columns, compact, now });
+            }
 
-              const { from, sandbox } = item;
+            const { from, sandbox } = item;
 
-              if ("endedAt" in sandbox) {
-                const since = from.reading?.thisMonth?.since;
+            if ("endedAt" in sandbox) {
+              const since = from.reading?.thisMonth?.since;
 
-                return endedRow(
-                  h,
-                  { from, sandbox },
-                  {
-                    columns,
-                    compact,
-                    now,
-                    endedThisMonth:
-                      since !== undefined &&
-                      (sandbox.estimatedEnd === true ||
-                        DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since)),
-                  },
-                );
-              }
+              return endedRow(
+                h,
+                { from, sandbox },
+                {
+                  columns,
+                  compact,
+                  now,
+                  endedThisMonth:
+                    since !== undefined &&
+                    (sandbox.estimatedEnd === true ||
+                      DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since)),
+                },
+              );
+            }
 
-              if ("state" in sandbox) {
-                return notAwakeRow(h, { from, sandbox }, { columns, compact });
-              }
+            if ("state" in sandbox) {
+              return notAwakeRow(h, { from, sandbox }, { columns, compact });
+            }
 
-              return awakeRow(h, { from, sandbox }, { columns, compact, now: lastKnown(from) });
-            }),
-          );
+            return awakeRow(h, { from, sandbox }, { columns, compact, now: lastKnown(from) });
+          }),
+        );
 
       const fold = (key: typeof Fold.Type, label: string, items: typeof shown, summary = "") => {
         const empty = items.length === 0;
@@ -178,7 +175,7 @@ export const CloudSandboxes = Html.component({
             .disabled(empty)
             .on("click", Message.ToggledFold({ fold: key }))
             .class(
-              "flex min-h-11 w-full items-center gap-3 border-b border-line px-4 py-2 text-start text-sm enabled:hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
+              "flex min-h-11 w-full items-center gap-3 px-4 py-2 text-start text-sm enabled:hover:bg-row-hover focus-visible:-outline-offset-2 @min-[68rem]:px-6",
             )
             .children(
               Icon(
@@ -252,7 +249,7 @@ export const CloudSandboxes = Html.component({
           (connected.length > 0 || actionsCost !== undefined) &&
             h.div
               .class(
-                "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
+                "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-line px-4 py-2 not-first:border-t text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
               )
               .children(
                 connected.map((from) => {

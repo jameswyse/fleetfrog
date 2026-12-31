@@ -72,7 +72,7 @@ export function serviceDetails<M>(
     .class("space-y-2 wrap-anywhere")
     .children(
       h.dl
-        .class("divide-y divide-line border-y border-line")
+        .class("border-y border-line")
         .children(
           row("Image", review.tag),
           row(

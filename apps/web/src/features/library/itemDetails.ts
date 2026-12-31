@@ -45,7 +45,7 @@ const headingCount = "text-sm font-normal text-ink-muted tabular-nums";
 const headingLink =
   "inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:bg-surface-raised hover:text-ink";
 
-const listScroller = `${unclippedBody} max-h-86 divide-y divide-line overflow-y-auto overscroll-contain`;
+const listScroller = `${unclippedBody} max-h-86 overflow-y-auto overscroll-contain`;
 const link = "text-accent-text underline-offset-2 hover:underline";
 
 const chosenRow =

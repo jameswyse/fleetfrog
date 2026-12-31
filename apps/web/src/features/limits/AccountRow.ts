@@ -141,12 +141,10 @@ export function AccountRow<M>(
         }),
       ),
     ),
-    h.ul.class(`mx-4 grid gap-x-8 sm:mx-5 ${columns}`).children(
+    h.ul.class(`mx-4 grid gap-x-8 border-t border-line sm:mx-5 ${columns}`).children(
       windows.map(({ window, key }) =>
         WindowReading(h, window, account, now, { muted, key })
-          .class(
-            `@container/window min-w-0 border-t border-line py-3 ${muted ? "text-ink-muted" : ""}`,
-          )
+          .class(`@container/window min-w-0 py-3 ${muted ? "text-ink-muted" : ""}`)
           .key(key),
       ),
     ),

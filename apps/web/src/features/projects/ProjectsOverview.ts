@@ -492,42 +492,45 @@ export const ProjectsOverview = Html.component({
               disabled: busy,
               onChange: (change) => Message.ChangedActions({ change }),
               view: (area) =>
-                h.div.class("isolate space-y-5", allColumns && "md:-me-32").children(
-                  (grouped ? withDropTargets(sections, groups, drag) : sections).map((section) =>
-                    OverviewTable(h, {
-                      kind: "project",
-                      section,
-                      title: sectionTitle(section),
-                      columns,
-                      sort: view.sort,
-                      defaultSort: defaultProjectsView.sort,
-                      menu: { area, drag },
-                      row: (item) =>
-                        projectRow(h, item, {
-                          simple,
-                          view,
-                          costs,
-                          menu: { area, drag, link: projectLinkRef },
-                        }),
-                      onSort: (sort) => changeView({ ...view, sort }),
-                      onChooseMembers: (group) =>
-                        Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
-                    }),
+                h.div
+                  .style({ "--overview-columns": "minmax(12rem,1.7fr)" })
+                  .class("isolate space-y-5", allColumns && "md:-me-32")
+                  .children(
+                    (grouped ? withDropTargets(sections, groups, drag) : sections).map((section) =>
+                      OverviewTable(h, {
+                        kind: "project",
+                        section,
+                        title: sectionTitle(section),
+                        columns,
+                        sort: view.sort,
+                        defaultSort: defaultProjectsView.sort,
+                        menu: { area, drag },
+                        row: (item) =>
+                          projectRow(h, item, {
+                            simple,
+                            view,
+                            costs,
+                            menu: { area, drag, link: projectLinkRef },
+                          }),
+                        onSort: (sort) => changeView({ ...view, sort }),
+                        onChooseMembers: (group) =>
+                          Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+                      }),
+                    ),
+                    counted &&
+                      sections.length === 0 &&
+                      h.div
+                        .class(
+                          "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                        )
+                        .children(
+                          "No projects match.",
+                          Button(h, {
+                            className: "max-md:min-h-11",
+                            onPress: Message.ShowedAll(),
+                          }).children("Show all projects"),
+                        ),
                   ),
-                  counted &&
-                    sections.length === 0 &&
-                    h.div
-                      .class(
-                        "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
-                      )
-                      .children(
-                        "No projects match.",
-                        Button(h, {
-                          className: "max-md:min-h-11",
-                          onPress: Message.ShowedAll(),
-                        }).children("Show all projects"),
-                      ),
-                ),
             }),
           ),
         dialogs,

@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { seriesPaint } from "#/ui/seriesColors.ts";
 import { ActionsUsage, type RunnerUsage } from "@fleetfrog/protocol/domain/actionsUsage";
 
@@ -25,7 +26,7 @@ const series = [
 ] as const;
 
 const row =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 tabular-nums @min-[44rem]:grid-cols-[minmax(0,1fr)_6rem_9rem_6rem_6rem] @min-[44rem]:px-5";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 tabular-nums @min-[44rem]:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] @min-[44rem]:px-5";
 
 const detail = "text-end text-ink-muted @max-[44rem]:hidden";
 
@@ -75,10 +76,10 @@ function runner<M>(h: Html.H<M>, usage: RunnerUsage) {
 function repositories<M>(h: Html.H<M>, report: ActionsUsage) {
   return h.section
     .attr("aria-label", "Actions by repo")
-    .class("@container divide-y divide-line rounded-xl border border-line bg-surface")
+    .class("@container overflow-hidden rounded-xl border border-line bg-surface")
     .children(
       h.div
-        .class(row, "text-[0.8125rem] font-medium text-ink-muted")
+        .class(row, "border-b border-line text-[0.8125rem] font-medium text-ink-muted")
         .children(
           h.h2.class("text-sm font-semibold text-ink").children("Repo"),
           h.span.class(detail).children("Minutes"),
@@ -94,7 +95,8 @@ function repositories<M>(h: Html.H<M>, report: ActionsUsage) {
             h.summary
               .class(
                 row,
-                "cursor-pointer list-none font-medium hover:bg-fill-hover [&::-webkit-details-marker]:hidden",
+                "cursor-pointer list-none font-medium focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden",
+                rowHighlight,
               )
               .children(
                 h.span

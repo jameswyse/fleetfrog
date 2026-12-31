@@ -88,7 +88,7 @@ function runningBatch(
         .class(
           "block h-1 w-full appearance-none border-0 bg-line [&::-moz-progress-bar]:bg-sync [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-sync motion-safe:[&::-webkit-progress-value]:transition-[width]",
         ),
-      h.ul.class("divide-y divide-line").children(
+      h.ul.children(
         ordered.map((run) => {
           const { subject, path } = labelFor(run);
 

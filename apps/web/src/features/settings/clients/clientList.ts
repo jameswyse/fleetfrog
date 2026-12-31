@@ -48,7 +48,7 @@ export function clientList<M>(
     hideTitle: true,
     title: plural(grants.length, "client"),
     children: [
-      h.ul.class("divide-y divide-line").children(
+      h.ul.children(
         grants.map((grant) => {
           const { id, access, projects, historyRead, signedIn, lastUsedAt } = grant;
           const label = grant.label ?? "Unnamed client";

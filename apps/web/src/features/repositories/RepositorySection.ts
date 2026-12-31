@@ -84,7 +84,7 @@ export function SectionHeader(
     h.th
       .attrs({ colspan: String(options.machineCount + 1), scope: "rowgroup" })
       .class(
-        "border-b border-line p-0 text-start font-normal",
+        "border-b border-line p-0 text-start font-normal forced-colors:border-t",
         landing ? landingClass : "section-heading",
         dragged ? "relative z-10" : "sticky top-[3.0625rem] z-[2]",
       )

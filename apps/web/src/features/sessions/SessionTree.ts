@@ -290,11 +290,12 @@ export function sessionBranch<M>(
   return h.li
     .key(conversation)
     .attr("data-row-key", conversation)
-    .class(depth === 0 ? "border-line not-first:border-t" : "")
     .children(
       menu
         .area(session)
-        .class("relative")
+        .class(
+          "relative has-[>button:is(:hover,:focus-visible)]:[&>a]:bg-row-hover forced-colors:has-[>button:is(:hover,:focus-visible)]:[&>a]:outline-1",
+        )
         .children(
           nests &&
             h.button

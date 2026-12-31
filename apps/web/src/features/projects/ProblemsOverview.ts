@@ -23,6 +23,7 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { Select } from "#/ui/Select.ts";
 import { ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
@@ -202,15 +203,14 @@ function mergeChoices(
       choices &&
       choices.length > 0 &&
       h.div
-        .class(
-          "max-h-64 divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line",
-        )
+        .class("max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-line")
         .children(
           choices.map((p) =>
             h.label
               .key(p.problemId)
               .class(
-                "flex cursor-pointer items-start gap-3 px-3 py-2 has-checked:bg-accent-soft hover:bg-surface-raised",
+                "flex cursor-pointer items-start gap-3 px-3 py-2.5 " +
+                  (p.problemId === into ? "bg-accent-soft" : rowHighlight),
               )
               .children(
                 h.input
@@ -472,7 +472,7 @@ export const ProblemsOverview = Html.component({
 
         return h.li
           .key(projectId + problemId)
-          .class("py-2.5 wrap-anywhere", expanded && "bg-surface-raised")
+          .class("wrap-anywhere", expanded ? "bg-fill pt-2.5 pb-4" : "py-2.5 " + rowHighlight)
           .children(
             h.div.class(grid).children(
               h.button
@@ -697,7 +697,7 @@ export const ProblemsOverview = Html.component({
                 .children("Last reported", sort === "latest" && Icon(h, ArrowDown)),
               h.span(),
             ),
-            h.ul.class("divide-y divide-line").children(result.problems.map(row)),
+            h.ul.children(result.problems.map(row)),
           ),
         result &&
           result.more > 0 &&

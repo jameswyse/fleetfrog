@@ -1,4 +1,5 @@
 import { plural } from "#/ui/plural.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 
 import { agentName, shortMoney, UsageAgentIcon } from "../usage/usageLabels.ts";
 import { ComparisonTable } from "./ComparisonTable.ts";
@@ -194,7 +195,8 @@ export function Comparisons<M>(
     return h.li
       .key(keyOf(item))
       .class(
-        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-1 sm:gap-x-5 gap-y-2 border-t border-line px-4 py-3 sm:grid-cols-subgrid sm:col-span-full sm:items-center",
+        "grid grid-cols-3 @max-[17rem]:grid-cols-1 gap-x-1 sm:gap-x-5 gap-y-2 px-4 py-3 sm:grid-cols-subgrid sm:col-span-full sm:items-center " +
+          rowHighlight,
       )
       .children(
         h.div
@@ -244,7 +246,7 @@ export function Comparisons<M>(
           h.li
             .key("small-samples")
             .class(
-              "col-span-full border-t border-line bg-surface-raised px-4 py-2 text-xs text-ink-muted",
+              "col-span-full border-y border-line bg-surface-raised px-4 py-2 text-xs text-ink-muted",
             )
             .children(
               model.order === "failed"

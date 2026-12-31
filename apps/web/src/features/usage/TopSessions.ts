@@ -1,5 +1,6 @@
 import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
 import { sessionTitle } from "../sessions/sessionsView.ts";
@@ -75,7 +76,7 @@ export function TopSessions<M>(
         .attr("id", "top-sessions")
         .class(`${titleHeading} text-base font-semibold max-sm:px-3 @max-[21rem]/page:text-sm`)
         .children(headings[measure]),
-      h.ol.class(`${sectionBody} divide-y divide-line`).children(
+      h.ol.class(sectionBody).children(
         period.topSessions[measure].map((item) => {
           const { session, project, machine, agent } = item;
           const amount = measuredAmount(measure, item);
@@ -90,7 +91,8 @@ export function TopSessions<M>(
                 }),
               )
               .class(
-                "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 max-xs:grid-cols-1 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
+                "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 max-xs:grid-cols-1 focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 @5xl:pe-[25%] " +
+                  rowHighlight +
                   (standalone ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
               )
               .children(

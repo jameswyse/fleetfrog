@@ -78,7 +78,7 @@ export function cleanupRow<M>(h: Html.H<M>, item: CleanupItem) {
 
 export function cleanupDetails<M>(h: Html.H<M>, items: readonly CleanupItem[]) {
   return h.ul
-    .class("divide-y divide-line rounded-xl border border-line bg-surface")
+    .class("rounded-xl border border-line bg-surface")
     .children(
       items.map((item) =>
         h.li.class("flex items-center gap-3 px-3 py-2").children(...cleanupRow(h, item)),

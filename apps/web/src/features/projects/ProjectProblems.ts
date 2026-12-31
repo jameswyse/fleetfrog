@@ -268,7 +268,7 @@ function problemRow(
     .children(
       area(problemMenuTarget(problem))
         .class(
-          "grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere max-xs:wrap-break-word @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
+          "grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-4 wrap-anywhere max-xs:wrap-break-word @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
         )
         .children(
           h.span
@@ -750,9 +750,7 @@ export const ProjectProblems = Html.component({
                 view: (area) =>
                   h.ul
                     .onMount(revealChosen({}))
-                    .class(
-                      "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
-                    )
+                    .class("overflow-hidden rounded-xl border border-line bg-surface")
                     .children(
                       shown.map((problem) =>
                         problemRow(

@@ -40,6 +40,8 @@ export const MainNavigation = Html.component({
         account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
         signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
         signedIn && { href: AppRoute.Library.href(), label: "Library" },
+      ],
+      [
         { href: AppRoute.Repositories.href(), label: "Repos" },
         account !== "user" && { href: AppRoute.Containers.href(), label: "Containers" },
       ],
@@ -47,9 +49,11 @@ export const MainNavigation = Html.component({
         signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
         signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
         signedIn && { href: AppRoute.Limits.href(), label: "Limits" },
-        signedIn && { href: AppRoute.Insights.href(), label: "Insights" },
       ],
-      [{ href: AppRoute.About.href(), current: besideSettingsMenu(route), label: "Settings" }],
+      [
+        signedIn && { href: AppRoute.Insights.href(), label: "Insights" },
+        { href: AppRoute.About.href(), current: besideSettingsMenu(route), label: "Settings" },
+      ],
     ];
 
     const groups = everyGroup.flatMap((group) => {

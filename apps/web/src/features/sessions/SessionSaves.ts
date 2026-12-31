@@ -58,7 +58,7 @@ export function sessionSaves<M>(
     ? h.p.key("none").class("text-ink-muted").children("This session has no saves to show.")
     : h.ul
         .key("saves")
-        .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface")
+        .class("overflow-hidden rounded-xl border border-line bg-surface")
         .children(
           saves.map((save) => {
             const { kind, title, at, source } = save;

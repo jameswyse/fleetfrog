@@ -104,7 +104,7 @@ export const AboutPage = Html.component({
             )
             .children(
               h.div.children(
-                h.dl.class("divide-y divide-line").children(
+                h.dl.children(
                   facts.map(({ name, value }) =>
                     h.div
                       .key(name)
@@ -122,10 +122,10 @@ export const AboutPage = Html.component({
                 failed &&
                   h.p
                     .attr("role", "alert")
-                    .class("border-t border-line py-3 text-sm text-ink-muted")
+                    .class("py-3 text-sm text-ink-muted")
                     .children("Couldn’t load the rest. FleetFrog tries again every minute."),
               ),
-              h.ul.class("divide-y divide-line").children(
+              h.ul.children(
                 links(hubVersion).map(({ text, href, icon }) =>
                   h.li.key(text).children(
                     h.a

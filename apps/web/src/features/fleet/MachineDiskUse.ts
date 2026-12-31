@@ -11,6 +11,7 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import {
   copiesBytes,
@@ -137,7 +138,7 @@ function breakdown(h: Html.H<Message>, use: DiskUse, machine: Machine) {
   const { groups, used, otherBytes } = diskUseBreakdown(use);
   const shareOf = (bytes: number) => (used === 0 ? 0 : Math.min(1, bytes / used));
 
-  return h.ul.class(`${sectionBody} divide-y divide-line`).children(
+  return h.ul.class(sectionBody).children(
     groups.map((group) =>
       useRow(h, {
         key: group.kind,
@@ -169,7 +170,8 @@ function copyRow(h: Html.H<Message>, { use, repository }: MeasuredCopy, machine:
         }),
       )
       .class(
-        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2",
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 focus-visible:-outline-offset-2 " +
+          rowHighlight,
       )
       .children(
         h.span.class("min-w-0").children(
@@ -245,7 +247,7 @@ function copies(
         ),
     ),
     h.div.class(sectionBody).children(
-      h.ul.class("divide-y divide-line").children(shown.map((copy) => copyRow(h, copy, machine))),
+      h.ul.children(shown.map((copy) => copyRow(h, copy, machine))),
       h.div
         .class(
           "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted not-first:border-t not-first:border-line",

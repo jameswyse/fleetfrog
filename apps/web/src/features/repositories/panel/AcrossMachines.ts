@@ -123,7 +123,7 @@ export function AcrossMachines<M>(
         tone: "sync",
         count: `${fleet.machines.filter((machine) => repository.checkouts.some(({ machineId }) => machineId === machine.id)).length} of ${fleet.machines.length}`,
         children: [
-          h.ul.class("-mx-3 -my-3 divide-y divide-line").children(
+          h.ul.class("-mx-3 -my-3").children(
             fleet.machines.map((machine) => {
               const cell = cellFor(repository, machine.id);
 

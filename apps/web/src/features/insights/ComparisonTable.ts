@@ -51,8 +51,8 @@ export function ComparisonTable<M>(
         : h.div
             .class(
               wide
-                ? "grid tabular-nums @min-[52rem]:grid-cols-[minmax(8rem,1fr)_repeat(6,auto)] @min-[52rem]:gap-x-5"
-                : "grid tabular-nums sm:grid-cols-[minmax(7rem,1fr)_auto_auto_auto_auto] sm:gap-x-5",
+                ? "grid tabular-nums @min-[52rem]:grid-cols-[minmax(8rem,1.6fr)_repeat(6,1fr)] @min-[52rem]:gap-x-5"
+                : "grid tabular-nums sm:grid-cols-[minmax(7rem,1.6fr)_repeat(4,1fr)] sm:gap-x-5",
             )
             .children(
               h.div
@@ -65,23 +65,25 @@ export function ComparisonTable<M>(
                   h.span.class("text-start").children(item),
                   columns.map((text) => h.span.key(text).children(text)),
                 ),
-              h.ul.class("col-span-full grid grid-cols-subgrid sm:gap-x-5").children(
-                items(0, initial),
-                count > initial &&
-                  h.li
-                    .key("show")
-                    .class("col-span-full border-t border-line")
-                    .children(
-                      h.button
-                        .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
-                        .on("click", model.onToggle)
-                        .class("min-h-10 px-4 font-medium text-accent-text hover:underline")
-                        .children(
-                          all ? "Show fewer" : "Show all " + plural(count, item.toLowerCase()),
-                        ),
-                    ),
-                all && items(initial, count),
-              ),
+              h.ul
+                .class("col-span-full grid grid-cols-subgrid border-t border-line sm:gap-x-5")
+                .children(
+                  items(0, initial),
+                  count > initial &&
+                    h.li
+                      .key("show")
+                      .class("col-span-full border-t border-line not-last:border-b")
+                      .children(
+                        h.button
+                          .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
+                          .on("click", model.onToggle)
+                          .class("min-h-10 px-4 font-medium text-accent-text hover:underline")
+                          .children(
+                            all ? "Show fewer" : "Show all " + plural(count, item.toLowerCase()),
+                          ),
+                      ),
+                  all && items(initial, count),
+                ),
             ),
     );
 }

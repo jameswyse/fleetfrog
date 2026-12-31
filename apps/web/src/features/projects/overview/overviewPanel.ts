@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
 import type { DateTime } from "effect";
@@ -22,11 +23,12 @@ export function panelRows<M, T, R = never>(
   const { items, most, draw } = options;
 
   const rowClass =
-    "relative wrap-anywhere max-xs:wrap-break-word hover:bg-surface-raised " +
+    "relative wrap-anywhere max-xs:wrap-break-word " +
+    rowHighlight +
     (items.length < most ? "" : "grow ");
 
   return h.ul
-    .class(`${sectionBody} flex flex-1 flex-col divide-y divide-line`)
+    .class(`${sectionBody} flex flex-1 flex-col`)
     .children(items.slice(0, most).map((item) => draw(item, rowClass)));
 }
 

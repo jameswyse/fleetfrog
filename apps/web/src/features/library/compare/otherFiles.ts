@@ -54,7 +54,7 @@ export function otherFiles<M>(
   return h.ul
     .key("files")
     .attr("aria-label", "Changed files")
-    .class("divide-y divide-line rounded-t-xl border-t text-sm " + unclippedBody)
+    .class("rounded-t-xl border-t text-sm " + unclippedBody)
     .children(
       changes.map((change) => {
         const file = "file" in change ? change.file : change.after;

@@ -80,7 +80,7 @@ function activityPanel<M>(
         h.a.attr("href", href).class(`text-sm ${linkClass}`).children(link),
       ),
     rows.length > 0
-      ? h.ul.class(`${sectionBody} divide-y divide-line`).children(
+      ? h.ul.class(sectionBody).children(
           rows.map(({ id, label, href: rowHref, at }) =>
             h.li
               .key(id)

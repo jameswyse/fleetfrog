@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, type IconNode } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody, sectionHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 
@@ -64,7 +65,7 @@ export function emptyOverviewCell<M>(h: Html.H<M>, column: string) {
 
 const densities = {
   regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
-  compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
+  compact: "gap-y-1 py-2.5 @machines:min-h-11 @machines:py-1.5",
   nested: "min-h-(--nested-row) content-center @max-machines:py-1.5",
 } as const;
 
@@ -118,8 +119,7 @@ export function OverviewLink<M, R = never>(
       "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
     })
     .class(
-      overviewRow(density, columns) +
-        " group hover:bg-surface-raised focus-visible:-outline-offset-2",
+      overviewRow(density, columns) + " group focus-visible:-outline-offset-2 " + rowHighlight,
       menu?.drag?.id === dragId && lifted + " rounded-md",
     )
     .children(
@@ -132,8 +132,6 @@ export function OverviewLink<M, R = never>(
       ),
     );
 }
-
-const listedRow = "border-line not-first:border-t";
 
 export function OverviewPlainRow<M>(
   h: Html.H<M>,
@@ -148,10 +146,9 @@ export function OverviewPlainRow<M>(
 ) {
   return h.li
     .key(id)
-    .class(listedRow)
     .children(
       h.div
-        .class(overviewRow(compact ? "compact" : "regular", "even"))
+        .class(overviewRow(compact ? "compact" : "regular", "even") + " " + rowHighlight)
         .children(identity, ...cells),
     );
 }
@@ -172,7 +169,7 @@ export function OverviewRow<M, R = never>(
 
   return h.li
     .key(id)
-    .class(listedRow)
+    .class(note ? "" : "last:[&_a]:rounded-b-[0.6875rem]")
     .children(
       menu?.area(id).children(link) ?? link,
       note && h.div.class("px-4 pb-1 max-xs:px-3 @min-[68rem]:px-6").children(note),

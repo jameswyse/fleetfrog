@@ -6,6 +6,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
+import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -190,63 +191,63 @@ export function pickMachines<M>(
             "Choose the machines to scan. Each machine's folders appear as soon as its scan finishes.",
           ),
       ),
-    h.div
-      .class("overflow-hidden divide-y divide-line rounded-xl border border-line bg-surface")
-      .children(
-        h.div
-          .attr("aria-hidden", "true")
+    h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
+      h.div
+        .attr("aria-hidden", "true")
+        .class(
+          "hidden grid-cols-[minmax(0,1fr)_10rem_10rem] lg:grid-cols-[minmax(0,1fr)_10rem_10rem_minmax(0,1fr)] border-b border-line bg-fill-hover ps-19 pe-4 py-2 text-end text-sm font-medium text-ink-muted md:grid",
+        )
+        .children(
+          h.span.class("text-start").children("Machine"),
+          h.span.children("Free space"),
+          h.span.children("Disk size"),
+        ),
+      machines.map((machine) => {
+        const reason = blocker(machine);
+        const disk = machine.usage?.disks.find((entry) => entry.holdsHome);
+
+        return h.label
+          .key(machine.id)
           .class(
-            "hidden grid-cols-[1fr_10rem_10rem] bg-fill-hover px-4 py-2 text-end text-sm font-medium text-ink-muted md:grid",
+            "flex items-center gap-3 px-4 py-4 text-sm max-xs:gap-1 max-xs:px-1.5 max-xs:wrap-anywhere",
+            !reason && "cursor-pointer " + rowHighlight,
           )
           .children(
-            h.span.class("ps-7 text-start").children("Machine"),
-            h.span.children("Free space"),
-            h.span.children("Disk size"),
-          ),
-        machines.map((machine) => {
-          const reason = blocker(machine);
-          const disk = machine.usage?.disks.find((entry) => entry.holdsHome);
-
-          return h.label
-            .key(machine.id)
-            .class(
-              "flex items-center gap-3 px-4 py-4 text-sm max-xs:gap-1 max-xs:px-1.5 max-xs:wrap-anywhere",
-              !reason && "cursor-pointer hover:bg-fill-hover",
-            )
-            .children(
-              h.input
-                .attr("type", "checkbox")
-                .class("size-4 shrink-0 accent-accent enabled:cursor-pointer")
-                .checked(ids.includes(machine.id))
-                .disabled(Boolean(reason))
-                .on("change", () => toggle(machine.id)),
-              MachineGlyph(h, { key: machine.id, machine, className: "size-5 shrink-0" }),
-              h.span
-                .class("grid min-w-0 grow gap-y-1 md:grid-cols-[1fr_10rem_10rem]")
-                .children(
-                  h.span.class("font-medium wrap-anywhere").children(machineLabel(machine)),
-                  reason
-                    ? h.span.class("text-ink-muted md:col-span-2 md:text-end").children(reason)
-                    : disk && [
-                        h.span
-                          .class("tabular-nums md:text-end")
-                          .children(
-                            fileSize(disk.freeBytes),
-                            h.span
-                              .class("text-ink-muted md:sr-only")
-                              .children(" free of " + fileSize(disk.totalBytes)),
-                          ),
-                        h.span
-                          .attr("aria-hidden", "true")
-                          .class("hidden text-end tabular-nums text-ink-muted md:block")
-                          .children(fileSize(disk.totalBytes)),
-                      ],
-                ),
-            );
-        }),
-        !machines.length &&
-          h.p.class("p-4 text-sm").children("No machines have repositories turned on."),
-      ),
+            h.input
+              .attr("type", "checkbox")
+              .class("size-4 shrink-0 accent-accent enabled:cursor-pointer")
+              .checked(ids.includes(machine.id))
+              .disabled(Boolean(reason))
+              .on("change", () => toggle(machine.id)),
+            MachineGlyph(h, { key: machine.id, machine, className: "size-5 shrink-0" }),
+            h.span
+              .class(
+                "grid min-w-0 grow gap-y-1 md:grid-cols-[minmax(0,1fr)_10rem_10rem] lg:grid-cols-[minmax(0,1fr)_10rem_10rem_minmax(0,1fr)]",
+              )
+              .children(
+                h.span.class("font-medium wrap-anywhere").children(machineLabel(machine)),
+                reason
+                  ? h.span.class("text-ink-muted md:col-span-2 md:text-end").children(reason)
+                  : disk && [
+                      h.span
+                        .class("tabular-nums md:text-end")
+                        .children(
+                          fileSize(disk.freeBytes),
+                          h.span
+                            .class("text-ink-muted md:sr-only")
+                            .children(" free of " + fileSize(disk.totalBytes)),
+                        ),
+                      h.span
+                        .attr("aria-hidden", "true")
+                        .class("hidden text-end tabular-nums text-ink-muted md:block")
+                        .children(fileSize(disk.totalBytes)),
+                    ],
+              ),
+          );
+      }),
+      !machines.length &&
+        h.p.class("p-4 text-sm").children("No machines have repositories turned on."),
+    ),
     h.div
       .class("flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-sm")
       .children(

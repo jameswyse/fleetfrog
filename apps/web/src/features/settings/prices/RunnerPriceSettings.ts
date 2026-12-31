@@ -217,14 +217,12 @@ export const RunnerPriceSettings = Html.component({
         status: SaveStatus(h, { state }),
         children: [
           ...standardRunners.map(builtIn),
-          h.details
-            .class("divide-y divide-line")
-            .children(
-              h.summary
-                .class("cursor-pointer px-5 py-4 text-sm font-medium text-accent-text max-xs:px-3")
-                .children("Larger runners"),
-              ...largerRunners.map(builtIn),
-            ),
+          h.details.children(
+            h.summary
+              .class("cursor-pointer px-5 py-4 text-sm font-medium text-accent-text max-xs:px-3")
+              .children("Larger runners"),
+            ...largerRunners.map(builtIn),
+          ),
           ...current.value.flatMap(({ runner, price: amount }) =>
             runner._tag === "Label" ? [row(runner, amount, true)] : [],
           ),
@@ -232,7 +230,7 @@ export const RunnerPriceSettings = Html.component({
             .key("runner-price")
             .attr("novalidate", "")
             .on("submit", Message.Submitted())
-            .class("space-y-4 px-5 py-4 max-xs:px-3")
+            .class("space-y-4 border-t border-line px-5 py-4 max-xs:px-3")
             .children(
               h.h3
                 .class("font-medium wrap-anywhere")

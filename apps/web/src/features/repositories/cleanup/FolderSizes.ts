@@ -260,68 +260,66 @@ export function folderList<M>(
 
   const { builds } = options;
 
-  return h.div
-    .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface text-sm")
-    .children(
-      groups.map(({ key, name, members, machines, bytes, count }) => {
-        const open = options.open.has(key);
-        const selected = options.selectedPerRepo.get(key) ?? 0;
+  return h.div.class("overflow-hidden rounded-xl border border-line bg-surface text-sm").children(
+    groups.map(({ key, name, members, machines, bytes, count }) => {
+      const open = options.open.has(key);
+      const selected = options.selectedPerRepo.get(key) ?? 0;
 
-        const available = members.filter((copy) => {
-          const option = options.choices.get(copy);
+      const available = members.filter((copy) => {
+        const option = options.choices.get(copy);
 
-          return option && !Predicate.isString(option);
-        }).length;
+        return option && !Predicate.isString(option);
+      }).length;
 
-        return h.div.key(key).children(
-          h.button
-            .ref(repoRef.at(key))
-            .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
-            .class(
-              "grid min-h-12 w-full scroll-mb-40 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-2 text-start hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset sm:gap-x-3 sm:px-4 lg:grid-cols-[1rem_minmax(0,1fr)_minmax(0,1.4fr)_9rem_7rem_6rem]",
-              "max-xs:block max-xs:px-2 max-xs:wrap-anywhere max-xs:[&>span]:block max-xs:[&>span]:text-start",
-              open && "bg-fill-hover",
-            )
-            .on("click", () => options.expand(key))
-            .children(
-              Icon(
-                h,
-                ChevronRight,
-                "size-4 text-ink-muted max-xs:float-start max-xs:me-1 max-xs:mt-0.5 " +
-                  (open ? "rotate-90" : ""),
-              ),
-              h.span.attr("title", name).class("min-w-0 truncate font-semibold").children(name),
-              h.span
-                .class(
-                  "truncate text-[0.8125rem] text-ink-muted max-md:wrap-anywhere max-md:whitespace-normal max-lg:col-span-2 max-lg:col-start-2 max-lg:row-start-2",
-                )
-                .children(
-                  plural(count, "folder"),
-                  builds && " with build files",
-                  machines.length > 0 && " · ",
-                  Predicate.isString(machines)
-                    ? machines
-                    : machines.flatMap((machine, index) => [
-                        index > 0 && ", ",
-                        MachineLabel(h, { key: key + machine.id, machine }),
-                      ]),
-                ),
-              h.span
-                .class(
-                  "text-[0.8125rem] tabular-nums text-ink-muted max-lg:col-start-2 max-lg:row-start-3",
-                )
-                .children(String(available), builds ? " can be cleared" : " can be removed"),
-              h.span
-                .class(
-                  "text-end text-[0.8125rem] font-medium text-accent-text max-lg:col-start-3 max-lg:row-start-3",
-                )
-                .children(selected > 0 && String(selected) + " selected"),
-              h.span
-                .class("text-end font-semibold tabular-nums max-lg:col-start-3 max-lg:row-start-1")
-                .children(fileSize(bytes)),
+      return h.div.key(key).children(
+        h.button
+          .ref(repoRef.at(key))
+          .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+          .class(
+            "grid min-h-12 w-full scroll-mb-40 cursor-pointer grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-3 py-2 text-start hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset sm:gap-x-3 sm:px-4 lg:grid-cols-[1rem_minmax(0,1fr)_minmax(0,1.4fr)_9rem_7rem_6rem]",
+            "max-xs:block max-xs:px-2 max-xs:wrap-anywhere max-xs:[&>span]:block max-xs:[&>span]:text-start",
+            open && "bg-fill-hover",
+          )
+          .on("click", () => options.expand(key))
+          .children(
+            Icon(
+              h,
+              ChevronRight,
+              "size-4 text-ink-muted max-xs:float-start max-xs:me-1 max-xs:mt-0.5 " +
+                (open ? "rotate-90" : ""),
             ),
-          open && folderTrees(h, members, search, options),
-        );
-      }),
-    );
+            h.span.attr("title", name).class("min-w-0 truncate font-semibold").children(name),
+            h.span
+              .class(
+                "truncate text-[0.8125rem] text-ink-muted max-md:wrap-anywhere max-md:whitespace-normal max-lg:col-span-2 max-lg:col-start-2 max-lg:row-start-2",
+              )
+              .children(
+                plural(count, "folder"),
+                builds && " with build files",
+                machines.length > 0 && " · ",
+                Predicate.isString(machines)
+                  ? machines
+                  : machines.flatMap((machine, index) => [
+                      index > 0 && ", ",
+                      MachineLabel(h, { key: key + machine.id, machine }),
+                    ]),
+              ),
+            h.span
+              .class(
+                "text-[0.8125rem] tabular-nums text-ink-muted max-lg:col-start-2 max-lg:row-start-3",
+              )
+              .children(String(available), builds ? " can be cleared" : " can be removed"),
+            h.span
+              .class(
+                "text-end text-[0.8125rem] font-medium text-accent-text max-lg:col-start-3 max-lg:row-start-3",
+              )
+              .children(selected > 0 && String(selected) + " selected"),
+            h.span
+              .class("text-end font-semibold tabular-nums max-lg:col-start-3 max-lg:row-start-1")
+              .children(fileSize(bytes)),
+          ),
+        open && folderTrees(h, members, search, options),
+      );
+    }),
+  );
 }

@@ -251,7 +251,7 @@ export const LibrarySettings = Html.component({
                         h.p
                           .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
                           .children("Copy these back into the Library’s folder from a backup."),
-                        h.ul.class("divide-y divide-line text-sm").children(
+                        h.ul.class("text-sm").children(
                           without.map(({ item, title, version, paths }) =>
                             h.li
                               .key(`${item}-${version}`)
