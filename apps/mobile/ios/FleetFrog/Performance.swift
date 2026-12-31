@@ -84,7 +84,8 @@ struct Performance: View {
     }
 
     private var snapshot: MachineSample? {
-        live == nil || samples.isEmpty || (period != .live && !machine.online) ? baseline : nil
+        if period == .live { return samples.isEmpty ? baseline : nil }
+        return MachineReadout.latest(baseline: baseline, stream: machine.online ? live?.last : nil)
     }
 
     private var loadingHistory: Bool { period != .live && history == nil && !failed }
@@ -127,7 +128,7 @@ struct Performance: View {
     }
 
     private var readings: some View {
-        let readout = MachineReadout(samples: samples, snapshot: snapshot, focus: focus, gap: period.gap, live: period == .live)
+        let readout = MachineReadout(samples: samples, snapshot: snapshot, live: period == .live)
         let metrics = Metric.allCases.filter { item in
             (period == .live && (item == .download || item == .upload)) ||
                 snapshot?[keyPath: item.key] != nil || samples.contains { $0[keyPath: item.key] != nil }
@@ -135,14 +136,18 @@ struct Performance: View {
         let active = metrics.contains(metric) ? metric : metrics.first ?? .cpu
         let until = instant(period == .live ? samples.last?.at : history?.until) ?? .now
         let chart = readout.chart(active.key, until: until, length: period.length)
-        let latest = snapshot?[keyPath: active.key]
+        let selected = focus.flatMap { chart.selected(at: $0, gap: period.gap) }
+        func value(_ metric: Metric) -> Double? {
+            focus == nil ? readout.value(metric.key) : selected?[keyPath: metric.key]
+        }
+        let latest = readout.snapshot?[keyPath: active.key]
         let label = focus != nil || period == .live ? active.rawValue : (chart.peak == nil ? "Last " : "Average ") + active.nameInSentence
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         return VStack(alignment: .leading, spacing: 14) {
             layout {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(label).font(.subheadline).foregroundStyle(.secondary)
-                    Text(active.display(readout.value(active.key))).font(.title.bold()).monospacedDigit()
+                    Text(active.display(value(active))).font(.title.bold()).monospacedDigit()
                 }
                 if !size.isAccessibilitySize { Spacer() }
                 if let peak = chart.peak {
@@ -158,17 +163,17 @@ struct Performance: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            if machine.online, focus == nil, let date = instant(machine.sampledAt),
+            if machine.online, focus == nil, let date = instant(readout.snapshot?.at),
                (samples.isEmpty && readout.snapshot?[keyPath: active.key] != nil) || (period != .live && date.timeIntervalSinceNow < -180) {
                 let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
                 Text("Last reading \(age)").font(.footnote).foregroundStyle(.secondary)
-            } else if let at = instant(readout.sample?.at), focus != nil || frozen != nil {
+            } else if let at = instant(focus == nil ? samples.last?.at : selected?.at), focus != nil || frozen != nil {
                 Text(at, format: .dateTime.weekday().hour().minute().second()).font(.footnote)
             }
             if loadingHistory {
                 ProgressView().frame(maxWidth: .infinity)
             } else if samples.contains(where: { $0[keyPath: active.key] != nil }) {
-                graph(active, samples: chart.samples, sample: readout.sample, range: chart.range)
+                graph(active, samples: chart.samples, sample: selected, range: chart.range)
             } else if !failed && period != .live {
                 Text("No readings in this period").foregroundStyle(.secondary)
             }
@@ -177,7 +182,7 @@ struct Performance: View {
                 ForEach(Array(stride(from: 0, to: metrics.count, by: columns)), id: \.self) { start in
                     GridRow {
                         ForEach(metrics[start...].prefix(columns), id: \.self) { item in
-                            tile(item, active: active, value: readout.value(item.key))
+                            tile(item, active: active, value: value(item))
                         }
                     }
                 }
