@@ -734,7 +734,7 @@ test(
 );
 
 test(
-  "Overview counts a pool once and shows zero running processes even without session collection",
+  "Overview counts a pool once and ignores legacy process counts",
   testEffect(() =>
     Effect.gen(function* () {
       const pool = {
@@ -776,7 +776,7 @@ test(
       }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [server] })))));
 
       assert(play.root.query(Locator.text("500 GB", { exact: true })));
-      yield* play.expect(Locator.text("Running processes")).toExist();
+      assert.equal(play.root.query(Locator.text("Running processes")), undefined);
     }),
   ),
 );
@@ -790,14 +790,6 @@ test(
 
       const reporting = {
         ...machine,
-        usage: {
-          cpuUsedShare: null,
-          memoryUsedBytes: null,
-          disks: [],
-          loadAverage: [0, 0, 0] as const,
-          sampledAt: machine.pairedAt,
-          runningCodingAgents: 0,
-        },
         codingAgents: HistoryTool.literals.map((tool) =>
           tool === "kimi-code"
             ? CodingAgentProgram.cases.Installed.make({ tool, version: null })
@@ -825,16 +817,9 @@ test(
         yield* play.expect(Locator.text("Waiting for the FleetFrog agent’s first check")).toExist();
         assert.equal(play.root.query(Locator.text("Not installed")), undefined);
 
-        assert.equal(play.root.query(Locator.text("Running processes")), undefined);
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
-        yield* play.expect(Locator.text("Running processes")).toExist();
         yield* play.expect(Locator.text("Installed, version unknown")).toExist();
         yield* play.expect(Locator.text("Claude, Codex, OpenCode")).toExist();
-        yield* SubscriptionRef.set(
-          state,
-          live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),
-        );
-        yield* play.expect(Locator.text("Running processes")).toBeAbsent();
 
         const quiet = {
           ...machine,

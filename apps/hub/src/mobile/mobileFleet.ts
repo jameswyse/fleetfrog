@@ -176,7 +176,7 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         hostname: info.hostname,
         picture: picture(machine),
         groupId: machine.groupId,
-        runningAgents: usage?.runningCodingAgents ?? null,
+        runningAgents: null,
         repoProblems: copies.some(({ checkout }) => checkout.unavailable) ? null : problems.length,
         repositories: problems,
         online: machine.connection._tag === "Online",
