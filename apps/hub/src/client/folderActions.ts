@@ -22,6 +22,7 @@ import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
 import { blockedAction, reportsNoRepositories } from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
+import { turnOnRepositories } from "./turnOnRepositories.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -94,9 +95,7 @@ function folderProblem(machine: Machine) {
     return reportsNoRepositories;
   }
 
-  return machine.features.repositories
-    ? null
-    : "Turn on Repositories for this machine in the dashboard first.";
+  return machine.features.repositories ? null : turnOnRepositories(machine);
 }
 
 function folderPage(fleet: Fleet, machine: Machine) {

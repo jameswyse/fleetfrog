@@ -9,6 +9,7 @@ use crate::time::Utc;
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Tier {
+    Repositories,
     Git,
     Cleanup,
     Update,
@@ -24,7 +25,8 @@ pub enum Tier {
 }
 
 impl Tier {
-    pub const ALL: [Tier; 10] = [
+    pub const ALL: [Tier; 11] = [
+        Tier::Repositories,
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
@@ -39,6 +41,7 @@ impl Tier {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Tier::Repositories => "repositories",
             Tier::Git => "git",
             Tier::Cleanup => "cleanup",
             Tier::Update => "update",
@@ -52,9 +55,9 @@ impl Tier {
         }
     }
 
-    /// The permission's name in the dashboard.
     pub fn name(self) -> &'static str {
         match self {
+            Tier::Repositories => "Show repos",
             Tier::Git => "Perform Git actions",
             Tier::Cleanup => "Clean up repos",
             Tier::Update => "Let the hub update FleetFrog",
@@ -73,7 +76,7 @@ impl Tier {
     /// machines as they were.
     pub fn allowed_by_default(self) -> bool {
         match self {
-            Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
+            Tier::Repositories | Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
             Tier::Containers
             | Tier::ContainerControl
             | Tier::ContainerCleanup
@@ -395,11 +398,19 @@ pub enum ActionUpdate {
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct ReportedPermissions {
+    pub repositories: bool,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<crate::management::Status>,
     pub history_tools: Vec<HistoryTool>,
     pub allowed_tiers: Vec<Tier>,
+    pub permissions: ReportedPermissions,
     pub policy_readable: bool,
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
     pub updates_itself: bool,

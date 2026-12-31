@@ -33,6 +33,7 @@ export default defineConfig({
       "/service-worker.js": { target: hubUrl },
       "/mobile/v1": { target: hubUrl },
       "/client": { target: hubUrl },
+      "/pair/browser": { target: hubUrl },
       "/mcp": { target: hubUrl },
       "/.well-known": { target: hubUrl },
       "/oauth/register": { target: hubUrl },

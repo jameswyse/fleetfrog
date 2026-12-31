@@ -12,7 +12,10 @@ export function actionBlocker(
   kind: ActionKind,
   tier: Tier = actionTiers[kind],
 ): ActionOutcome | null {
-  if (!machine.features.repositories && kind !== "Purge") {
+  if (
+    !machine.features.repositories &&
+    (kind !== "Purge" || machine.allowsRepositories === false)
+  ) {
     return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.RepositoriesOff.make({}) });
   }
 

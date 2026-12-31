@@ -202,6 +202,7 @@ const capabilities = {
   settings: { revision: "one", hasSend: true, hasReceive: true },
   historyTools,
   allowedTiers: tiers,
+  permissions: { repositories: true },
   policyReadable: true,
   updatesItself: true,
   refreshesLimits: true,
@@ -225,7 +226,12 @@ const capabilities = {
   menuBarVisible: true,
 };
 
-const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
+const unreadablePolicy = {
+  ...capabilities,
+  allowedTiers: [],
+  permissions: { repositories: false },
+  policyReadable: false,
+};
 
 const configuration = {
   discoveryRoots: ["/fixture"],
@@ -410,10 +416,9 @@ const stream = [
   ].map((request) => tag("Transfer", { requestId, request })),
   ...[
     tag("Folders", {}),
-    ...tiers
-      .values()
-      .filter((t) => t !== "management")
-      .map((tier) => tag("Permission", { tier, allow: true })),
+    ...["repositories", ...tiers.filter((t) => t !== "management")].map((tier) =>
+      tag("Permission", { tier, allow: true }),
+    ),
     tag("Exclude", { path }),
     tag("Include", { path }),
     tag("RemoveTransferFolder", { path, receive: false }),

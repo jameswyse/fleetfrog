@@ -37,9 +37,26 @@ Pairing again keeps the machine's permissions. If dashboard management is on, ad
 
 The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
+### Add a computer that already has FleetFrog
+
+If you installed `fleetfrog` for its commands, you can add the computer without a pairing code. Use the address you open the dashboard at:
+
+```sh
+fleetfrog agent pair https://hub.example.com
+fleetfrog agent install
+```
+
+Your browser opens the hub. Sign in as an admin, check the computer's name and choose **Add**. To give the computer the name, settings and history of a machine that's already in Fleet, choose **Reconnect a machine** first. Its coding sessions then go to the account that already gets that machine's sessions, which may not be yours. Approve a request within 10 minutes, and only if you started it yourself on that computer.
+
+Over SSH or on a computer with no browser, use a pairing code instead.
+
+If the hub's address starts with `http://`, use a pairing code instead, or add `--insecure` if something else encrypts the connection, such as Tailscale.
+
 ### If it doesn't appear or stays offline
 
 Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+
+When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
 If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
@@ -57,6 +74,13 @@ A machine's **Overview** lists its coding agents and their versions, and which s
 ### Turn off what a machine doesn't need
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
+
+You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, including emptying the Trash. Work already running may finish. To bring them back, allow them again:
+
+```sh
+fleetfrog agent deny repositories
+fleetfrog agent allow repositories
+```
 
 ### See FleetFrog in a Mac's menu bar
 
@@ -207,10 +231,11 @@ You decide what the hub can ask each computer's agent to do. The three container
 
 | Permission                                | In commands         | What it allows                                                                                                                                                                     |
 | ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Show repos**                            | `repositories`      | Report Git repos and their status. `git` and `cleanup` need it.                                                                                                                    |
 | **Perform Git actions**                   | `git`               | Fetch, pull, clone, switch branches and stash changes                                                                                                                              |
 | **Clean up repos**                        | `cleanup`           | Archive repos, delete repos, branches, stashes and worktrees, clear build files, discard changes and empty the Trash. Removing a worktree or clearing build files skips the Trash. |
 | **Let the hub update FleetFrog**          | `update`            | Install signed updates and restart the agent                                                                                                                                       |
-| **Share AI coding sessions**              | `sessions`          | Send coding agent sessions, their T3 Code titles and [plan limits](limits.md) to the hub                                                                                           |
+| **Share AI coding sessions**              | `sessions`          | Send coding agent sessions, their T3 Code titles, tool versions and [plan limits](limits.md) to the hub                                                                            |
 | **Show containers**                       | `containers`        | Report container names, images, ports and status                                                                                                                                   |
 | **Control containers**                    | `container-control` | Read logs, start, stop or restart containers and replace services. Requires `containers`.                                                                                          |
 | **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                              |

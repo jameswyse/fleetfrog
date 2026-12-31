@@ -166,12 +166,17 @@ export const TargetedRequest = Schema.Union([
 ]);
 export type TargetedRequest = typeof TargetedRequest.Type;
 
+const ReportedPermissions = Schema.Struct({
+  repositories: Schema.optionalKey(Schema.Boolean),
+});
+
 export const AgentCapabilities = Schema.Struct({
   settings: Schema.optionalKey(
     Schema.Struct({ revision: Schema.String, hasSend: Schema.Boolean, hasReceive: Schema.Boolean }),
   ),
   historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
   allowedTiers: Schema.Array(Tier),
+  permissions: Schema.optionalKey(ReportedPermissions),
   policyReadable: Schema.Boolean,
   updatesItself: Schema.Boolean,
   refreshesLimits: Schema.optionalKey(Schema.Boolean),

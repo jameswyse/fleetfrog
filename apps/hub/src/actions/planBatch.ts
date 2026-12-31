@@ -627,6 +627,8 @@ export const planBatch = Effect.fn("planBatch")(function* (
         const target = targetOf(targeted);
         const trashed = target._tag === "Trashed";
 
+        const hidden = trashed && machine?.allowsRepositories === false;
+
         return {
           machineId,
           machineName: machine === undefined ? "Removed machine" : machineLabel(machine),
@@ -642,7 +644,7 @@ export const planBatch = Effect.fn("planBatch")(function* (
           outcome:
             machine === undefined
               ? { _tag: "Failed", message: "This machine is no longer in the fleet." }
-              : unavailable(targeted),
+              : ((hidden ? actionBlocker(machine, kind) : null) ?? unavailable(targeted)),
         };
       });
 

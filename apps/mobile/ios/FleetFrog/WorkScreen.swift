@@ -1,5 +1,17 @@
 import SwiftUI
 
+struct RefreshProblem: View {
+    let problem: String?
+    @Environment(\.refresh) private var refresh
+
+    var body: some View {
+        if let problem {
+            Text(problem)
+            Button("Try again") { Task { await refresh?() } }
+        }
+    }
+}
+
 struct WorkScreen: View {
     let hub: Hub
     let work: Work
@@ -13,7 +25,7 @@ struct WorkScreen: View {
     @State private var number = 0
     @State private var search = ""
     @State private var generation = 0
-    @State private var recentSessions: [Recent.Session] = []
+    @State private var recentSessions = PageLoad<Recent>()
     @State private var openSession: Recent.Session?
 
     private func matches(_ value: String) -> Bool { search.isEmpty || value.localizedCaseInsensitiveContains(search) }
@@ -76,7 +88,8 @@ struct WorkScreen: View {
         let current = generation
         do {
             let result = try await WorkPage.read(work, hub: hub, page: number)
-            guard !Task.isCancelled, current == generation else { return }
+            try Task.checkCancellation()
+            guard current == generation else { return }
             if case .usage(let usage) = result {
                 if let day, !usage.dates.contains(day) { self.day = nil }
                 if usage.cost == nil { cost = false }
@@ -99,12 +112,16 @@ struct WorkScreen: View {
             page = result
             problem = nil
         } catch {
-            guard !Task.isCancelled, current == generation else { return }
+            guard current == generation else { return }
+            if Task.isCancelled || error is CancellationError {
+                if page == nil { problem = "Loading stopped." }
+                return
+            }
             if (error as? HubError) == .expired, (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
             problem = error.localizedDescription
             if (error as? HubError) == .expired {
                 page = nil
-                recentSessions = []
+                recentSessions = PageLoad<Recent>()
                 openSession = nil
                 selection = nil
             }
@@ -255,27 +272,34 @@ struct WorkScreen: View {
         splitItem(items, selection: selection, wide: width == .regular)
     }
 
+    private func loadSessions(_ tool: String?) async {
+        let filter = tool?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        let path = "/sessions" + (filter.map { "?tool=" + $0 } ?? "")
+        await recentSessions.load { try await hub.read(path, as: Recent.self) }
+    }
+
     @ViewBuilder private func detail(_ page: WorkPage) -> some View {
         switch page {
         case .usage(let usage):
             if let agent = usage.agents.first(where: { $0.id == selection || (selection == nil && width == .regular) }) {
                 List {
+                    RefreshProblem(problem: problem)
                     Section("Last 7 days") {
                         WeeklyChart(usage: usage, agent: agent, cost: $cost, selected: $day)
                         LabeledContent("Sessions", value: agent.sessions.formatted())
                     }.listRowBackground(Color.card)
-                    AgentSessions(hub: hub, recent: Array(recentSessions.filter { $0.tool == agent.tool }.prefix(6)))
+                    if problem == nil, let error = recentSessions.problem {
+                        Text(error)
+                        Button("Try again") { Task { await loadSessions(agent.tool) } }
+                    }
+                    AgentSessions(hub: hub, recent: Array((recentSessions.value?.sessions ?? []).filter { $0.tool == agent.tool }.prefix(6)))
                 }.scrollContentBackground(.hidden).background(Color.shore)
                     .navigationTitle(agentName(agent.tool ?? "Other")).navigationBarTitleDisplayMode(.inline).id(agent.id)
-                    .task(id: agent.id) {
-                        let tool = agent.tool?.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
-                        let path = "/sessions" + (tool.map { "?tool=" + $0 } ?? "")
-                        if let data = try? await hub.read(path, as: Recent.self), !Task.isCancelled {
-                            recentSessions = data.sessions
-                        }
-                    }
+                    .refreshable { await load() }
+                    .task(id: "\(agent.id)/\(generation)") { await loadSessions(agent.tool) }
             } else if let plan = selected(usage.plans) {
                 List {
+                    RefreshProblem(problem: problem)
                     Section {
                         ForEach(plan.windows.indices, id: \.self) { index in
                             LimitRow(title: plan.windows[index].title, window: plan.windows[index], tool: plan.tool)
@@ -285,7 +309,7 @@ struct WorkScreen: View {
                     } footer: {
                         if let date = instant(plan.readAt) { Text("Updated \(date, style: .relative) ago") }
                     }
-                }.navigationTitle(accountName(plan, usage))
+                }.navigationTitle(accountName(plan, usage)).refreshable { await load() }
             }
         case .sessions(let recent):
             if let item = splitItem(recent.sessions, selection: selection, wide: width == .regular, retained: openSession) {
@@ -297,7 +321,7 @@ struct WorkScreen: View {
             }
         case .pulls(let pulls):
             if let pull = selected(pulls.rows) {
-                PullDetail(hub: hub, pull: pull).id(pull.id)
+                PullDetail(hub: hub, pull: pull, problem: problem).id(pull.id).refreshable { await load() }
             }
         }
     }

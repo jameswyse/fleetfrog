@@ -8,12 +8,15 @@ import { Button } from "#/ui/Button.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
 import {
   AgentPermission,
+  allowsPermission,
   consequences,
   quotedPermission,
 } from "@fleetfrog/protocol/domain/agentSettings";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { focusReview } from "./focusReview.ts";
 
 const Message = UiSchema.TaggedEnum({
   Requested: { revision: Schema.String },
@@ -104,7 +107,7 @@ export const EnablePermission = Html.component({
       const caps = machine.connection._tag === "Online" ? machine.connection.capabilities : null;
       const revision = caps?.settings?.revision;
 
-      if (!revision || caps.allowedTiers.includes(tier) || !managed(machine)) {
+      if (!revision || allowsPermission(caps, tier) || !managed(machine)) {
         return h.text("");
       }
 
@@ -142,24 +145,28 @@ export const EnablePermission = Html.component({
         problem && h.p.attr("role", "alert").class("text-danger").children(problem),
         review === null
           ? start
-          : h.div.class("space-y-2").children(
-              h.strong.children(
-                "Turn on " + quotedPermission(tier) + " on " + machineLabel(machine) + "?",
+          : h.div
+              .key("review")
+              .onMount(focusReview())
+              .class("space-y-2")
+              .children(
+                h.strong.children(
+                  "Turn on " + quotedPermission(tier) + " on " + machineLabel(machine) + "?",
+                ),
+                h.p.children(
+                  review === revision
+                    ? consequences[tier]
+                    : "The settings changed. Review this change again.",
+                ),
+                h.div.class("flex gap-2").children(
+                  Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
+                  Button(h, {
+                    tone: "primary",
+                    disabled: h.isRunning(Enable) || revision !== review,
+                    onPress: Message.Submitted({ revision: review }),
+                  }).children("Turn on"),
+                ),
               ),
-              h.p.children(
-                review === revision
-                  ? consequences[tier]
-                  : "The settings changed. Review this change again.",
-              ),
-              h.div.class("flex gap-2").children(
-                Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
-                Button(h, {
-                  tone: "primary",
-                  disabled: h.isRunning(Enable) || revision !== review,
-                  onPress: Message.Submitted({ revision: review }),
-                }).children("Turn on"),
-              ),
-            ),
       );
     },
   })

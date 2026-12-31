@@ -35,7 +35,12 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "ClientSettings",
 ];
 
-const everyonesSettings: ReadonlyArray<AppRoute["_tag"]> = ["About", "AuditLog", "Running"];
+const everyonesPages: ReadonlyArray<AppRoute["_tag"]> = [
+  "About",
+  "AuditLog",
+  "Running",
+  "ConnectMachine",
+];
 
 const adminPath = /^\/(alerts|settings|fleet|containers|repos\/(archive|clean-up))(\/|$)/u;
 
@@ -144,7 +149,7 @@ export function redirectFor(
 
   const path = AppRoute.printPath(route);
 
-  if (access === "user" && adminPath.test(path) && !everyonesSettings.includes(route._tag)) {
+  if (access === "user" && adminPath.test(path) && !everyonesPages.includes(route._tag)) {
     return { _tag: "Denied", fallback: AppRoute.Repositories() } as const;
   }
 

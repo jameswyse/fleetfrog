@@ -280,7 +280,9 @@ fn rust_variants_have_examples() {
     let connect = &MESSAGES["Connect"].payload;
     covered::<HistoryTool>(&[json!({"tools":HistoryTool::ALL})], "tools");
     covered::<HistoryTool>(connect, "capabilities.historyTools");
-    covered::<Tier>(connect, "capabilities.allowedTiers");
+    let mut permissions = strings_at(connect, "capabilities.allowedTiers");
+    permissions.insert(Tier::Repositories.as_str());
+    assert_eq!(permissions, variants::<Tier>("").iter().copied().collect());
 
     let reports = &MESSAGES["Report"].payload;
     covered::<ScanReport>(reports, "report._tag");

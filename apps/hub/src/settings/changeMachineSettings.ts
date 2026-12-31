@@ -2,6 +2,7 @@ import { Effect, Equal } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  FeatureOffOnMachine,
   FeatureUnsupported,
   InvalidArchiveFolder,
   InvalidImage,
@@ -188,6 +189,10 @@ export const changeMachineSettings = Effect.gen(function* () {
 
       if (update.enabled && !supports(machine, update.feature)) {
         return yield* new FeatureUnsupported({ feature: update.feature });
+      }
+
+      if (update.enabled && update.feature === "repositories" && !machine.allowsRepositories) {
+        return yield* new FeatureOffOnMachine({ feature: update.feature });
       }
 
       if (machine.chosenFeatures[update.feature] === update.enabled) {
