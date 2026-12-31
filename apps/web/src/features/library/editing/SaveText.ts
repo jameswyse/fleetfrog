@@ -145,7 +145,7 @@ const makeSaveText = Effect.gen(function* () {
       owner,
       {
         save: SecureRandom.uuidV4Unsafe(),
-        to: { _tag: "Version", item, expectedVersion: version },
+        to: { _tag: "Version", item, expectedVersion: version, keepName: true },
         ...(kind !== "document" && { kind }),
         files: [declare(first), ...others.map(declare)],
       },

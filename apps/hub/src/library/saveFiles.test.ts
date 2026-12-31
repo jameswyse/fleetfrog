@@ -483,3 +483,22 @@ test(
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
+
+test(
+  "editing text keeps a renamed extension while a legacy replacement follows the uploaded file",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { item } = yield* saveItem(
+        { "plan.txt": "First" },
+        { _tag: "New", title: "plan", project: null },
+      );
+
+      yield* organize({ _tag: "Rename", id: item, name: "plan.md" });
+      const edit = { _tag: "Version", item, expectedVersion: 1, keepName: true } as const;
+      yield* saveItem({ "plan.txt": "Second" }, edit);
+      assert((yield* readTree).includes("Unsorted/plan.md v2"));
+      yield* saveItem({ "plan.txt": "Third" }, { _tag: "Version", item, expectedVersion: 2 });
+      assert((yield* readTree).includes("Unsorted/plan.txt v3"));
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);

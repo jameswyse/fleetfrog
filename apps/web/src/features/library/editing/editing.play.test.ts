@@ -529,6 +529,7 @@ test(
       yield* TestClock.adjust("1 minute");
       yield* TestHost.settle;
       assert.equal(new Set(hub.saves.map(({ save }) => save)).size, 1);
+      assert.match(hub.saves[0]?.to, { _tag: "Version", keepName: true });
       assert.equal(newest(3), "Lift with two people.\n");
       assert.equal(newest(4), undefined);
       yield* play.expect(editor).toHaveCount(0);

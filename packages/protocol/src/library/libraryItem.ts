@@ -207,7 +207,12 @@ export const LibrarySave = Schema.Struct({
   save: Id,
   to: Schema.TaggedUnion({
     New: { title: Title, project: Project, folder: Schema.optionalKey(LibraryFolderPath) },
-    Version: { item: Id, expectedVersion: Version, title: Schema.optionalKey(Title) },
+    Version: {
+      item: Id,
+      expectedVersion: Version,
+      title: Schema.optionalKey(Title),
+      keepName: Schema.optionalKey(Schema.Boolean),
+    },
   }),
   kind: Schema.optionalKey(LibraryKind),
   files: FilesToSave,
