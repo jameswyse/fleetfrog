@@ -4,11 +4,11 @@ import { AgentSetting } from "../domain/agentSettings.ts";
 import { SessionCollection } from "../domain/fleet.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
+import { plainText } from "../domain/plainText.ts";
 import { DisplayName, Email, OidcSummary, Role, StorageAllowance, UserId } from "../domain/user.ts";
 
 const yes = Schema.Literal(true);
-const plain = Schema.isPattern(/^[^\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]+$/u);
-const name = DisplayName.check(plain);
+const name = DisplayName.check(plainText);
 
 const identity = {
   displayName: name,
@@ -43,10 +43,10 @@ export const adminSettings = {
     input: Schema.Struct({
       ...Struct.omit(OidcSummary.fields, ["adminGroup"]),
       providerName: name,
-      clientId: OidcSummary.fields.clientId.check(plain),
-      requiredGroup: Schema.NullOr(Schema.Trim.check(plain)),
+      clientId: OidcSummary.fields.clientId.check(plainText),
+      requiredGroup: Schema.NullOr(Schema.Trim.check(plainText)),
       issuerUrl: OidcSummary.fields.issuerUrl.check(
-        plain,
+        plainText,
         Schema.makeFilter((value) => {
           if (!URL.canParse(value)) {
             return false;

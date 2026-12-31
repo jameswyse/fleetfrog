@@ -15,13 +15,6 @@ if (checksumsFile === undefined || publicKeyFile === undefined) {
 
 const publicKey = readFileSync(publicKeyFile, "utf8");
 
-if (publicKey === "") {
-  console.log(
-    "Agents don't carry an ML-DSA-87 key yet, so this release has no signature from one.",
-  );
-  process.exit(0);
-}
-
 if (createPublicKey(publicKey).asymmetricKeyType !== "ml-dsa-87") {
   stop(`${publicKeyFile} doesn't hold an ML-DSA-87 key.`);
 }

@@ -420,8 +420,19 @@ test(
   "moving a session to another project is recorded once, without naming the session",
   liveEffect(() =>
     Effect.gen(function* () {
-      const hub = yield* collected;
-      const { rpc, owner, project, key, database, create, editor, history, machineId, start } = hub;
+      const hub = yield* setup;
+      const { rpc, owner, project, key, database, create, editor, history, machineId } = hub;
+      const at = "2026-01-01T00:00:00Z";
+      const reply = line({ ...common, at, kind: "assistant", body: "Check the pump" });
+      const start = { ...key, position: hub.position, target: 2, pieces: [header, reply] };
+
+      const main = yield* history.append(machineId, {
+        ...start,
+        target: 3,
+        pieces: [header, reply, correction],
+      });
+
+      assert.equal(main._tag, "Position");
       const pond = randomUUID();
       yield* create(pond, editor.client, "remote:example.test/pond");
       yield* execute(editor.client, {
@@ -446,7 +457,7 @@ test(
 
       const copy = randomUUID();
       yield* history.append(machineId, { ...start, session: copy });
-      yield* sql`update history_sessions set copy_of=${key.session} where session=${copy}`;
+      yield* hub.copyFinder.findCopies;
       assert.equal((yield* rpc(owner, move)).outcome, "Success");
       assert.equal((yield* recordedEntries(sql, ["Sessions"])).length, 2);
     }),

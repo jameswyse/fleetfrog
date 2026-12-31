@@ -15,37 +15,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-fun mark(icon: String?) = when (icon) {
-    "store" -> R.drawable.mark_store
-    "server" -> R.drawable.mark_server
-    "rocket" -> R.drawable.mark_rocket
-    "hard-drive" -> R.drawable.mark_hard_drive
-    "book-open" -> R.drawable.mark_book_open
-    "pen-line" -> R.drawable.mark_pen_line
-    "briefcase" -> R.drawable.mark_briefcase
-    "house" -> R.drawable.mark_house
-    "code" -> R.drawable.mark_code
-    "globe" -> R.drawable.mark_globe
-    "file-text" -> R.drawable.mark_file_text
-    "database" -> R.drawable.mark_database
-    "flask-conical" -> R.drawable.mark_flask_conical
-    "wrench" -> R.drawable.mark_wrench
-    "layers" -> R.drawable.mark_layers
-    "package" -> R.drawable.mark_package
-    "monitor" -> R.drawable.mark_monitor
-    "terminal" -> R.drawable.mark_terminal
-    "cloud" -> R.drawable.mark_cloud
-    "cpu" -> R.drawable.mark_cpu
-    "smartphone" -> R.drawable.mark_smartphone
-    "git-pull-request" -> R.drawable.mark_git_pull_request
-    "git-pull-request-arrow" -> R.drawable.mark_git_pull_request_arrow
-    "check" -> R.drawable.mark_check
-    "circle-check" -> R.drawable.mark_circle_check
-    "circle-x" -> R.drawable.mark_circle_x
-    "clock" -> R.drawable.mark_clock
-    else -> R.drawable.mark_folder
-}
-
 fun Entry.groupName(groups: List<FleetGroup>): String? = when (this) {
     is Project -> groups.firstOrNull { it.id == group }?.name ?: "Other"
     is Pull -> when (section) {

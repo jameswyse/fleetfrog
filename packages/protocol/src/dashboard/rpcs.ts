@@ -78,6 +78,7 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
+import { MachineApproval, PairingRequest } from "../pairing/browserPairing.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
@@ -216,6 +217,11 @@ export class TailscaleServeUnavailable extends Schema.TaggedError<
   TailscaleServeUnavailable,
   { readonly brand: unique symbol }
 >()("TailscaleServeUnavailable", { message: Schema.String }) {}
+
+export class MachineAlreadyApproved extends Schema.TaggedError<
+  MachineAlreadyApproved,
+  { readonly brand: unique symbol }
+>()("MachineAlreadyApproved", {}) {}
 
 export class SessionCollectionUnavailable extends Schema.TaggedError<
   SessionCollectionUnavailable,
@@ -543,6 +549,14 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: PairingOffer,
     error: Schema.Union([TailscaleServeUnavailable, MachineNotFound]),
+  }),
+  Rpc.make("ApproveMachine", {
+    payload: {
+      challenge: PairingRequest.fields.challenge,
+      target: Schema.Union([MachineId, NewMachineSettings]),
+    },
+    success: MachineApproval,
+    error: Schema.Union([TailscaleServeUnavailable, MachineNotFound, MachineAlreadyApproved]),
   }),
 ).middleware(DashboardAuthentication);
 
