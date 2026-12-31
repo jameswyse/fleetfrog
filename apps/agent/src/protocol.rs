@@ -72,7 +72,7 @@ impl Tier {
             Tier::Send => "Send files",
             Tier::Receive => "Receive files",
             Tier::Management => "Manage permissions from the dashboard",
-            Tier::T3Projects => "Update T3 Code projects",
+            Tier::T3Projects => "Sync projects to T3 Code",
         }
     }
 

@@ -150,13 +150,13 @@ for (const { reported, allowed, status, title } of [
     reported: "allows it",
     allowed: { "t3-projects": true },
     status: "On",
-    title: /^Turn off Update T3 Code projects/,
+    title: /^Turn off Sync projects to T3 Code/,
   },
   {
     reported: "doesn't allow it",
     allowed: { "t3-projects": false },
     status: "Off",
-    title: /^Turn on Update T3 Code projects/,
+    title: /^Turn on Sync projects to T3 Code/,
   },
   {
     reported: "is too old to know it",
@@ -167,7 +167,7 @@ for (const { reported, allowed, status, title } of [
   { reported: "is offline", allowed: null, status: "Unknown", title: / · Unknown$/ },
 ]) {
   test(
-    `Update T3 Code projects shows ${status} for a machine that ${reported}`,
+    `Sync projects to T3 Code shows ${status} for a machine that ${reported}`,
     testEffect(() =>
       Effect.gen(function* () {
         const { hub, state } = yield* controlledHub;
@@ -193,7 +193,7 @@ for (const { reported, allowed, status, title } of [
           .flatMap((tag) => play.root.all(Locator.tag(tag)))
           .flatMap(({ attrs }) => {
             const name = attrs?.["aria-label"] ?? attrs?.title;
-            const shows = name?.startsWith("Update T3 Code projects on ");
+            const shows = name?.startsWith("Sync projects to T3 Code on ");
 
             return shows ? [{ status: name?.split(" · ").at(-1), title: attrs?.title }] : [];
           });

@@ -43,7 +43,7 @@ export const permissionNames = {
   "container-cleanup": "Clean up containers",
   send: "Send files",
   receive: "Receive files",
-  "t3-projects": "Update T3 Code projects",
+  "t3-projects": "Sync projects to T3 Code",
 } satisfies Record<AgentPermission, string>;
 
 export const tierNames = {

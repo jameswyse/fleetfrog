@@ -422,7 +422,7 @@ test(
 );
 
 test(
-  "a machine that lets FleetFrog update T3 Code projects says so",
+  "a machine that lets FleetFrog sync projects to T3 Code says so",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachinePage, {
@@ -432,7 +432,7 @@ test(
         removing: null,
       });
 
-      assert(play.root.query(Locator.text("Allowed: Update T3 Code projects")));
+      assert(play.root.query(Locator.text("Allowed: Sync projects to T3 Code")));
     }).pipe(
       Effect.provide([
         unconfirmedHub(
