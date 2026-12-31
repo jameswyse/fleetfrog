@@ -90,6 +90,7 @@ enum Choice {
     Permission { tier: Tier, allow: bool },
     LeaveOut { folder: String },
     ShareAgain { folder: String },
+    StartAtLogin(bool),
     Visible(bool),
     Icon(IconStyle),
     Notifications { topic: Topic, on: bool },
@@ -118,6 +119,7 @@ struct Answer {
 struct Shown {
     problem: Option<String>,
     version: String,
+    launch_agent: Option<service::LaunchAgent>,
     live: Live,
     permissions: BTreeMap<&'static str, Permission>,
     unreadable_permissions: Option<String>,
@@ -222,6 +224,7 @@ impl Shown {
         Self {
             problem,
             version: agent_build(),
+            launch_agent: service::launch_agent(),
             permissions: permissions.into(),
             unreadable_permissions: policy.as_ref().err().map(|error| error.path.clone()),
             unreadable_left_out: left_out.as_ref().err().map(|error| error.path.clone()),
@@ -253,6 +256,7 @@ fn apply(choice: Choice) -> Result<Option<String>, String> {
         Choice::Permission { tier, allow } => save(Change::permission(tier, allow)?),
         Choice::LeaveOut { folder } => save(Change::exclude(&folder)?),
         Choice::ShareAgain { folder } => save(Change::Include { path: folder }),
+        Choice::StartAtLogin(on) => service::set_start_at_login(on),
         Choice::Visible(visible) => change_menu_bar(|settings| settings.visible = visible),
         Choice::Icon(icon) => change_menu_bar(|settings| settings.icon = icon),
         Choice::Notifications { topic, on } => {
@@ -307,6 +311,14 @@ pub fn change_menu_bar(change: impl FnOnce(&mut settings::Settings)) -> Result<(
     Ok(())
 }
 
+pub fn start_if_manual() {
+    if service::launch_agent().is_some_and(|agent| !agent.start_at_login)
+        && let Err(error) = start()
+    {
+        log::warning("Could not start the agent when opening FleetFrog", error);
+    }
+}
+
 fn start() -> Result<(), String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -355,9 +367,14 @@ mod tests {
         }
 
         let home = Sandbox::new();
+        let paths = std::env::var_os("PATH").unwrap();
+        let search = std::iter::once(std::path::PathBuf::from(home.path("")))
+            .chain(std::env::split_paths(&paths));
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &name])
             .env(VARIABLE, &name)
+            .env("PATH", std::env::join_paths(search).unwrap())
+            .env("FLEETFROG_INSTANCE", "settings-test")
             .env("FLEETFROG_CONFIG_DIR", home.path("config"))
             .env("HOME", home.path(""))
             .env("XDG_STATE_HOME", home.path("state"))
@@ -447,6 +464,7 @@ mod tests {
                 Choice::ShareAgain {
                     folder: "/Users/kermit/Lily pads".into()
                 },
+                Choice::StartAtLogin(false),
                 Choice::Visible(true),
                 Choice::Icon(IconStyle::Mono),
                 Choice::Notifications {
@@ -481,6 +499,49 @@ mod tests {
                 Choice::Start,
             ]
         );
+    }
+
+    #[test]
+    fn turning_off_login_keeps_the_service_for_opening_the_app() {
+        if !runs_alone("turning_off_login_keeps_the_service_for_opening_the_app") {
+            return;
+        }
+
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::PathBuf;
+
+        let home = PathBuf::from(crate::paths::home());
+        let tool = home.join("launchctl");
+        let calls = home.join("calls");
+        let file = "net.fleetfrog.agent-settings-test.plist";
+        let login = home.join("Library/LaunchAgents").join(file);
+        let manual = home.join(".config/fleetfrog-settings-test").join(file);
+        std::fs::write(&tool, "#!/bin/sh\necho \"$@\" >> \"$HOME/calls\"\n").unwrap();
+        std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::create_dir_all(login.parent().unwrap()).unwrap();
+        std::fs::write(&login, "existing service").unwrap();
+
+        let off = after(r#"{"startAtLogin":false}"#);
+        assert_eq!(off["launchAgent"]["startAtLogin"], false);
+        assert!(!login.exists());
+        assert!(!calls.exists());
+        start_if_manual();
+        let started = std::fs::read_to_string(&calls).unwrap();
+        assert!(
+            started
+                .lines()
+                .next()
+                .unwrap()
+                .ends_with(manual.to_str().unwrap())
+        );
+        assert!(started.contains("kickstart "));
+
+        let on = after(r#"{"startAtLogin":true}"#);
+        assert_eq!(on["launchAgent"]["startAtLogin"], true);
+        assert_eq!(std::fs::read_to_string(login).unwrap(), "existing service");
+        assert!(!manual.exists());
+        start_if_manual();
+        assert_eq!(std::fs::read_to_string(calls).unwrap(), started);
     }
 
     #[test]

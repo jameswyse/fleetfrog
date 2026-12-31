@@ -11,6 +11,7 @@ struct CheckMessages {
             .permission(.containerCleanup, shown.permissions["container-cleanup"]!.on),
             .leaveOut("/Users/kermit/Pond \"2\""),
             .shareAgain("/Users/kermit/Lily pads"),
+            .startAtLogin(false),
             .visible(shown.menuBar.visible),
             .icon(shown.menuBar.icon),
             .notifications(.alerts, false),

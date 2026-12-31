@@ -91,6 +91,10 @@ Opening this app shows its [Settings window](../../apps/agent/src/app_settings/m
 
 Its Files pane links machines and chooses transfer folders. Rust gives the window a linking code only in the reply to showing, or creating, one. The names of linked machines come from the hub: each agent reports a [fingerprint of its linking code's public key](../../apps/agent/src/transfer/identity.rs), the hub saves it with the machine, and `ReadMenuBar` returns the names of the others with the same one. The window tells the agent when it shows the list, because a hidden menu bar never reads from the hub.
 
+On macOS, [the service definition](../../apps/agent/src/service.rs) lives in `~/Library/LaunchAgents` by default. Turning off **Start at login** moves it to the instance's default settings folder under `~/.config`. The running agent stays up until logout. Opening FleetFrog loads the service again. Both paths depend only on the home folder and instance name so Finder and the terminal can find the same service.
+
+If you go back to 1.6 with **Start at login** off, run `fleetfrog agent install` to restore the service. This turns login startup back on.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ### How the agent is built

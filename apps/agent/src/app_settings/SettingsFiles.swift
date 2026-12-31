@@ -150,7 +150,7 @@ struct LinkingCode: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Link another machine").font(.headline)
-            Text("On the other machine, open FleetFrog Settings, choose Files, then choose I have a code. Paste this code there. Keep it private.")
+            Text("On the other Mac, open FleetFrog Settings › Files. Choose I have a code or Use another code, then paste this code. Keep it private.")
                 .fixedSize(horizontal: false, vertical: true)
             Text(wrappingAnywhere)
                 .font(.body.monospaced())

@@ -22,6 +22,71 @@ async fn a_closed_reader_does_not_fail_a_successful_update_check() {
     assert!(status.success());
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn service_commands_keep_the_start_at_login_choice() {
+    let world = World::new().await;
+    world.program("launchctl", "#!/bin/sh\necho \"$@\" >> \"$HOME/calls\"\n");
+    let login = world.path("Library/LaunchAgents/net.fleetfrog.agent-dev.plist");
+    let manual = world.path(".config/fleetfrog-dev/net.fleetfrog.agent-dev.plist");
+    let (executable, _) = staged(&world, false);
+    let command = async |args: &[&str]| {
+        let mut command = world.command_at(&executable, args);
+        if args == ["service", "install"] {
+            command
+                .env_remove("FLEETFROG_CONFIG_DIR")
+                .env("XDG_CONFIG_HOME", world.path("other"));
+        }
+        let output = command.stdout(Stdio::piped()).output().await.unwrap();
+        assert!(output.status.success(), "{args:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+
+    assert_eq!(
+        command(&["agent", "install"]).await["definition"],
+        login.to_str().unwrap()
+    );
+    for path in [&login, &manual] {
+        if path == &manual {
+            fs::create_dir_all(manual.parent().unwrap()).unwrap();
+            fs::rename(&login, &manual).unwrap();
+        }
+        assert_eq!(
+            command(&["agent", "status"]).await["agent"]["serviceInstalled"],
+            true
+        );
+        assert_eq!(
+            command(&["service", "install"]).await["definition"],
+            path.to_str().unwrap()
+        );
+        if cfg!(fleetfrog_release) {
+            assert_eq!(command(&["update", "--yes"]).await["restarted"], true);
+        }
+        let calls = fs::read_to_string(world.path("calls")).unwrap();
+        let last = calls.lines().last().unwrap();
+        assert!(last.starts_with("bootstrap ") && last.ends_with(path.to_str().unwrap()));
+        assert_ne!(login.exists(), manual.exists());
+    }
+    command(&["agent", "uninstall"]).await;
+    assert_eq!(
+        command(&["agent", "status"]).await["agent"]["serviceInstalled"],
+        false
+    );
+    assert!(!login.exists() && !manual.exists());
+
+    fs::write(&manual, "old manual service").unwrap();
+    world.write(
+        "Library/LaunchAgents/net.fleetfrog.agent-dev.plist",
+        "reinstalled",
+        0,
+    );
+    assert_eq!(
+        command(&["agent", "install"]).await["definition"],
+        login.to_str().unwrap()
+    );
+    assert!(!manual.exists());
+}
+
 #[tokio::test]
 async fn released_updaters_check_the_saved_pairing_before_replacing_the_agent() {
     let world = World::new().await;
