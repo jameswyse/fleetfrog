@@ -51,7 +51,7 @@ Caddy does all of this for you. Another proxy needs to:
 
 If the proxy has its own sign-in page, agents and `fleetfrog` can't get past it. Let these paths through without it, and keep their `Authorization` header. FleetFrog checks access to them itself.
 
-- `/mobile/v1`, `/mobile/v1/token`, `/mobile/v1/logout`, `/mobile/v1/fleet`, `/mobile/v1/usage`, `/mobile/v1/pull-requests`, and `/mobile/v1/machines`, `/mobile/v1/sessions` and `/mobile/v1/projects` including their subpaths, for the phone and tablet apps
+- `/mobile/v1`, `/mobile/v1/token`, `/mobile/v1/logout`, `/mobile/v1/sign-in`, `/mobile/v1/fleet`, `/mobile/v1/usage`, `/mobile/v1/pull-requests`, and `/mobile/v1/machines`, `/mobile/v1/sessions` and `/mobile/v1/projects` including their subpaths, for the phone and tablet apps
 - `/mcp`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` and everything under `/.well-known/oauth-`, for MCP clients and `fleetfrog`
 - everything under `/library-uploads` and `/library-downloads`, for agents that save and download files
 - everything under `/chat` and `/assets`, for Library items shown in a chat
