@@ -14,6 +14,7 @@ import {
   LibraryEdit,
   LibraryFileMissing,
   LibraryFolder,
+  LibraryFolderPath,
   type LibraryUnavailable,
   LibraryRead,
   LibrarySave,
@@ -326,7 +327,7 @@ export const libraryOperations = [
     Schema.Struct({
       text: LibraryRead.Items.fields.text,
       project: Schema.optionalKey(ProjectId),
-      folder: Schema.optionalKey(LibraryFolder),
+      folder: Schema.optionalKey(LibraryFolderPath),
       machine: machineFilter,
       kind: Schema.optionalKey(LibraryKind),
       sha256: LibraryRead.Items.fields.sha256,
@@ -480,7 +481,7 @@ export const libraryOperations = [
       pageKey: Schema.optionalKey(PageChange.cases.Set.fields.key),
       pageValue: Schema.optionalKey(PageChange.cases.Set.fields.value),
       project: Schema.optionalKey(Schema.Union([ProjectId, Schema.Literal("")])),
-      folder: Schema.optionalKey(Schema.Union([LibraryFolder, Schema.Literal("")])),
+      folder: Schema.optionalKey(Schema.Union([LibraryFolderPath, Schema.Literal("")])),
     }),
     Effect.fnUntraced(function* (
       client,

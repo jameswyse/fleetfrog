@@ -12,6 +12,7 @@ import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { snapshot } from "../persistence/transaction.ts";
+import { laterSteps, laterVersions } from "./laterChanges.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { ItemState } from "./libraryTree.ts";
 import { openLibrary } from "./openLibrary.ts";
@@ -133,6 +134,8 @@ export const readHistory = Effect.fn("Library.history")(function* ({
   const gone = reader.projects === "all" ? sql`or s.item_id is null` : sql``;
   const inReach = reader.projects === "all" ? sql`` : sql`and not i.in_trash`;
 
+  const sequence = sql`c.sequence`;
+
   const rows = yield* sql`${tables}, scope as materialized (
       select i.id,i.is_folder from items i left join folders f on f.id=i.parent_id
       where (i.id=${id} or ${id}::uuid=any(f.inside)) ${inReach}
@@ -152,9 +155,16 @@ export const readHistory = Effect.fn("Library.history")(function* ({
       c.sequence::float8 as "order",
       (select max(number) from library_versions where change_id=c.id and item_id=${id}) as version,
       ${canEdit} and c.kind<>'save' and not exists (
-        select 1 from library_change_steps s where s.change_id=c.id and (s.item_id is null
-          or exists (select 1 from library_change_steps l join library_changes n on n.id=l.change_id
-            where l.item_id=s.item_id and n.sequence>c.sequence))) as "canUndo",
+        select 1 from library_change_steps own left join library_items i on i.id=own.item_id
+        where own.change_id=c.id and (own.item_id is null and own.before->>'removed' is null
+          or (own.after->>'pinned')::boolean<>i.pinned
+          or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`)}))
+      ) and not exists (
+        select 1 from library_versions own where own.change_id=c.id and (
+          exists (${laterSteps(sql, sequence, sql`own.item_id`)})
+          or own.path is not null
+            and exists (${laterVersions(sql, sequence, sql`own.item_id`)}))
+      ) as "canUndo",
       coalesce((select json_agg(json_build_object('id',s.id,'name',s.title,'isFirst',v.number=1)
           order by s.title)
         from library_versions v join items s on s.id=v.item_id
