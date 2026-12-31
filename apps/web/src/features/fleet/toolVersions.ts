@@ -1,4 +1,5 @@
 import { agentNames } from "#/ui/agentNames.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
@@ -60,7 +61,7 @@ function installedTools(machine: Machine): ReadonlyArray<Installation> {
   const versions = machine.info.system?.versions;
 
   return [
-    ...installedAgents(machine),
+    ...(supports(machine, "sessions") ? installedAgents(machine) : []),
     ...developerTools.flatMap((tool) => {
       const version = versions?.[tool];
 
@@ -110,6 +111,8 @@ export function compareTools(compared: ReadonlyArray<Machine>) {
     collator.compare(machineLabel(first), machineLabel(second)),
   );
 
+  const reporting = machines.filter((machine) => supports(machine, "sessions"));
+
   const installations = machines.flatMap((machine) =>
     installedTools(machine).map((installation) => ({ ...installation, machine })),
   );
@@ -138,9 +141,9 @@ export function compareTools(compared: ReadonlyArray<Machine>) {
     matching: tools.filter(({ groups }) => groups.length === 1),
     missing: agentOrder.filter(
       (tool) =>
-        machines.some((machine) => missingAgents(machine).includes(tool)) &&
+        reporting.some((machine) => missingAgents(machine).includes(tool)) &&
         !tools.some((comparison) => comparison.tool === tool),
     ),
-    unreported: machines.filter(({ codingAgents }) => codingAgents === null),
+    unreported: reporting.filter((machine) => machine.codingAgents === null),
   };
 }

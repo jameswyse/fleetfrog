@@ -2,10 +2,12 @@ import { Effect, Equal } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  FeatureUnsupported,
   InvalidArchiveFolder,
   InvalidImage,
   type machineInputs,
 } from "@fleetfrog/protocol/dashboard/rpcs";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
 import { changeRoots, collectionTargets, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -184,14 +186,21 @@ export const changeMachineSettings = Effect.gen(function* () {
     }) {
       const machine = yield* machines.findForChange(update.machineId);
 
-      if (machine.features[update.feature] !== update.enabled) {
-        yield* machines.setFeature(update);
-        yield* recordChange({
-          _tag: "MachineFeatureChanged",
-          machineName: machineLabel(machine),
-          ...update,
-        });
+      if (update.enabled && !supports(machine, update.feature)) {
+        return yield* new FeatureUnsupported({ feature: update.feature });
       }
+
+      if (machine.chosenFeatures[update.feature] === update.enabled) {
+        return undefined;
+      }
+
+      yield* machines.setFeature(update);
+
+      return yield* recordChange({
+        _tag: "MachineFeatureChanged",
+        machineName: machineLabel(machine),
+        ...update,
+      });
     }),
     SetMachineGroup: machines.setGroup,
     SetMachineDiskFigure: machines.setDiskFigure,

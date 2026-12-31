@@ -12,7 +12,7 @@ export const MachineId = Schema.String.pipe(
 );
 export type MachineId = typeof MachineId.Type;
 
-export const Platform = Schema.Literals(["linux", "darwin"]);
+export const Platform = Schema.Literals(["linux", "darwin", "windows"]);
 export type Platform = typeof Platform.Type;
 
 export const GithubCli = Schema.TaggedUnion({
@@ -70,7 +70,7 @@ export const SystemUsage = Schema.Struct({
   disks: ReportedList(Disk, maximumDisks),
   runningCodingAgents: Schema.optionalKey(Count),
   memoryUsedBytes: Schema.NullOr(Amount),
-  loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
+  loadAverage: Schema.optionalKey(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
   networkSpeed: Schema.optionalKey(NetworkSpeed),
   cpuCelsius: Schema.optionalKey(Schema.Finite),
   gpuUsedShare: Schema.optionalKey(Share),
@@ -95,6 +95,7 @@ export const MachineInfo = Schema.Struct({
   agentRuntime: AgentRuntime,
   githubCli: GithubCli,
   system: Schema.NullOr(SystemInfo),
+  supports: Schema.optionalKey(ReportedList(ReportedText)),
 });
 export type MachineInfo = typeof MachineInfo.Type;
 

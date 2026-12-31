@@ -85,6 +85,29 @@ On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/su
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
+### What an agent supports
+
+Some agents do less than others. An agent lists its features in `supports`, part of the machine details it sends when it pairs and connects: `repositories`, `sessions`, `containers`, `disk-use`, `files` and `updates`. An agent that leaves the list out has all six. A feature added later is off unless the agent names it.
+
+The hub stores the list with the machine, so it also applies while the machine is offline. It never works out what an agent can do from its operating system. Ask [`agentFeature.ts`](../../packages/protocol/src/domain/agentFeature.ts), which also says which feature each permission belongs to. The dashboard leaves out pages, switches and permissions for a feature the agent doesn't have.
+
+`supports` says what the program can do. A machine's permissions, which it sends in `capabilities` with each connection, say what its owner allows. FleetFrog offers a feature only when both say yes.
+
+Repositories and sessions also have a switch for each machine in the dashboard. A machine uses the feature only when it's both chosen and supported, which [`machineFeatures.ts`](../../apps/hub/src/machines/machineFeatures.ts) works out. The hub keeps the choice while the agent doesn't support the feature.
+
+### The smallest agent
+
+An agent that only reports a machine's stats needs four messages. [A test](../../apps/hub/src/agents/agentServer.test.ts) runs one against the hub.
+
+| Message       | How it's sent                     | What it needs                                                                                                              |
+| ------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Pair`        | HTTP `POST /pair`, once           | The pairing code, the machine's details with `supports: []`, and no `suggestedRoots`. The answer holds the machine's token |
+| `Connect`     | WebSocket `/agent`, each time     | The machine's details, and `capabilities` with no `allowedTiers`, `policyReadable: true` and `updatesItself: false`        |
+| `Heartbeat`   | The same socket, every 15 seconds | Nothing                                                                                                                    |
+| `ReportUsage` | The same socket, every minute     | The share of CPU used, memory used, disks and the time. CPU and memory can be `null`, and the load average can be left out |
+
+`Connect` stays open and carries the hub's commands. This agent only has to read `Configure`, and can ignore everything in it. It can also send `ReportLiveUsage` when `Configure` asks for live readings, if its capabilities include `reportsLiveUsage`.
+
 ## Saves and sessions
 
 An agent often doesn't know its own session ID. When it saves a problem or a Library item, the hub's reply includes a receipt. FleetFrog later finds that receipt in the collected session, and links the two. If two unrelated sessions hold the same receipt, it doesn't link either. Without a receipt, it looks for [the text the agent wrote](sessions.md#what-a-session-saved).

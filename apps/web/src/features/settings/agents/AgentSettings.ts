@@ -19,6 +19,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { supportsAnyPermission, supportsPermission } from "@fleetfrog/protocol/domain/agentFeature";
 import {
   AgentFolders,
   AgentPermission,
@@ -285,6 +286,12 @@ function reason(machine: Machine, op: AgentSetting) {
 }
 
 function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, detail: boolean) {
+  if (!supportsPermission(machine, tier)) {
+    return h.span
+      .class("sr-only")
+      .children(permissionNames[tier] + " on " + machineLabel(machine) + " · Not available");
+  }
+
   const tiers = allowed(machine);
   const on = Boolean(tiers?.includes(tier));
   const pending = h.isRunning(Save);
@@ -506,15 +513,17 @@ const keepPermissionVisible = Mount.make("KeepPermissionVisible", {}, (grid: HTM
 const sticky = "sticky left-0 z-10 w-60 min-w-60 bg-surface border-e border-line";
 
 function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
-  const machines = fleet.machines.filter((m) =>
+  const permitted = fleet.machines.filter(supportsAnyPermission);
+
+  const machines = permitted.filter((m) =>
     machineLabel(m).toLowerCase().includes(model.search.trim().toLowerCase()),
   );
 
-  const online = fleet.machines.filter((m) => capabilities(m)).length;
+  const online = permitted.filter((m) => capabilities(m)).length;
 
   return SettingsSection(h, {
     title: "Agent permissions",
-    status: h.span.children(String(online) + " of " + String(fleet.machines.length) + " online"),
+    status: h.span.children(String(online) + " of " + String(permitted.length) + " online"),
     children: [
       h.div.class("space-y-2.5 px-5 py-3 max-xs:px-3").children(
         SearchBox(h, {
@@ -528,11 +537,12 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
           onClear: Message.Searched({ search: "" }),
         }),
         admin
-          ? Button(h, {
-              className: "w-full min-h-11 @min-[28rem]:hidden",
-              tone: "primary",
-              onPress: choose(null),
-            }).children(Icon(h, SlidersHorizontal), "Change permission")
+          ? permitted.length > 0 &&
+              Button(h, {
+                className: "w-full min-h-11 @min-[28rem]:hidden",
+                tone: "primary",
+                onPress: choose(null),
+              }).children(Icon(h, SlidersHorizontal), "Change permission")
           : h.p.class("text-ink-muted").children("Sign in as an admin to change permissions."),
       ),
       !machines.length &&
@@ -541,7 +551,9 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
           .children(
             model.search
               ? "No machines match your search."
-              : "Pair a machine to see its permissions.",
+              : fleet.machines.length > 0
+                ? "The agents on your machines have no permissions to change."
+                : "Pair a machine to see its permissions.",
           ),
       h.div
         .class("@min-[28rem]:hidden")
@@ -746,6 +758,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
 
   const caps = capabilities(m);
   const managed = caps?.allowedTiers.includes("management");
+  const permitted = supportsAnyPermission(m);
 
   return SettingsSection<typeof Message.Type, Hub | Scope.Scope>(h, {
     title: machineLabel(m),
@@ -768,15 +781,19 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                     "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders.",
                   ),
               ),
-          !caps && h.p.children("Last reported permissions. Reconnect to make changes."),
-          caps &&
+          !permitted && h.p.children("This agent has no permissions to change."),
+          permitted &&
+            !caps &&
+            h.p.children("Last reported permissions. Reconnect to make changes."),
+          permitted &&
+            caps &&
             !caps.settings &&
             h.p.children(
               caps.policyReadable
                 ? "Update the agent to manage permissions."
                 : "Fix the policy file on the machine first.",
             ),
-          !admin && h.p.children("Sign in as an admin to change permissions."),
+          permitted && !admin && h.p.children("Sign in as an admin to change permissions."),
         ),
       admin && AgentUpdate(h, { key: "update", props: { fleet, machine: m } }),
       admin &&
@@ -795,6 +812,10 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
         ? folderEditor(h, model, m)
         : h.div.children(
             AgentPermission.literals.map((tier) => {
+              if (!supportsPermission(m, tier)) {
+                return null;
+              }
+
               const blocked = reason(m, permission(tier, !allowed(m)?.includes(tier)));
 
               const reviewing =
@@ -860,7 +881,13 @@ const focusChoices = Mount.make("AgentPermissionChoices", {}, (choices: HTMLElem
 function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: AgentPermission) {
   const { allow, selected } = model;
   const op = permission(tier, allow);
-  const rows = machines.map((m) => ({ machine: m, t: target(m), why: eligible(m, tier, allow) }));
+
+  const rows = machines.flatMap((m) =>
+    supportsPermission(m, tier)
+      ? [{ machine: m, t: target(m), why: eligible(m, tier, allow) }]
+      : [],
+  );
+
   const choices = rows.flatMap(({ why, t }) => (why ? [] : [t]));
   const targets = choices.filter((t) => selected.some((s) => same(t, s)));
   const all = targets.length === choices.length;

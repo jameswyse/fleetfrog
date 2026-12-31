@@ -25,6 +25,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { chosenAndSupported } from "./machineFeatures.ts";
 import { readingRow } from "./readingRow.ts";
 
 import type { SqlError } from "effect/sql";
@@ -86,6 +87,7 @@ export interface MachineRecord {
   readonly purpose: MachinePurpose | null;
   readonly links: MachineLinks;
   readonly features: MachineFeatures;
+  readonly chosenFeatures: MachineFeatures;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -316,37 +318,45 @@ export class MachineStore extends Context.Service<
       const toRecords = (rows: ReadonlyArray<unknown>) =>
         decodeRows(rows).pipe(
           Effect.map((decoded) =>
-            decoded.map((row) => ({
-              id: row.id,
-              info: row.info_json,
-              lastPermissions: row.allowed_tiers_json,
-              customName: row.custom_name,
-              sshName: row.ssh_name,
-              includeInFleetStats: row.include_in_fleet_stats,
-              customIcon: row.custom_icon_json,
-              groupId: row.group_id,
-              purpose: row.purpose,
-              links: row.links_json,
-              features: { repositories: row.has_repositories, sessions: row.has_sessions },
-              discoveryRoots: row.discovery_roots_json,
-              archiveFolder: row.archive_folder,
-              rootStatuses: row.root_statuses_json,
-              usage: row.usage_json,
-              diskFigure: row.disk_figure_json,
-              trash: row.trash_json,
-              pairedAt: row.paired_at,
-              lastSeenAt: row.last_seen_at,
-              lastDiscoveryAt: row.last_discovery_at,
-              lastStatusAt: row.last_status_at,
-              sessionCollection: HistoryTool.literals.map((tool) => ({
-                tool,
-                enabled: !row.uncollected_tools.includes(tool),
-              })),
-              t3CodeVersion: row.t3_code_version,
-              codingAgents: row.coding_agents_json,
-              update: row.agent_update_json,
-              tailscaleNode: row.tailscale_node_id,
-            })),
+            decoded.map((row) => {
+              const chosenFeatures = {
+                repositories: row.has_repositories,
+                sessions: row.has_sessions,
+              };
+
+              return {
+                id: row.id,
+                info: row.info_json,
+                lastPermissions: row.allowed_tiers_json,
+                customName: row.custom_name,
+                sshName: row.ssh_name,
+                includeInFleetStats: row.include_in_fleet_stats,
+                customIcon: row.custom_icon_json,
+                groupId: row.group_id,
+                purpose: row.purpose,
+                links: row.links_json,
+                features: chosenAndSupported(chosenFeatures, row.info_json),
+                chosenFeatures,
+                discoveryRoots: row.discovery_roots_json,
+                archiveFolder: row.archive_folder,
+                rootStatuses: row.root_statuses_json,
+                usage: row.usage_json,
+                diskFigure: row.disk_figure_json,
+                trash: row.trash_json,
+                pairedAt: row.paired_at,
+                lastSeenAt: row.last_seen_at,
+                lastDiscoveryAt: row.last_discovery_at,
+                lastStatusAt: row.last_status_at,
+                sessionCollection: HistoryTool.literals.map((tool) => ({
+                  tool,
+                  enabled: !row.uncollected_tools.includes(tool),
+                })),
+                t3CodeVersion: row.t3_code_version,
+                codingAgents: row.coding_agents_json,
+                update: row.agent_update_json,
+                tailscaleNode: row.tailscale_node_id,
+              };
+            }),
           ),
         );
 
@@ -393,6 +403,8 @@ export class MachineStore extends Context.Service<
           ),
         ),
         create: Effect.fn("MachineStore.create")(function* (machine) {
+          const features = chosenAndSupported(machine.features, machine.info);
+
           yield* sql`insert into machines ${sql.insert({
             id: machine.id,
             token_hash: machine.tokenHash,
@@ -400,8 +412,8 @@ export class MachineStore extends Context.Service<
             discovery_roots_json: encodeRoots(machine.discoveryRoots),
             paired_at: DateTime.formatIso(machine.pairedAt),
             purpose: machine.purpose,
-            has_repositories: machine.features.repositories,
-            has_sessions: machine.features.sessions,
+            has_repositories: features.repositories,
+            has_sessions: features.sessions,
           })}`;
           yield* sql`update machines set owner = (${
             machine.owner === null

@@ -1,5 +1,6 @@
 import { DateTime, Duration } from "effect";
 
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import {
   agentBehindHub,
   updateRefusal,
@@ -36,7 +37,7 @@ function describeSize(bytes: number) {
 function homeDiskPath(machine: Machine) {
   return machine.features.repositories
     ? `/repos/clean-up?machine=${machine.id}`
-    : machinePath(machine, "disk");
+    : machinePath(machine, supports(machine, "disk-use") ? "disk" : undefined);
 }
 
 function diskAnswer(machine: Machine, disk: Disk): AlertAnswer {

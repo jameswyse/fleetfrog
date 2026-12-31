@@ -1061,7 +1061,8 @@ pub struct NetworkSpeed {
 pub struct LiveUsage {
     pub cpu_used_share: Option<f64>,
     pub memory_used_bytes: Option<u64>,
-    pub load_average: [f64; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load_average: Option<[f64; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_speed: Option<NetworkSpeed>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1096,6 +1097,8 @@ pub struct MachineInfo {
     pub agent_runtime: &'static str,
     pub github_cli: GithubCli,
     pub system: SystemInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supports: Option<Vec<&'static str>>,
 }
 
 // Hub commands and reports.

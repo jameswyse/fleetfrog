@@ -4,6 +4,8 @@ import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import {
   agentBehindHub,
   canUpdateAgent,
+  replaceByHand,
+  replacedByHand,
   updateRefusal,
 } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -35,6 +37,10 @@ function updateState(machine: Machine, hubVersion: string) {
     return { state: "NotBack", version: update.version } as const;
   }
 
+  if (replacedByHand(machine, hubVersion)) {
+    return { state: "OutOfDate" } as const;
+  }
+
   if (!agentBehindHub(machine, hubVersion)) {
     return { state: "UpToDate" } as const;
   }
@@ -50,6 +56,10 @@ const busy =
   "Repo actions are queued or running, and restarting the agent would stop them. Wait for them to finish or cancel them.";
 
 function updateProblem(machine: Machine, hubVersion: string, runs: number) {
+  if (replacedByHand(machine, hubVersion)) {
+    return replaceByHand;
+  }
+
   if (!agentBehindHub(machine, hubVersion)) {
     return "The agent is up to date.";
   }
