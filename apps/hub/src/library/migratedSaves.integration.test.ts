@@ -235,3 +235,106 @@ test(
     }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
   ),
 );
+
+const trashedLeftOut = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select i.name,i.released,i.left_out_of=${grew} as "isMarked",
+      i.trashed_at>now()-interval '1 minute' as "isFresh",
+      (select v.body from library_versions v where v.item_id=i.id) as body
+    from library_items i where i.name='a.md'`;
+});
+
+const age = Effect.fnUntraced(function* (days: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`update library_items set trashed_at=trashed_at-make_interval(days=>${days})`;
+  yield* sql`update library_versions set trashed_at=trashed_at-make_interval(days=>${days})`;
+});
+
+const restoreMigratedFile = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [file] = yield* sql`select id from library_items where name='a.md'`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))),
+  );
+
+  assert(file);
+
+  const { change } = yield* organize({
+    _tag: "RestoreVersion",
+    id: file.id,
+    version: 1,
+    to: { project: orchard },
+  });
+
+  assert.deepEqual(yield* trashedLeftOut, [
+    { name: "a.md", released: false, isMarked: null, isFresh: null, body: "One" },
+  ]);
+
+  return change;
+});
+
+const inTrash = { name: "a.md", released: false, isMarked: true, isFresh: true, body: "One" };
+const deleteFirstSave = eraseFromLibrary({ item: grew, version: 1 });
+const trashFirstSave = organize({ _tag: "Trash", id: grew, version: 1 });
+
+test(
+  "undoing the return of a migrated file gives it 30 days in the Trash, then hides it while a save lists it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      assert.deepEqual(yield* trashedLeftOut, [{ ...inTrash, released: true, isFresh: null }]);
+
+      yield* undo(yield* restoreMigratedFile);
+      assert.deepEqual(yield* trashedLeftOut, [inTrash]);
+      assert.deepEqual(yield* readNow, readBefore);
+
+      yield* age(29);
+      yield* eraseExpired;
+      assert.deepEqual(yield* trashedLeftOut, [{ ...inTrash, isFresh: false }]);
+
+      yield* age(2);
+      yield* eraseExpired;
+      assert.deepEqual(yield* trashedLeftOut, [{ ...inTrash, released: true, isFresh: null }]);
+      assert.deepEqual(yield* readNow, readBefore);
+
+      yield* trashFirstSave;
+      yield* deleteFirstSave;
+      assert.deepEqual(yield* trashedLeftOut, []);
+    }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
+  ),
+);
+
+test(
+  "a migrated file keeps its own 30 days when the only save listing it went to the Trash before the undo",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const change = yield* restoreMigratedFile;
+      yield* trashFirstSave;
+      yield* undo(change);
+      yield* deleteFirstSave;
+      assert.deepEqual(yield* trashedLeftOut, [inTrash]);
+
+      yield* age(29);
+      yield* eraseExpired;
+      assert.deepEqual(yield* trashedLeftOut, [{ ...inTrash, isFresh: false }]);
+
+      yield* age(2);
+      yield* eraseExpired;
+      assert.deepEqual(yield* trashedLeftOut, []);
+    }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
+  ),
+);
+
+test(
+  "a migrated file goes with the only save listing it when that save went to the Trash after the undo",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* undo(yield* restoreMigratedFile);
+      yield* trashFirstSave;
+      assert.deepEqual(yield* trashedLeftOut, [inTrash]);
+
+      yield* deleteFirstSave;
+      assert.deepEqual(yield* trashedLeftOut, []);
+    }).pipe(Effect.provide(upgradedLibrary(saveInEarlierVersion))),
+  ),
+);
