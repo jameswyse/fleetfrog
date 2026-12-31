@@ -67,9 +67,8 @@ export const consequences = {
     "Read logs, start, stop or restart containers and replace services. Replacing a container can permanently delete files stored inside it.",
   "container-cleanup":
     "Delete stopped containers and unused images, networks and volumes when you or an agent asks. They don't go to the Trash, so a deleted volume's data is gone for good.",
-  send: "Send files from the folders you choose to other machines in the transfer group.",
-  receive:
-    "Let other machines in the transfer group write or replace files in the folders you choose.",
+  send: "Send files from the folders you choose to your other linked machines.",
+  receive: "Let your other linked machines write or replace files in the folders you choose.",
   "t3-projects":
     "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them.",
 } satisfies Record<AgentPermission, string>;

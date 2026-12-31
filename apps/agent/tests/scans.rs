@@ -2171,7 +2171,14 @@ async fn disk_use_leaves_repositories_out_while_a_scan_from_before_they_were_tur
     world.program("docker", "#!/bin/sh\nexit 1\n");
     world.repository("Projects/orchard", None);
     world.repository("Archive/pears", None);
-    world.write("Archive/pears/large", vec![7; 1024 * 1024], 0);
+    let trash = if cfg!(target_os = "macos") {
+        "Library/Application Support/FleetFrog/Trash"
+    } else {
+        ".local/share/fleetfrog/trash"
+    };
+    for folder in ["Archive/pears", trash] {
+        world.write(&format!("{folder}/large"), vec![7; 1024 * 1024], 0);
+    }
     world.state().configuration["archiveFolder"] = json!(world.text_path("Archive"));
     world.program(
         "git",
@@ -2215,12 +2222,13 @@ PATH="${PATH#*:}" exec git "$@"
     std::fs::remove_file(world.path("hold")).unwrap();
 
     assert_eq!(measured["checkouts"], json!([]), "{measured}");
-    for group in measured["groups"].as_array().unwrap() {
-        if ["Repositories", "Rebuildable", "Archive", "Trash"]
-            .contains(&group["kind"].as_str().unwrap())
-        {
-            assert_eq!(group["bytes"], 0, "{group}");
-        }
+    for kind in ["repositories", "rebuildable", "archive", "trash"] {
+        let group = measured["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["kind"] == kind);
+        assert_eq!(group.unwrap()["bytes"], 0, "{kind}: {measured}");
     }
     world.stop().await;
 }
