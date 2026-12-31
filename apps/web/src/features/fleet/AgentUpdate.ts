@@ -90,6 +90,20 @@ export class UpdateAgents extends Command.Service<UpdateAgents>()("web/UpdateAge
                   return yield* uncertain;
                 }
 
+                const [first] = failures;
+
+                if (
+                  first?._tag === "AgentNotUpdatable" &&
+                  first.pendingRelease !== undefined &&
+                  failures.every(
+                    (error) =>
+                      error._tag === "AgentNotUpdatable" &&
+                      error.pendingRelease === first.pendingRelease,
+                  )
+                ) {
+                  return yield* first;
+                }
+
                 return failures.length;
               }),
             )

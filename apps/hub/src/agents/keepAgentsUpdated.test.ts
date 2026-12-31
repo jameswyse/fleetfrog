@@ -223,7 +223,7 @@ test(
     Effect.gen(function* () {
       const dataDirectory = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
       let requests = 0;
-      let published = false;
+      let files: string[] | null = null;
 
       const releases = Layer.succeed(FetchHttpClient.Fetch, (url) => {
         if (
@@ -237,19 +237,11 @@ test(
         requests++;
 
         return Promise.resolve(
-          published
+          files !== null
             ? Response.json({
                 tag_name: `v${hubVersion}`,
                 draft: false,
-                assets: [
-                  "SHA256SUMS",
-                  "SHA256SUMS.sig",
-                  "fleetfrog-macos-aarch64",
-                  "fleetfrog-linux-aarch64",
-                  "fleetfrog-linux-x86_64",
-                  "fleetfrog-windows-aarch64.exe",
-                  "fleetfrog-windows-x86_64.exe",
-                ].map((name) => ({ name, state: "uploaded", size: 1 })),
+                assets: files.map((name) => ({ name, state: "uploaded", size: 1 })),
               })
             : new Response(null, { status: 404 }),
         );
@@ -266,7 +258,17 @@ test(
         );
         assert.equal(requests, 2);
         assert.deepEqual(agentsToUpdate(yield* feed.current("admin")), []);
-        published = true;
+        files = [
+          "SHA256SUMS",
+          "SHA256SUMS.sig",
+          "SHA256SUMS.ml-dsa-87.sig",
+          "fleetfrog-linux-aarch64",
+          "fleetfrog-linux-x86_64",
+          "fleetfrog-windows-aarch64.exe",
+          "fleetfrog-windows-x86_64.exe",
+        ];
+        assert.deepEqual(yield* pass(2), [null, null, null]);
+        files.push("fleetfrog-macos-aarch64");
         assert.deepEqual(yield* pass(2), ["Updating", null, null]);
         assert.equal(agentsToUpdate(yield* feed.current("admin")).length, 2);
         assert.equal(
@@ -276,7 +278,7 @@ test(
         yield* agents[0].leave;
         yield* agents[0].comeBack(hubVersion);
         assert.deepEqual(yield* pass(3), [null, "Updating", null]);
-        assert.equal(requests, 3);
+        assert.equal(requests, 4);
       });
 
       yield* scenario.pipe(

@@ -80,8 +80,14 @@ export function describeCause(cause: Cause.Cause<DashboardError>): string {
     return "The hub request failed. Try again.";
   }
 
-  if (error.success._tag === "AgentNotUpdatable" && error.success.busy) {
-    return "Wait for the repo actions on this machine to finish or cancel them before updating the agent.";
+  if (error.success._tag === "AgentNotUpdatable") {
+    if (error.success.pendingRelease !== undefined) {
+      return `The agent download for FleetFrog ${error.success.pendingRelease} isn't available yet. Try again after it's released.`;
+    }
+
+    if (error.success.busy) {
+      return "Wait for the repo actions on this machine to finish or cancel them before updating the agent.";
+    }
   }
 
   return error.success._tag === "ProviderRejected" ||
