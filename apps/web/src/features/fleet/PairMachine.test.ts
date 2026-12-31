@@ -250,6 +250,7 @@ test("pairing a Windows machine again gives a command for the program already on
     Locator.textOf(scene.get(Locator.tag("code"))),
     ".\\fleetfrog.exe agent install ffp1_code",
   );
+  assert(scene.query(HtmlLocator.role("link", { name: /Add a Windows PC/ })));
 
   scene
     .loaded(

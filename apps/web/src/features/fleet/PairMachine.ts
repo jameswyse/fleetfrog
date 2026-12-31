@@ -173,7 +173,13 @@ function instructions(
       .children(Button(h, { type: "submit", tone, disabled: creating }).children("New code"));
 
   const steps = [
-    h.p(directions()),
+    h.p.children(
+      directions(),
+      known?.info.platform === "windows" && [
+        " ",
+        guideLink(h, "Add a Windows PC", "fleet.md#add-a-windows-pc"),
+      ],
+    ),
     known !== undefined &&
       features.sessions &&
       (released
