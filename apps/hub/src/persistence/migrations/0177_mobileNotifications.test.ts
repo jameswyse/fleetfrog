@@ -14,7 +14,7 @@ const owner = UserId.make(randomUUID());
 const id = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "0178_mobileNotifications",
+  "0177_mobileNotifications",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
