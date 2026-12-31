@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Fiber, Schedule, Stream } from "effect";
+import { Deferred, Effect, Fiber, Schedule, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -401,6 +401,59 @@ test(
         {},
         {},
       ]);
+    }),
+  ),
+);
+
+test(
+  "a machine takes part as soon as its permission is on, even when saving that is slow",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setUp({ "t3-projects": false });
+      const { sql, machineId, feed } = hub;
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      const holding = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`select 1 from machines where id=${machineId} for update`;
+            yield* Deferred.succeed(held, undefined);
+            yield* Deferred.await(release);
+          }),
+        )
+        .pipe(Effect.forkScoped);
+
+      yield* Deferred.await(held);
+
+      const allowing = yield* hub.agent
+        .Advertise(
+          {
+            capabilities: {
+              allowedTiers: ["git"],
+              policyReadable: true,
+              updatesItself: false,
+              permissions: { "t3-projects": true },
+            },
+          },
+          hub.asMachine,
+        )
+        .pipe(Effect.forkScoped);
+
+      yield* feed.current("admin", false).pipe(
+        Effect.repeat({
+          until: ({ machines: [shown] }) =>
+            shown?.connection._tag === "Online" &&
+            shown.connection.capabilities.permissions?.["t3-projects"] === true,
+          schedule: Schedule.spaced("10 millis"),
+        }),
+      );
+
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holding);
+      yield* Fiber.join(allowing);
+
+      assert.match(yield* hub.plan, { machines: [{ problem: null }] });
     }),
   ),
 );
