@@ -162,7 +162,7 @@ test(
       const { requestId } = yield* next("MeasurePackageCaches").pipe(Effect.timeout("5 seconds"));
       assert.match(yield* Fiber.join(scan).pipe(Effect.timeout("7 seconds")), {
         _tag: "Measuring",
-        message: /List this machine's caches again/,
+        message: /List this machine's caches again within five minutes/,
       });
       const result = { _tag: "Measured", caches: [cache] } as const;
       yield* hub.agent.ReportPackageCaches({ requestId, result }, hub.asMachine);
@@ -180,10 +180,14 @@ test(
   "interrupting a client leaves its scan running until it retries",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, next, read } = yield* setup();
+      const { hub, next, read, request, access } = yield* setup();
       const scan = yield* read().pipe(Effect.forkScoped);
       const { requestId } = yield* next("MeasurePackageCaches").pipe(Effect.timeout("5 seconds"));
       yield* Fiber.interrupt(scan);
+      yield* access(2, false);
+      assert.equal((yield* Effect.flip(read()))._tag, "Denied");
+      assert.equal((yield* Effect.flip(request()))._tag, "Denied");
+      yield* access(3, true);
       assert.equal((yield* read().pipe(Effect.timeout("7 seconds")))._tag, "Measuring");
       const result = { _tag: "Measured", caches: [cache] } as const;
       yield* hub.agent.ReportPackageCaches({ requestId, result }, hub.asMachine);

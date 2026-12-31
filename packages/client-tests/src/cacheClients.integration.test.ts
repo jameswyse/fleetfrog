@@ -79,7 +79,7 @@ test(
 
       assert.match((yield* Fiber.join(scan).pipe(Effect.timeout("10 seconds"))).structuredContent, {
         _tag: "Measuring",
-        message: /List this machine's caches again/,
+        message: /List this machine's caches again within five minutes/,
       });
       assert((yield* stdio.listTools()).some((tool) => tool.name === "caches-cleanup"));
       yield* hub.agent.ReportPackageCaches({ requestId: command.requestId, result }, hub.asMachine);
