@@ -369,9 +369,7 @@ testOwner(
     await browser.goto(`${fleet.url}/library`);
     await link(screen, "Folders").click();
     await expect(folder).toBeVisible();
-    await expect(screen.getByRole("combobox", { name: "Sort folders by" })).toHaveValue("title");
-
-    await expect(button(screen, "Sort descending")).toBeVisible();
+    await expect(button(screen, "Folders, sorted ascending")).toBeVisible();
 
     for (const layout of ["Small grid", "Big grid"]) {
       await chooseLayout(screen, layout);

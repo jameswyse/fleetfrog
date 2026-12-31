@@ -42,6 +42,7 @@ import { describeFailure } from "../libraryFailure.ts";
 import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
 import { dragSource } from "./drag.ts";
 import { Request, projectFolder, type Entry } from "./entry.ts";
+import { entryListHeader } from "./entryListHeader.ts";
 import { entryMenu } from "./entryMenu.ts";
 import { entryRow, sorts, treeIconSize, treeRowSpacing } from "./entryRow.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
@@ -256,9 +257,7 @@ export const Collection = Html.component({
     const grid = view.layout === "grid";
     const frame = grid ? "" : shell;
 
-    const heading = grid
-      ? "flex min-h-9 items-center text-sm font-semibold text-ink-muted"
-      : header;
+    const heading = "flex min-h-9 items-center text-sm font-semibold text-ink-muted";
 
     const hint = view.compact ? "library-tight min-h-9 text-sm" : "min-h-12 text-[0.9375rem]";
     const places = loadedPlaces(h.queries.projects) ?? noPlaces;
@@ -530,8 +529,22 @@ export const Collection = Html.component({
       const rows = (list: readonly Entry[]) =>
         h.ul.class(layout).children(list.map((entry) => row(entry)));
 
-      const section = (title: string, body: Content) =>
-        h.section.key(title).class(frame).children(h.h2.class(heading).children(title), body);
+      const section = (title: string, body: Content, showColumns = true, sortable = false) =>
+        h.section
+          .key(title)
+          .class(frame)
+          .children(
+            grid
+              ? h.h2.class(heading).children(title)
+              : entryListHeader(h, {
+                  title,
+                  view,
+                  paths,
+                  showColumns,
+                  ...(sortable && { onSort: (sort) => Message.Sorted({ sort }) }),
+                }),
+            body,
+          );
 
       const emptyText = h.div
         .class(
@@ -576,10 +589,11 @@ export const Collection = Html.component({
 
       if (recent) {
         return recent.length
-          ? [...Map.groupBy(recent, (r) => period(r.at))].map(([date, items]) =>
+          ? [...Map.groupBy(recent, (r) => period(r.at))].map(([date, items], index) =>
               section(
                 date,
                 h.ul.class(layout).children(items.map((item) => row(item.entries[0], item))),
+                index === 0,
               ),
             )
           : emptyText;
@@ -650,46 +664,55 @@ export const Collection = Html.component({
             ),
         );
 
+        const listHeader = grid
+          ? h.div.class(header, "justify-between max-xs:flex-wrap").children(
+              "Folders",
+              h.div.class("flex items-center gap-1 font-normal").children(
+                h.select
+                  .attr("aria-label", "Sort folders by")
+                  .class("h-9 rounded bg-transparent px-1 hover:bg-fill-hover")
+                  .value(view.sort.by === "files" ? "saved" : view.sort.by)
+                  .on("change", ({ value }) => {
+                    const by = sorts.find((x) => x.by === value)?.by ?? "title";
+
+                    return Message.Sorted({ sort: { by, descending: by !== "title" } });
+                  })
+                  .children(
+                    sorts.map(({ by, label }) =>
+                      h.option.key(by).attr("value", by).children(label),
+                    ),
+                  ),
+                h.button
+                  .attrs({
+                    type: "button",
+                    "aria-label": view.sort.descending ? "Sort ascending" : "Sort descending",
+                  })
+                  .on(
+                    "click",
+                    Message.Sorted({
+                      sort: { ...view.sort, descending: !view.sort.descending },
+                    }),
+                  )
+                  .class("grid size-9 place-items-center rounded hover:bg-fill-hover")
+                  .children(
+                    Icon(h, view.sort.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide),
+                  ),
+              ),
+            )
+          : entryListHeader(h, {
+              title: "Folders",
+              view,
+              paths: false,
+              onSort: (sort) => Message.Sorted({ sort }),
+            });
+
         return scope.projects
-          ? section("Projects", listed)
+          ? section("Projects", listed, true, true)
           : h.section
               .attr("aria-label", "Folders")
               .class(frame)
               .children(
-                h.div.class(heading, "justify-between max-xs:flex-wrap").children(
-                  "Folders",
-                  h.div.class("flex items-center gap-1 font-normal").children(
-                    h.select
-                      .attr("aria-label", "Sort folders by")
-                      .class("h-9 rounded bg-transparent px-1 hover:bg-fill-hover")
-                      .value(view.sort.by === "files" ? "saved" : view.sort.by)
-                      .on("change", ({ value }) => {
-                        const by = sorts.find((x) => x.by === value)?.by ?? "title";
-
-                        return Message.Sorted({ sort: { by, descending: by !== "title" } });
-                      })
-                      .children(
-                        sorts.map(({ by, label }) =>
-                          h.option.key(by).attr("value", by).children(label),
-                        ),
-                      ),
-                    h.button
-                      .attrs({
-                        type: "button",
-                        "aria-label": view.sort.descending ? "Sort ascending" : "Sort descending",
-                      })
-                      .on(
-                        "click",
-                        Message.Sorted({
-                          sort: { ...view.sort, descending: !view.sort.descending },
-                        }),
-                      )
-                      .class("grid size-9 place-items-center rounded hover:bg-fill-hover")
-                      .children(
-                        Icon(h, view.sort.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide),
-                      ),
-                  ),
-                ),
+                listHeader,
                 h.div.class(layout).children(
                   entryRow(h, projectsFolder, {
                     view,
@@ -781,7 +804,16 @@ export const Collection = Html.component({
         ? h.section
             .attr("aria-label", folder?.folder?.name ?? "Files")
             .class(frame)
-            .children(body)
+            .children(
+              !grid &&
+                entryListHeader(h, {
+                  title: "Name",
+                  view,
+                  paths: false,
+                  onSort: (sort) => Message.Sorted({ sort }),
+                }),
+              body,
+            )
         : section(scope._tag === "Search" && scope.filter.archived ? "Archive" : "Results", body);
     };
 

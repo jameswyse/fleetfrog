@@ -39,6 +39,7 @@ export const sorts = [
 ] as const;
 export type Activity = Pick<LibraryRecent[number], "at" | "why">;
 
+export const listRowSpacing = "gap-3 ps-3 md:gap-3.5 md:ps-6 max-xs:gap-1";
 export const treeRowSpacing = "library-tree-row gap-2.5 max-xs:gap-1";
 export const treeIconSize = (compact: boolean) => (compact ? "size-5" : "size-6");
 
@@ -69,6 +70,25 @@ const activity = (entry: Entry, recent?: Activity) => {
 
   return data.version > 1 ? `Updated by ${who}` : `Saved by ${who}`;
 };
+
+export function entryColumns(view: LibraryView, paths: boolean) {
+  const widths = {
+    project: "w-[min(21cqw,14rem)] @3xl:block",
+    version: paths ? "w-[min(17cqw,11rem)] @2xl:block" : "w-[min(24cqw,15rem)] @2xl:block",
+    saved: "w-[max(5rem,min(12cqw,8rem))] @xl:block",
+    size: "w-20 @5xl:block",
+    files: "w-20 @5xl:block",
+    machine: "w-24 @5xl:block",
+  };
+
+  return shownColumns(columns, view)
+    .filter(({ column }) => paths || column === "version" || column === "saved")
+    .map(({ column, label }) => ({
+      column,
+      label: !paths && column === "version" ? "Details" : label,
+      width: "shrink-0 " + widths[column],
+    }));
+}
 
 export function entryRow<M>(
   h: Html.H<M>,
@@ -190,15 +210,6 @@ export function entryRow<M>(
   const rowSize = compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md";
   const gridSize = tile ? "size-6" : "aspect-[5/3] w-full border-b border-line bg-canvas";
 
-  const widths = {
-    project: paths ? "basis-[21cqw] @min-[96rem]:basis-[22cqw] @3xl:block" : "",
-    version: tree ? "basis-[24cqw] shrink-0 @2xl:block" : "basis-[17cqw] @2xl:block",
-    saved: "basis-[12cqw] shrink-0 @xl:min-w-20 @xl:block",
-    size: "basis-20 @5xl:block",
-    files: "basis-20 @5xl:block",
-    machine: "basis-24 @5xl:block",
-  };
-
   const destination =
     !folder || entry.id === "projects" ? undefined : virtual ? "project/" + entry.id : entry.id;
 
@@ -252,7 +263,7 @@ export function entryRow<M>(
           : "flex-col text-[0.9375rem]"
         : tree
           ? treeRowSpacing
-          : "gap-3 ps-3 md:gap-3.5 md:ps-6",
+          : listRowSpacing,
       !grid && "max-xs:h-auto max-xs:min-h-11 max-xs:py-1 max-xs:gap-1",
       !grid &&
         (compact
@@ -287,11 +298,7 @@ export function entryRow<M>(
           .class("absolute start-2 top-2 flex gap-1 rounded bg-surface p-1.5 shadow-sm")
           .children(badge),
       h.span
-        .class(
-          "min-w-0",
-          grid && !tile ? "h-22 w-full px-3.5 py-3" : "flex-1",
-          !grid && paths && "@2xl:min-w-[26cqw]",
-        )
+        .class("min-w-0", grid && !tile ? "h-22 w-full px-3.5 py-3" : "flex-1")
         .children(
           title,
           grid
@@ -313,14 +320,12 @@ export function entryRow<M>(
         .children(
           pinned && h.span.class("sr-only").children("Pinned"),
           folder?.keepTogether && h.span.class("sr-only").children("Kept together"),
-          shownColumns(columns, view)
-            .filter(({ column }) => !tree || column === "version" || column === "saved")
-            .map(({ column }) =>
-              h.span
-                .key(column)
-                .class("hidden min-w-0 truncate text-[0.8125rem]", widths[column])
-                .children(cells[column]),
-            ),
+          entryColumns(view, paths || grid).map(({ column, width }) =>
+            h.span
+              .key(column)
+              .class("hidden min-w-0 truncate text-[0.8125rem]", width)
+              .children(cells[column]),
+          ),
         ),
     );
 

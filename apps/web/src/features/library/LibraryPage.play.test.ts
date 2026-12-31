@@ -342,6 +342,27 @@ test(
 );
 
 test(
+  "the Library Folders list header shows and changes its sort",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { browse: "folders" } }),
+      );
+
+      const sort = button("Folders, sorted ascending");
+
+      yield* play.click(sort);
+      yield* TestHost.settle;
+      yield* play.expect(button("Folders, sorted descending")).toExist();
+      assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).library.sort, {
+        by: "title",
+        descending: true,
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a slow folder stays closed until its files are ready, and a failed open can be retried",
   testEffect(() =>
     Effect.gen(function* () {
