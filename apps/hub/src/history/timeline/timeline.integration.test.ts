@@ -1,14 +1,19 @@
-import { Array, Effect, Layer } from "effect";
+import { Array, Effect, Fiber, Latch, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { authenticateClient } from "../../client/clientAuthenticationLive.ts";
+import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { overlapWrites } from "../../persistence/testDatabase.ts";
 import { PriceStore } from "../../settings/priceStore.ts";
+import { readSnapshot } from "../historyHandlers.ts";
 import { sessionLibrary } from "../testSessions.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
+import { readTimeline } from "./readTimeline.ts";
 
 import type { Schema } from "effect";
 
@@ -1388,47 +1393,87 @@ test(
   ),
 );
 
+const recordingForReader = Effect.gen(function* () {
+  const hub = yield* openRecording([
+    ask("10:00:00", "Check the pump"),
+    tokenMeter()("10:00:30", "seal", 100, 20),
+  ]);
+
+  yield* hub.limitReader([hub.project]);
+
+  const caller = yield* authenticateClient(`Bearer ${hub.reader.env.FLEETFROG_TOKEN}`, null).pipe(
+    Effect.provide(Layer.merge(ChangeNotices.layer, hub.database)),
+  );
+
+  const input = { session: hub.session, order: "time" } as const;
+  const read = hub.client("Timeline", input);
+
+  return { ...hub, caller, input, read };
+});
+
+for (const change of ["replacement", "move", "deletion"] as const) {
+  test(
+    `the timeline keeps one snapshot across a session ${change} and checks the next request again`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { caller, input, read, session, database, sql, account, otherProject } =
+          yield* recordingForReader;
+
+        const started = yield* Latch.make();
+
+        const write = {
+          replacement: sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`update history_sessions set target=target+1 where session=${session}`;
+              yield* sql`update history_events set body='Check the valve' where session=${session} and prompt`;
+            }),
+          ),
+          move: sql`update history_sessions set assigned_project=${otherProject} where session=${session}`,
+          deletion: sql`select purge_codex_session(${account},${session})`,
+        }[change];
+
+        const writer = yield* started.await.pipe(Effect.andThen(write), Effect.forkScoped);
+
+        const timeline = yield* readSnapshot((reader) =>
+          Effect.gen(function* () {
+            yield* started.open;
+            yield* Fiber.join(writer);
+
+            return yield* readTimeline(reader, input);
+          }),
+        ).pipe(Effect.provideService(CurrentCaller, caller), Effect.provide(database));
+
+        assert.match(timeline.prompts, [
+          { text: "Check the pump", duration: 30_000, tokens: tokensOf(100, 20) },
+        ]);
+
+        if (change === "replacement") {
+          assert.match((yield* read).prompts, [{ text: "Check the valve" }]);
+        } else {
+          assert.equal((yield* Effect.flip(read))._tag, "Denied");
+        }
+      }),
+    ),
+  );
+}
+
 test(
-  "the timeline reads the last committed recording while an upload replaces it",
+  "a timeline reader authenticated before revocation must still have access when the snapshot opens",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { client, session, database, sql, callPreparer, copyFinder } = yield* openRecording([
-        ask("10:00:00", "Check the pump"),
-        tokenMeter()("10:00:30", "seal", 100, 20),
-      ]);
+      const { caller, input, read, database, reader, sql } = yield* recordingForReader;
 
-      yield* callPreparer.prepareStale;
-      yield* copyFinder.findCopies;
-      const read = client("Timeline", { session, order: "time" });
-
-      const [, timeline] = yield* overlapWrites(
-        sql`update history_sessions set target=target+1 where session=${session}`,
-        read,
-        sql`update history_events set body='Check the valve' where session=${session} and prompt`,
-      ).pipe(Effect.provide(database));
-
-      assert.match(timeline.prompts, [
-        { text: "Check the pump", duration: 30_000, tokens: tokensOf(100, 20) },
-      ]);
-      assert.match((yield* read).prompts, [{ text: "Check the valve" }]);
-    }),
-  ),
-);
-
-test(
-  "the timeline denies a request that arrives while the owner revokes session access",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { client, session, database, reader, sql } = yield* openRecording([
-        ask("10:00:00", "Check the pump"),
-      ]);
+      const snapshot = readSnapshot((viewer) => readTimeline(viewer, input)).pipe(
+        Effect.provideService(CurrentCaller, caller),
+      );
 
       const [, denied] = yield* overlapWrites(
         sql`update project_grants set history_read=false,revision=revision+1 where id=${reader.id}`,
-        Effect.flip(client("Timeline", { session, order: "time" })),
+        Effect.flip(snapshot),
       ).pipe(Effect.provide(database));
 
       assert.equal(denied._tag, "Denied");
+      assert.equal((yield* Effect.flip(read))._tag, "Denied");
     }),
   ),
 );
