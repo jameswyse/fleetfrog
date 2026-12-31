@@ -27,6 +27,7 @@ import {
   describeArchived,
   filesIn,
   folderInProject,
+  hasPreview,
   hasVersions,
   isWhole,
   latestVersion,
@@ -333,7 +334,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
       json_build_object('item',i.id,'title',i.title,'project',i.project,
         'folder',${folderInProject(sql)},'pinned',i.pinned,
         ${describeVersion(sql, (yield* versionSource()).fields)},
-        'preview',exists (select 1 from library_previews where version_id=v.id)) as listing,
+        'preview',${hasPreview(sql, reader, sql`v.id`)}) as listing,
       ${describeArchived(sql)} as archived,m.match
     from page p join items i using(id) join library_versions v on v.id=p.version
     join library_changes c on c.id=v.change_id ${totalsOf(sql, reader, sql`v.id`)}
@@ -529,7 +530,8 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     Effect.flatMap(decodeSize),
   );
 
-  const [preview] = yield* sql`select 1 from library_previews where version_id=${shown.id}`;
+  const [preview] = yield* sql`${readable}
+    select 1 where ${hasPreview(sql, reader, sql`${shown.id}::uuid`)}`;
 
   return yield* decodeItem({
     ...item,
@@ -545,7 +547,7 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
         ...file,
         mediaType: mediaTypeOf(file.path),
       })),
-      preview: preview !== undefined && main !== undefined,
+      preview: preview !== undefined,
     },
   });
 }, transaction);

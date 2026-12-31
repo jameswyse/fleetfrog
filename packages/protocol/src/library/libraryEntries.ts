@@ -124,7 +124,7 @@ const page = { after: Schema.optionalKey(EntryCursor), limit };
 
 export const LibraryTreeRead = {
   Folder: Schema.Struct({
-    in: LibraryPlace,
+    in: Schema.optionalKey(LibraryPlace),
     sort: EntrySort,
     archived: Schema.optionalKey(Schema.Boolean),
     ...page,

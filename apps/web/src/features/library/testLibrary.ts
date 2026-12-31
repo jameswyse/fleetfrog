@@ -500,6 +500,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
               item,
               version,
               title,
+              path: [],
               kind,
               project,
               size: 1_000,

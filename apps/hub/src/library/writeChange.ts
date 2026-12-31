@@ -7,7 +7,7 @@ import { nameKey } from "@fleetfrog/protocol/library/libraryNames";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
-import { labelOf } from "./libraryTree.ts";
+import { labelOf, projectAbove } from "./libraryTree.ts";
 import { describeFiles } from "./saveContents.ts";
 
 import type { OwnerDetail, OwnerEvent } from "@fleetfrog/protocol/domain/hubEvent";
@@ -222,22 +222,36 @@ const uploadedVersions = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const base = { item, id: randomUUID() };
 
-      if (contents.from === "Version") {
-        return { ...base, copies: contents.version, position: null, kind: null };
+      if (contents.from === "Version" && contents.path === undefined) {
+        return { ...base, copies: contents.version, position: null, kind: null, path: null };
       }
 
-      const { position, kind: chosen = null } = contents;
-      const path = paths.get(position) ?? "";
+      const { kind: chosen = null } = contents;
+
+      const { path, copies, position, body } =
+        contents.from === "Version"
+          ? {
+              path: contents.path ?? "",
+              copies: contents.version,
+              position: null,
+              body: sql`select body from library_versions where id=${contents.version}`,
+            }
+          : {
+              path: paths.get(contents.position) ?? "",
+              copies: null,
+              position: contents.position,
+              body: sql`select body from library_upload_files
+                where upload_id=${upload} and position=${contents.position}`,
+            };
 
       const { kind } = yield* describeFiles([path], chosen, () =>
-        sql`select body from library_upload_files
-          where upload_id=${upload} and position=${position}`.pipe(
+        body.pipe(
           Effect.flatMap(decodeBodies),
           Effect.map(([found]) => found?.body ?? null),
         ),
       );
 
-      return { ...base, copies: null, position, kind };
+      return { ...base, copies, position, kind, path };
     }),
   );
 });
@@ -255,7 +269,7 @@ const writeVersions = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const rows = sql`jsonb_to_recordset(${JSON.stringify(added)}::jsonb)
-    r(item uuid,id uuid,copies uuid,position integer,kind text)`;
+    r(item uuid,id uuid,copies uuid,position integer,kind text,path text)`;
 
   yield* sql`update library_items i set last_version=last_version+1,changed_at=clock_timestamp()
     from ${rows} where i.id=r.item`;
@@ -266,8 +280,8 @@ const writeVersions = Effect.fnUntraced(function* (
       join library_upload_files f on f.upload_id=${upload ?? null} and f.position=r.position`;
   yield* sql`insert into library_versions(id,item_id,change_id,number,kind,path,size,sha256,body,
       visible_text,missing)
-    select r.id,r.item,${change},i.last_version,v.kind,v.path,v.size,v.sha256,v.body,v.visible_text,
-      v.missing
+    select r.id,r.item,${change},i.last_version,coalesce(r.kind,v.kind),coalesce(r.path,v.path),
+      v.size,v.sha256,v.body,v.visible_text,v.missing
     from ${rows} join library_items i on i.id=r.item join library_versions v on v.id=r.copies`;
   yield* sql`insert into library_stored_files(folder,path,item_id,version_id)
     select u.folder,f.path,u.item_id,r.id
@@ -290,60 +304,23 @@ const writeVersions = Effect.fnUntraced(function* (
     where id=any(${added.map(({ id }) => id)}::uuid[])`.pipe(Effect.flatMap(decodeNumbered));
 });
 
-const moveVersions = Effect.fnUntraced(function* ({ versionsMoved, items }: LibraryTree) {
-  const moved = [...versionsMoved].flatMap(([item, numbers]) =>
+const flipVersions = Effect.fnUntraced(function* ({ versionsFlipped }: LibraryTree) {
+  const flipped = [...versionsFlipped].flatMap(([item, numbers]) =>
     [...numbers].map(([number, trashed]) => ({ item, number, trashed })),
   );
 
-  if (moved.length === 0) {
+  if (flipped.length === 0) {
     return;
   }
 
   const sql = yield* SqlClient.SqlClient;
 
-  const rows = sql`jsonb_to_recordset(${JSON.stringify(moved)}::jsonb)
+  const rows = sql`jsonb_to_recordset(${JSON.stringify(flipped)}::jsonb)
     r(item uuid,number integer,trashed boolean)`;
 
   yield* sql`update library_versions v
     set trashed_at=case when r.trashed then coalesce(v.trashed_at,clock_timestamp()) end
     from ${rows} where v.item_id=r.item and v.number=r.number`;
-
-  const folders = [...versionsMoved.keys()].flatMap((id) => {
-    const folder = items.get(id);
-
-    return folder?.keepTogether ? { id, shown: folder.versionId } : [];
-  });
-
-  if (folders.length > 0) {
-    const ids = folders.map(({ id }) => id);
-
-    const listedBy = (saves: Statement.Fragment) => sql`v.id in (
-      select file_version_id from library_folder_files where version_id in (${saves}))`;
-
-    const movedTo = (trashed: boolean) => sql`select s.id from ${rows} join library_versions s
-      on s.item_id=r.item and s.number=r.number where r.item=any(${ids}::uuid[])
-        and r.trashed=${trashed}`;
-
-    const files = sql`with recursive inside as (
-        select id from library_items where id=any(${ids}::uuid[])
-        union all
-        select i.id from library_items i join inside f on i.parent_id=f.id
-      )`;
-
-    const belongs = sql`v.item_id in (select id from library_items
-      where released or id in (select id from inside))`;
-
-    yield* sql`${files} update library_versions v set released=true
-      where ${belongs} and ${listedBy(movedTo(true))} and not exists (
-        select 1 from library_folder_files f join library_versions s on s.id=f.version_id
-        where f.file_version_id=v.id and s.trashed_at is null)`;
-    yield* sql`${files} update library_versions v set released=false
-      where ${belongs} and ${listedBy(movedTo(false))}`;
-    yield* sql`${files} update library_versions v set released=false,trashed_at=null
-      where ${belongs} and ${listedBy(
-        sql`select unnest(${folders.flatMap(({ shown }) => shown ?? [])}::uuid[])`,
-      )}`;
-  }
 });
 
 const pathsInside = Effect.fnUntraced(function* (tree: LibraryTree, folder: TreeItem) {
@@ -446,6 +423,10 @@ const writeFolder = Effect.fnUntraced(function* (
   const lead = opensTo === -1 ? described.lead : opensTo;
   const id = randomUUID();
 
+  const contentsIn = (save: Statement.Fragment) => sql`(
+    select array_agg(v.sha256 order by v.sha256) from library_folder_files f
+      join library_versions v on v.id=f.file_version_id where f.version_id=${save})`;
+
   yield* sql`with numbered as (
       update library_items set last_version=last_version+1,changed_at=clock_timestamp()
       where id=${folder.id} returning last_version
@@ -460,9 +441,7 @@ const writeFolder = Effect.fnUntraced(function* (
     from library_versions was join library_previews p on p.version_id=was.id
       join library_folder_files before on before.version_id=was.id and before.position=was.lead
       join library_folder_files after on after.version_id=${id} and after.position=${lead}
-        and after.path=before.path
-      join library_versions old on old.id=before.file_version_id
-      join library_versions new on new.id=after.file_version_id and new.sha256=old.sha256
+        and after.path=before.path and ${contentsIn(sql`was.id`)}=${contentsIn(sql`${id}::uuid`)}
     where was.item_id=${folder.id} order by was.number desc limit 1`;
 
   return yield* sql`select item_id as item,id,number from library_versions where id=${id}`.pipe(
@@ -475,7 +454,7 @@ const writeSteps = Effect.fnUntraced(function* (
   changed: readonly Difference[],
   change: string,
 ) {
-  const versions = [...tree.versionsMoved].flatMap(([id, moved]) => {
+  const versions = [...tree.versionsFlipped].flatMap(([id, moved]) => {
     const item = tree.items.get(id);
 
     return item
@@ -488,7 +467,12 @@ const writeSteps = Effect.fnUntraced(function* (
       : [];
   });
 
-  const steps = [...changed, ...versions].map(({ id, item, before, after }, position) => ({
+  const states = changed.map(({ removed, before, ...difference }) => ({
+    ...difference,
+    before: removed ? { ...before, removed: difference.id } : before,
+  }));
+
+  const steps = [...states, ...versions].map(({ id, item, before, after }, position) => ({
     position,
     id,
     name: labelOf(item),
@@ -515,9 +499,6 @@ const trashing = (trashed: boolean): OwnerEvent => ({
 });
 
 type Numbered = Effect.Success<ReturnType<typeof decodeNumbered>>[number];
-
-const projectOf = (tree: LibraryTree, parent: string | null) =>
-  tree.chainFrom(parent).find(({ project }) => project !== null)?.project ?? null;
 
 const parentLabel = (tree: LibraryTree, parent: string | null) => {
   const folder = parent === null ? undefined : tree.items.get(parent);
@@ -547,7 +528,7 @@ function describeDifference(tree: LibraryTree, { item, before, after }: Differen
       name,
       ...(Predicate.isString(before?.name) && { previousName: before.name }),
       ...(moved &&
-        projectOf(tree, before.parent ?? null) !== projectOf(tree, item.parent) && {
+        projectAbove(tree, before.parent ?? null) !== projectAbove(tree, item.parent) && {
           projectsChanged: true,
         }),
       ...(moved && { folder: parentLabel(tree, item.parent) }),
@@ -576,7 +557,7 @@ function describeEntries(
         };
   });
 
-  const versions = [...tree.versionsMoved].flatMap(([id, moved]) => {
+  const versions = [...tree.versionsFlipped].flatMap(([id, moved]) => {
     const item = tree.items.get(id);
 
     return item
@@ -641,7 +622,7 @@ export const writeChange = Effect.fn("Library.writeChange")(function* (
   const changed = differences(tree);
   yield* writeItems(tree, changed);
   yield* writeArchives(changed, change);
-  yield* moveVersions(tree);
+  yield* flipVersions(tree);
   const saved = [...(yield* writeVersions(tree, change))];
 
   for (const folderId of tree.kept.keys()) {

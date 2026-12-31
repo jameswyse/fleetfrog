@@ -50,9 +50,9 @@ export const readFolders = Effect.fn("Library.folders")(function* () {
 
 export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryTreeRead["Folder"]) {
   const reader = yield* libraryReader;
-  const folder = yield* findFolder(reader, input.in);
+  const folder = input.in && (yield* findFolder(reader, input.in));
 
-  if (!folder) {
+  if (folder === null) {
     return { folder: null, entries: [], archived: 0, next: null };
   }
 
@@ -60,8 +60,11 @@ export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryT
   const { sort, archived = false } = input;
   const tables = openLibrary(sql, reader);
 
-  const inside = sql`i.parent_id=any(${[folder.id]}::uuid[]) ${folder.trashed ? sql`` : sql`and not i.in_trash`}`;
-  const asArchived = folder.archived ? sql`false` : sql`i.in_archive`;
+  const inside = sql`${
+    folder ? sql`i.parent_id=any(${[folder.id]}::uuid[])` : sql`i.parent_id is null and i.is_folder`
+  } ${folder?.trashed ? sql`` : sql`and not i.in_trash`}`;
+
+  const asArchived = folder?.archived ? sql`false` : sql`i.in_archive`;
 
   const key = {
     name: sql`lower(i.title)`,
@@ -85,12 +88,17 @@ export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryT
     Effect.flatMap(decodeCount),
   );
 
-  const [described, ...entries] = yield* describeEntries(reader, [
-    folder.id,
+  const described = yield* describeEntries(reader, [
+    ...(folder ? [folder.id] : []),
     ...page.map(({ id }) => id),
   ]);
 
-  return { folder: described ?? null, entries, archived: count, next };
+  return {
+    folder: (folder && described[0]) ?? null,
+    entries: folder ? described.slice(1) : described,
+    archived: count,
+    next,
+  };
 }, transaction);
 
 type Row = Effect.Success<ReturnType<typeof decodeRecent>>[number];

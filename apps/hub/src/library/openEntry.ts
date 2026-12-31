@@ -11,7 +11,7 @@ import { transaction } from "../persistence/transaction.ts";
 import { libraryReader, type LibraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
 import { describeContents, describeEntries } from "./libraryEntries.ts";
-import { filesIn, hasVersions, openLibrary, totalsOf } from "./openLibrary.ts";
+import { filesIn, hasPreview, hasVersions, openLibrary, totalsOf } from "./openLibrary.ts";
 
 import type { LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
@@ -66,7 +66,7 @@ const readShown = Effect.fnUntraced(function* (
 
   const saved = yield* sql`with ${openLibrary(sql, reader)}
     select v.id,v.number,coalesce(v.lead,0) as lead,v.trashed_at is not null as trashed,
-      exists (select 1 from library_previews where version_id=v.id) as preview,
+      ${hasPreview(sql, reader, sql`v.id`)} as preview,
       json_build_object(${describeContents(sql, yield* versionSource())}) as details
     from library_versions v join library_items i on i.id=v.item_id
       join library_changes c on c.id=v.change_id ${totalsOf(sql, reader, sql`v.id`)}
@@ -102,7 +102,7 @@ const readShown = Effect.fnUntraced(function* (
         mediaType: mediaTypeOf(file.path),
       })),
       lead: (main ?? files[0])?.path ?? null,
-      preview: shown.preview && main !== undefined,
+      preview: shown.preview,
     },
   };
 });
