@@ -99,6 +99,7 @@ const actions = {
   DeleteRecord: "Delete problem",
   DeleteSession: "Delete session",
   DeleteLibraryVersion: "Delete Library version",
+  DeleteArchive: "Delete saved copies",
   DeleteCopy: "Delete copy",
   Trash: "Move to Trash and delete caches",
   ClearRebuildable: "Clear build files",

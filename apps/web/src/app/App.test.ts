@@ -178,6 +178,24 @@ const passwords = HtmlLocator.role("switch", { name: "Email and password" });
 const setup = HtmlLocator.role("dialog", { name: "Turn on password sign-in" });
 
 test(
+  "mobile sign-in asks about notifications only when both the hub and app support them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const search = { challenge: "a".repeat(43), state: "b".repeat(43) };
+      const route = AppRoute.MobileSignIn({ search: { ...search, notifications: "1" } });
+      const { play, session, router } = yield* dashboard(route, signedIn("admin"));
+      const checkbox = HtmlLocator.role("checkbox");
+      yield* play.expect(HtmlLocator.role("button", { name: "Connect app" })).toExist();
+      assert.equal(play.root.query(checkbox), undefined);
+      yield* SubscriptionRef.set(session, { ...signedIn("admin"), mobileNotifications: true });
+      yield* play.expect(checkbox).toExist();
+      yield* router.navigate(AppRoute.MobileSignIn.href({ search }));
+      yield* play.expect(checkbox).toBeAbsent();
+    }),
+  ),
+);
+
+test(
   "switching from a signed-in admin to open access leaves Authentication and its open dialog",
   testEffect(() =>
     Effect.gen(function* () {

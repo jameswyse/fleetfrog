@@ -59,6 +59,7 @@ const targetPlacements = {
   RemoveWorktree: "Either",
   DropStashes: "Either",
   ShareArchive: "Active",
+  DeleteArchive: "Either",
   RestoreArchive: "Either",
   Archive: "Active",
   Unarchive: "Archived",
@@ -73,6 +74,10 @@ type RequestTarget =
   | { readonly _tag: "Trashed"; readonly id: TrashedCheckout["id"] };
 
 function targetOf(targeted: TargetedRequest) {
+  if (targeted._tag === "DeleteArchive") {
+    return { _tag: "Path", path: targeted.record.originalPath } satisfies RequestTarget;
+  }
+
   if (targeted._tag !== "Restore" && targeted._tag !== "Purge") {
     return { _tag: "Path", path: targeted.path } satisfies RequestTarget;
   }
@@ -563,13 +568,16 @@ export const planBatch = Effect.fn("planBatch")(function* (
         const { machineId, request: targeted, guard } = run;
         const machine = machines.get(machineId);
 
-        if (machine && targeted._tag === "RestoreArchive") {
+        if (machine && (targeted._tag === "RestoreArchive" || targeted._tag === "DeleteArchive")) {
+          const path =
+            targeted._tag === "DeleteArchive" ? targeted.record.originalPath : targeted.path;
+
           return {
             machineId,
             machineName: machineLabel(machine),
             repositoryKey: null,
-            repositoryName: targeted.record.originalPath.split("/").at(-1) ?? targeted.path,
-            path: targeted.path,
+            repositoryName: targeted.record.originalPath.split("/").at(-1) ?? path,
+            path,
             request: targeted,
             outcome: actionBlocker(machine, kind),
           };

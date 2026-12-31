@@ -18,7 +18,7 @@ struct WorkScreen: View {
     let reconnect: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.tabReturn) private var tabReturn
     @State private var page: WorkPage?
     @State private var selection: String?
     @State private var problem: String?
@@ -26,7 +26,6 @@ struct WorkScreen: View {
     @State private var search = ""
     @State private var generation = 0
     @State private var recentSessions = PageLoad<Recent>()
-    @State private var openSession: Recent.Session?
 
     private func matches(_ value: String) -> Bool { search.isEmpty || value.localizedCaseInsensitiveContains(search) }
     @State private var cost = false
@@ -57,6 +56,7 @@ struct WorkScreen: View {
             .navigationTitle(work.title)
             .toolbarTitleDisplayMode(width == .regular ? .inline : .inlineLarge)
             .toolbar(removing: .sidebarToggle)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
             .navigationLinkIndicatorVisibility(width == .regular ? .hidden : .automatic)
             .refreshable { await load() }
             .navigationSplitViewColumnWidth(360)
@@ -68,6 +68,9 @@ struct WorkScreen: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: tabReturn) { _, _ in
+            if width == .compact { selection = nil }
+        }
         .onChange(of: width) { _, size in
             if size == .regular && selection == nil { selection = page?.firstID }
         }
@@ -104,10 +107,7 @@ struct WorkScreen: View {
                 }
                 WeeklySnapshot.save(Array(plans.sorted { $0.left < $1.left }.prefix(3)))
             }
-            if case .sessions(let recent) = page {
-                openSession = splitItem(recent.sessions, selection: selection, wide: false, retained: openSession)
-            }
-            if let selection, !result.contains(selection), openSession?.id != selection { self.selection = nil }
+            if let selection, !result.contains(selection) { self.selection = nil }
             if width == .regular && selection == nil { selection = result.firstID }
             page = result
             problem = nil
@@ -122,7 +122,6 @@ struct WorkScreen: View {
             if (error as? HubError) == .expired {
                 page = nil
                 recentSessions = PageLoad<Recent>()
-                openSession = nil
                 selection = nil
             }
         }
@@ -156,36 +155,6 @@ struct WorkScreen: View {
                                 AgentMark(tool: plan.tool)
                                 LimitRow(title: planName(plan, usage), window: plan.week, tool: plan.tool)
                             }
-                        }
-                    }
-                }
-            }
-        case .sessions(let recent):
-            let retained = openSession.flatMap { item in
-                selection == item.id && !page.contains(item.id) ? item : nil
-            }
-            let sessions = recent.sessions + [retained].compactMap { $0 }
-            if sessions.isEmpty { Text("No recent sessions") }
-            ForEach(sessions.filter { matches($0.name + " " + $0.machine + " " + agentName($0.tool)) }) { session in
-                row(session.id) {
-                    HStack(spacing: 12) {
-                        AgentMark(tool: session.tool)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(session.name).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                            HStack(alignment: .firstTextBaseline) {
-                                if typeSize.isAccessibilitySize {
-                                    VStack(alignment: .leading) {
-                                        Text(agentName(session.tool))
-                                        Text(session.machine)
-                                    }
-                                } else {
-                                    Text(agentName(session.tool) + " · " + session.machine)
-                                }
-                                Spacer(minLength: 4)
-                                if let time = instant(session.activeAt) {
-                                    Text(time.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))).fixedSize()
-                                }
-                            }.font(.caption).foregroundStyle(Color.pond(0x515d56, 0xb0bdb5))
                         }
                     }
                 }
@@ -310,10 +279,6 @@ struct WorkScreen: View {
                         if let date = instant(plan.readAt) { Text("Updated \(date, style: .relative) ago") }
                     }
                 }.navigationTitle(accountName(plan, usage)).refreshable { await load() }
-            }
-        case .sessions(let recent):
-            if let item = splitItem(recent.sessions, selection: selection, wide: width == .regular, retained: openSession) {
-                SessionScreen(hub: hub, session: item).id(item.id)
             }
         case .projects(let work):
             if let item = selected(work.projects) {

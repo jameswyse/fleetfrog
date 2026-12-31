@@ -31,6 +31,14 @@ export async function stateFilter(screen: Screen, name: string) {
 export const actionResult = (screen: Screen, action: string) =>
   screen.getByRole("dialog", { name: startingWith(action) });
 
+export async function actionConfirmation(screen: Screen, name: string | RegExp) {
+  const confirmation = screen.getByRole("dialog", { name, exact: true });
+  await expect(confirmation).toBeVisible();
+  await expect(screen.getByRole("dialog")).toHaveCount(1);
+
+  return confirmation;
+}
+
 export const auditDetails = (screen: Screen) =>
   screen
     .getByRole("dialog")
