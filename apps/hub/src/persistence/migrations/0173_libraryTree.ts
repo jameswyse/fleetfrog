@@ -75,6 +75,7 @@ const createTables = Effect.gen(function* () {
     archived_at timestamptz,
     trashed_at timestamptz,
     released boolean not null default false,
+    last_folder uuid,
     foreign key (owner,project_id) references projects,
     constraint library_items_folder_only check (
       is_folder or (project_id is null and not keep_together and opens_to is null)),
@@ -98,8 +99,6 @@ const createTables = Effect.gen(function* () {
   yield* sql`create index library_items_folders on library_items(owner) where is_folder`;
   yield* sql`create index library_items_opens_to on library_items(opens_to)
     where opens_to is not null`;
-  yield* sql`create index library_items_recent
-    on library_items(owner,greatest(changed_at,opened_at) desc) where ${current}`;
 
   yield* sql`create table library_changes (
     id uuid primary key,
@@ -350,7 +349,7 @@ const copyTree = Effect.gen(function* () {
     plan.items,
     (json) => sql`insert into library_items(id,owner,parent_id,project_id,is_folder,name,name_key,
         pinned,keep_together,page_storage,page_storage_revision,last_version,created_at,changed_at,
-        archived_at,trashed_at,released)
+        archived_at,trashed_at,released,last_folder)
       select p.id,p.owner,p.parent,p.project,p.is_folder,p.name,p.name_key,
         case when p.id=i.id then i.pinned else false end,p.keep_together,
         case when p.id=i.id then i.page_storage else '[]' end,
@@ -358,7 +357,7 @@ const copyTree = Effect.gen(function* () {
         case when p.id=i.id then i.last_version else coalesce(p.last_version,0) end,
         i.created_at,coalesce(c.at,i.created_at),
         case when p.id=i.id then a.archived_at end,
-        case when p.id=i.id then i.trashed_at end,p.released
+        case when p.id=i.id then i.trashed_at end,p.released,case when p.released then p.item end
       from jsonb_to_recordset(${json}::jsonb) p(id uuid,owner text,parent uuid,project text,
           is_folder boolean,name text,name_key text,keep_together boolean,released boolean,
           item uuid,changed uuid,last_version integer)
