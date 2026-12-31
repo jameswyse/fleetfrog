@@ -87,7 +87,10 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     ) =>
       sql
         .withTransaction(
-          Effect.andThen(sql`set transaction isolation level repeatable read`, asReader(run)),
+          Effect.andThen(
+            sql`set transaction isolation level repeatable read`,
+            asReader((reader) => run({ ...reader, repeatableRead: true })),
+          ),
         )
         .pipe(
           Effect.retry({

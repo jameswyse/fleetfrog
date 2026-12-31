@@ -1389,22 +1389,46 @@ test(
 );
 
 test(
-  "the timeline opens even when an upload updates the session at the same time",
+  "the timeline reads the last committed recording while an upload replaces it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { client, session, database } = yield* openRecording([
+      const { client, session, database, sql, callPreparer, copyFinder } = yield* openRecording([
         ask("10:00:00", "Check the pump"),
         tokenMeter()("10:00:30", "seal", 100, 20),
       ]);
 
-      const [, timeline] = yield* SqlClient.SqlClient.use((sql) =>
-        overlapWrites(
-          sql`update history_sessions set target=target+1 where session=${session}`,
-          client("Timeline", { session, order: "time" }),
-        ),
+      yield* callPreparer.prepareStale;
+      yield* copyFinder.findCopies;
+      const read = client("Timeline", { session, order: "time" });
+
+      const [, timeline] = yield* overlapWrites(
+        sql`update history_sessions set target=target+1 where session=${session}`,
+        read,
+        sql`update history_events set body='Check the valve' where session=${session} and prompt`,
       ).pipe(Effect.provide(database));
 
-      assert.match(timeline.prompts, [{ duration: 30_000, tokens: tokensOf(100, 20) }]);
+      assert.match(timeline.prompts, [
+        { text: "Check the pump", duration: 30_000, tokens: tokensOf(100, 20) },
+      ]);
+      assert.match((yield* read).prompts, [{ text: "Check the valve" }]);
+    }),
+  ),
+);
+
+test(
+  "the timeline denies a request that arrives while the owner revokes session access",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session, database, reader, sql } = yield* openRecording([
+        ask("10:00:00", "Check the pump"),
+      ]);
+
+      const [, denied] = yield* overlapWrites(
+        sql`update project_grants set history_read=false,revision=revision+1 where id=${reader.id}`,
+        Effect.flip(client("Timeline", { session, order: "time" })),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(denied._tag, "Denied");
     }),
   ),
 );
