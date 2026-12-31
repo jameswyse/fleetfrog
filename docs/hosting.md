@@ -46,7 +46,7 @@ Caddy does all of this for you. Another proxy needs to:
 - Set `X-Forwarded-Proto` to `https`. Otherwise MCP clients and sign-in providers can't sign in.
 - Set `X-Forwarded-For` to the visitor's address. Otherwise one person's wrong passwords pause sign-in for everyone.
 - Forward WebSocket connections and let quiet connections stay open.
-- Send responses from `/client` without buffering them.
+- Send responses from `/client` and `/mobile/v1/live` without buffering them. Set the idle timeout for `/mobile/v1/live` longer than 15 seconds so the connection stays open between heartbeats.
 - Accept uploads to `/library-uploads` without buffering them, up to 2 GB or the limit you set in **Settings › Library**.
 
 If the proxy has its own sign-in page, agents and `fleetfrog` can't get past it. Let these paths through without it, and keep their `Authorization` header. FleetFrog checks access to them itself.
