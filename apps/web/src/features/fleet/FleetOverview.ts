@@ -140,10 +140,14 @@ const measuredWidths = [
   { container: "", table: "" },
   { container: "w-[calc(100%-144px)]", table: "w-[calc(100%+144px)]" },
   { container: "w-[calc(100%-288px)]", table: "w-[calc(100%+288px)]" },
+  {
+    container: "w-[calc(100%-288px)] md:w-[calc(100%-432px)]",
+    table: "w-[calc(100%+288px)] md:w-[calc(100%+432px)]",
+  },
 ] as const;
 
 function measuredWidth(columns: number) {
-  return measuredWidths[Math.max(0, columns - usualColumns)] ?? measuredWidths[2];
+  return measuredWidths[Math.max(0, columns - usualColumns)] ?? measuredWidths[3];
 }
 
 function addMachineLink(h: Html.H<Message>, labelClass = "") {

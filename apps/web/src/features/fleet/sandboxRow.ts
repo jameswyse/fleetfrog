@@ -35,6 +35,7 @@ import {
   formatExactMemory,
   percent,
 } from "./systemFormat.ts";
+import { uptimeCell } from "./uptimeCell.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -205,8 +206,13 @@ function describeStop(stopsAt: DateTime.Utc, now: number) {
   return remaining < minute ? "Stops within a minute" : `Stops in ${formatMinutes(remaining)}`;
 }
 
-const awakeFor = ({ awakeSince }: AwakeSandbox, now: number) =>
-  awakeSince === null ? "Running" : `Up ${formatMinutes(now - DateTime.toEpochMillis(awakeSince))}`;
+const timeSince = (start: DateTime.Utc, now: number) =>
+  formatMinutes(Math.max(0, now - DateTime.toEpochMillis(start)));
+
+const showsUptime = (columns: ReadonlyArray<FleetColumn>) => columns.includes("uptime");
+
+const awakeState = ({ awakeSince }: AwakeSandbox, { columns, now }: RowOptions) =>
+  awakeSince === null || showsUptime(columns) ? "Running" : `Up ${timeSince(awakeSince, now)}`;
 
 const stateLabel = ({ state }: NotAwakeSandbox) => {
   const words = stateWords(state);
@@ -227,7 +233,8 @@ function noAutoStop<M>(h: Html.H<M>) {
 
 const wrapsInTable = "@machines:text-balance @machines:whitespace-normal";
 
-function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, { compact, now }: RowOptions) {
+function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOptions) {
+  const { compact, now } = options;
   const { stops } = sandbox;
 
   return h.span
@@ -237,7 +244,7 @@ function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, { compact, now }: R
       statusLabel(h, {
         running: true,
         className: wrapsInTable,
-        children: awakeFor(sandbox, now),
+        children: awakeState(sandbox, options),
       }),
       stops?._tag === "OnlyWhenAsked" &&
         h.span
@@ -358,13 +365,17 @@ const rowId = ({ from: { provider }, sandbox: { id } }: Listed<AnySandbox>) => `
 export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options: RowOptions) {
   const { columns, compact, now } = options;
   const { sandbox } = listed;
-  const { dollarsPerHour, stops } = sandbox;
+  const { awakeSince, dollarsPerHour, stops } = sandbox;
 
   const cells = {
     status: () => awakeStatus(h, sandbox, options),
     cpu: () => sandboxReading(h, listed, { reading: "cpu", compact }),
     memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
     disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
+    uptime: () =>
+      awakeSince === null
+        ? emptyOverviewCell(h, "uptime")
+        : uptimeCell(h, timeSince(awakeSince, now)),
     cost: () => costCell(h, listed, { compact, dollarsPerHour }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
@@ -377,7 +388,7 @@ export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options:
       state: showsStatus(columns)
         ? null
         : [
-            awakeFor(sandbox, now),
+            awakeState(sandbox, options),
             ...(stops?._tag === "OnlyWhenAsked"
               ? [h.span.class("font-medium text-changes").children(noAutoStop(h))]
               : []),
@@ -407,6 +418,7 @@ export function notAwakeRow<M>(
     cpu: () => sandboxReading(h, listed, { reading: "cpu", compact }),
     memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
     disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
+    uptime: () => emptyOverviewCell(h, "uptime"),
     cost: () => costCell(h, listed, { compact, dollarsPerHour: null }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
@@ -455,6 +467,7 @@ export function endedRow<M>(
     cpu: () => pastReading(h, sandbox, { reading: "cpu", compact }),
     memory: () => pastReading(h, sandbox, { reading: "memory", compact }),
     disk: () => pastReading(h, sandbox, { reading: "disk", compact }),
+    uptime: () => emptyOverviewCell(h, "uptime"),
     cost: () =>
       endedThisMonth
         ? costCell(h, listed, { compact, dollarsPerHour: null })
@@ -489,7 +502,8 @@ export function jobRow<M>(h: Html.H<M>, job: RunningJob, { columns, compact, now
   const dollars = estimatedDollars(job, now);
   const repository = joined([job.repository, job.branch], " · ");
   const showRepository = showsStatus(columns);
-  const info = `${job.label} · Up ${formatMinutes(Math.max(0, now - DateTime.toEpochMillis(job.startedAt)))}`;
+  const uptime = timeSince(job.startedAt, now);
+  const info = showsUptime(columns) ? job.label : `${job.label} · Up ${uptime}`;
 
   const cells = {
     status: () =>
@@ -510,6 +524,7 @@ export function jobRow<M>(h: Html.H<M>, job: RunningJob, { columns, compact, now
         ? emptyOverviewCell(h, "memory")
         : capacityCell(h, "memory", `${job.memory} GB`),
     disk: () => emptyOverviewCell(h, "disk"),
+    uptime: () => uptimeCell(h, uptime),
     cost: () =>
       dollars === null
         ? emptyOverviewCell(h, "cost")

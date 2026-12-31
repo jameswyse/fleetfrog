@@ -9,6 +9,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { boat, boatReading, compost, exeDev, greenhouse, trellis } from "./testSandboxes.ts";
 
+import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 import type {
   CloudSandboxesStatus,
   ConnectedSandboxProvider,
@@ -28,11 +29,13 @@ const openAll = Effect.fnUntraced(function* (
     compact = false,
     narrowed = false,
     jobs,
+    columns = ["status", "cpu", "memory", "disk", "cost"],
   }: {
     search?: string;
     compact?: boolean;
     narrowed?: boolean;
     jobs?: CloudSandboxesStatus["jobs"];
+    columns?: ReadonlyArray<FleetColumn>;
   } = {},
 ) {
   yield* TestClock.setTime(Date.parse(at));
@@ -41,7 +44,7 @@ const openAll = Effect.fnUntraced(function* (
     status: { connected, before: null, ...(jobs && { jobs }) },
     search,
     narrowed,
-    columns: ["status", "cpu", "memory", "disk", "cost"],
+    columns,
     compact,
   });
 
@@ -591,6 +594,27 @@ test(
     }),
   ),
 );
+
+for (const columns of [["status", "uptime"], ["uptime"]] as const) {
+  test(
+    `sandboxes and runners show their uptime once with ${columns.join(" and ")} shown`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sandboxes = yield* openAll([{ ...boat, reading: boatReading }], undefined, {
+          columns,
+        });
+
+        contains(sandboxes.rows()[0], ["Running", "Stops in 48 min", "Uptime 12 min"]);
+        assert.notContains(sandboxes.rows()[0] ?? "", "Up 12 min");
+
+        const runners = yield* openAll([], undefined, { jobs: [job], columns });
+        yield* runners.play.click(HtmlLocator.role("button", { name: "1 CI runner awake" }));
+        contains(runners.rows()[0], ["ubuntu-latest", "Uptime 6 min"]);
+        assert.notContains(runners.rows()[0] ?? "", "Up 6 min");
+      }),
+    ),
+  );
+}
 
 test(
   "the runner count splits Boat and GitHub, and search finds workflows and free jobs",

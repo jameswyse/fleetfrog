@@ -381,6 +381,7 @@ test(
           "memory",
           "disk",
           "temperature",
+          "uptime",
           "repositories",
           "cost",
         ]);
@@ -451,28 +452,84 @@ test(
   ),
 );
 
+const raspberryPi = {
+  os: "Debian 13",
+  model: { name: "Raspberry Pi 4 Model B Rev 1.5", detail: null },
+  kind: null,
+  hypervisor: null,
+  architecture: "arm64",
+  cpu: { model: "Cortex-A72", cores: 4 },
+  memoryBytes: 4 * 1024 ** 3,
+  bootedAt: machine.pairedAt,
+  versions: { git: null },
+};
+
+const pi = {
+  ...machine,
+  customName: "pi",
+  info: { ...machine.info, agentVersion: fleet.hubVersion, system: raspberryPi },
+};
+
+for (const { title, hiddenColumns, online, offline: seen } of [
+  {
+    title: "Uptime has its own column and Status leaves it out",
+    hiddenColumns: [],
+    online: /Online.*Uptime 1 day/s,
+    offline: /Offline.*1 hour ago.*Uptime –/s,
+  },
+  {
+    title: "Status shows uptime when the Uptime column is hidden",
+    hiddenColumns: ["uptime"],
+    online: /Online.*Up 1 day/s,
+    offline: /Offline.*1 hour ago/s,
+  },
+  {
+    title: "Uptime shows beside a name that marks the status",
+    hiddenColumns: ["status"],
+    online: /Online\. .*Uptime 1 day/s,
+    offline: /Offline, seen 1 hour ago.*Uptime –/s,
+  },
+] as const) {
+  test(
+    title,
+    testEffect(() =>
+      withFleet(
+        ({ play }) =>
+          Effect.sync(() => {
+            const row = (name: string) => Locator.textOf(play.root.get(link(name)));
+
+            assert.match(row("pi"), online);
+            assert.equal(row("pi").split("1 day").length, 2);
+            assert.match(row("shed"), seen);
+            assert.notContains(row("shed"), "1 day");
+          }),
+        {
+          hiddenColumns,
+          shown: {
+            ...fleet,
+            machines: [
+              pi,
+              {
+                ...pi,
+                id: laptopId,
+                customName: "shed",
+                connection: {
+                  _tag: "Offline",
+                  lastSeenAt: DateTime.makeUnsafe("2026-09-01T23:00:00Z"),
+                },
+              },
+            ],
+          },
+        },
+      ),
+    ),
+  );
+}
+
 test(
   "a Raspberry Pi's row names its board, and a search for its processor still finds it",
-  testEffect(() => {
-    const system = {
-      os: "Debian 13",
-      model: { name: "Raspberry Pi 4 Model B Rev 1.5", detail: null },
-      kind: null,
-      hypervisor: null,
-      architecture: "arm64",
-      cpu: { model: "Cortex-A72", cores: 4 },
-      memoryBytes: 4 * 1024 ** 3,
-      bootedAt: machine.pairedAt,
-      versions: { git: null },
-    };
-
-    const pi = {
-      ...machine,
-      customName: "pi",
-      info: { ...machine.info, agentVersion: fleet.hubVersion, system },
-    };
-
-    return withFleet(
+  testEffect(() =>
+    withFleet(
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.type(searchBox, "cortex");
@@ -483,8 +540,8 @@ test(
           assert(!play.root.query(Locator.text("Cortex-A72")));
         }),
       { shown: { ...fleet, machines: [pi, { ...machine, id: laptopId, customName: "laptop" }] } },
-    );
-  }),
+    ),
+  ),
 );
 
 test(

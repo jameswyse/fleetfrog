@@ -194,6 +194,7 @@ function networkRank({ network }: FleetMachine) {
 function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | null) {
   switch (by) {
     case "status":
+    case "uptime":
       return machine.online ? uptimeRank(machine) : null;
     case "repositories":
       return machine.machine.features.repositories ? machine.repositories.total : null;

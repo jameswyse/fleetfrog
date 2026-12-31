@@ -109,6 +109,39 @@ test("a machine without a reading sorts last in both directions", () => {
   assert.deepEqual(order(false), [[null, ["laptop", "busy", "quiet"]]]);
 });
 
+test("sorting by uptime puts the longest running first and offline machines last", () => {
+  const booted = (bootedAt: string): Partial<Machine> => ({
+    info: {
+      ...machine.info,
+      system: {
+        os: "Debian 13",
+        model: null,
+        kind: null,
+        hypervisor: null,
+        architecture: "arm64",
+        cpu: { model: "Cortex-A72", cores: 4 },
+        memoryBytes: 4 * 1024 ** 3,
+        bootedAt: DateTime.makeUnsafe(bootedAt),
+        versions: { git: null },
+      },
+    },
+  });
+
+  const recent = named(3, "recent", booted("2026-08-31T00:00:00Z"));
+  const steady = named(4, "steady", booted("2026-06-01T00:00:00Z"));
+
+  const stopped = named(5, "stopped", {
+    ...booted("2026-01-01T00:00:00Z"),
+    connection: offline.connection,
+  });
+
+  const order = (descending: boolean) =>
+    shown([stopped, recent, steady], { grouped: false, sort: { by: "uptime", descending } });
+
+  assert.deepEqual(order(true), [[null, ["steady", "recent", "stopped"]]]);
+  assert.deepEqual(order(false), [[null, ["recent", "steady", "stopped"]]]);
+});
+
 test("sorting by network counts what a machine receives and sends", () => {
   const speed = (receivedBytesPerSecond: number, sentBytesPerSecond: number) => ({
     usage: { ...usage, networkSpeed: { receivedBytesPerSecond, sentBytesPerSecond } },

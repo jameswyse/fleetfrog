@@ -58,6 +58,7 @@ const fleetColumns = [
   "disk",
   "network",
   "temperature",
+  "uptime",
   "repositories",
   "cost",
 ] as const;
