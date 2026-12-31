@@ -46,6 +46,8 @@ test(
       yield* sql`analyze history_sessions`;
 
       yield* Effect.gen(function* () {
+        yield* sql`set transaction isolation level repeatable read`;
+
         const eventsRead = sql`select (seq_tup_read+idx_tup_fetch)::integer as read
           from pg_stat_xact_user_tables where relid='history_events'::regclass`.pipe(
           Effect.map(([events]) => Number(events?.read)),

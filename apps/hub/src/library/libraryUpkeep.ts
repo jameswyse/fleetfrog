@@ -55,7 +55,7 @@ const tellOwners = Effect.fnUntraced(function* (changed: ReadonlyArray<unknown>)
   );
 });
 
-const removeErased = Effect.gen(function* () {
+export const removeErased = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const storage = yield* LibraryStorage;
 

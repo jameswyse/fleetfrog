@@ -51,6 +51,7 @@ const decodeFolders = Schema.decodeUnknownEffect(
       id: Schema.String,
       archived: Schema.Boolean,
       trashed: Schema.Boolean,
+      kept: Schema.Boolean,
     }),
   ),
 );
@@ -144,7 +145,7 @@ export const findFolder = Effect.fnUntraced(function* (reader: LibraryReader, pl
       : sql`f.project=${place.project} and cardinality(f.inside)=1`;
 
   const [found] = yield* sql`with ${openLibrary(sql, reader)}
-    select f.id,f.in_archive as archived,f.in_trash as trashed from folders f
+    select f.id,f.in_archive as archived,f.in_trash as trashed,f.in_kept as kept from folders f
     where ${chosen} ${reader.trash ? sql`` : sql`and not f.in_trash`}`.pipe(
     Effect.flatMap(decodeFolders),
   );
