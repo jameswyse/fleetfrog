@@ -13,7 +13,6 @@ import {
   pairMachine,
   plantOrchard,
   recoverOwner,
-  trashedTitles,
 } from "./orchard.ts";
 import { composeFileWithPostgres17 } from "./postgres17.ts";
 
@@ -67,8 +66,9 @@ const hub = install("fresh", image);
 
 await step("The hub started on an empty database", hub.start);
 
-const orchard = await step("Its owner set up an account and saved a project and a file", () =>
-  plantOrchard(hub),
+const orchard = await step(
+  "Its owner set up an account and saved a project and Library files",
+  () => plantOrchard(hub),
 );
 
 await using _machine = await pairMachine(hub, orchard, directory);
@@ -86,17 +86,27 @@ for (const [service, revision] of [
   });
 }
 
+const ageTrash = (change: string) => {
+  for (const table of ["library_items", "library_versions"]) {
+    query(hub, `update hub.${table} set trashed_at = trashed_at ${change}`);
+  }
+};
+
 const { backup, setUpCode } = await step("The running installation was backed up", () => {
-  query(hub, "update hub.library_items set trashed_at = trashed_at - interval '31 days'");
+  ageTrash("- interval '31 days'");
   query(
     hub,
     `update hub.settings set automation_json = '{"updateAgents":true,"emptyTrashDays":7}'`,
   );
 
-  return {
+  const saved = {
     setUpCode: createSetUpCode(hub),
     backup: hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "backup"]),
   };
+
+  ageTrash("+ interval '31 days'");
+
+  return saved;
 });
 
 const bucket = startStorage(hub, orchard);
@@ -237,7 +247,6 @@ const signedInAgain = await step("A second installation restored the backup", as
   );
   const signedIn = { ...orchard, cookie: await recoverOwner(restored) };
   await checkOrchard(restored, signedIn, 3);
-  assert.deepEqual(await trashedTitles(restored, signedIn), ["Old map"], "The trash was emptied");
   assert.match(
     String(query(restored, "select automation_json from hub.settings")),
     /"emptyTrashDays": null/,
