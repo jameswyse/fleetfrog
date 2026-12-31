@@ -130,6 +130,8 @@ fn idle(project: &str) -> Value {
     json!({
         "projectId": project,
         "status": "idle",
+        "interactionMode": "default",
+        "hasActionableProposedPlan": false,
         "pendingRuntimeRequest": null,
         "latestVisibleMessage": {"text": "private"},
     })
@@ -378,6 +380,23 @@ async fn names_the_settings_a_project_has_of_its_own() {
             ..OwnSettings::default()
         })
     );
+    assert_eq!(
+        read_with(json!({
+            "projectSettingsFolded": true,
+            "projectSettingsOverrides": {"orchard": {
+                "defaultProjectScripts": [],
+                "defaultModelSelection": null,
+                "defaultThreadEnvMode": null,
+            }},
+        }))
+        .await,
+        Some(OwnSettings {
+            scripts: Vec::new(),
+            default_model: true,
+            new_threads: true,
+            others: 1,
+        })
+    );
     assert_eq!(read_with(json!({"renamed": true})).await, None);
     assert_eq!(
         read_with(json!({
@@ -413,11 +432,18 @@ fn only_a_thread_with_nothing_left_to_do_is_finished() {
         json!({"blockedOnThreadWait": true}),
         json!({"pendingGuestMessageCount": 1}),
         json!({"limitRecovery": {"autoResume": true}}),
+        json!({
+            "status": "completed",
+            "interactionMode": "plan",
+            "hasActionableProposedPlan": true,
+        }),
     ] {
         assert!(unfinished(fields.clone()), "{fields}");
     }
 
     assert!(!unfinished(json!({"limitRecovery": {"autoResume": false}})));
+    assert!(!unfinished(json!({"interactionMode": "plan"})));
+    assert!(!unfinished(json!({"hasActionableProposedPlan": true})));
     assert!(!unfinished(
         json!({"status": "running", "deletedAt": "2026-12-31T00:00:00.000Z"})
     ));

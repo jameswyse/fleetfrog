@@ -26,6 +26,7 @@ const FINISHED: [&str; 6] = [
     "cancelled",
     "rolled_back",
 ];
+const PLAN_MODE: &str = "plan";
 const LONGEST_NAME: usize = 128;
 const SCRIPTS: &str = "defaultProjectScripts";
 const DEFAULT_MODEL: &str = "defaultModelSelection";
@@ -237,6 +238,8 @@ struct Thread {
     pending_guest_message_count: u64,
     #[serde(default)]
     limit_recovery: Option<LimitRecovery>,
+    interaction_mode: String,
+    has_actionable_proposed_plan: bool,
     #[serde(default)]
     deleted_at: Option<IgnoredAny>,
 }
@@ -257,6 +260,7 @@ impl Thread {
                 || self.blocked_on_thread_wait
                 || self.handoff_blocked
                 || self.pending_guest_message_count > 0
+                || (self.interaction_mode == PLAN_MODE && self.has_actionable_proposed_plan)
                 || self
                     .limit_recovery
                     .as_ref()
@@ -305,19 +309,21 @@ impl SavedProject {
             .project_settings_overrides
             .get(&self.id)
             .unwrap_or(&none);
-        let is_set = |name| overrides.get(name).is_some_and(|value| !value.is_null());
-        let mut scripts = match overrides.get(SCRIPTS) {
-            None => Vec::new(),
-            Some(scripts) => Vec::<Script>::deserialize(scripts).ok()?,
+        let own_scripts = match overrides.get(SCRIPTS) {
+            None => None,
+            Some(scripts) => Some(Vec::<Script>::deserialize(scripts).ok()?),
         };
+        let removes_every_script = own_scripts.as_ref().is_some_and(Vec::is_empty);
+        let mut scripts = own_scripts.unwrap_or_default();
         let mut own = OwnSettings {
             scripts: Vec::new(),
-            default_model: is_set(DEFAULT_MODEL),
-            new_threads: is_set(NEW_THREADS),
+            default_model: overrides.contains_key(DEFAULT_MODEL),
+            new_threads: overrides.contains_key(NEW_THREADS),
             others: overrides
                 .keys()
                 .filter(|name| ![SCRIPTS, DEFAULT_MODEL, NEW_THREADS].contains(&name.as_str()))
-                .count() as Count,
+                .count() as Count
+                + Count::from(removes_every_script),
         };
 
         if !settings.project_settings_folded {
