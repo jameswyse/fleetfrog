@@ -12,6 +12,7 @@ import {
   libraryPreviewsPath,
   LibrarySaveProgress,
   libraryUploadsPath,
+  LibraryVersion,
 } from "@fleetfrog/protocol/library/libraryItem";
 import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
@@ -19,6 +20,7 @@ import { authenticate } from "../client/clientAuthenticationLive.ts";
 import { byteRange } from "../http/byteRange.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { transaction } from "../persistence/transaction.ts";
+import { findFolderFiles } from "./folderZip.ts";
 import { requireLibrary } from "./installedLibrary.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { downloadRoute, openDownload } from "./libraryDownloads.ts";
@@ -41,8 +43,6 @@ import {
   type VersionFile,
 } from "./versionFiles.ts";
 import { findVersionFiles, zipFiles } from "./versionZip.ts";
-
-import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { LibraryReader } from "./libraryAccess.ts";
 
@@ -134,6 +134,7 @@ const alreadyHas = (request: HttpServerRequest.HttpServerRequest, etag: string) 
     .some((tag) => tag.trim().replace(/^W\//u, "") === etag) ?? false;
 
 const decodeVersionAddress = Schema.decodeUnknownOption(VersionAddress);
+const decodeItem = Schema.decodeUnknownOption(LibraryVersion.fields.item);
 
 const decodeUploadPath = Schema.decodeUnknownOption(FilePath);
 const decodePath = Schema.decodeUnknownOption(Schema.String);
@@ -252,14 +253,46 @@ const serveFile = Effect.gen(function* () {
     : sendFile(requested.file, delivery(requested.file.path, "download" in search));
 });
 
-const serveZip = Effect.gen(function* () {
+const requestedZip = Effect.gen(function* () {
+  const params = yield* HttpRouter.params;
+
+  if (params.version === "latest") {
+    const item = decodeItem(params.item);
+
+    if (Option.isNone(item)) {
+      return null;
+    }
+
+    const { headers } = yield* HttpServerRequest.HttpServerRequest;
+    const caller = yield* authenticate(headers);
+    const reader = yield* libraryReader.pipe(Effect.provideService(CurrentCaller, caller));
+
+    return yield* findFolderFiles(reader, item.value);
+  }
+
   const found = yield* requestedVersion;
 
-  if (found === null) {
+  return found && (yield* findVersionFiles(found.reader, found.version));
+});
+
+const serveZip = Effect.gen(function* () {
+  const zip = yield* requestedZip;
+
+  if (zip === null) {
     return notFound;
   }
 
-  const zip = yield* findVersionFiles(found.reader, found.version);
+  const missing = zip.files.find((file) => file.missing || file.copies.length === 0);
+
+  if (missing) {
+    return HttpServerResponse.text(
+      `Couldn't download this folder. The file "${missing.segments.join("/")}" is unavailable.`,
+      {
+        status: 404,
+      },
+    );
+  }
+
   yield* requireLibrary;
 
   return HttpServerResponse.stream(yield* zipFiles(zip), {

@@ -57,13 +57,21 @@ export function withExtensionOf(name: string, path: string) {
 
 export function freeName(
   name: string,
-  { taken, folder }: { readonly taken: ReadonlySet<string>; readonly folder: boolean },
+  {
+    taken,
+    folder,
+    key = nameKey,
+  }: {
+    readonly taken: ReadonlySet<string>;
+    readonly folder: boolean;
+    readonly key?: (name: string) => string;
+  },
 ) {
   const extension = folder ? "" : extensionOf(name);
   const stem = name.slice(0, name.length - extension.length);
   let free = name;
 
-  for (let number = 2; taken.has(nameKey(free)); number += 1) {
+  for (let number = 2; taken.has(key(free)); number += 1) {
     free = shorten(stem, ` ${number}${extension}`);
   }
 

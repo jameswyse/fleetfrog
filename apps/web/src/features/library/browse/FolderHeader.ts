@@ -45,7 +45,8 @@ export const FolderHeader = Html.component({
   view: (h, menu) => {
     const { entry, preview } = h.props;
     const { path, project, id, name, parent, folder } = entry;
-    const download = downloadOf(entry) ?? h.props.download;
+    const folderDownload = downloadOf(entry);
+    const download = folderDownload ?? h.props.download;
     const label = "Actions for " + name;
     const parentPage = parent ? filesOf(parent) : project ? projects : folders;
 
@@ -95,7 +96,7 @@ export const FolderHeader = Html.component({
           h.a
             .attrs({
               href: download,
-              download: "",
+              download: folderDownload ? undefined : "",
               rel: "external",
               "aria-label": "Download",
               title: "Download",

@@ -50,7 +50,8 @@ export function entryMenu<M>(
               href: download,
               label: "Download",
               icon: Icon(h, Download),
-              download: true,
+              external: true,
+              download: !entry.folder,
             },
           ]
         : []),

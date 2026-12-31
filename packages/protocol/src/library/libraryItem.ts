@@ -473,6 +473,8 @@ export const addressUnder = (folder: string, path: string) =>
 export const libraryFolderAddress = (item: string, version: number) =>
   `${libraryFilesPath}/${item}/${version}`;
 
+export const libraryFolderDownloadAddress = (item: string) => `${libraryFilesPath}/${item}/latest`;
+
 export const libraryFileAddress = (item: string, version: number, path: string) =>
   addressUnder(libraryFolderAddress(item, version), path);
 

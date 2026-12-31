@@ -2,7 +2,10 @@ import { Schema } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
-import { LibraryMatch, libraryFolderAddress } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  LibraryMatch,
+  libraryFolderDownloadAddress,
+} from "@fleetfrog/protocol/library/libraryItem";
 
 import { openedFrom } from "../../projects/openedFrom.ts";
 import { downloadAddress } from "../itemDetails.ts";
@@ -41,16 +44,12 @@ export const addressOf = (entry: Entry, project: string | null) =>
     ? filesOf(entry.id)
     : AppRoute.LibraryItem.href({ params: { item: entry.id }, search: openedFrom(project) });
 
-export const downloadOf = ({ id, contents, folder }: Entry) => {
-  if (!contents || contents.missing) {
-    return null;
+export const downloadOf = ({ id, contents, folder, archived }: Entry) => {
+  if (folder) {
+    return !archived && folder.files > 0 ? libraryFolderDownloadAddress(id) : null;
   }
 
-  if (folder?.keepTogether) {
-    return libraryFolderAddress(id, contents.version);
-  }
-
-  return contents.lead && !folder
+  return contents?.lead && !contents.missing
     ? downloadAddress(id, contents.version, contents.lead.path)
     : null;
 };
