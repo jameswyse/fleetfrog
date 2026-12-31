@@ -2,9 +2,11 @@ import { describeOutcome } from "#/features/actions/actionCopy.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import { cacheName } from "@fleetfrog/protocol/domain/packageCaches";
 
 import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
 import { serviceWarning } from "../containers/ServiceUpdate.ts";
+import { cacheEffect } from "../repositories/cleanup/cacheCopy.ts";
 import { dayAndTime } from "./approvalTime.ts";
 import { copiesGoing, emptyingNote } from "./automaticEmptying.ts";
 import { removalNote } from "./machineRemoval.ts";
@@ -61,6 +63,12 @@ const titles = {
 
 export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFindings | null = null) {
   const { deletes, discards, removes, switches, end } = titles[phase];
+
+  if (asked.action === "CleanPackageCache") {
+    const verb = { Waiting: "Clean up", Running: "Cleaning up", Done: "Cleaned up" }[phase];
+
+    return `${verb} the ${asked.name}${onMachine(asked)}${end}`;
+  }
 
   if (asked.action === "UpdateService") {
     const restore = findings?._tag === "UpdateService" && findings.action === "restore";
@@ -157,6 +165,10 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "UpdateService") {
     return findings.action === "restore" ? "Previous version" : "Service update";
+  }
+
+  if (findings._tag === "CleanPackageCache") {
+    return cacheName(findings.cache.tool);
   }
 
   if (findings._tag === "CleanContainers") {
@@ -282,6 +294,10 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
 
   if (findings._tag === "UpdateService") {
     return serviceWarning(findings.action);
+  }
+
+  if (findings._tag === "CleanPackageCache") {
+    return phase === "Waiting" ? cacheEffect(findings.cache.tool) : null;
   }
 
   if (findings._tag === "CleanContainers") {
@@ -426,6 +442,7 @@ export const succeeded = ({ outcome }: Finished) =>
 
 const nothingTitles = {
   UpdateService: "The service did not change",
+  CleanPackageCache: "Cleanup did not start",
   CleanContainers: "Nothing was deleted",
   Discard: "Nothing was discarded",
   DeleteLibraryItem: "Nothing was deleted",
@@ -445,6 +462,7 @@ const nothingTitles = {
 
 const mayBePartDone = {
   UpdateService: "Check the service in Containers.",
+  CleanPackageCache: "Check the cache before trying again.",
   CleanContainers: "Some items may already be gone.",
   Discard: "Some changes may already be in the Trash.",
   DeleteLibraryItem: "Some versions may already be gone.",
@@ -499,6 +517,10 @@ function describeSaved(action: Asked["action"]) {
     return "Docker kept the mounted data.";
   }
 
+  if (action === "CleanPackageCache") {
+    return "The cleanup command finished.";
+  }
+
   if (action === "CleanContainers") {
     return "The selected items were permanently deleted.";
   }
@@ -537,6 +559,30 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
   const client = clientName(finished);
   const askAgain = `Ask ${client} again if you still want this.`;
   const where = machine ?? "the machine";
+
+  if (action === "CleanPackageCache") {
+    const report = finished.cache;
+    const result = report?.result;
+    const subject = `the ${name}${onMachine(finished)}`;
+    const now = result && result._tag !== "Failed" ? result.nowBytes : undefined;
+    const before = report ? `Before ${formatBytes(report.beforeBytes)}` : approved;
+
+    return {
+      title:
+        result?._tag === "Cleaned"
+          ? phaseTitle(finished, "Done")
+          : result?._tag === "Skipped"
+            ? `Skipped ${subject}`
+            : `Check ${subject}`,
+      lead: now === undefined ? before : `${before} · Now ${formatBytes(now)}`,
+      text:
+        result?._tag === "Cleaned"
+          ? approved
+          : (result?.message ??
+            "FleetFrog couldn't confirm the cleanup. Check the cache before trying again."),
+      trash: false,
+    };
+  }
 
   if (outcome === null) {
     return {
@@ -649,6 +695,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
 
 const untouched = {
   UpdateService: () => "This request left the service unchanged",
+  CleanPackageCache: () => "This request left the cache alone",
   CleanContainers: () => "This request deleted nothing from Docker",
   DeleteProject: () => "This request didn't delete the project",
   DeleteRecord: () => "This request didn't delete the problem",

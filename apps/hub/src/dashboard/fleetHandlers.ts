@@ -15,6 +15,7 @@ import {
 import { logProblem } from "@fleetfrog/protocol/domain/containerLogs";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { PackageCacheResult } from "@fleetfrog/protocol/domain/packageCaches";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -38,6 +39,7 @@ import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { saveMachineGroups } from "../machines/saveMachineGroups.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
@@ -53,6 +55,7 @@ import type { SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const caches = yield* PackageCacheActions;
     const controls = yield* ContainerControls;
     const logs = yield* ContainerLogs;
     const feed = yield* FleetFeed;
@@ -275,6 +278,26 @@ export const FleetHandlers = FleetRpcs.toLayer(
           isSignedInAdmin(viewer)
             ? controls.services.run(input, viewer.userId)
             : Effect.succeed(refused("Sign in as an admin to update services.")),
+        ).pipe(rpcStorage),
+      MeasurePackageCaches: ({ machine }) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? caches.measure(machine, viewer.userId)
+            : Effect.succeed(
+                PackageCacheResult.cases.Skipped.make({
+                  message: "Sign in as an admin to measure package caches.",
+                }),
+              ),
+        ).pipe(rpcStorage),
+      CleanPackageCache: (input) =>
+        CurrentViewer.use((viewer) =>
+          isSignedInAdmin(viewer)
+            ? caches.clean(input, viewer.userId)
+            : Effect.succeed(
+                PackageCacheResult.cases.Skipped.make({
+                  message: "Sign in as an admin to clean up package caches.",
+                }),
+              ),
         ).pipe(rpcStorage),
       CleanContainers: (input) =>
         CurrentViewer.use((viewer) =>

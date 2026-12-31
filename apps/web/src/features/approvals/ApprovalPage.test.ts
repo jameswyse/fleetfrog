@@ -1652,3 +1652,56 @@ test("image clean-up approvals distinguish local builds and unverified images", 
   assert(seen(scene, "Image abc · Built here"));
   assert(seen(scene, "Image def · Origin unknown"));
 });
+
+test("pruning keeps the pnpm store and reports the measured sizes", () => {
+  const subject = { action: "CleanPackageCache", name: "pnpm store" } as const;
+
+  const cache = {
+    tool: "pnpm",
+    path: "/store/v11",
+    version: "12.30.1",
+    otherPaths: [],
+    bytes: 8_000_000_000,
+    stamp: "a".repeat(64),
+  } as const;
+
+  const scene = open(waiting({ ...subject, findings: { _tag: "CleanPackageCache", cache } }));
+  assert(scene.query(title("Clean up the pnpm store on workshop?")));
+  assert(seen(scene, "8 GB"));
+  assert(seen(scene, "Approve and clean up"));
+
+  const done = Approval.cases.Finished.make({
+    ...approved,
+    ...subject,
+    batchId: null,
+    done: 1,
+    kept: 0,
+    outcome: null,
+    cache: { beforeBytes: cache.bytes, result: { _tag: "Cleaned", nowBytes: 0 } },
+  });
+
+  for (const cleaned of [open(done), show(scene, done)]) {
+    assert(cleaned.query(title("Cleaned up the pnpm store on workshop")));
+    assert(seen(cleaned, "Before 8 GB · Now 0 bytes"));
+    assert(!seen(cleaned, "Permanently deleted"));
+  }
+
+  const message = "Finish installs and builds on this machine, then scan again.";
+
+  const skipped = open(
+    Approval.cases.Finished.make({
+      ...done,
+      done: 0,
+      kept: 1,
+      outcome: { _tag: "Failed", message },
+      cache: {
+        beforeBytes: cache.bytes,
+        result: { _tag: "Skipped", nowBytes: cache.bytes, message },
+      },
+    }),
+  );
+
+  assert(skipped.query(title("Skipped the pnpm store on workshop")));
+  assert(seen(skipped, "Before 8 GB · Now 8 GB"));
+  assert(seen(skipped, message));
+});

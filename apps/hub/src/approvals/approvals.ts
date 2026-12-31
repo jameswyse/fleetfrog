@@ -26,6 +26,7 @@ import {
   type TargetedRun,
 } from "@fleetfrog/protocol/domain/activity";
 import { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
+import { CacheSelection } from "@fleetfrog/protocol/domain/packageCaches";
 import { ServiceSelection } from "@fleetfrog/protocol/domain/serviceUpdate";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
@@ -45,6 +46,7 @@ import { purgeSession } from "../history/manageHistory.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { erase, trash } from "../library/manageLibrary.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
+import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { deleteProblemRecord } from "../projects/projectProblems.ts";
@@ -69,6 +71,7 @@ import { findDiscard } from "./reviewDiscard.ts";
 import { findFolderRemoval, FolderRemoval, removalCheck } from "./reviewFolderRemoval.ts";
 import { findLibraryItem, findLibraryVersion } from "./reviewLibraryDeletion.ts";
 import { findMachineRemoval, MachineRemoval } from "./reviewMachineRemoval.ts";
+import { reviewPackageCache } from "./reviewPackageCache.ts";
 import { findProject, findRecord } from "./reviewProjectDeletion.ts";
 import { reviewServiceUpdate } from "./reviewServiceUpdate.ts";
 import { findSession } from "./reviewSessionDeletion.ts";
@@ -139,6 +142,7 @@ export const approvals = Effect.gen(function* () {
   const prepare = yield* prepareSetting;
   const remove = yield* removeMachine;
   const manage = yield* manageAgent;
+  const caches = yield* PackageCacheActions;
   const { cleanup, services } = yield* ContainerControls;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
@@ -235,6 +239,10 @@ export const approvals = Effect.gen(function* () {
     request: RequestRow,
     lock?: "forDecision",
   ) {
+    if (request.action === "CleanPackageCache") {
+      return yield* reviewPackageCache(request, caches);
+    }
+
     if (request.action === "CleanContainers") {
       return yield* reviewContainerCleanup(request, cleanup);
     }
@@ -477,6 +485,27 @@ export const approvals = Effect.gen(function* () {
         });
       }
 
+      if (request.action === "CleanPackageCache") {
+        const result = request.cache_result?.result;
+        const cleaned = result?._tag === "Cleaned";
+
+        return Approval.cases.Finished.make({
+          ...approved,
+          batchId,
+          outcome: cleaned
+            ? null
+            : {
+                _tag: "Failed",
+                message:
+                  result?.message ??
+                  "Check the machine before trying again. FleetFrog couldn't confirm the cleanup.",
+              },
+          ...(request.cache_result && { cache: request.cache_result }),
+          done: cleaned ? 1 : 0,
+          kept: result?._tag === "Skipped" ? 1 : 0,
+        });
+      }
+
       const deletionProblem =
         request.action === "DeleteProject"
           ? "The project is still there."
@@ -709,6 +738,14 @@ export const approvals = Effect.gen(function* () {
                 };
               }
 
+              if (request.action === "CleanPackageCache") {
+                return {
+                  _tag: "ApprovedCache" as const,
+                  selection: yield* Schema.decodeUnknownEffect(CacheSelection)(request.input_json),
+                  client: request.client,
+                };
+              }
+
               if (request.action === "CleanContainers") {
                 return {
                   _tag: "ApprovedCleanup" as const,
@@ -769,6 +806,18 @@ export const approvals = Effect.gen(function* () {
             : { problem: "The client no longer has permission to change this agent." };
 
         yield* sql`update approval_requests set agent_result=${result.problem ?? ""} where id=${id} and owner=${owner}`;
+      } else if (answer?._tag === "ApprovedCache") {
+        const approved = yield* findRequest(owner, id);
+
+        const result = approved?.permitted
+          ? yield* caches.run(answer.selection, owner, answer.client)
+          : {
+              _tag: "Skipped" as const,
+              message: "The client no longer has access to package caches.",
+            };
+
+        const report = { beforeBytes: answer.selection.cache.bytes, result };
+        yield* sql`update approval_requests set cache_result=${JSON.stringify(report)} where id=${id} and owner=${owner}`;
       } else if (answer?._tag === "ApprovedCleanup" || answer?._tag === "ApprovedService") {
         const approved = yield* findRequest(owner, id);
 
@@ -829,6 +878,7 @@ export const approvals = Effect.gen(function* () {
           Effect.fnUntraced(function* (owner, request, found) {
             switch (request.action) {
               case "UpdateService":
+              case "CleanPackageCache":
               case "CleanContainers":
                 return null;
 

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "./count.ts";
+import { MachineId } from "./machine.ts";
 import { maximumReportedText } from "./reported.ts";
 
 export const PackageTool = Schema.Literals(["pnpm", "go"]);
@@ -22,8 +23,33 @@ export type PackageCache = typeof PackageCache.Type;
 
 export const PackageCacheResult = Schema.TaggedUnion({
   Measured: { caches: Schema.Array(PackageCache).check(Schema.isMaxLength(2)) },
-  Cleaned: {},
-  Skipped: { message: text },
+  Cleaned: { nowBytes: Schema.optionalKey(Count) },
+  Skipped: { message: text, nowBytes: Schema.optionalKey(Count) },
   Failed: { message: text },
 });
 export type PackageCacheResult = typeof PackageCacheResult.Type;
+
+export const CacheReport = Schema.Struct({
+  beforeBytes: Count,
+  result: Schema.Union([
+    PackageCacheResult.cases.Cleaned,
+    PackageCacheResult.cases.Skipped,
+    PackageCacheResult.cases.Failed,
+  ]),
+});
+
+export const CacheChoice = Schema.Struct({
+  machine: MachineId,
+  tool: PackageTool,
+  stamp: CacheStamp,
+});
+export type CacheChoice = typeof CacheChoice.Type;
+
+export const CacheSelection = Schema.Struct({
+  machine: MachineId,
+  cache: PackageCache,
+  sessionId: Schema.String,
+});
+export type CacheSelection = typeof CacheSelection.Type;
+
+export const cacheName = (tool: PackageTool) => (tool === "pnpm" ? "pnpm store" : "Go build cache");

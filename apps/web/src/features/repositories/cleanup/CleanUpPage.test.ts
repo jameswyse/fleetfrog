@@ -407,3 +407,37 @@ test("a finished cleanup leaves rebuilt files from a newer scan alone", () => {
 
   assert.deepEqual(scan?.result, result);
 });
+
+test("package caches are left out when Show repos is off", () => {
+  const { snapshot, sizes, measuredAt } = folders();
+
+  for (const repositories of [true, false]) {
+    const host = {
+      ...online,
+      connection: {
+        ...online.connection,
+        capabilities: {
+          ...online.connection.capabilities,
+          cleansPackageCaches: true,
+          permissions: { repositories },
+        },
+      },
+    };
+
+    const scene = HtmlScene.start(CleanUpPage, {
+      route: AppRoute.CleanUp({ search: { machine: machine.id } }),
+    })
+      .loaded("hub", live({ ...snapshot, machines: [host] }))
+      .click(button("Measure 1 machine"))
+      .resolve(focusStep, { found: true })
+      .resolve(MeasureCopies, {
+        _tag: "Measured",
+        machineId: machine.id,
+        measuredAt,
+        checkouts: sizes,
+        incomplete: false,
+      });
+
+    assert.equal(Boolean(scene.query(button("Package caches"))), repositories);
+  }
+});

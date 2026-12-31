@@ -140,6 +140,7 @@ fn response_timeout(message: &Value) -> Option<Duration> {
     let params = &message["params"];
     let input = &params["arguments"];
     match params["name"].as_str()? {
+        "caches-list" => Some(Duration::from_secs(63 * 60)),
         "containers-update" => Some(Duration::from_secs(13 * 60)),
         "containers-control" => Some(Duration::from_secs(110)),
         "actions-list"
@@ -153,6 +154,13 @@ fn response_timeout(message: &Value) -> Option<Duration> {
         }
         _ => None,
     }
+}
+
+#[test]
+fn cache_scans_outlast_the_hub_query_without_changing_approval_timeouts() {
+    let timeout = |name| response_timeout(&json!({"params":{"name":name}}));
+    assert!(timeout("caches-list").is_some_and(|window| window.as_secs() > 62 * 60));
+    assert_eq!(timeout("caches-cleanup"), None);
 }
 
 #[test]
@@ -295,6 +303,7 @@ impl Account {
                 "actions-run"
                     | "containers-control"
                     | "containers-cleanup"
+                    | "caches-cleanup"
                     | "containers-update"
                     | "library-save"
                     | "library-archive"
@@ -377,7 +386,17 @@ impl Account {
                     )
                     .await?;
                 }
-                self.rpc(&request, &mut session).await
+                let pending = self.rpc(&request, &mut session);
+                if request["params"]["name"] == "caches-list" {
+                    return tokio::time::timeout(Duration::from_secs(180), pending)
+                        .await
+                        .unwrap_or_else(|_| refused(
+                            &request,
+                            "Unavailable",
+                            "The cache scan took longer than three minutes. Run it from Clean up or the FleetFrog CLI.",
+                        ));
+                }
+                pending.await
             }
             .await;
             let reply = match result {

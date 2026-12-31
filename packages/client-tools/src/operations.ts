@@ -13,6 +13,7 @@ import { guide } from "./guideOperation.ts";
 import { libraryOperations } from "./libraryOperations.ts";
 import { limitsRefresh, limitsShow } from "./limitOperations.ts";
 import { machinesList } from "./machineOperations.ts";
+import { packageCachesList, packageCachesCleanup } from "./packageCacheOperations.ts";
 import { problemOperations } from "./problemOperations.ts";
 import {
   projectsList,
@@ -51,6 +52,8 @@ export const operations = [
   containersList,
   containersControl,
   containersCleanup,
+  packageCachesList,
+  packageCachesCleanup,
   containersUpdate,
   containersLogs,
   ...transferOperations,
@@ -117,6 +120,8 @@ export const previousToolNames = {
   "machines-list": "machines",
   "containers-logs": "containers-logs",
   "containers-update": "containers-update",
+  "caches-list": "caches-list",
+  "caches-cleanup": "caches-cleanup",
   "containers-cleanup": "containers-cleanup",
   "containers-control": "containers-control",
   "containers-check-updates": "containers-check-updates",

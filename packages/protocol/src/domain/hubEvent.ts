@@ -9,6 +9,7 @@ import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
 import { PriceChange } from "./modelPrices.ts";
+import { PackageTool } from "./packageCaches.ts";
 import { PollingPatch } from "./polling.ts";
 import { RunnerPriceChange } from "./runnerPrices.ts";
 import { SshName } from "./sshName.ts";
@@ -69,6 +70,7 @@ export const ApprovalAction = Schema.Literals([
   "ClearRebuildable",
   "RemoveWorktree",
   "UpdateService",
+  "CleanPackageCache",
   "CleanContainers",
   "EmptyTrash",
   "EmptyTrashAutomatically",
@@ -91,6 +93,17 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     target: Schema.String,
     restore: Schema.Boolean,
+  },
+  PackageCacheCleanupRequested: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    tool: PackageTool,
+  },
+  PackageCacheCleanupFinished: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    tool: PackageTool,
+    outcome: Schema.Literals(["Cleaned", "Skipped", "Failed"]),
   },
   ContainerCleanupRequested: {
     machineId: MachineId,
@@ -320,6 +333,8 @@ const eventRules = {
   MachinePaired: { kind: "Machines", audience: "Everyone" },
   ContainerLogsOpened: { kind: "Machines", audience: "Admins" },
   ServiceUpdateRequested: { kind: "Machines", audience: "Admins" },
+  PackageCacheCleanupRequested: { kind: "Machines", audience: "Admins" },
+  PackageCacheCleanupFinished: { kind: "Machines", audience: "Admins" },
   ContainerCleanupRequested: { kind: "Machines", audience: "Admins" },
   ContainerControlRequested: { kind: "Machines", audience: "Admins" },
   MachineRemoved: { kind: "Machines", audience: "Everyone" },

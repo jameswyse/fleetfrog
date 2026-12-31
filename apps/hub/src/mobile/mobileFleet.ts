@@ -96,6 +96,7 @@ const actions = {
   DeleteCopy: "Delete copy",
   Trash: "Move to Trash and delete caches",
   ClearRebuildable: "Clear build files",
+  CleanPackageCache: "Clean up a package cache",
   CleanContainers: "Delete Docker resources",
   UpdateService: "Change service",
   RemoveWorktree: "Remove worktree",

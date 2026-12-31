@@ -242,6 +242,10 @@ function details<M>(
       return [scrollingList(h, "Cache folders", revision, groups(h, [findings.caches]))];
     case "UpdateService":
       return [serviceDetails(h, findings.review, findings.action)];
+    case "CleanPackageCache":
+      return [findings.cache.path, ...findings.cache.otherPaths].map((path) =>
+        h.code.class("block break-all").children(path),
+      );
     case "CleanContainers":
       return [cleanupDetails(h, findings.items)];
     case "DeleteCopy":
@@ -299,6 +303,13 @@ export function whereItIs<M>(
 
   if (findings._tag === "UpdateService") {
     return [];
+  }
+
+  if (findings._tag === "CleanPackageCache") {
+    return [
+      ["Version", findings.cache.version],
+      ["Size", formatBytes(findings.cache.bytes)],
+    ];
   }
 
   if (findings._tag === "CleanContainers") {

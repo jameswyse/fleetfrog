@@ -63,6 +63,7 @@ const capabilities: AgentCapabilities = {
   pacesGitStatus: true,
   measuresDiskUse: true,
   checksCleanup: true,
+  cleansPackageCaches: true,
   clearsRebuildable: true,
   sharedArchive: true,
   checksGitState: true,
@@ -560,9 +561,58 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
               : inspect(machine, { path, worktree }),
           }),
         ).pipe(Effect.delay(inspectionTime), Effect.forkScoped, Effect.asVoid),
-      MeasurePackageCaches: () => Effect.void,
+      MeasurePackageCaches: ({ requestId }) => {
+        const mac = machine.spec.platform === "darwin";
+        const home = mac ? "/Users/river" : "/home/river";
+        const local = mac ? home + "/Library/Caches" : home + "/.cache";
+        const pnpm = mac ? home + "/Library/pnpm" : home + "/.local/share/pnpm";
+
+        return send(
+          client.ReportPackageCaches({
+            requestId,
+            result: {
+              _tag: "Measured",
+              caches: [
+                {
+                  tool: "pnpm",
+                  version: "12.30.1",
+                  path: pnpm + "/store/v11",
+                  otherPaths: [local + "/pnpm", pnpm + "/package-manager-store"],
+                  bytes: mac ? 7_200_000_000 : 12_600_000_000,
+                  stamp: "a".repeat(64),
+                },
+                ...(mac
+                  ? []
+                  : [
+                      {
+                        tool: "go" as const,
+                        version: "go1.26.8",
+                        path: local + "/go-build",
+                        otherPaths: [],
+                        bytes: 3_800_000_000,
+                        stamp: "b".repeat(64),
+                      },
+                    ]),
+              ],
+            },
+          }),
+        );
+      },
       StopMeasuringPackageCaches: () => Effect.void,
-      CleanPackageCache: () => Effect.void,
+      CleanPackageCache: ({ requestId, tool }) =>
+        send(
+          client.ReportPackageCaches({
+            requestId,
+            result:
+              tool === "pnpm" && machine.spec.platform !== "darwin"
+                ? {
+                    _tag: "Skipped",
+                    nowBytes: 12_600_000_000,
+                    message: "Finish installs and builds on this machine, then scan again.",
+                  }
+                : { _tag: "Cleaned", nowBytes: tool === "pnpm" ? 3_200_000_000 : 0 },
+          }),
+        ),
       MeasureDiskUse: ({ requestId }) =>
         DateTime.now.pipe(
           Effect.flatMap((now) => {

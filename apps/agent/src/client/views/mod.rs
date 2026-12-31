@@ -200,8 +200,11 @@ fn view(command: &str) -> Option<View> {
         "library-cancel" => library::cancel,
         "library-storage" => library::storage,
         "library-restore" => library::restored,
+        "caches-list" => disk_use::package_caches,
         "actions-list" => actions::list,
-        "actions-run" | "containers-cleanup" | "containers-update" => actions::started,
+        "actions-run" | "caches-cleanup" | "containers-cleanup" | "containers-update" => {
+            actions::started
+        }
         "settings-list" => settings::list,
         "settings-set" => settings::changed,
         "login" => signed_in,

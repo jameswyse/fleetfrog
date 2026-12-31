@@ -9,6 +9,7 @@ import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { CleanupSelection } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ContainerOutcome } from "@fleetfrog/protocol/domain/containerControl";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
+import { CacheReport, type CacheSelection } from "@fleetfrog/protocol/domain/packageCaches";
 import { Role } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
@@ -26,7 +27,8 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
 export const canSeeApproval = (role: Role, action: ApprovalAction) =>
-  role === "admin" || (action !== "CleanContainers" && action !== "UpdateService");
+  role === "admin" ||
+  (action !== "CleanPackageCache" && action !== "CleanContainers" && action !== "UpdateService");
 
 const answerWithin = "24 hours";
 const keptAfterwards = "7 days";
@@ -45,6 +47,7 @@ const RequestRow = Schema.Struct({
   input_json: Schema.fromJsonString(Schema.Unknown),
   target: Schema.String,
   agent_result: Schema.NullOr(Schema.String),
+  cache_result: Schema.NullOr(Schema.fromJsonString(CacheReport)),
   cleanup_result: Schema.NullOr(Schema.fromJsonString(ContainerOutcome)),
   reason: Schema.NullOr(Schema.String),
   seen_json: Schema.NullOr(Names),
@@ -86,6 +89,7 @@ const decodeStates = Schema.decodeUnknownEffect(
       name: Schema.String,
       machine: Schema.NullOr(Schema.String),
       selection: Schema.NullOr(Schema.fromJsonString(CleanupSelection)),
+      cache_result: RequestRow.fields.cache_result,
       cleanup_result: RequestRow.fields.cleanup_result,
       state: Schema.Literals([
         "Waiting",
@@ -135,7 +139,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
     readonly name: string;
     readonly machine?: string;
     readonly input:
-      | ((CleanupSelection | ServiceSelection) & { readonly reason?: never })
+      | ((CleanupSelection | ServiceSelection | CacheSelection) & { readonly reason?: never })
       | { readonly reason?: string }
       | { readonly change: RequestedSetting; readonly reason?: never }
       | { readonly session: string; readonly reason?: never };
@@ -241,6 +245,9 @@ const deletion = Effect.gen(function* () {
   return sql`case when r.action='UpdateService' then
     case when r.cleanup_result is null and r.decided_at>now()-interval '12 minutes' then 'Running'
       when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
+    when r.action='CleanPackageCache' then
+    case when r.cache_result is null and r.decided_at>now()-interval '62 minutes' then 'Running'
+      when r.cache_result::json->'result'->>'_tag' is distinct from 'Cleaned' then 'Failed' end
     when r.action='CleanContainers' then
     case when r.cleanup_result is null and r.decided_at>now()-interval '2 minutes' then 'Running'
       when r.cleanup_result is null or r.cleanup_result::json->>'problem' is not null then 'Failed' end
@@ -259,6 +266,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
   { owner, id: client }: Grant,
   canReadCleanup: boolean,
   canUpdateService: boolean,
+  canCleanCaches: boolean,
   target?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -267,10 +275,10 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
   const found =
     yield* sql`select r.id,r.action,r.name,r.machine,r.requested_at,r.expires_at,r.batch_id,
       case when r.action='CleanContainers' and r.decision='Approved' then r.input_json end as selection,
-      r.cleanup_result,
+      r.cleanup_result,r.cache_result,
       case when r.decision='Declined' then 'Declined'
         when r.decision is null then case when r.expires_at>now() then 'Waiting' else 'Expired' end
-        when r.action in ('DeleteProject','CleanContainers','UpdateService') or (r.action='ChangeSettings' and (r.target like 'DeleteUser/%' or r.target like 'ChangeAgent/%')) then coalesce(${yield* deletion},'Done')
+        when r.action in ('DeleteProject','CleanContainers','UpdateService','CleanPackageCache') or (r.action='ChangeSettings' and (r.target like 'DeleteUser/%' or r.target like 'ChangeAgent/%')) then coalesce(${yield* deletion},'Done')
         when r.action='ChangeSettings' and r.input_json::json->'change'->>'_tag' in ('BackUpNow','BackUpToFolder') then 'BackupRequested'
         when runs.unfinished then 'Running'
         when runs.succeeded or r.batch_id is null then 'Done'
@@ -280,7 +288,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
         bool_and(status='Succeeded') as succeeded
       from action_runs where batch_id=r.batch_id
     ) runs on true
-    where r.owner=${owner} and r.client=${client} and (${canReadCleanup} or r.action<>'CleanContainers') and (${canUpdateService} or r.action<>'UpdateService') ${target === undefined ? sql`` : sql`and r.id=${target}`}
+    where r.owner=${owner} and r.client=${client} and (${canCleanCaches} or r.action<>'CleanPackageCache') and (${canReadCleanup} or r.action<>'CleanContainers') and (${canUpdateService} or r.action<>'UpdateService') ${target === undefined ? sql`` : sql`and r.id=${target}`}
     order by r.requested_at desc,r.id`.pipe(Effect.flatMap(decodeStates));
 
   if (target !== undefined && !found.length) {
@@ -299,12 +307,17 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
         action: request.action,
         name: request.name,
         ...(request.machine !== null && { machine: request.machine }),
-        state: cleanup?.unknown.length
-          ? "Unknown"
-          : cleanup?.deleted.length && cleanup.problem !== null
-            ? "Partial"
-            : request.state,
+        state:
+          cleanup?.unknown.length ||
+          (request.action === "CleanPackageCache" &&
+            request.state === "Failed" &&
+            !request.cache_result)
+            ? "Unknown"
+            : cleanup?.deleted.length && cleanup.problem !== null
+              ? "Partial"
+              : request.state,
         ...(cleanup && { cleanup }),
+        ...(request.cache_result && { cache: request.cache_result }),
         ...(request.state === "Waiting" && { link: origin + approvalPath(request.id) }),
         requestedAt: DateTime.formatIso(request.requested_at),
         expiresAt: DateTime.formatIso(request.expires_at),
@@ -323,7 +336,7 @@ export const findRequest = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const [found] =
-    yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.target,r.agent_result,r.cleanup_result,r.reason,
+    yield* sql`select r.id,r.client,r.action,r.name,r.machine,r.input_json,r.target,r.agent_result,r.cleanup_result,r.cache_result,r.reason,
       r.seen_json,r.requested_at,r.expires_at,r.expires_at<=clock_timestamp() as expired,r.decision,
       r.decided_at,r.batch_id,r.approved_revision,case when r.decision='Approved' then ${yield* deletion} end as deletion,g.label,u.role,g.project_ids is null and case r.action
         when 'DeleteSession' then g.access='edit' and g.history_read
@@ -332,6 +345,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
         when 'UpdateService' then g.containers_read and g.container_control and u.role='admin'
+        when 'CleanPackageCache' then g.fleet_actions and u.role='admin'
         when 'CleanContainers' then g.containers_read and g.container_cleanup and u.role='admin'
         when 'EmptyTrashAutomatically' then g.settings_write
         when 'ChangeSettings' then case
