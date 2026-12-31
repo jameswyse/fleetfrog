@@ -1,9 +1,14 @@
 import { DateTime, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
+import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { testFleet } from "@fleetfrog/protocol/domain/testFleet";
+
+import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { wrappedForDeepSeek, wrappedForGrok } from "../history/apps/testT3Prompts.ts";
 import { conversationPrompt } from "../history/sessionSummary.ts";
-import { mobileOffset, mobileZone } from "./mobileWork.ts";
+import { repositoryLabel } from "./mobileProjects.ts";
+import { mobileOffset, mobileZone, partialPullRequests } from "./mobileWork.ts";
 
 test("the mobile reader finds the request before shortening a long prompt", () => {
   const request = "Drain the pond";
@@ -49,4 +54,34 @@ test("PostgreSQL uses the opposite offset sign to the phone", () => {
   const time = DateTime.makeUnsafe("2026-12-30T23:15:00Z");
   assert.equal(DateTime.formatIsoDate(DateTime.setZone(time, east.zone)), "2026-12-31");
   assert.equal(DateTime.formatIsoDate(DateTime.setZone(time, west.zone)), "2026-12-30");
+});
+
+test("clearing a project repository title restores its label", () => {
+  const key = "remote:github.com/orchard/pump";
+  assert.equal(repositoryLabel(key, "", "pump"), "pump");
+  assert.equal(repositoryLabel(key, "Controls", "pump"), "Controls");
+  assert.equal(repositoryLabel(key, "", undefined), key);
+});
+
+test("a project without repositories has a complete count even without GitHub", () => {
+  const page = pullRequestPage(
+    buildFleet(testFleet()),
+    { filter: "all", page: 0, machine: null, query: "", repositories: [] },
+    null,
+    null,
+    {
+      repositories: new Map(),
+      checkedAt: null,
+      tokenExpiries: [],
+      rejected: [],
+      failure: null,
+      nearLimit: false,
+    },
+    DateTime.makeUnsafe("2026-01-02T00:00:00Z"),
+    { demo: false, watched: true },
+  );
+
+  assert.equal(page.total, 0);
+  assert.equal(partialPullRequests(page, []), false);
+  assert.equal(partialPullRequests(page, null), true);
 });

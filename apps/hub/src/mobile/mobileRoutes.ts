@@ -16,14 +16,26 @@ import {
   MobileProjectsV1,
   MobileProblemsV1,
   MobilePullRequestsV1,
+  MobileRepositoriesV1,
+  MobileProjectOverviewV1,
+  MobileProblemPageV1,
 } from "@fleetfrog/protocol/dashboard/mobileV1";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
+import { projectProblems, repositories } from "./mobileProjects.ts";
 import { connectMobile, exchangeMobileCode, mobileAccount } from "./mobileSessions.ts";
-import { usage, sessions, conversation, projects, problems, pullRequests } from "./mobileWork.ts";
+import {
+  overview,
+  usage,
+  sessions,
+  conversation,
+  projects,
+  problems,
+  pullRequests,
+} from "./mobileWork.ts";
 
 import type { Schema } from "effect";
 
@@ -100,6 +112,8 @@ export const MobileRoutes = Layer.mergeAll(
             "sessions",
             "projects",
             "pullRequests",
+            "pullRequestDetails",
+            "projectPages",
           ],
         },
         { headers },
@@ -131,5 +145,40 @@ export const MobileRoutes = Layer.mergeAll(
   ),
   HttpRouter.add("GET", "/mobile/v1/projects", read(MobileProjectsV1, projects)),
   HttpRouter.add("GET", "/mobile/v1/projects/:projectId", read(MobileProblemsV1, problems)),
-  HttpRouter.add("GET", "/mobile/v1/pull-requests", read(MobilePullRequestsV1, pullRequests)),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/pull-requests",
+    read(MobilePullRequestsV1, pullRequests("all")),
+  ),
+
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/projects/:projectId/overview",
+    read(MobileProjectOverviewV1, overview),
+  ),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/projects/:projectId/repos",
+    read(MobileRepositoriesV1, repositories("project")),
+  ),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/machines/:machineId/repos",
+    read(MobileRepositoriesV1, repositories("machine")),
+  ),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/projects/:projectId/problems",
+    read(MobileProblemPageV1, projectProblems("problems")),
+  ),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/projects/:projectId/workarounds",
+    read(MobileProblemPageV1, projectProblems("workarounds")),
+  ),
+  HttpRouter.add(
+    "GET",
+    "/mobile/v1/projects/:projectId/pull-requests",
+    read(MobilePullRequestsV1, pullRequests("project")),
+  ),
 );
