@@ -1,6 +1,5 @@
 package dev.fleetfrog.app
 
-import android.net.Uri
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
@@ -12,23 +11,17 @@ import java.util.UUID
 enum class Screen(val label: String, val path: String) {
     Fleet("Fleet", "/fleet"),
     Usage("Usage", "/usage"),
-    Sessions("Sessions", "/sessions"),
     Projects("Projects", "/projects"),
     Pulls("PRs", "/pull-requests");
 
     val title get() = if (this == Pulls) "Pull requests" else label
+
+    companion object {
+        fun last(saved: String?) = entries.firstOrNull { it.name == saved } ?: Fleet
+    }
 }
 
-fun agentName(tool: String) = when (tool) {
-    "codex" -> "Codex"
-    "claude-code" -> "Claude Code"
-    "grok-build" -> "Grok Build"
-    "opencode" -> "OpenCode"
-    "deepseek" -> "DeepSeek"
-    "kimi-code" -> "Kimi Code"
-    "zcode" -> "ZCode"
-    else -> tool.replaceFirstChar { it.uppercase() }
-}
+fun agentName(tool: String) = Dashboard.agents.optString(tool, tool.replaceFirstChar { it.uppercase() })
 
 fun instant(value: String?) = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
@@ -125,8 +118,9 @@ class Project(json: JSONObject) : Entry {
     val repositories = json.getInt("repositories")
 }
 
-class Problem(json: JSONObject) {
-    val id = json.getString("id")
+class Problem(json: JSONObject) : ProjectRow {
+    val status = json.text("status")
+    override val id = json.getString("id")
     val title = json.getString("title")
     val description = json.text("description")
     val workaround = json.text("workaround")
@@ -142,7 +136,32 @@ class Checkout(json: JSONObject) {
     val session = json.optJSONObject("session")?.let(::Session)
 }
 
-class Pull(json: JSONObject) : Entry {
+enum class PullFilter(val label: String) { All("All"), Review("Review"), Blocked("Blocked") }
+
+fun pullPath(page: Int, filter: PullFilter, query: String, details: Boolean) = buildString {
+    append(Screen.Pulls.path)
+    append("?page=").append(page)
+    if (details) {
+        append("&filter=").append(filter.name.lowercase())
+        if (query.isNotBlank()) append("&q=").append(java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20"))
+    }
+}
+
+class Reviewers(json: JSONObject) {
+    private fun JSONObject.names(key: String) = getJSONArray(key).let { rows -> List(rows.length()) { rows.getString(it) } }
+    val approved = json.names("approved")
+    val changes = json.names("changesRequested")
+    val waiting = json.names("awaitingReview")
+    val partial = json.getBoolean("partial")
+}
+
+class Pull(json: JSONObject) : Entry, ProjectRow {
+    val opened = instant(json.text("openedAt"))
+    val readAt = instant(json.text("readAt"))
+    val comments = json.number("comments")?.toInt()
+    val reviewers = json.optJSONObject("reviewers")?.let(::Reviewers)
+    private val decision = json.text("reviewDecision")
+    private val merge = json.text("mergeStateStatus")
     val additions = json.number("additions")?.toInt()
     val deletions = json.number("deletions")?.toInt()
     val updated = instant(json.text("updatedAt"))
@@ -153,7 +172,17 @@ class Pull(json: JSONObject) : Entry {
     val section = json.text("section")
     val author = json.text("author")
     val branch = json.getString("branch")
-    val checks = json.text("actions") ?: json.text("checks")
+    val checks = json.text("checks")
+    val actions = json.text("actions")
+    val summaryCheck = when {
+        checks == null && actions == null && updated == null -> "unavailable"
+        checks == "FAILURE" || checks == "ERROR" -> checks
+        actions == "failed" -> actions
+        checks == "PENDING" || checks == "EXPECTED" -> checks
+        actions == "running" -> actions
+        checks == "SUCCESS" -> checks
+        else -> actions ?: checks
+    }
     val stale = json.getBoolean("stale")
     val state = when {
         json.getBoolean("draft") -> "Draft"
@@ -165,10 +194,42 @@ class Pull(json: JSONObject) : Entry {
         status == "approved" -> "Approved"
         status == "ready" -> "Ready to merge"
         status == "awaiting-review" -> "Awaiting review"
-        json.text("section") == "review" -> "Review requested"
+        status == "your-review" || section == "review" -> "Review requested"
         else -> "Open"
     }
-    val url = json.text("url")?.takeIf { it.startsWith("https://github.com/") }?.let(Uri::parse)
+    val headline = if (section == "review" && state != "Review requested") "$state · Review requested" else state
+    val mergeStatus = buildList {
+        if (state == "Draft" || merge == "DRAFT") add("Still a draft")
+        val blocked = merge == "BLOCKED" || status == "blocked"
+        if (blocked) when (summaryCheck) {
+            "FAILURE", "ERROR" -> add("Checks failed")
+            "failed" -> add("Actions failed")
+            "EXPECTED" -> add("Checks pending")
+            "PENDING" -> add("Checks running")
+            "running" -> add("Actions running")
+        }
+        if (merge == "DIRTY" || status == "conflicts") add("Merge conflicts")
+        if (merge == "BEHIND" || status == "behind") add("Branch behind base")
+        if (merge == "HAS_HOOKS") add("Merge hooks required")
+        if (decision == "CHANGES_REQUESTED" || status == "changes-requested") {
+            val changes = reviewers?.changes.orEmpty()
+            if (changes.isEmpty()) add("Changes requested")
+            else changes.forEach { add("$it requested changes") }
+        }
+        if (decision == "REVIEW_REQUIRED" || status == "awaiting-review") add("Review required")
+        if (isEmpty() && blocked) add("Merge blocked on GitHub")
+    }.takeIf { it.isNotEmpty() }?.joinToString(". ", postfix = ".")
+
+    val checkResults: List<String?> = listOfNotNull(checks, actions?.takeUnless {
+        when (checks) {
+            "SUCCESS" -> it == "passed"
+            "FAILURE", "ERROR" -> it == "failed"
+            "PENDING", "EXPECTED" -> it == "running"
+            else -> false
+        }
+    }).ifEmpty { listOf(summaryCheck) }
+    val url = json.text("url")?.takeIf { it.startsWith("https://github.com/") }
+    val checksUrl = url?.substringBefore('#')?.substringBefore('?')?.trimEnd('/')?.plus("/checks")
 }
 
 class WorkPage(json: JSONObject, screen: Screen) {
@@ -182,7 +243,6 @@ class WorkPage(json: JSONObject, screen: Screen) {
             val totals = Totals(json)
             listOf(totals) + totals.agents.map { Agent(it, totals) } + json.items("plans") { Plan(it, duplicates) }
         }
-        Screen.Sessions -> json.items("sessions", ::Session)
         Screen.Projects -> json.items("projects", ::Project).sortedBy { entry -> groups.indexOfFirst { it.id == entry.group }.let { if (it < 0) groups.size else it } }
         Screen.Pulls -> json.items("rows", ::Pull)
         Screen.Fleet -> error("Use the fleet reader")
@@ -225,6 +285,14 @@ class Step(override val ordinal: Int, val name: String, val summary: String, val
 class Reading(val session: Session) {
     val scroll = androidx.compose.foundation.lazy.LazyListState()
     val conversation = androidx.compose.runtime.mutableStateOf(Conversation(emptyList(), 0, null, false))
+
+    private var completedRefresh: Int? = null
+
+    suspend fun refresh(version: Int, from: Int, read: suspend (Int) -> Conversation) {
+        if (completedRefresh == version) return
+        conversation.value = conversation.value.refreshed(from, read)
+        completedRefresh = version
+    }
 }
 
 data class Conversation(val messages: List<Turn>, val next: Int?, val previous: Int?, val canJump: Boolean) {

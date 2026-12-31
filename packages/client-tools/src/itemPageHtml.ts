@@ -32,31 +32,68 @@ const script = `
       const loading = document.querySelector(".loading");
       const notice = document.querySelector(".notice");
       const button = document.querySelector("button");
-      const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+      const retryDelays = () => [1000, 3000, 10000];
       let attempts = 0;
       let opened = false;
+      let delays = retryDelays();
+      let retryTimer;
+      let partialDownload = false;
 
-      const open = async () => {
-        attempts += 1;
-        const attempt = attempts;
-        const arrived = import(viewer + "?attempt=" + attempt).then(() => (opened = true), () => {});
-        await Promise.race([arrived, wait(8000)]);
-        if (opened || attempt !== attempts) return;
+      const stopRetries = () => {
+        clearTimeout(retryTimer);
+        delays = [];
+      };
 
+      const showNotice = () => {
         loading.hidden = true;
         notice.hidden = false;
         button.textContent = "Try again";
       };
 
+      const open = async (manual = false) => {
+        if (opened) return;
+        clearTimeout(retryTimer);
+        attempts += 1;
+        const attempt = attempts;
+        const url = viewer + "?attempt=" + attempt;
+        const feedback = manual ? new Promise((resolve) => setTimeout(resolve, 600)) : undefined;
+        const timeout = setTimeout(() => {
+          if (!opened && attempt === attempts) showNotice();
+        }, 8000);
+        try {
+          await import(url);
+          opened = true;
+          stopRetries();
+        } catch (error) {
+          await feedback;
+          if (opened || attempt !== attempts) return;
+          partialDownload = error?.name === "ChatViewerDownloadError";
+          showNotice();
+          const delay = delays.shift();
+          if (delay === undefined) return;
+          if (performance.getEntriesByName(url).some((entry) => entry.responseStatus >= 400)) return;
+          retryTimer = setTimeout(openAgain, delay);
+        } finally {
+          clearTimeout(timeout);
+        }
+      };
+
       const openAgain = () => {
-        if (!opened && document.visibilityState === "visible") open();
+        if (attempts > 0 && document.visibilityState === "visible") open();
       };
 
       button.addEventListener("click", () => {
+        stopRetries();
         button.textContent = "Trying…";
-        location.reload();
+        if (partialDownload) location.reload();
+        else open(true);
       });
-      addEventListener("online", openAgain);
+      addEventListener("offline", stopRetries);
+      addEventListener("online", () => {
+        stopRetries();
+        delays = retryDelays();
+        openAgain();
+      });
       document.addEventListener("visibilitychange", openAgain);
       addEventListener("load", () => open());
     `;

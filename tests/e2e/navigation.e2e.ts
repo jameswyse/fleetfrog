@@ -2,7 +2,13 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 import { startDemoHub } from "../../tools/demo/demoHub.ts";
-import { mainNavigation, openCheckout, openPage, stateFilter } from "./testFleet.ts";
+import {
+  actionConfirmation,
+  mainNavigation,
+  openCheckout,
+  openPage,
+  stateFilter,
+} from "./testFleet.ts";
 
 test("[deterministic] search shortcut, empty results and URL survive reload", async ({
   app,
@@ -221,22 +227,24 @@ test("[deterministic] container detail returns focus to the matching service", a
     await expect(search).toHaveValue("media-db");
     await screen.getByRole("button", { name: "Actions for media on nas" }).press("Enter");
     await screen.getByRole("button", { name: "Restart 5 containers" }).click();
-    const confirmation = screen.getByRole("dialog");
-    await expect(confirmation.getByText("media-web-1")).toBeVisible();
-    await expect(confirmation.getByText("media-mail-1")).toHaveCount(0);
-    await confirmation.getByRole("button", { name: "Cancel" }).press("Enter");
+    const preview = await actionConfirmation(screen, /^Restart media\?/);
+    await expect(preview.getByText("media-web-1")).toBeVisible();
+    await expect(preview.getByText("media-mail-1")).toHaveCount(0);
+    await preview.getByRole("button", { name: "Cancel" }).press("Enter");
     const trigger = screen.getByRole("button", { name: "Actions for media on nas" });
     await expect(trigger).toBeFocused();
     await trigger.press("Enter");
     await screen.getByRole("button", { name: "Restart 5 containers" }).click();
-    await confirmation.getByRole("button", { name: "Restart 5 containers" }).click();
+    const restart = await actionConfirmation(screen, /^Restart media\?/);
+    await restart.getByRole("button", { name: "Restart 5 containers" }).click();
     await expect(screen.getByText(/Restarted media-api-1/)).toBeVisible();
     await search.fill("");
     await screen.getByRole("button", { name: "Problems only" }).click();
     const lilypad = screen.getByRole("button", { name: /^Actions for lilypad on / });
     await lilypad.click();
     await screen.getByRole("button", { name: "Stop 5 containers" }).click();
-    await confirmation.getByRole("button", { name: "Stop 5 containers" }).click();
+    const stop = await actionConfirmation(screen, /^Stop lilypad\?/);
+    await stop.getByRole("button", { name: "Stop 5 containers" }).click();
     await expect(lilypad).toHaveCount(0);
     const stopped = screen.getByText(/Stopped lilypad-api-1/);
     await expect(stopped).toBeVisible();
@@ -252,7 +260,7 @@ test("[deterministic] container detail returns focus to the matching service", a
     await expect(screen.getByText("Docker offline")).toBeVisible();
 
     const enable = screen.getByRole("button", {
-      name: "Turn on container inventory on dns-backup",
+      name: "Turn on “Show containers” on dns-backup",
     });
 
     await expect(enable).toBeHidden();
@@ -265,6 +273,7 @@ test("[deterministic] container detail returns focus to the matching service", a
     await screen.getByRole("link", { name: /Mac Studio.*containers/ }).press("Enter");
     const cleanup = screen.getByRole("button", { name: "Clean up", exact: true });
     await cleanup.press("Enter");
+    const confirmation = screen.getByRole("dialog");
     await expect(confirmation.getByRole("heading", { name: "Clean up Docker" })).toBeFocused();
     await expect(
       confirmation.getByRole("checkbox", { name: /Stopped containers on Mac Studio/ }),

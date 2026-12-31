@@ -17,6 +17,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "TailscaleSettings",
   "SessionSettings",
   "PriceSettings",
+  "SyncToT3Code",
 ];
 
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
@@ -35,9 +36,15 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "ClientSettings",
 ];
 
-const everyonesSettings: ReadonlyArray<AppRoute["_tag"]> = ["About", "AuditLog", "Running"];
+const everyonesPages: ReadonlyArray<AppRoute["_tag"]> = [
+  "About",
+  "AuditLog",
+  "Running",
+  "ConnectMachine",
+];
 
-const adminPath = /^\/(alerts|settings|fleet|containers|repos\/(archive|clean-up))(\/|$)/u;
+const adminPath =
+  /^\/(alerts|settings|fleet|containers|repos\/(archive|clean-up)|projects\/sync-to-t3-code)(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
@@ -144,7 +151,7 @@ export function redirectFor(
 
   const path = AppRoute.printPath(route);
 
-  if (access === "user" && adminPath.test(path) && !everyonesSettings.includes(route._tag)) {
+  if (access === "user" && adminPath.test(path) && !everyonesPages.includes(route._tag)) {
     return { _tag: "Denied", fallback: AppRoute.Repositories() } as const;
   }
 

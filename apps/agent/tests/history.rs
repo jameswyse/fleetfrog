@@ -798,10 +798,21 @@ async fn collects_nothing_while_the_policy_denies_it_or_cannot_be_read() {
             codex(ONE),
             1,
         );
+        let discoveries = |state: &support::State| {
+            state
+                .reports
+                .iter()
+                .filter(|report| report["_tag"] == "Discovery")
+                .count()
+        };
         world.start();
         world
-            .until("discovery is reported twice", |state| {
-                state.requests.iter().filter(|tag| *tag == "Report").count() >= 2
+            .until("discovery finishes", |state| discoveries(state) == 1)
+            .await;
+        world.send(json!({"_tag": "Refresh"}));
+        world
+            .until("another discovery finishes", |state| {
+                discoveries(state) == 2
             })
             .await;
         world.check_again();
@@ -5615,4 +5626,49 @@ async fn antigravity_keeps_a_corrected_generation_with_and_without_an_append() {
             },
         )
         .await;
+}
+
+#[tokio::test]
+async fn a_session_names_no_repository_while_repositories_are_off() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", Some("git@github.com:fruit/orchard.git"));
+    world.program(
+        "git",
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/git-calls\"\nPATH=\"${PATH#*:}\" exec git \"$@\"\n",
+    );
+    let folder = world.text_path("Projects/orchard");
+    let session = "11111111-1111-4111-8111-111111111111";
+    let row = json!({"type": "user", "cwd": folder, "sessionId": session,
+        "timestamp": "2026-01-01T00:00:00.000Z",
+        "message": {"role": "user", "content": "Prune"}});
+    world.write(
+        &format!(".claude/projects/orchard/{session}.jsonl"),
+        format!("{row}\n"),
+        60,
+    );
+    let denied = world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    world.start();
+    world
+        .until("the session is stored", |state| !state.stored.is_empty())
+        .await;
+
+    let origins: Vec<_> = world
+        .state()
+        .stored
+        .values()
+        .map(|stored| stored.origin.clone())
+        .collect();
+    assert_eq!(origins[0]["folder"], json!(folder));
+    assert!(origins[0].get("repository").is_none_or(Value::is_null));
+    let calls = std::fs::read_to_string(world.path("git-calls")).unwrap_or_default();
+    assert!(
+        calls.lines().all(|call| call.ends_with("--version")),
+        "{calls}"
+    );
+    world.stop().await;
 }

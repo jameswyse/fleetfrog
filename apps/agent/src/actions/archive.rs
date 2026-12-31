@@ -23,6 +23,10 @@ pub struct Folders {
 }
 
 impl Folders {
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty() && self.archive_folder.is_none()
+    }
+
     pub async fn is_archived(&self, path: &str) -> bool {
         self.archive_folder.is_some()
             && self

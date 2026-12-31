@@ -12,6 +12,7 @@ const denied = new Denied();
 export interface HistoryReader {
   readonly owner: UserId;
   readonly projects: ProjectSelection;
+  readonly repeatableRead?: true;
 }
 
 export function setHistoryOwner(sql: SqlClient.SqlClient, { owner, projects }: HistoryReader) {

@@ -11,22 +11,24 @@ use crate::actions::runner::{ActionRunner, PendingReports};
 use crate::cancel::Cancel;
 use crate::coding_agents::{self, AnsweredVersions};
 use crate::config::AgentConfig;
-use crate::disk_use::{self, MeasuredFolders};
+use crate::disk_use::{self, MeasuredFolders, package_caches};
 use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::HubClient;
 use crate::limits::{self, FailingHomes};
 use crate::log;
 use crate::menu_bar::MenuBar;
-use crate::policy::{load_policy, policy_path, record_policy_defaults};
+use crate::policy::{AgentPolicy, load_policy, policy_path, record_policy_defaults};
+use crate::program_reports::ProgramReports;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, CoreRequest,
-    FolderOutcome, GithubCli, HistoryTool, HubCommand, MachineInfo, SystemUsage, Tier, failed,
+    FolderOutcome, GithubCli, HistoryTool, HubCommand, MachineInfo, ReportedPermissions,
+    SystemUsage, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::silent_drives::{NOT_ANSWERING, Silent, ask, until_answering};
 use crate::store::default_trash_directory;
-use crate::t3_code;
+use crate::t3_code::{self, projects};
 use crate::tailscale::NodeReader;
 use crate::update;
 
@@ -39,14 +41,23 @@ pub type Replacement = PathBuf;
 
 fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
     let policy = crate::management::snapshot();
+    let allowed_tiers = policy
+        .as_ref()
+        .map(|(policy, _)| policy.allowed_tiers.clone())
+        .unwrap_or_default();
 
     AgentCapabilities {
         settings: policy.as_ref().ok().and_then(|(_, status)| status.clone()),
         history_tools: HistoryTool::ALL.to_vec(),
         policy_readable: policy.is_ok(),
-        allowed_tiers: policy
-            .map(|(policy, _)| policy.allowed_tiers)
-            .unwrap_or_default(),
+        permissions: ReportedPermissions {
+            repositories: allowed_tiers.contains(&Tier::Repositories),
+            t3_projects: allowed_tiers.contains(&Tier::T3Projects),
+        },
+        allowed_tiers: allowed_tiers
+            .into_iter()
+            .filter(|tier| !matches!(tier, Tier::Repositories | Tier::T3Projects))
+            .collect(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
         reports_live_usage: true,
@@ -63,7 +74,9 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         fast_forwards_branches: true,
         checks_cleanup: true,
         clears_rebuildable: true,
+        cleans_package_caches: true,
         sends_project_files: true,
+        deletes_archives: true,
         shared_archive: std::fs::read_dir(crate::paths::home()).is_ok_and(|entries| {
             entries
                 .flatten()
@@ -81,6 +94,16 @@ fn warn_if_unreadable(capabilities: &AgentCapabilities) {
             policy_path()
         ));
     }
+}
+
+fn permitted(mut configuration: Configuration, policy: &AgentPolicy) -> Configuration {
+    if !policy.allows(Tier::Repositories) {
+        configuration.discovery_roots.clear();
+        configuration.archive_folder = None;
+    }
+    configuration.records_coding_agents &= policy.allows(Tier::Sessions);
+    configuration.reads_t3_threads &= policy.allows(Tier::Sessions);
+    configuration
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -127,6 +150,7 @@ pub struct Session {
     runner: ActionRunner,
     folders: Arc<Mutex<Folders>>,
     home: String,
+    requested: Mutex<Option<Configuration>>,
     schedule: Arc<Mutex<Schedule>>,
     /// Scans, which run in the session rather than under a timer, so restarting the timers never
     /// cuts one short.
@@ -134,6 +158,7 @@ pub struct Session {
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
     disk_use: Mutex<Cancel>,
+    cache_scan: Mutex<Option<(String, Cancel)>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
@@ -141,20 +166,21 @@ pub struct Session {
     watching_containers: watch::Sender<Option<bool>>,
     check_updates: Arc<Notify>,
     refresh_containers: mpsc::Sender<crate::containers::Refresh>,
-    container_changes: Mutex<Vec<JoinHandle<()>>>,
+    changes: Mutex<Vec<JoinHandle<()>>>,
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
+    program_reports: ProgramReports,
     program_readers: Mutex<Vec<JoinHandle<()>>>,
-    program_readers_stop: crate::cancel::Cancel,
+    stopping: crate::cancel::Cancel,
     recovery: Arc<Recovery>,
     menu_bar: MenuBar,
     restart: watch::Sender<Option<PathBuf>>,
 }
 
 impl Session {
-    pub async fn advertise(&self) {
+    pub async fn advertise(self: &Arc<Self>) {
         let mut advertised = self.advertised.lock().await;
         let current = read_capabilities(&self.menu_bar);
         if current == *advertised || (current.policy_readable && current.settings.is_none()) {
@@ -162,6 +188,11 @@ impl Session {
         }
 
         warn_if_unreadable(&current);
+        if !current.allowed_tiers.contains(&Tier::Sessions) {
+            self.reads_t3_threads.send_replace(false);
+            self.records_coding_agents.send_replace(false);
+            self.program_reports.finish().await;
+        }
         match self
             .client
             .call(AgentRequest::Advertise {
@@ -171,6 +202,73 @@ impl Session {
         {
             Ok(_) => *advertised = current,
             Err(error) => log::warning("Could not tell the hub what this machine allows", error),
+        }
+        self.apply_configuration();
+    }
+
+    fn apply_configuration(self: &Arc<Self>) {
+        let requested = self.requested.lock().unwrap();
+        let Some(requested) = requested.clone() else {
+            return;
+        };
+        let nothing_allowed = AgentPolicy {
+            allowed_tiers: Vec::new(),
+        };
+        let policy = load_policy().unwrap_or(nothing_allowed);
+        self.configure(permitted(requested, &policy));
+    }
+
+    fn configure(self: &Arc<Self>, next: Configuration) {
+        self.reads_t3_threads.send_replace(next.reads_t3_threads);
+        self.saves_session_titles
+            .send_replace(next.saves_session_titles);
+        self.records_coding_agents
+            .send_replace(next.records_coding_agents);
+        self.watching_containers.send_if_modified(|watching| {
+            std::mem::replace(watching, next.watching_containers) != next.watching_containers
+        });
+        self.dashboard_visible.send_if_modified(|visible| {
+            std::mem::replace(visible, next.schedule.dashboard_visible)
+                != next.schedule.dashboard_visible
+        });
+
+        // Each of these changes where checkouts are found or what's reported about them, so
+        // discovery runs again at once.
+        let (discovery_changed, timers_changed) = {
+            let mut schedule = self.schedule.lock().unwrap();
+            let timers_changed = schedule.configuration.as_ref().is_none_or(|current| {
+                AgentSchedule {
+                    live_usage_seconds: next.schedule.live_usage_seconds,
+                    ..current.schedule
+                } != next.schedule
+            });
+            let changed = schedule.configuration.as_ref().is_none_or(|current| {
+                current.discovery_roots != next.discovery_roots
+                    || current.archive_folder != next.archive_folder
+            });
+            let collection_changed = schedule
+                .configuration
+                .as_ref()
+                .is_none_or(|current| current.collect_sessions != next.collect_sessions);
+
+            if collection_changed {
+                self.collected_tools
+                    .send_replace(next.collect_sessions.clone());
+                self.menu_bar.forget_readings();
+                self.limit_tools.send_replace(next.tools_with_limits());
+            }
+
+            *self.folders.lock().unwrap() = Folders {
+                roots: next.discovery_roots.clone(),
+                archive_folder: next.archive_folder.clone(),
+            };
+            schedule.configured_at.get_or_insert_with(Instant::now);
+            schedule.configuration = Some(next);
+            (changed, changed || timers_changed)
+        };
+
+        if timers_changed {
+            self.reschedule(discovery_changed);
         }
     }
 
@@ -274,11 +372,7 @@ impl Session {
     async fn discover(&self, current: &Configuration) -> Vec<String> {
         let result = self
             .scanner
-            .discover(
-                &current.discovery_roots,
-                current.archive_folder.as_deref(),
-                Duration::from_secs(current.schedule.github_seconds),
-            )
+            .discover(Duration::from_secs(current.schedule.github_seconds))
             .await;
 
         match result {
@@ -347,10 +441,43 @@ impl Session {
         if preparing {
             self.track(task);
         } else {
-            let mut tasks = self.container_changes.lock().unwrap();
-            tasks.retain(|task| !task.is_finished());
-            tasks.push(task);
+            self.finish_before_stopping(task);
         }
+    }
+
+    fn answer_t3_projects(self: &Arc<Self>, request_id: String, request: projects::Request) {
+        let session = self.clone();
+
+        self.finish_before_stopping(tokio::spawn(async move {
+            let repositories = async {
+                session
+                    .stopping
+                    .unless_cancelled(session.runner.wait_for_discovery())
+                    .await;
+                session
+                    .scanner
+                    .locations()
+                    .into_iter()
+                    .map(|location| location.path)
+                    .collect()
+            };
+            let reply = projects::answer(request, repositories, &session.stopping).await;
+
+            if let Err(error) = session
+                .client
+                .call(AgentRequest::ReportT3Projects { request_id, reply })
+                .await
+            {
+                log::warning("Could not report T3 Code projects", error);
+            }
+        }));
+    }
+
+    fn finish_before_stopping(&self, task: JoinHandle<()>) {
+        let mut changes = self.changes.lock().unwrap();
+
+        changes.retain(|change| !change.is_finished());
+        changes.push(task);
     }
 
     pub async fn handle(self: &Arc<Self>, received: Value) {
@@ -382,58 +509,8 @@ impl Session {
 
         match command {
             HubCommand::Configure(next) => {
-                self.reads_t3_threads.send_replace(next.reads_t3_threads);
-                self.saves_session_titles
-                    .send_replace(next.saves_session_titles);
-                self.records_coding_agents
-                    .send_replace(next.records_coding_agents);
-                self.watching_containers.send_if_modified(|watching| {
-                    std::mem::replace(watching, next.watching_containers)
-                        != next.watching_containers
-                });
-                self.dashboard_visible.send_if_modified(|visible| {
-                    std::mem::replace(visible, next.schedule.dashboard_visible)
-                        != next.schedule.dashboard_visible
-                });
-
-                // Each of these changes where checkouts are found or what's reported about them, so
-                // discovery runs again at once.
-                let (discovery_changed, timers_changed) = {
-                    let mut schedule = self.schedule.lock().unwrap();
-                    let timers_changed = schedule.configuration.as_ref().is_none_or(|current| {
-                        AgentSchedule {
-                            live_usage_seconds: next.schedule.live_usage_seconds,
-                            ..current.schedule
-                        } != next.schedule
-                    });
-                    let changed = schedule.configuration.as_ref().is_none_or(|current| {
-                        current.discovery_roots != next.discovery_roots
-                            || current.archive_folder != next.archive_folder
-                    });
-                    let collection_changed = schedule
-                        .configuration
-                        .as_ref()
-                        .is_none_or(|current| current.collect_sessions != next.collect_sessions);
-
-                    if collection_changed {
-                        self.collected_tools
-                            .send_replace(next.collect_sessions.clone());
-                        self.menu_bar.forget_readings();
-                        self.limit_tools.send_replace(next.tools_with_limits());
-                    }
-
-                    *self.folders.lock().unwrap() = Folders {
-                        roots: next.discovery_roots.clone(),
-                        archive_folder: next.archive_folder.clone(),
-                    };
-                    schedule.configured_at.get_or_insert_with(Instant::now);
-                    schedule.configuration = Some(next);
-                    (changed, changed || timers_changed)
-                };
-
-                if timers_changed {
-                    self.reschedule(discovery_changed);
-                }
+                *self.requested.lock().unwrap() = Some(next);
+                self.apply_configuration();
             }
             HubCommand::Refresh {} => self.reschedule(true),
             HubCommand::RefreshLimits {} => self.limits_refresh.notify_one(),
@@ -448,6 +525,54 @@ impl Session {
                 target,
             } => self.runner.run(run_id, request, None, Some(target)),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::MeasurePackageCaches { request_id } => {
+                self.apply_configuration();
+                let stop = Cancel::new();
+                if let Some((_, old)) = self
+                    .cache_scan
+                    .lock()
+                    .unwrap()
+                    .replace((request_id.clone(), stop.clone()))
+                {
+                    old.cancel();
+                }
+                let client = self.client.clone();
+                let scanner = self.scanner.clone();
+                self.track(tokio::spawn(async move {
+                    let result = stop
+                        .unless_cancelled(package_caches::scan(&scanner, &stop))
+                        .await
+                        .unwrap_or_else(|| package_caches::Outcome::Skipped {
+                            message: "The scan stopped. Scan again to check the caches.".into(),
+                        });
+                    let _ = client
+                        .call(AgentRequest::ReportPackageCaches { request_id, result })
+                        .await;
+                }));
+            }
+            HubCommand::StopMeasuringPackageCaches { request_id } => {
+                if let Some((id, stop)) = self.cache_scan.lock().unwrap().as_ref()
+                    && *id == request_id
+                {
+                    stop.cancel();
+                }
+            }
+            HubCommand::CleanPackageCache {
+                request_id,
+                tool,
+                stamp,
+            } => {
+                self.apply_configuration();
+                let client = self.client.clone();
+                let stop = self.stopping.child();
+                let scanner = self.scanner.clone();
+                self.finish_before_stopping(tokio::spawn(async move {
+                    let result = package_caches::clean(&scanner, tool, &stamp, &stop).await;
+                    let _ = client
+                        .call(AgentRequest::ReportPackageCaches { request_id, result })
+                        .await;
+                }));
+            }
             HubCommand::CheckContainerUpdates {} => self.check_updates.notify_one(),
             HubCommand::ReadContainerLogs { request_id, window } => {
                 let mut reads = self.log_reads.lock().unwrap();
@@ -532,6 +657,10 @@ impl Session {
                     }
                 }));
             }
+            HubCommand::T3Projects {
+                request_id,
+                request,
+            } => self.answer_t3_projects(request_id, request),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
                 let home = self.home.clone();
@@ -625,15 +754,26 @@ impl Session {
 
                 session.scanner.discovered().await;
 
-                let folders = session.folders.lock().unwrap().clone();
-                let may_read_sessions = !repositories_only
-                    && load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
+                let policy = load_policy().ok();
+                let allows = |tier| policy.as_ref().is_some_and(|policy| policy.allows(tier));
+                let may_read_sessions = !repositories_only && allows(Tier::Sessions);
+                let (checkouts, archive, trash) = if allows(Tier::Repositories) {
+                    let folders = session.folders.lock().unwrap().clone();
+
+                    (
+                        session.scanner.locations(),
+                        folders.resolve().await.archive,
+                        Some(default_trash_directory()),
+                    )
+                } else {
+                    (Vec::new(), None, None)
+                };
 
                 disk_use::measure(
                     MeasuredFolders {
-                        checkouts: session.scanner.locations(),
-                        archive: folders.resolve().await.archive,
-                        trash: default_trash_directory(),
+                        checkouts,
+                        archive,
+                        trash,
                         home: session.home.clone(),
                         sessions: may_read_sessions
                             .then(disk_use::session_places)
@@ -687,7 +827,7 @@ impl Session {
 
                     if let Err(error) = session
                         .client
-                        .call(AgentRequest::ReportUpdateFailure { version, message, rolled_back: None })
+                        .call(CoreRequest::ReportUpdateFailure { version, message, rolled_back: None })
                         .await
                     {
                         log::warning("Could not report the failed update", error);
@@ -709,7 +849,10 @@ impl Session {
             task.abort();
         }
 
-        self.program_readers_stop.cancel();
+        self.stopping.cancel();
+        if let Some((_, stop)) = self.cache_scan.lock().unwrap().take() {
+            stop.cancel();
+        }
 
         let program_readers = std::mem::take(&mut *self.program_readers.lock().unwrap());
 
@@ -720,7 +863,7 @@ impl Session {
         // Stopping the runner stops the actions that can stop, and any fetch an inspection is
         // running, then waits for the rest.
         self.runner.shut_down().await;
-        let changes = std::mem::take(&mut *self.container_changes.lock().unwrap());
+        let changes = std::mem::take(&mut *self.changes.lock().unwrap());
         for task in changes {
             let _ = task.await;
         }
@@ -768,7 +911,6 @@ impl Session {
 
     pub fn usage_reports(&self) -> UsageReports {
         UsageReports {
-            records_coding_agents: self.records_coding_agents.subscribe(),
             tailscale: NodeReader::default(),
             readiness: disk_use::Readiness::default(),
         }
@@ -776,17 +918,12 @@ impl Session {
 }
 
 pub struct UsageReports {
-    records_coding_agents: watch::Receiver<bool>,
     tailscale: NodeReader,
     readiness: disk_use::Readiness,
 }
 
 impl UsageReports {
-    pub async fn complete(&mut self, mut usage: SystemUsage) -> CoreRequest {
-        if *self.records_coding_agents.borrow() {
-            usage.running_coding_agents = coding_agents::running_count().await;
-        }
-
+    pub async fn complete(&mut self, usage: SystemUsage) -> CoreRequest {
         CoreRequest::ReportUsage {
             tailscale_node: self.tailscale.read().await,
             ready_to_measure_disk: self.readiness.sample(usage.live.cpu_used_share).await,
@@ -881,6 +1018,7 @@ impl Features {
             runner,
             folders,
             home: info.home_directory.clone(),
+            requested: Mutex::default(),
             schedule: Arc::new(Mutex::new(Schedule {
                 configuration: None,
                 configured_at: None,
@@ -890,6 +1028,7 @@ impl Features {
             tasks: Mutex::new(Vec::new()),
             inspections: Mutex::new(Vec::new()),
             disk_use: Mutex::new(Cancel::new()),
+            cache_scan: Mutex::default(),
             collected_tools: watch::channel(Vec::new()).0,
             dashboard_visible: watch::channel(false).0,
             limit_tools: watch::channel(Vec::new()).0,
@@ -897,13 +1036,14 @@ impl Features {
             watching_containers: watch::channel(None).0,
             check_updates: Arc::default(),
             refresh_containers,
-            container_changes: Mutex::default(),
+            changes: Mutex::default(),
             log_reads: Mutex::default(),
             reads_t3_threads: watch::channel(false).0,
             saves_session_titles: watch::channel(false).0,
             records_coding_agents: watch::channel(false).0,
+            program_reports: ProgramReports::default(),
             program_readers: Mutex::new(Vec::new()),
-            program_readers_stop: crate::cancel::Cancel::new(),
+            stopping: crate::cancel::Cancel::new(),
             recovery: self.recovery.clone(),
             menu_bar: self.menu_bar.clone(),
             restart: watch::channel(None).0,
@@ -934,22 +1074,24 @@ impl Features {
         session.program_readers.lock().unwrap().extend([
             tokio::spawn(t3_code::report(
                 client.clone(),
+                session.program_reports.clone(),
                 session.reads_t3_threads.subscribe(),
                 session.collected_tools.subscribe(),
-                session.program_readers_stop.clone(),
+                session.stopping.clone(),
             )),
             tokio::spawn(limits::report(
                 client.clone(),
                 session.limit_tools.subscribe(),
                 session.limits_refresh.clone(),
                 self.failing_limits.clone(),
-                session.program_readers_stop.clone(),
+                session.stopping.clone(),
             )),
             tokio::spawn(coding_agents::report(
                 client.clone(),
+                session.program_reports.clone(),
                 session.records_coding_agents.subscribe(),
                 self.agent_versions.clone(),
-                session.program_readers_stop.clone(),
+                session.stopping.clone(),
             )),
         ]);
 
@@ -974,6 +1116,37 @@ async fn connect_during_recovery<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn configuration() -> Configuration {
+        serde_json::from_value(json!({
+            "discoveryRoots": ["/code"],
+            "schedule": {"statusSeconds": 10, "discoverySeconds": 600, "githubSeconds": 300},
+            "archiveFolder": "/archive",
+            "collectSessions": ["codex"],
+            "recordsCodingAgents": true
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn features_the_owner_turned_off_are_left_out_of_what_the_hub_asked_for() {
+        let policy = |allowed_tiers: &[Tier]| AgentPolicy {
+            allowed_tiers: allowed_tiers.to_vec(),
+        };
+        let everything = permitted(
+            configuration(),
+            &policy(&[Tier::Repositories, Tier::Sessions]),
+        );
+        let without_repositories = permitted(configuration(), &policy(&[Tier::Sessions]));
+        let without_sessions = permitted(configuration(), &policy(&[Tier::Repositories]));
+
+        assert_eq!(everything, configuration());
+        assert!(without_repositories.discovery_roots.is_empty());
+        assert_eq!(without_repositories.archive_folder, None);
+        assert!(without_repositories.records_coding_agents);
+        assert_eq!(without_sessions.discovery_roots, ["/code"]);
+        assert!(!without_sessions.records_coding_agents);
+    }
 
     #[tokio::test]
     async fn connects_before_recovery_finishes_and_recovers_without_the_hub() {

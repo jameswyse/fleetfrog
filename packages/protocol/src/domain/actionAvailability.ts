@@ -12,7 +12,10 @@ export function actionBlocker(
   kind: ActionKind,
   tier: Tier = actionTiers[kind],
 ): ActionOutcome | null {
-  if (!machine.features.repositories && kind !== "Purge") {
+  if (
+    !machine.features.repositories &&
+    (kind !== "Purge" || machine.allowsRepositories === false)
+  ) {
     return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.RepositoriesOff.make({}) });
   }
 
@@ -26,7 +29,14 @@ export function actionBlocker(
     return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.NotAllowed.make({ tier }) });
   }
 
-  if ((kind === "ShareArchive" || kind === "RestoreArchive") && !capabilities.sharedArchive) {
+  if (kind === "DeleteArchive" && !capabilities.deletesArchives) {
+    return ActionOutcome.cases.Failed.make({ message: "Update the agent to delete saved copies." });
+  }
+
+  if (
+    (kind === "DeleteArchive" || kind === "ShareArchive" || kind === "RestoreArchive") &&
+    !capabilities.sharedArchive
+  ) {
     return ActionOutcome.cases.Failed.make({
       message: "Mount the shared archive and restart the agent.",
     });

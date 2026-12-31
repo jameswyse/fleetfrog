@@ -9,10 +9,19 @@ import { demoProjectGroups } from "./demoProjectData.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { repositoryKeys, uuidFrom } from "./demoWorld.ts";
 
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import type { DemoMachineKey } from "./demoFleetData.ts";
 import type { DemoProject } from "./demoProjectData.ts";
 import type { DemoWorld } from "./demoWorld.ts";
 
-export const seedProjects = Effect.fn("seedProjects")(function* (world: DemoWorld) {
+export const seedProjects = Effect.fn("seedProjects")(function* ({
+  world,
+  machineIds,
+}: {
+  readonly world: DemoWorld;
+  readonly machineIds: ReadonlyMap<DemoMachineKey, MachineId>;
+}) {
   const { userId: owner } = yield* DemoVisitor;
   const store = yield* ProjectStore;
   const everything = Effect.succeed("all" as const);
@@ -28,7 +37,12 @@ export const seedProjects = Effect.fn("seedProjects")(function* (world: DemoWorl
     write: Effect.void,
   } as const;
 
-  const create = Effect.fnUntraced(function* ({ name, repositories, references }: DemoProject) {
+  const create = Effect.fnUntraced(function* ({
+    name,
+    repositories,
+    references,
+    folders = [],
+  }: DemoProject) {
     const projectId = uuidFrom("project", name);
 
     yield* store.execute(visitor, { _tag: "Create", projectId, commandId: randomUUID(), name });
@@ -46,7 +60,13 @@ export const seedProjects = Effect.fn("seedProjects")(function* (world: DemoWorl
       }
     }
 
-    for (const reference of references) {
+    const places = folders.flatMap(({ machine, path, ...folder }) => {
+      const machineId = machineIds.get(machine);
+
+      return machineId ? { ...folder, target: { _tag: "Folder" as const, machineId, path } } : [];
+    });
+
+    for (const reference of [...references, ...places]) {
       yield* store.execute(visitor, {
         _tag: "AddReference",
         projectId,

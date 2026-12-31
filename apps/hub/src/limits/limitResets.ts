@@ -137,9 +137,11 @@ export const readLatestResets = Effect.fnUntraced(function* (
   owner: UserId,
   now: DateTime.Utc,
   accounts: readonly { readonly tool: typeof LimitTool.Type; readonly account: string }[],
+  enabledAt?: DateTime.Utc,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const since = DateTime.subtract(now, { days: 1 });
+  const yesterday = DateTime.subtract(now, { days: 1 });
+  const since = enabledAt ? DateTime.max(enabledAt, yesterday) : yesterday;
 
   const latest = yield* sql`select id,tool,account,name,minutes,kind,noticed_at as "noticedAt",
       reading_json as reading
@@ -151,28 +153,31 @@ export const readLatestResets = Effect.fnUntraced(function* (
     JSON.stringify([tool, account, noticedAt]),
   );
 
-  return Object.values(together).map((resets): MenuBarReading["resets"][number] => {
-    const [{ id, tool, account, kind, reading }] = resets;
-    const provider = accounts.filter((item) => item.tool === tool);
-    const position = provider.findIndex((item) => item.account === account);
-    const limits = reading.windows.filter(lastsADay);
-    const isReset = (limit: LimitName) => resets.some((reset) => isSameLimit(reset, limit));
+  return Object.values(together).map(
+    (resets): MenuBarReading["resets"][number] & { expiresAt: DateTime.Utc } => {
+      const [{ id, tool, account, kind, reading, noticedAt }] = resets;
+      const provider = accounts.filter((item) => item.tool === tool);
+      const position = provider.findIndex((item) => item.account === account);
+      const limits = reading.windows.filter(lastsADay);
+      const isReset = (limit: LimitName) => resets.some((reset) => isSameLimit(reset, limit));
 
-    const upcoming = limits
-      .filter(isReset)
-      .flatMap(({ resetsAt }) => resetsAt ?? [])
-      .filter((at) => DateTime.isGreaterThan(at, now));
+      const upcoming = limits
+        .filter(isReset)
+        .flatMap(({ resetsAt }) => resetsAt ?? [])
+        .filter((at) => DateTime.isGreaterThan(at, now));
 
-    return {
-      id,
-      tool,
-      ...(provider.length > 1 && position >= 0 && { accountNumber: position + 1 }),
-      kind: resets.every((reset) => reset.kind === kind) ? kind : "unknown",
-      limits: Array.map(resets, (reset) => reset.name ?? limitWindowName(reset)),
-      everyLimit: limits.every(isReset),
-      nextResetAt: Array.isReadonlyArrayNonEmpty(upcoming)
-        ? Array.min(upcoming, DateTime.Order)
-        : null,
-    };
-  });
+      return {
+        expiresAt: DateTime.add(noticedAt, { days: 1 }),
+        id,
+        tool,
+        ...(provider.length > 1 && position >= 0 && { accountNumber: position + 1 }),
+        kind: resets.every((reset) => reset.kind === kind) ? kind : "unknown",
+        limits: Array.map(resets, (reset) => reset.name ?? limitWindowName(reset)),
+        everyLimit: limits.every(isReset),
+        nextResetAt: Array.isReadonlyArrayNonEmpty(upcoming)
+          ? Array.min(upcoming, DateTime.Order)
+          : null,
+      };
+    },
+  );
 });

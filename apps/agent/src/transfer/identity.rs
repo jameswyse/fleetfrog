@@ -1,11 +1,16 @@
+use ::aws_lc_rs::signature::{ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
-    KeyUsagePurpose, PKCS_ED25519,
+    KeyUsagePurpose, PKCS_ED25519, PKCS_ML_DSA_65,
 };
 use rustls::{
     ClientConfig, RootCertStore, ServerConfig,
     client::{Resumption, verify_server_name},
+    crypto::{
+        CryptoProvider,
+        aws_lc_rs::{self, kx_group::X25519MLKEM768},
+    },
     pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName},
     server::{ParsedCertificate, WebPkiClientVerifier},
 };
@@ -27,30 +32,51 @@ fn name(id: &str) -> String {
     format!("{id}.fleetfrog.invalid")
 }
 
+const ED25519_CODE: &str = "fft1_";
+const ML_DSA_CODE: &str = "fft2_";
+
 pub fn create_code() -> Result<String, String> {
-    let key = KeyPair::generate_for(&PKCS_ED25519).map_err(|e| e.to_string())?;
+    let seed = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+        .and_then(|key| key.seed())
+        .map_err(|e| e.to_string())?;
+    let seed = seed.as_ref();
     Ok(format!(
-        "fft1_{}",
-        URL_SAFE_NO_PAD.encode(key.serialize_der())
+        "{ML_DSA_CODE}{}",
+        URL_SAFE_NO_PAD.encode([seed, &checksum(seed)].concat())
     ))
+}
+
+fn checksum(seed: &[u8]) -> [u8; 4] {
+    let digest = ::aws_lc_rs::digest::digest(&::aws_lc_rs::digest::SHA256, seed);
+    *digest.as_ref().first_chunk().unwrap()
+}
+
+fn group_key(code: &str) -> Option<KeyPair> {
+    let decode = |key| URL_SAFE_NO_PAD.decode(key).ok();
+    let (key, algorithm) = if let Some(code) = code.strip_prefix(ML_DSA_CODE) {
+        let code = decode(code)?;
+        let (seed, check) = code.split_last_chunk()?;
+        if *check != checksum(seed) {
+            return None;
+        }
+        let key = PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, seed).ok()?;
+        (key.to_pkcs8v1().ok()?.as_ref().to_vec(), &PKCS_ML_DSA_65)
+    } else {
+        (decode(code.strip_prefix(ED25519_CODE)?)?, &PKCS_ED25519)
+    };
+    KeyPair::from_pkcs8_der_and_sign_algo(&PrivatePkcs8KeyDer::from(key), algorithm).ok()
 }
 
 impl Identity {
     pub fn join(machine: String, code: &str) -> Result<Self, String> {
-        let invalid = "Enter the complete transfer group code.";
-        let key = URL_SAFE_NO_PAD
-            .decode(code.strip_prefix("fft1_").ok_or(invalid)?)
-            .map_err(|_| invalid)?;
-        let signing =
-            KeyPair::from_pkcs8_der_and_sign_algo(&PrivatePkcs8KeyDer::from(key), &PKCS_ED25519)
-                .map_err(|_| invalid)?;
+        let signing = group_key(code).ok_or("Enter the complete linking code.")?;
         let mut ca = CertificateParams::default();
         ca.distinguished_name
             .push(DnType::CommonName, "FleetFrog transfers");
         ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
         ca.key_usages = vec![KeyUsagePurpose::KeyCertSign];
         let root = ca.self_signed(&signing).map_err(|e| e.to_string())?;
-        let key = KeyPair::generate_for(&PKCS_ED25519).map_err(|e| e.to_string())?;
+        let key = KeyPair::generate_for(signing.algorithm()).map_err(|e| e.to_string())?;
         let mut leaf = CertificateParams::new(vec![name(&machine)]).map_err(|e| e.to_string())?;
         leaf.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         leaf.extended_key_usages = vec![
@@ -83,7 +109,10 @@ impl Identity {
         let key = PrivatePkcs8KeyDer::from(decode(&self.key)?).into();
         let server = ServerName::try_from(name(peer)).map_err(io::Error::other)?;
         let versions = &[&rustls::version::TLS13];
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let provider = Arc::new(CryptoProvider {
+            kx_groups: vec![X25519MLKEM768],
+            ..aws_lc_rs::default_provider()
+        });
         if send {
             let mut config = ClientConfig::builder_with_provider(provider)
                 .with_protocol_versions(versions)
@@ -149,5 +178,39 @@ mod tests {
         let (client, server) =
             tokio::join!(a.connect(l, "to", true), other.connect(r, "from", false));
         assert!(client.is_err() && server.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_connection_without_a_quantum_safe_key_exchange_is_refused() {
+        let identity = Identity::join("to".into(), &create_code().unwrap()).unwrap();
+        let provider = CryptoProvider {
+            kx_groups: vec![aws_lc_rs::kx_group::X25519],
+            ..aws_lc_rs::default_provider()
+        };
+        let config = ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth();
+        let (l, r) = tokio::io::duplex(65536);
+        let (client, server) = tokio::join!(
+            TlsConnector::from(Arc::new(config))
+                .connect(ServerName::try_from(name("to")).unwrap(), l),
+            identity.connect(r, "from", false)
+        );
+        assert!(client.is_err());
+        assert!(format!("{:?}", server.err().unwrap()).contains("NoKxGroupsInCommon"));
+    }
+
+    #[test]
+    fn a_code_with_one_wrong_character_is_refused() {
+        let code = create_code().unwrap();
+        for at in ML_DSA_CODE.len()..code.len() {
+            let mut wrong = code.clone();
+            let other = if &code[at..=at] == "A" { "B" } else { "A" };
+            wrong.replace_range(at..=at, other);
+            assert!(group_key(&wrong).is_none(), "{at}");
+        }
+        assert!(group_key(&code).is_some());
     }
 }

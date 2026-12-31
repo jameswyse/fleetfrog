@@ -1,5 +1,6 @@
 mod containers;
 mod listing;
+pub mod package_caches;
 mod places;
 mod priority;
 mod readiness;
@@ -27,7 +28,7 @@ const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 pub struct MeasuredFolders {
     pub checkouts: Vec<CheckoutLocation>,
     pub archive: Option<String>,
-    pub trash: String,
+    pub trash: Option<String>,
     pub home: String,
     pub sessions: Vec<Place>,
 }
@@ -103,10 +104,16 @@ impl Starts {
                 .filter_map(|checkout| claims.claim(Path::new(&checkout.path.clone()), checkout))
                 .collect(),
             sessions: claims.claim_places(folders.sessions),
-            trash: claims.claim_places(vec![Place {
-                name: "Trash",
-                path: folders.trash.into(),
-            }]),
+            trash: claims.claim_places(
+                folders
+                    .trash
+                    .map(|path| Place {
+                        name: "Trash",
+                        path: path.into(),
+                    })
+                    .into_iter()
+                    .collect(),
+            ),
             archive: claims.claim_places(
                 folders
                     .archive

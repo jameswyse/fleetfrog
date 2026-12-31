@@ -37,12 +37,15 @@ test(
     Effect.gen(function* () {
       const store = yield* MachineStore;
       assert.equal((yield* store.find(machineId)).lastPermissions, null);
-      yield* store.recordPermissions(machineId, ["containers", "management"]);
+      yield* store.recordPermissions(machineId, {
+        allowedTiers: ["containers", "management"],
+        policyReadable: true,
+      });
       assert.deepEqual((yield* store.find(machineId)).lastPermissions, [
         "containers",
         "management",
       ]);
-      yield* store.recordPermissions(machineId, []);
+      yield* store.recordPermissions(machineId, { allowedTiers: [], policyReadable: true });
       assert.deepEqual((yield* store.find(machineId)).lastPermissions, []);
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(upgrade)))),
   ),

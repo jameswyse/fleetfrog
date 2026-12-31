@@ -99,3 +99,37 @@ async fn grok_npm_reports_the_version_from_the_configured_home() {
     let state = world.state();
     assert!(program(&state.coding_agents[0], "grok-build")["version"].is_string());
 }
+
+#[tokio::test]
+async fn coding_agents_are_reported_only_while_the_machine_shares_sessions() {
+    let mut world = World::new().await;
+    world.write("bin/claude", "", 20);
+    world.state().configuration["recordsCodingAgents"] = true.into();
+    world
+        .command(&["agent", "deny", "sessions"])
+        .status()
+        .await
+        .unwrap();
+    world.start();
+    world
+        .until("the machine's usage is reported", |state| {
+            state
+                .requests
+                .iter()
+                .any(|request| request == "ReportUsage")
+        })
+        .await;
+    assert!(world.state().coding_agents.is_empty());
+
+    world
+        .command(&["agent", "allow", "sessions"])
+        .status()
+        .await
+        .unwrap();
+    world
+        .until("the coding agents are reported", |state| {
+            !state.coding_agents.is_empty()
+        })
+        .await;
+    world.stop().await;
+}

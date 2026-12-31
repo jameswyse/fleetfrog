@@ -10,6 +10,7 @@ use windows_sys::Win32::System::SystemInformation::{
 };
 
 use crate::core_protocol::{Cpu, GithubCli, MachineInfo, MachineModel, SystemInfo, Versions};
+use crate::features::updates_itself;
 use crate::memory_usage::read_total_memory;
 use crate::paths;
 use crate::time::Utc;
@@ -163,7 +164,7 @@ fn read_system_info() -> SystemInfo {
 
 pub async fn read_machine_info() -> MachineInfo {
     MachineInfo {
-        supports: Some(Vec::new()),
+        supports: Some(updates_itself().then_some("updates").into_iter().collect()),
         hostname: hostname(),
         pretty_name: None,
         platform: "windows",
