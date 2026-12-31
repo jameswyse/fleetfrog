@@ -6,6 +6,7 @@ mod support;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::symlink;
+use std::process::Stdio;
 use std::time::Duration;
 
 use pipe::Pipe;
@@ -1613,4 +1614,61 @@ async fn removing_an_explicit_build_folder_stops_sending_it_through_its_parent()
     .await;
     run(&world, &["agent", "deny", "send", &dist]).await;
     assert_eq!(transfer_folders(&world, "send").await, json!([parent]));
+}
+
+#[tokio::test]
+async fn a_linked_machine_shows_its_code_again_until_it_is_unlinked() {
+    let world = World::new().await;
+    let shared = world.text_path("shared");
+    fs::create_dir(&shared).unwrap();
+    let files = async |arguments: &[&str]| {
+        let output = world
+            .command(&[&["agent", "files"], arguments, &["--json"]].concat())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .await
+            .unwrap();
+        serde_json::from_slice::<Value>(&output.stdout)
+            .map_err(|_| String::from_utf8(output.stderr).unwrap())
+    };
+
+    let error = files(&["--code"]).await.unwrap_err();
+    assert!(error.contains("isn't linked"), "{error}");
+    let created = files(&["--send", &shared, "--receive"]).await.unwrap()["code"].clone();
+    assert!(created.as_str().unwrap().starts_with("fft2_"));
+    assert_eq!(files(&["--code"]).await.unwrap()["code"], created);
+    assert_eq!(files(&[]).await.unwrap()["code"], Value::Null);
+
+    let policy_file = world.path("config/policy.json");
+    let policy = fs::read(&policy_file).unwrap();
+    fs::write(&policy_file, "{").unwrap();
+    let error = files(&["--unlink"]).await.unwrap_err();
+    assert!(error.contains("not valid"), "{error}");
+    fs::write(&policy_file, policy).unwrap();
+    assert_eq!(files(&["--code"]).await.unwrap()["code"], created);
+
+    let settings = world.path("config/transfers.json");
+    let moved = world.path("moved.json");
+    fs::rename(&settings, &moved).unwrap();
+    symlink(&moved, &settings).unwrap();
+    let error = files(&["--unlink"]).await.unwrap_err();
+    assert!(error.contains("remove any other links"), "{error}");
+    fs::rename(&moved, &settings).unwrap();
+    files(&["--unlink"]).await.unwrap();
+    assert!(!settings.exists());
+    let policy: Value = serde_json::from_slice(&fs::read(&policy_file).unwrap()).unwrap();
+    let allowed = policy["allowedTiers"].as_array().unwrap();
+    assert!(!allowed.contains(&"send".into()) && !allowed.contains(&"receive".into()));
+
+    files(&["--send", &shared]).await.unwrap();
+    let mut saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+    saved.as_object_mut().unwrap().remove("code");
+    fs::write(&settings, saved.to_string()).unwrap();
+    let error = files(&["--code"]).await.unwrap_err();
+    assert!(error.contains("fleetfrog agent files --new"), "{error}");
+
+    files(&["--unlink"]).await.unwrap();
+    assert!(!settings.exists());
+    assert!(files(&["--unlink"]).await.is_err());
 }

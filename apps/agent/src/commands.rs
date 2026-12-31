@@ -19,10 +19,10 @@ use crate::{
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
+            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
+            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
         }),
     }
 }
@@ -474,6 +474,15 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
                     "The hub can turn this back on. To stop it, run `fleetfrog agent deny management`."
                 );
             }
+            if allow
+                && (change.replaced_damaged || matches!(tier, Tier::Git | Tier::Cleanup))
+                && policy::load_policy().is_ok_and(|policy| !policy.allows(Tier::Repositories))
+            {
+                eprintln!(
+                    "“{}” is off on this machine. To turn it on, run `fleetfrog agent allow repositories`.",
+                    Tier::Repositories.name()
+                );
+            }
             if json {
                 return client::output_line(
                     json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged}),
@@ -506,6 +515,12 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
 
 fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
     use transfer::access::{self, Group, Joined};
+
+    match arguments {
+        [only] if only == "--code" => return show_linking_code(json),
+        [only] if only == "--unlink" => return unlink_machine(json),
+        _ => {}
+    }
 
     let result = if arguments.is_empty() {
         access::configured().map(|settings| (settings, None))
@@ -542,7 +557,7 @@ fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
                 }
                 _ => {
                     return report_failure(
-                        "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]].",
+                        "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]], or --code or --unlink alone.",
                     );
                 }
             }
@@ -578,7 +593,8 @@ fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
     }
     if let Some(code) = code {
         println!(
-            "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
+            "{}\nTo show it again, run fleetfrog agent files --code.",
+            linking_steps(&code)
         );
     }
     for (direction, paths) in [("send", send), ("receive", receive)] {
@@ -589,9 +605,39 @@ fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn linking_steps(code: &str) -> String {
+    format!(
+        "Linking code\n{code}\nKeep this private. On each other machine, update FleetFrog, then run fleetfrog agent files --join and enter this code."
+    )
+}
+
+fn show_linking_code(json: bool) -> ExitCode {
+    match transfer::access::linking_code() {
+        Err(error) => report_failure(&error),
+        Ok(code) if json => client::output_line(json!({"code":code})),
+        Ok(code) => {
+            println!("{}", linking_steps(&code));
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn unlink_machine(json: bool) -> ExitCode {
+    match transfer::access::unlink() {
+        Err(error) => report_failure(&error),
+        Ok(()) if json => client::output_line(json!({"unlinked":true})),
+        Ok(()) => {
+            println!(
+                "This machine is unlinked, and its transfer folders are no longer shared. Your other machines stay linked to each other, and their code still works."
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn read_transfer_code() -> std::io::Result<String> {
     if std::io::stdin().is_terminal() {
-        return rpassword::prompt_password("Transfer group code: ");
+        return rpassword::prompt_password("Linking code: ");
     }
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;

@@ -3,6 +3,7 @@ import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { revisionOf } from "./settingActions.ts";
+import { turnOnRepositories } from "./turnOnRepositories.ts";
 
 import type { ActionKind, TrashTarget } from "@fleetfrog/protocol/domain/action";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -30,8 +31,12 @@ export function machineProblem(machine: Machine, action: ActionKind = "Trash") {
     return null;
   }
 
+  if (blocker._tag === "Failed") {
+    return blocker.message;
+  }
+
   if (blocker._tag === "Skipped" && blocker.reason._tag === "RepositoriesOff") {
-    return `Turn on Repositories for ${label} first.`;
+    return turnOnRepositories(machine);
   }
 
   return blocker._tag === "MachineOffline"

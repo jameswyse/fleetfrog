@@ -30,9 +30,15 @@ test("a permission is offered only when the agent has the feature it controls", 
   const permissionsOf = (supported?: ReadonlyArray<string>) =>
     AgentPermission.literals.filter((tier) => supportsPermission(machine(supported), tier));
 
-  assert.deepEqual(permissionsOf(), AgentPermission.literals);
+  assert.deepEqual(permissionsOf(), [...AgentPermission.literals]);
   assert.deepEqual(permissionsOf([]), []);
-  assert.deepEqual(permissionsOf(["repositories", "files"]), ["git", "cleanup", "send", "receive"]);
+  assert.deepEqual(permissionsOf(["repositories", "files"]), [
+    "repositories",
+    "git",
+    "cleanup",
+    "send",
+    "receive",
+  ]);
 
   assert.equal(supportsOperation(machine([]), { _tag: "Folders" }), false);
   assert.equal(supportsOperation(machine(["files"]), { _tag: "Folders" }), true);

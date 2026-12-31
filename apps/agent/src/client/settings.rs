@@ -30,6 +30,27 @@ fn value(field: &Value, text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|_| json!(text))
 }
 
+fn archive_ids(text: &str) -> Result<Value, String> {
+    let mut ids: Vec<String> = if text.trim_start().starts_with('[') {
+        serde_json::from_str(text)
+            .map_err(|_| invalid("Use archive IDs as JSON or separated by commas after ids=."))?
+    } else {
+        text.split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut seen = std::collections::HashSet::new();
+    ids.retain(|id| !id.trim().is_empty() && seen.insert(id.clone()));
+    if ids.is_empty() {
+        return Err(invalid(
+            "Choose one or more archive IDs with ids=<id>,<id>. Run fleetfrog actions list delete-archive --target <machine> to see them.",
+        ));
+    }
+    Ok(json!(ids))
+}
+
 fn changes(schema: &Value, given: &Map<String, Value>, typed: &Value) -> Option<Value> {
     let properties = schema.get("properties")?.as_object()?;
     let mut patch = Map::new();
@@ -174,6 +195,7 @@ impl Account {
                     | "disk-use"
                     | "disk-use-copies"
                     | "clear-build-files"
+                    | "delete-archive"
                     | "restore-archive"
                     | "folders"
                     | "update-agent"
@@ -359,6 +381,17 @@ impl Account {
                 return Err(invalid("Give each setting once."));
             }
         }
+        if area == "delete-archive"
+            && let Some(Value::String(text)) = given.get("ids")
+        {
+            let ids = archive_ids(text)?;
+            given.insert("ids".into(), ids);
+        }
+        if area == "delete-archive" && !given.contains_key("ids") {
+            return Err(invalid(
+                "Choose one or more archive IDs with ids=<id>,<id>. Run fleetfrog actions list delete-archive --target <machine> to see them.",
+            ));
+        }
         if repo_action && let Some(machine) = given.get("machine-id").and_then(Value::as_str) {
             let mut filter = json!({"machine":machine});
             self.resolve("machines-show", &mut filter).await?;
@@ -446,7 +479,7 @@ impl Account {
                 Some("share-archive" | "trash" | "delete-copy" | "remove-worktree") => {
                     "inspection-id"
                 }
-                Some("restore-archive") => "target",
+                Some("delete-archive" | "restore-archive") => "target",
                 Some("update-agent") => "target",
                 _ if repo_action => "target",
                 Some("batch") => "batch-id",
@@ -577,6 +610,16 @@ mod tests {
             one_ready(&current, "restore", "orchard", "item").unwrap(),
             json!([{"machineId": "m2", "item": item}]),
         );
+    }
+
+    #[test]
+    fn delete_archive_takes_one_or_more_ids_and_rejects_an_empty_list() {
+        assert_eq!(archive_ids("a").unwrap(), json!(["a"]));
+        assert_eq!(archive_ids(" a, b ,a ").unwrap(), json!(["a", "b"]));
+        assert_eq!(archive_ids(r#"["a","b"]"#).unwrap(), json!(["a", "b"]));
+        assert!(archive_ids("").is_err());
+        assert!(archive_ids(" , ").is_err());
+        assert!(archive_ids("[]").is_err());
     }
 
     #[test]

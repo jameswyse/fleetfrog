@@ -23,6 +23,7 @@ import { supportsAnyPermission, supportsPermission } from "@fleetfrog/protocol/d
 import {
   AgentFolders,
   AgentPermission,
+  allowsPermission,
   AgentSetting,
   consequences,
   permissionNames,
@@ -34,6 +35,7 @@ import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/doma
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { permissionTarget } from "./EnablePermission.ts";
+import { focusReview } from "./focusReview.ts";
 
 const Target = Schema.Struct({
   machineId: MachineId,
@@ -109,6 +111,14 @@ function allowed(machine: Machine) {
     : connection.capabilities.policyReadable
       ? connection.capabilities.allowedTiers
       : undefined;
+}
+
+function isAllowed(machine: Machine, permission: AgentPermission) {
+  const tiers = allowed(machine);
+
+  return permission === "repositories"
+    ? tiers !== undefined && machine.allowsRepositories !== false
+    : Boolean(tiers?.includes(permission));
 }
 
 const transfer = (tier: AgentPermission) => tier === "send" || tier === "receive";
@@ -228,10 +238,9 @@ function state(machine: Machine, hubVersion: string) {
 
 function identity(h: H, machine: Machine, hubVersion: string, key: string, summary = false) {
   const { connection } = machine;
-  const tiers = allowed(machine);
 
   const names = AgentPermission.literals.flatMap((t) =>
-    tiers?.includes(t) ? [permissionNames[t]] : [],
+    isAllowed(machine, t) ? [permissionNames[t]] : [],
   );
 
   const note = state(machine, hubVersion);
@@ -270,7 +279,7 @@ function identity(h: H, machine: Machine, hubVersion: string, key: string, summa
           h.span
             .class("block text-[0.8125rem] text-ink-muted")
             .children(
-              !tiers
+              !allowed(machine)
                 ? "Permissions unknown"
                 : names.length
                   ? h.span.children(h.strong.class("text-ink").children("On  "), names.join(" · "))
@@ -294,7 +303,7 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
   }
 
   const tiers = allowed(machine);
-  const on = Boolean(tiers?.includes(tier));
+  const on = isAllowed(machine, tier);
   const pending = h.isRunning(Save);
   const op = permission(tier, !on);
   const blocked = reason(machine, op);
@@ -348,14 +357,19 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
     .children(detail ? (blocked ? status : verb(!on)) : cell);
 }
 
+function turnOffWarning(tier: AgentPermission) {
+  if (transfer(tier)) {
+    return "Transfers stop at the next file. Completed files and the folder list stay in place.";
+  }
+
+  return tier === "repositories"
+    ? "Its repos leave the dashboard, including any in the Trash, until you turn this on again. Work already running may finish."
+    : "The agent will refuse new requests. Work already running may finish.";
+}
+
 function warning(op: AgentSetting) {
   return AgentSetting.match(op, {
-    Permission: ({ allow, tier }) =>
-      allow
-        ? consequences[tier]
-        : transfer(tier)
-          ? "Transfers stop at the next file. Completed files and the folder list stay in place."
-          : "The agent will refuse new requests. Work already running may finish.",
+    Permission: ({ allow, tier }) => (allow ? consequences[tier] : turnOffWarning(tier)),
     Include: () => "Past and future sessions from this folder can be sent to the hub.",
     Exclude: () =>
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
@@ -363,43 +377,6 @@ function warning(op: AgentSetting) {
       "Files stay in place. Removing the last folder turns this permission off.",
   });
 }
-
-const focusReview = Mount.make("AgentPermissionReview", {}, (panel: HTMLElement) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const original = document.activeElement;
-
-      const reveal = () => {
-        if (panel.isConnected && panel.offsetWidth) {
-          panel.scrollIntoView({ block: "nearest", inline: "nearest" });
-        }
-      };
-
-      const observer = new ResizeObserver(reveal);
-      observer.observe(panel);
-
-      const frame = requestAnimationFrame(() => {
-        panel.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-        reveal();
-      });
-
-      return () => {
-        observer.disconnect();
-        cancelAnimationFrame(frame);
-        requestAnimationFrame(() => {
-          if (
-            document.activeElement === document.body &&
-            original instanceof HTMLElement &&
-            original.isConnected
-          ) {
-            original.focus({ preventScroll: true });
-          }
-        });
-      };
-    }),
-    (close) => Effect.sync(close),
-  ).pipe(Effect.as(Component.noop)),
-);
 
 function confirmation(h: H, model: Model, machine: Machine) {
   const review = model.review;
@@ -449,6 +426,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
 }
 
 const headings = {
+  repositories: "Show",
   git: "Git",
   cleanup: "Clean up",
   update: "Updates",
@@ -461,7 +439,7 @@ const headings = {
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
-  ["Repos", 2],
+  ["Repos", 3],
   ["Agent", 2],
   ["Containers", 3],
   ["Files", 2],
@@ -817,7 +795,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 return null;
               }
 
-              const blocked = reason(m, permission(tier, !allowed(m)?.includes(tier)));
+              const blocked = reason(m, permission(tier, !isAllowed(m, tier)));
 
               const reviewing =
                 model.review?.operation._tag === "Permission" &&
@@ -857,7 +835,7 @@ function eligible(m: Machine, tier: AgentPermission, allow: boolean) {
     return caps.policyReadable ? "Update required" : "Check policy";
   }
 
-  if (caps.allowedTiers.includes(tier) === allow) {
+  if (allowsPermission(caps, tier) === allow) {
     return allow ? "Already on" : "Already off";
   }
 

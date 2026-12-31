@@ -150,6 +150,7 @@ const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .concat([
     clear,
     tag("ShareArchive", { path, fingerprint: sharedReview.fingerprint }),
+    tag("DeleteArchive", { record: sharedRecord }),
     tag("RestoreArchive", { path, record: sharedRecord }),
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("FastForward", {
@@ -201,6 +202,7 @@ const capabilities = {
   settings: { revision: "one", hasSend: true, hasReceive: true },
   historyTools,
   allowedTiers: tiers,
+  permissions: { repositories: true },
   policyReadable: true,
   updatesItself: true,
   refreshesLimits: true,
@@ -220,10 +222,16 @@ const capabilities = {
   clearsRebuildable: true,
   sendsProjectFiles: true,
   sharedArchive: true,
+  deletesArchives: true,
   menuBarVisible: true,
 };
 
-const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
+const unreadablePolicy = {
+  ...capabilities,
+  allowedTiers: [],
+  permissions: { repositories: false },
+  policyReadable: false,
+};
 
 const configuration = {
   discoveryRoots: ["/fixture"],
@@ -408,10 +416,9 @@ const stream = [
   ].map((request) => tag("Transfer", { requestId, request })),
   ...[
     tag("Folders", {}),
-    ...tiers
-      .values()
-      .filter((t) => t !== "management")
-      .map((tier) => tag("Permission", { tier, allow: true })),
+    ...["repositories", ...tiers.filter((t) => t !== "management")].map((tier) =>
+      tag("Permission", { tier, allow: true }),
+    ),
     tag("Exclude", { path }),
     tag("Include", { path }),
     tag("RemoveTransferFolder", { path, receive: false }),
@@ -675,6 +682,7 @@ const results = [
   tag("Deleted"),
   tag("Restored", { path, branch: null }),
   tag("Restored", { path: null, branch }),
+  tag("ArchiveDeleted", { alreadyGone: false }),
   tag("Purged"),
 ];
 
@@ -870,6 +878,7 @@ export const wireMessages = {
   Connect,
   Report,
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
+  BeginArchiveDeletion: rpc([{ runId }], [true, false]),
   RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
   ReportAgentSettings: rpc([

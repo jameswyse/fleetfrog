@@ -74,6 +74,7 @@ export const ActionRequest = Schema.TaggedUnion({
     ),
   },
   ShareArchive: { path: Schema.NonEmptyString, fingerprint: Schema.NonEmptyString },
+  DeleteArchive: { record: SharedRecord },
   RestoreArchive: { path: Schema.NonEmptyString, record: SharedRecord },
   Archive: { path: Schema.String },
   Unarchive: { path: Schema.String },
@@ -104,6 +105,7 @@ export const ActionKind = Schema.Literals([
   "RemoveWorktree",
   "DropStashes",
   "ShareArchive",
+  "DeleteArchive",
   "RestoreArchive",
   "Archive",
   "Unarchive",
@@ -127,6 +129,7 @@ export const actionTiers = {
   RemoveWorktree: "cleanup",
   DropStashes: "cleanup",
   ShareArchive: "cleanup",
+  DeleteArchive: "cleanup",
   RestoreArchive: "cleanup",
   Archive: "cleanup",
   Unarchive: "cleanup",
@@ -152,6 +155,7 @@ export const TargetedRequest = Schema.Union([
   ActionRequest.cases.RemoveWorktree,
   ActionRequest.cases.DropStashes,
   ActionRequest.cases.ShareArchive,
+  ActionRequest.cases.DeleteArchive,
   ActionRequest.cases.RestoreArchive,
   ActionRequest.cases.Archive,
   ActionRequest.cases.Unarchive,
@@ -162,12 +166,17 @@ export const TargetedRequest = Schema.Union([
 ]);
 export type TargetedRequest = typeof TargetedRequest.Type;
 
+const ReportedPermissions = Schema.Struct({
+  repositories: Schema.optionalKey(Schema.Boolean),
+});
+
 export const AgentCapabilities = Schema.Struct({
   settings: Schema.optionalKey(
     Schema.Struct({ revision: Schema.String, hasSend: Schema.Boolean, hasReceive: Schema.Boolean }),
   ),
   historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
   allowedTiers: Schema.Array(Tier),
+  permissions: Schema.optionalKey(ReportedPermissions),
   policyReadable: Schema.Boolean,
   updatesItself: Schema.Boolean,
   refreshesLimits: Schema.optionalKey(Schema.Boolean),
@@ -183,6 +192,7 @@ export const AgentCapabilities = Schema.Struct({
   checksGitState: Schema.optionalKey(Schema.Boolean),
   checksDiscard: Schema.optionalKey(Schema.Boolean),
   fastForwardsBranches: Schema.optionalKey(Schema.Boolean),
+  deletesArchives: Schema.optionalKey(Schema.Boolean),
   sharedArchive: Schema.optionalKey(Schema.Boolean),
   clearsRebuildable: Schema.optionalKey(Schema.Boolean),
   sendsProjectFiles: Schema.optionalKey(Schema.Boolean),
@@ -276,6 +286,7 @@ export const ActionResult = Schema.TaggedUnion({
     path: Schema.NullOr(ReportedText),
     branch: Schema.NullOr(ReportedText),
   },
+  ArchiveDeleted: { alreadyGone: Schema.Boolean },
   Purged: {},
 });
 export type ActionResult = typeof ActionResult.Type;

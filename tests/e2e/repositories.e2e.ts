@@ -518,25 +518,29 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
   }
 
   await screen.getByRole("link", { name: /^Archived/ }).click();
-  await screen
-    .getByRole("combobox", { name: "Restore on" })
-    .selectOption({ label: "E2E clone machine" });
+  await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E clone machine" });
   const archived = screen.getByRole("listitem").filter({ hasText: "shared-copy" });
   await expect(archived.getByText("E2E machine", { exact: true })).toBeVisible();
-  await expect(archived).toContainText(/Archived .+ · [0-9.,]+ [KMGT]B/);
+  await expect(archived).toContainText(/ · [0-9.,]+ [KMGT]B/);
   await screen.getByRole("button", { name: "Restore…", exact: true }).click();
   await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
   const copy = path.join(fixtures.secondProjects, "shared-copy");
   await expect.poll(() => readFileSync(path.join(copy, "ignored.txt"), "utf8")).toBe("Local notes");
   await expect.poll(() => git(copy, "branch", "--show-current")).toBe("main");
 
-  await screen.getByRole("combobox", { name: "Restore on" }).selectOption({ label: "E2E machine" });
+  await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E machine" });
   await archived.getByRole("button", { name: "Restore…", exact: true }).click();
   await screen.getByRole("textbox", { name: "New folder" }).fill("~/fixture-repos/restored-copy");
   await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
   await expect
     .poll(() => existsSync(path.join(fixtures.projects, "restored-copy", ".git")))
     .toBe(true);
+  await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E clone machine" });
+  await archived.getByRole("checkbox").click();
+  await screen.getByRole("button", { name: "Delete 1 copy…" }).click();
+  await expect(screen.getByText("This skips the Trash. You can't undo it.")).toBeVisible();
+  await screen.getByRole("button", { name: "Delete 1 copy", exact: true }).click();
+  await expect(screen.getByText(/No copies saved here yet/)).toBeVisible();
   await app.open("/repos/grid");
   const restored = screen.getByRole("row", { name: /^(shared-copy|restored-copy) / });
   await expect(restored.getByRole("button", { name: /main/ })).toHaveCount(2);

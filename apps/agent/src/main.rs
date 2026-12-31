@@ -5,6 +5,7 @@
         reason = "only features this build leaves out use the rest of these modules"
     )
 )]
+#![cfg_attr(windows, deny(clippy::disallowed_methods))]
 
 mod cancel;
 mod config;
@@ -44,6 +45,8 @@ cfg_select! {
         mod features;
         mod files;
         mod folders;
+        #[cfg(target_os = "macos")]
+        mod frog;
         mod git;
         mod github;
         mod history;
@@ -69,6 +72,7 @@ cfg_select! {
         #[cfg(target_os = "macos")]
         mod process_memory;
         mod processor;
+        mod program_reports;
         mod protocol;
         #[cfg(test)]
         mod repository_tests;
@@ -97,6 +101,7 @@ cfg_select! {
         mod files;
         #[path = "machine/windows.rs"]
         mod machine;
+        mod windows_service;
         mod windows_text;
     }
 }

@@ -34,7 +34,7 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
-import { registerArchive } from "./sharedArchives.ts";
+import { beginArchiveDeletion, registerArchive } from "./sharedArchives.ts";
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -65,10 +65,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
             const { id } = yield* CurrentMachine;
 
             yield* machines.recordConnection({ machineId: id, info });
-            yield* machines.recordPermissions(
-              id,
-              capabilities.policyReadable ? capabilities.allowedTiers : null,
-            );
+            yield* machines.recordPermissions(id, capabilities);
 
             yield* updates.connected({ machineId: id, agentVersion: info.agentVersion });
             yield* feed.invalidate;
@@ -207,20 +204,18 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => history.saveActivity(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
-        CurrentMachine.use(({ id }) =>
-          sessions
-            .advertise({ machineId: id, capabilities })
-            .pipe(
-              Effect.andThen(
-                machines.recordPermissions(
-                  id,
-                  capabilities.policyReadable ? capabilities.allowedTiers : null,
-                ),
-              ),
-              Effect.andThen(clearDisabledInventory(sql, id, capabilities)),
-              rpcStorage,
-            ),
-        ),
+        Effect.gen(function* () {
+          const { id } = yield* CurrentMachine;
+
+          yield* sessions.advertise({ machineId: id, capabilities });
+          const { repositoriesChanged } = yield* machines.recordPermissions(id, capabilities);
+          yield* clearDisabledInventory(sql, id, capabilities);
+
+          if (repositoriesChanged) {
+            yield* feed.invalidate;
+            yield* sessions.reconfigure(id);
+          }
+        }).pipe(rpcStorage),
       ReportContainerLogs: ({ requestId, page }) =>
         CurrentMachine.use(({ id }) => logs.answer({ machineId: id, requestId, value: page })),
       ReportContainerControl: ({ requestId, result }) =>
@@ -250,6 +245,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ).pipe(rpcStorage),
       ReportLiveUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
+      BeginArchiveDeletion: ({ runId }) =>
+        CurrentMachine.use(({ id }) => beginArchiveDeletion(sql, id, runId)).pipe(rpcStorage),
       RegisterArchive: ({ runId, record }) =>
         CurrentMachine.use(({ id }) => registerArchive(sql, { runId, machineId: id }, record)).pipe(
           Effect.tap((saved) => (saved ? feed.invalidate : Effect.void)),

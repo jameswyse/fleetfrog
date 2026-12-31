@@ -56,6 +56,7 @@ export const cleanupClient = Effect.gen(function* () {
     checksCleanup: true,
     clearsRebuildable: true,
     sharedArchive: true,
+    deletesArchives: true,
   });
 
   const { hub, machineId, setRoots, next } = client;
