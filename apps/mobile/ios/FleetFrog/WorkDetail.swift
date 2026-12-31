@@ -20,6 +20,7 @@ private func joined(_ earlier: [Turn], _ later: [Turn]) -> [Turn] {
 }
 
 struct SessionScreen: View {
+    @Environment(\.tabBarHeight) private var tabBarHeight
     let hub: Hub
     let session: Recent.Session
     @Environment(\.scenePhase) private var phase
@@ -147,7 +148,7 @@ struct SessionScreen: View {
             } action: { _, near in atEnd = near }
             .scrollPosition($position)
             .overlay(alignment: .bottomTrailing) {
-                if loading && latest { ProgressView().padding(20) }
+                if loading && latest { ProgressView().padding(20).padding(.bottom, tabBarHeight) }
                 else if !moving && !loading && !turns.isEmpty && (next == nil ? !atEnd : canJump) {
                     Button {
                         if next != nil {
@@ -161,7 +162,7 @@ struct SessionScreen: View {
                             .background(.regularMaterial, in: Circle())
                             .overlay(Circle().stroke(Color.secondary.opacity(0.25)))
                             .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
-                    }.accessibilityLabel("Jump to latest").padding(12)
+                    }.accessibilityLabel("Jump to latest").padding(12).padding(.bottom, tabBarHeight)
                 }
             }
             .alert("Couldn't load the latest messages", isPresented: Binding(

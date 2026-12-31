@@ -250,7 +250,7 @@ struct FleetScreen: View {
             }
         case .requests:
             List {
-                RefreshProblem(problem: problem)
+                RefreshProblem(problem: problem) { await refresh() }
                 ForEach(fleet.requests) { item in
                     Button { review(item) } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -263,7 +263,7 @@ struct FleetScreen: View {
             }.navigationTitle("Waiting for you").refreshable { await refresh() }
         case .alerts:
             List {
-                RefreshProblem(problem: problem)
+                RefreshProblem(problem: problem) { await refresh() }
                 ForEach(fleet.alerts) { alert in
                     let summary = VStack(alignment: .leading, spacing: 4) {
                         Text(alert.title).font(.headline)
@@ -549,7 +549,18 @@ struct MachineScreen: View {
 
             if !machine.online || machine.outdated {
                 Section {
-                    if !machine.online { Label("Offline", systemImage: "wifi.slash") }
+                    if !machine.online {
+                        Label {
+                            if let date = instant(machine.sampledAt) {
+                                let age = Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date))
+                                Text("Offline · Last reading \(age)")
+                            } else {
+                                Text("Offline")
+                            }
+                        } icon: {
+                            Image(systemName: "wifi.slash").foregroundStyle(Color.warning)
+                        }
+                    }
                     if machine.outdated { Label("Agent update available", systemImage: "arrow.down.circle") }
                 }
             }
@@ -596,7 +607,7 @@ struct MachineScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(name, value: share.formatted(.percent.precision(.fractionLength(0))))
             ProgressView(value: max(0, min(1, share)))
-                .tint(share >= 0.9 ? .orange : .accentColor)
+                .tint(share >= 0.9 ? .orange : Color.group("green"))
                 .accessibilityHidden(true)
             if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
         }
