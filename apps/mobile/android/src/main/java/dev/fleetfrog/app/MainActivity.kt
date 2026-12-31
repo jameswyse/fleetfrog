@@ -63,9 +63,24 @@ class MainActivity : ComponentActivity() {
 
 class FleetModel(application: Application) : AndroidViewModel(application) {
     private val storage = HubStorage(application)
+    private val preferences = application.getSharedPreferences("navigation", 0)
+    var screen by mutableStateOf(Screen.last(preferences.getString("tab", null)))
+        private set
+    var showStats by mutableStateOf(preferences.getBoolean("stats", true))
+        private set
+
+    fun navigate(destination: Screen) {
+        screen = destination
+        preferences.edit().putString("tab", destination.name).apply()
+    }
+
+    fun toggleStats() {
+        showStats = !showStats
+        preferences.edit().putBoolean("stats", showStats).apply()
+    }
+
     private var pending: SignIn? = null
     private var generation = 0
-    var conversation: Reading? = null
     var pullReading by mutableStateOf<Reading?>(null)
     var usageReading by mutableStateOf<Reading?>(null)
     var usageRequest by mutableStateOf(0)
@@ -80,6 +95,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         }
     }
     var hubs by mutableStateOf(emptyList<Hub>())
+        private set
+    var updates by mutableStateOf(FleetUpdates())
         private set
     var fleet by mutableStateOf<Fleet?>(null)
         private set
@@ -194,10 +211,10 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun show(updated: List<Hub>, first: Fleet?) {
         generation++
+        updates = FleetUpdates()
         fleet = first
         problem = null
         expired = false
-        conversation = null
         usageReading = null
         pullReading = null
         hubs = updated
@@ -247,10 +264,10 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         } catch (error: Exception) {
             if (generation == current) {
                 if ((error as? HubProblem)?.expired == true) {
-                    conversation = null
                     usageReading = null
                     pullReading = null
                     expired = true
+                    updates = FleetUpdates()
                     fleet = null
                     WeeklyLimits.save(getApplication(), emptyList())
                 }
