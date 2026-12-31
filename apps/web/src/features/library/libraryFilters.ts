@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath } from "@fleetfrog/protocol/library/libraryItem";
 
 import {
   choiceFilter,
@@ -25,7 +25,7 @@ import type { LibraryCounted, LibrarySearch } from "./libraryView.ts";
 export const LibraryPatch = Schema.Struct({
   type: Schema.optional(LibraryType),
   projects: Schema.optional(Schema.Array(Schema.NullOr(ProjectId))),
-  folders: Schema.optional(Schema.Array(Schema.NullOr(LibraryFolder))),
+  folders: Schema.optional(Schema.Array(Schema.NullOr(LibraryFolderPath))),
   machines: Schema.optional(Schema.Array(Schema.NullOr(MachineId))),
   period: Schema.optional(SessionPeriod),
   from: Schema.optional(CalendarDay),
