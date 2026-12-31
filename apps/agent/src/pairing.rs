@@ -1,7 +1,10 @@
 //! Redeeming a pairing string with the hub and saving the credentials it returns.
 
+#[cfg(unix)]
+pub mod browser;
+
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::Value;
@@ -9,8 +12,8 @@ use url::Url;
 
 use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable};
 use crate::core_protocol::{CoreRequest, PairingFailure, Request};
-use crate::http::open_stream;
-use crate::hub::{hub_endpoint, post_json, tls};
+use crate::http::{OpenError, open_stream};
+use crate::hub::{hub_endpoint, post_json, post_quantum, tls};
 use crate::machine::read_machine_info;
 
 pub const LOCAL_NETWORK_HELP: &str = "On this Mac, open System Settings › Privacy & Security › Local Network and allow fleetfrog. If you're using SSH, check the Mac's screen for a permission request.";
@@ -20,9 +23,30 @@ pub fn suggest_local_network_access(message: &str) -> bool {
         && message == std::io::Error::from_raw_os_error(libc::EHOSTUNREACH).to_string()
 }
 
+const LOCAL_NETWORK_QUESTION: Duration = Duration::from_secs(45);
+
+async fn while_macos_asks<T>(
+    mut attempt: impl AsyncFnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    let started = Instant::now();
+
+    loop {
+        match attempt().await {
+            Err(message)
+                if suggest_local_network_access(&message)
+                    && started.elapsed() < LOCAL_NETWORK_QUESTION =>
+            {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            result => return result,
+        }
+    }
+}
+
 pub enum PairError {
     StorageUnavailable,
     Refused(String),
+    NotEncrypted { authority: String },
     HubRefused,
     InvalidPairingCode,
     CertificateMismatch,
@@ -36,6 +60,9 @@ impl PairError {
     pub fn describe(&self, agent_url: &str) -> String {
         match self {
             PairError::Refused(message) => message.clone(),
+            PairError::NotEncrypted { authority } => format!(
+                "The hub at {authority} does not use TLS. Pass --insecure only if the network path is already encrypted, such as over Tailscale."
+            ),
             PairError::HubRefused => "The hub couldn't pair this machine.".into(),
             PairError::StorageUnavailable => {
                 "The hub couldn't access its data. Get a new pairing code and try again.".into()
@@ -64,7 +91,12 @@ impl PairError {
 }
 
 const PREFIX: &str = "ffp1_";
-pub(crate) const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
+pub(crate) fn stays_on_this_computer(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(|host| LOOPBACK_HOSTS.contains(&host))
+}
 
 /// Everything an agent needs to pair with a hub, packed into one pasteable string.
 pub struct PairingInvite {
@@ -72,6 +104,7 @@ pub struct PairingInvite {
     pub code: String,
     /// SHA-256 fingerprint of the hub's self-signed certificate, absent behind a public one.
     pub certificate_fingerprint: Option<String>,
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 pub fn decode_pairing_string(value: &str) -> Option<PairingInvite> {
@@ -92,6 +125,7 @@ pub fn decode_pairing_string(value: &str) -> Option<PairingInvite> {
             Value::String(fingerprint) => Some(fingerprint.clone()),
             _ => return None,
         },
+        post_quantum_fingerprint: text("postQuantumFingerprint"),
     })
 }
 
@@ -99,17 +133,17 @@ pub fn decode_pairing_string(value: &str) -> Option<PairingInvite> {
 /// fingerprint from the pairing string. Nothing is sent to the hub before that check.
 async fn fetch_pinned_certificate(url: &Url, fingerprint: &str) -> Result<String, PairError> {
     let seen = Arc::new(Mutex::new(None));
-    let connecting = open_stream(url, Some(tls::recording_config(seen.clone())));
 
-    match tokio::time::timeout(Duration::from_secs(15), connecting).await {
-        Err(_) => {
-            return Err(PairError::HubUnreachable(
-                "Timed out connecting to the hub".into(),
-            ));
+    while_macos_asks(async || {
+        let connecting = open_stream(url, Some(tls::recording_config(seen.clone())));
+
+        match tokio::time::timeout(Duration::from_secs(15), connecting).await {
+            Ok(opened) => opened.map_err(String::from),
+            Err(_) => Err("Timed out connecting to the hub".into()),
         }
-        Ok(Err(message)) => return Err(PairError::HubUnreachable(message)),
-        Ok(Ok(_)) => {}
-    }
+    })
+    .await
+    .map_err(PairError::HubUnreachable)?;
 
     let certificate = seen
         .lock()
@@ -121,6 +155,14 @@ async fn fetch_pinned_certificate(url: &Url, fingerprint: &str) -> Result<String
         Ok(tls::to_pem(&certificate))
     } else {
         Err(PairError::CertificateMismatch)
+    }
+}
+
+async fn check_post_quantum_certificate(url: &Url, fingerprint: &str) -> Result<(), PairError> {
+    match open_stream(url, Some(tls::post_quantum_config(fingerprint))).await {
+        Ok(_) => Ok(()),
+        Err(OpenError::Handshake(_)) => Err(PairError::CertificateMismatch),
+        Err(OpenError::Unreachable(message)) => Err(PairError::HubUnreachable(message)),
     }
 }
 
@@ -175,20 +217,24 @@ pub async fn check_invite(
     })?;
     let host = url.host_str().unwrap_or("");
 
-    if url.scheme() == "ws" && !LOOPBACK_HOSTS.contains(&host) && !insecure {
+    if url.scheme() == "ws" && !stays_on_this_computer(&url) && !insecure {
         let authority = match url.port() {
             Some(port) => format!("{host}:{port}"),
             None => host.to_string(),
         };
 
-        return Err(PairError::Refused(format!(
-            "The hub at {authority} does not use TLS. Pass --insecure only if the network path is already encrypted, such as over Tailscale."
-        )));
+        return Err(PairError::NotEncrypted { authority });
     }
 
     let certificate_pem = match &invite.certificate_fingerprint {
         Some(fingerprint) if url.scheme() == "wss" => {
-            Some(fetch_pinned_certificate(&url, fingerprint).await?)
+            let certificate = fetch_pinned_certificate(&url, fingerprint).await?;
+
+            if let Some(post_quantum) = &invite.post_quantum_fingerprint {
+                check_post_quantum_certificate(&url, post_quantum).await?;
+            }
+
+            Some(certificate)
         }
         _ => None,
     };
@@ -218,11 +264,18 @@ pub async fn redeem(
         suggested_roots,
     }
     .message(0);
-    let (status, body) = post_json(
-        &hub_endpoint(&url, "pair"),
-        certificate_pem.as_deref(),
-        &request.to_string(),
-    )
+    let post_quantum_fingerprint = certificate_pem
+        .as_ref()
+        .and(invite.post_quantum_fingerprint.as_deref());
+    let (status, body) = while_macos_asks(async || {
+        post_json(
+            &hub_endpoint(&url, "pair"),
+            certificate_pem.as_deref(),
+            post_quantum_fingerprint,
+            &request.to_string(),
+        )
+        .await
+    })
     .await
     .map_err(PairError::HubUnreachable)?;
     let responses = match serde_json::from_str::<Value>(&body) {
@@ -243,6 +296,10 @@ pub async fn redeem(
         })?;
 
     let (machine_id, token) = credentials(exit)?;
+
+    if let (Some(pinned), Some(fingerprint)) = (&certificate_pem, post_quantum_fingerprint) {
+        post_quantum::learn(pinned, fingerprint);
+    }
 
     Ok(AgentConfig {
         agent_url: invite.agent_url,
@@ -267,6 +324,33 @@ mod tests {
     }
 
     #[test]
+    fn only_loopback_addresses_stay_on_this_computer() {
+        let stays = |address: &str| stays_on_this_computer(&Url::parse(address).unwrap());
+
+        for address in [
+            "http://localhost:7420",
+            "http://LOCALHOST",
+            "http://127.0.0.1:7420",
+            "http://127.1",
+            "http://[::1]:7420",
+        ] {
+            assert!(stays(address), "{address}");
+        }
+        for address in [
+            "http://192.168.1.20:7420",
+            "http://100.64.0.1",
+            "http://0.0.0.0",
+            "http://[::]",
+            "http://[::ffff:192.168.1.20]",
+            "http://localhost@hub.example",
+            "http://localhost.hub.example",
+            "http://127.0.0.1.hub.example",
+        ] {
+            assert!(!stays(address), "{address}");
+        }
+    }
+
+    #[test]
     fn decodes_pairing_strings() {
         let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(r#"{"agentUrl":"wss://192.168.1.10:7421","code":"c0de","certificateFingerprint":"AB:CD:EF"}"#);
@@ -274,6 +358,7 @@ mod tests {
 
         assert_eq!(invite.agent_url, "wss://192.168.1.10:7421");
         assert_eq!(invite.certificate_fingerprint.as_deref(), Some("AB:CD:EF"));
+        assert_eq!(invite.post_quantum_fingerprint, None);
         assert!(decode_pairing_string(&payload).is_none());
         assert!(
             decode_pairing_string(&format!("{PREFIX}{}", &payload[..payload.len() - 4])).is_none()

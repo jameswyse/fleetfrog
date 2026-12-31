@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { machineAllows } from "@fleetfrog/protocol/domain/actionAvailability";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import { archivePath } from "@fleetfrog/protocol/domain/archivePlan";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -21,6 +22,7 @@ import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { changeMachineSettings } from "../settings/changeMachineSettings.ts";
 import { blockedAction, reportsNoRepositories } from "./gitActions.ts";
 import { revisionOf } from "./settingActions.ts";
+import { turnOnRepositories } from "./turnOnRepositories.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -93,9 +95,7 @@ function folderProblem(machine: Machine) {
     return reportsNoRepositories;
   }
 
-  return machine.features.repositories
-    ? null
-    : "Turn on Repositories for this machine in the dashboard first.";
+  return machine.features.repositories ? null : turnOnRepositories(machine);
 }
 
 function folderPage(fleet: Fleet, machine: Machine) {
@@ -226,12 +226,12 @@ export const folderActions = Effect.gen(function* () {
     if (!machineAllows(machine, "git")) {
       if (change === "Create") {
         return yield* blockedAction(
-          "This machine must be online and allow Git actions to create a folder.",
+          `To create a folder, this machine must be online with ${quotedPermission("git")} turned on.`,
         );
       }
 
       return {
-        help: "The folder is on the list. If it's missing, use Create once the machine is online and allows Git actions.",
+        help: `The folder is on the list. If it's missing, use Create once the machine is online with ${quotedPermission("git")} turned on.`,
       };
     }
 

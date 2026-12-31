@@ -13,9 +13,9 @@ use windows_sys::Win32::Security::Authorization::{
     SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
 use windows_sys::Win32::Security::{
-    ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-    TOKEN_USER, TokenUser,
+    ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+    GetTokenInformation, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS,
@@ -71,20 +71,23 @@ fn current_user() -> Result<String> {
     }
 }
 
-struct OnlyThisUser {
+pub struct AccessRules {
     descriptor: PSECURITY_DESCRIPTOR,
 }
 
-impl OnlyThisUser {
-    fn may_use_file() -> Result<Self> {
-        Self::described_by(&format!("D:P(A;;FA;;;{})", current_user()?))
+impl AccessRules {
+    fn for_users_file() -> Result<Self> {
+        Self::described_by(&format!("D:P(A;;FA;;;{})(A;;FA;;;BA)", current_user()?))
     }
 
-    fn may_use_folder() -> Result<Self> {
-        Self::described_by(&format!("D:P(A;OICI;FA;;;{})", current_user()?))
+    fn for_users_folder() -> Result<Self> {
+        Self::described_by(&format!(
+            "D:P(A;OICI;FA;;;{})(A;OICI;FA;;;BA)",
+            current_user()?
+        ))
     }
 
-    fn described_by(rules: &str) -> Result<Self> {
+    pub fn described_by(rules: &str) -> Result<Self> {
         let mut descriptor = null_mut();
         let converted = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -102,6 +105,10 @@ impl OnlyThisUser {
         Ok(Self { descriptor })
     }
 
+    pub fn descriptor(&self) -> PSECURITY_DESCRIPTOR {
+        self.descriptor
+    }
+
     fn attributes(&self) -> SECURITY_ATTRIBUTES {
         SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -113,20 +120,28 @@ impl OnlyThisUser {
     fn replace_rules_on(&self, path: &str) -> Result<()> {
         let (mut present, mut defaulted) = (0, 0);
         let mut rules: *mut ACL = null_mut();
+        let mut owner = null_mut();
 
         if unsafe {
             GetSecurityDescriptorDacl(self.descriptor, &mut present, &mut rules, &mut defaulted)
-        } == 0
-        {
+                == 0
+                || GetSecurityDescriptorOwner(self.descriptor, &mut owner, &mut defaulted) == 0
+        } {
             return Err(Error::last_os_error());
+        }
+
+        let mut replaced = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+
+        if !owner.is_null() {
+            replaced |= OWNER_SECURITY_INFORMATION;
         }
 
         let result = unsafe {
             SetNamedSecurityInfoW(
                 wide(path).as_ptr(),
                 SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                null_mut(),
+                replaced,
+                owner,
                 null_mut(),
                 rules,
                 null(),
@@ -141,7 +156,7 @@ impl OnlyThisUser {
     }
 }
 
-impl Drop for OnlyThisUser {
+impl Drop for AccessRules {
     fn drop(&mut self) {
         unsafe { LocalFree(self.descriptor) };
     }
@@ -152,8 +167,10 @@ pub fn create_private_folder(folder: &str) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
 
-    let access = OnlyThisUser::may_use_folder()?;
+    create_folder(folder, &AccessRules::for_users_folder()?)
+}
 
+pub fn create_folder(folder: &str, access: &AccessRules) -> Result<()> {
     if unsafe { CreateDirectoryW(wide(folder).as_ptr(), &access.attributes()) } != 0 {
         return Ok(());
     }
@@ -194,6 +211,10 @@ fn drive_keeps_permissions(folder: &str) -> Result<bool> {
 }
 
 pub fn make_folder_private(folder: &str) -> Result<()> {
+    protect_folder(folder, &AccessRules::for_users_folder()?)
+}
+
+pub fn protect_folder(folder: &str, access: &AccessRules) -> Result<()> {
     if !drive_keeps_permissions(folder)? {
         return Err(Error::new(
             ErrorKind::Unsupported,
@@ -201,11 +222,10 @@ pub fn make_folder_private(folder: &str) -> Result<()> {
         ));
     }
 
-    OnlyThisUser::may_use_folder()?.replace_rules_on(folder)
+    access.replace_rules_on(folder)
 }
 
-fn create_private_file(path: &str) -> Result<std::fs::File> {
-    let access = OnlyThisUser::may_use_file()?;
+fn create_file(path: &str, access: &AccessRules) -> Result<std::fs::File> {
     let handle = unsafe {
         CreateFileW(
             wide(path).as_ptr(),
@@ -228,13 +248,17 @@ fn create_private_file(path: &str) -> Result<std::fs::File> {
 pub fn check_writable(folder: &str) -> Result<()> {
     let probe = Path::new(folder).join(format!("{}.tmp", crate::random_suffix()));
 
-    create_private_file(&probe.to_string_lossy())?;
+    create_file(&probe.to_string_lossy(), &AccessRules::for_users_file()?)?;
     std::fs::remove_file(probe)
 }
 
 pub fn replace_private(path: &str, contents: &[u8]) -> Result<()> {
+    replace_file(path, contents, &AccessRules::for_users_file()?)
+}
+
+pub fn replace_file(path: &str, contents: &[u8], access: &AccessRules) -> Result<()> {
     let staged = format!("{path}.{}.tmp", crate::random_suffix());
-    let replaced = create_private_file(&staged)
+    let replaced = create_file(&staged, access)
         .and_then(|mut file| file.write_all(contents).and_then(|()| file.sync_all()))
         .and_then(|()| std::fs::rename(&staged, path));
 
@@ -322,20 +346,23 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_file_and_its_folder_let_in_only_the_current_user() {
+    fn a_saved_file_and_its_folder_let_in_only_the_current_user_and_administrators() {
         let folder = Folder::new();
         let file = folder.path("agent.json");
 
         create_private_folder(&folder.0).unwrap();
         replace_private(&file, b"one").unwrap();
 
-        let only_user_on_folder = rules_in(OnlyThisUser::may_use_folder().unwrap().descriptor);
-        let only_user_on_file = rules_in(OnlyThisUser::may_use_file().unwrap().descriptor);
+        let private_rules_on_folder = rules_in(AccessRules::for_users_folder().unwrap().descriptor);
+        let private_rules_on_file = rules_in(AccessRules::for_users_file().unwrap().descriptor);
 
-        assert_eq!(rules_on(&folder.0), only_user_on_folder);
-        assert_eq!(rules_on(&file), only_user_on_file);
-        assert_eq!(only_user_on_file.matches('(').count(), 1);
-        assert!(only_user_on_file.starts_with("D:P"), "{only_user_on_file}");
+        assert_eq!(rules_on(&folder.0), private_rules_on_folder);
+        assert_eq!(rules_on(&file), private_rules_on_file);
+        assert_eq!(private_rules_on_file.matches('(').count(), 2);
+        assert!(
+            private_rules_on_file.starts_with("D:P"),
+            "{private_rules_on_file}"
+        );
     }
 
     #[test]
@@ -345,7 +372,7 @@ mod tests {
 
         std::fs::create_dir(&folder.0).unwrap();
         std::fs::write(&file, "one").unwrap();
-        OnlyThisUser::described_by("D:(A;OICI;FA;;;WD)")
+        AccessRules::described_by("D:(A;OICI;FA;;;WD)")
             .unwrap()
             .replace_rules_on(&folder.0)
             .unwrap();

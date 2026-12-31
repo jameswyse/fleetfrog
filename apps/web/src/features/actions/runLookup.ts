@@ -18,6 +18,7 @@ interface CloneTarget {
 
 function actsOn(run: ActionRun, target: CheckoutTarget) {
   return (
+    run.request._tag !== "DeleteArchive" &&
     run.machineId === target.machineId &&
     (run.request._tag !== "Fetch" ||
       run.repositoryKey === repositoryKey(target.checkout.identity)) &&

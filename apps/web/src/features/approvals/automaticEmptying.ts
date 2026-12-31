@@ -54,8 +54,8 @@ function repositoriesOffNote([machine, ...others]: AutomaticEmptying["repositori
   }
 
   return others.length === 0
-    ? `${machine} has Repositories off. Its copies can't go until that's turned on.`
-    : `${joined([machine, ...others])} have Repositories off. Their copies can't go until that's turned on.`;
+    ? `${machine} has Repositories off, so any copies in its Trash stay until that's turned on.`
+    : `${joined([machine, ...others])} have Repositories off, so any copies in their Trash stay until that's turned on.`;
 }
 
 export function emptyingLoss<M>(

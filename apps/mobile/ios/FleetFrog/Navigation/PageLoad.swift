@@ -1,0 +1,44 @@
+import Foundation
+import Observation
+
+enum HubError: String, LocalizedError {
+    case address = "Enter your hub's HTTPS address without a path."
+    case missing = "This item is no longer available."
+    case connection = "Can't reach the hub. Check the address and your network, then try again."
+    case reply = "Couldn't read the hub's reply."
+    case version = "This hub doesn't offer mobile access. Check the address or update the hub."
+    case expired = "Your sign-in has ended. Sign in again."
+    case signIn = "Couldn't verify the sign-in. Start again from this device."
+    case storage = "Couldn't open the Keychain. Unlock your device and try again."
+
+    var errorDescription: String? { rawValue }
+}
+
+@MainActor @Observable
+final class PageLoad<Value> {
+    private(set) var value: Value?
+    private(set) var problem: String?
+
+    private var generation = 0
+
+    func load(_ read: @MainActor () async throws -> Value) async {
+        problem = nil
+        generation += 1
+        let current = generation
+        do {
+            let result = try await read()
+            try Task.checkCancellation()
+            guard current == generation else { return }
+            value = result
+            problem = nil
+        } catch {
+            guard current == generation else { return }
+            if Task.isCancelled || error is CancellationError {
+                if value == nil { problem = "Loading stopped." }
+            } else {
+                if (error as? HubError) == .expired { value = nil }
+                problem = error.localizedDescription
+            }
+        }
+    }
+}

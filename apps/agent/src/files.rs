@@ -26,12 +26,9 @@ pub fn check_writable(folder: &str) -> std::io::Result<()> {
     }
 }
 
-/// Replaces a file only the current user can read, in one step, so a crash or a full disk leaves
-/// the earlier version instead of half a file.
-pub fn replace_private(path: &str, contents: &[u8]) -> std::io::Result<()> {
-    let destination = Path::new(path);
+pub fn refuse_linked_settings(path: &str) -> std::io::Result<()> {
     if Path::new(&crate::paths::dirname(path)) == Path::new(&crate::config::config_directory())
-        && destination
+        && Path::new(path)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
     {
@@ -45,6 +42,15 @@ pub fn replace_private(path: &str, contents: &[u8]) -> std::io::Result<()> {
             _ => {}
         }
     }
+
+    Ok(())
+}
+
+/// Replaces a file only the current user can read, in one step, so a crash or a full disk leaves
+/// the earlier version instead of half a file.
+pub fn replace_private(path: &str, contents: &[u8]) -> std::io::Result<()> {
+    refuse_linked_settings(path)?;
+
     let staged = format!("{path}.{}.tmp", crate::random_suffix());
     let replaced = std::fs::OpenOptions::new()
         .write(true)

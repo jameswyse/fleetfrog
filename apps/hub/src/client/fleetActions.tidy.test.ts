@@ -1,4 +1,4 @@
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, SubscriptionRef } from "effect";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -341,9 +341,15 @@ test(
   "remove-worktree needs an agent as new as the hub, which checks for a paused Git operation",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { list, inspect, setAgentVersion } = yield* cleanupClient;
+      const { hub, list, inspect, setAgentVersion } = yield* cleanupClient;
       const inspectionId = yield* inspect(ofWorktree(), worktreePath);
       yield* setAgentVersion("1.0.0");
+      assert.match((yield* list("remove-worktree", inspectionId)).current, {
+        blocked: /Update FleetFrog on it first/,
+      });
+
+      yield* SubscriptionRef.set(hub.updates.release, new Set());
+      yield* hub.feed.invalidate;
       assert.match((yield* list("remove-worktree", inspectionId)).current, {
         blocked: /Update FleetFrog on it first/,
       });

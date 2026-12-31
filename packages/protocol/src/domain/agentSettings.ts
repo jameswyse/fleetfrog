@@ -2,9 +2,11 @@ import { Schema } from "effect";
 
 import { type AgentCapabilities, Tier } from "./action.ts";
 
-export const AgentPermission = Schema.Literals(
-  Tier.literals.filter((tier) => tier !== "management"),
-);
+export const AgentPermission = Schema.Literals([
+  "repositories",
+  ...Tier.literals.filter((tier) => tier !== "management"),
+  "t3-projects",
+]);
 export type AgentPermission = typeof AgentPermission.Type;
 
 export const AgentFolders = Schema.Struct({
@@ -31,40 +33,69 @@ export const AgentSettingsResult = Schema.Struct({
 export type AgentSettingsResult = typeof AgentSettingsResult.Type;
 
 export const permissionNames = {
-  git: "Git actions",
-  cleanup: "Repo clean-up",
-  update: "Agent updates",
-  sessions: "Sessions",
-  containers: "Container inventory",
-  "container-control": "Container control",
-  "container-cleanup": "Container clean-up",
+  repositories: "Show repos",
+  git: "Perform Git actions",
+  cleanup: "Clean up repos and package caches",
+  update: "Let the hub update FleetFrog",
+  sessions: "Share AI coding sessions",
+  containers: "Show containers",
+  "container-control": "Control containers",
+  "container-cleanup": "Clean up containers",
   send: "Send files",
   receive: "Receive files",
+  "t3-projects": "Sync projects to T3 Code",
 } satisfies Record<AgentPermission, string>;
 
+export const tierNames = {
+  ...permissionNames,
+  management: "Manage permissions from the dashboard",
+} satisfies Record<Tier, string>;
+
 export const consequences = {
-  git: "Fetch, pull, clone, switch branches and stash changes. This can change working files.",
-  cleanup: "Discard work, delete repos and empty the Trash. Some deletions are permanent.",
-  update: "Install a newer signed release and restart the agent.",
-  sessions: "Send past and future sessions from enabled tools and report plan limits.",
+  repositories:
+    "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too.",
+  git: "Fetch, pull, clone, switch branches and stash changes. These actions can change working files.",
+  cleanup:
+    "Archive repos, delete repos, branches, stashes and worktrees, discard changes and clear build files and package caches when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees, build files and caches don't.",
+  update:
+    "The hub can install signed updates and restart the agent. It does this by itself only if automatic updates are on.",
+  sessions:
+    "Send past and future sessions from enabled coding agents and their plan limits to the hub.",
   containers:
-    "Show container names, images, ports and status. This also restores any allowed control and clean-up actions.",
+    "Report container names, images, ports and status to the hub. If you've already allowed controlling or cleaning up containers, that works again too.",
   "container-control":
-    "Read logs, stop or restart containers and replace services. Files in containers can be lost.",
+    "Read logs, start, stop or restart containers and replace services. Replacing a container can permanently delete files stored inside it.",
   "container-cleanup":
-    "Delete stopped containers and unused Docker resources, including volumes. This can permanently delete data.",
-  send: "Send files from these folders to another machine in the transfer group.",
-  receive: "Let another machine in the transfer group write or replace files in these folders.",
+    "Delete stopped containers and unused images, networks and volumes when you or an agent asks. They don't go to the Trash, so a deleted volume's data is gone for good.",
+  send: "Send files from the folders you choose to your other linked machines.",
+  receive: "Let your other linked machines write or replace files in the folders you choose.",
+  "t3-projects":
+    "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them.",
 } satisfies Record<AgentPermission, string>;
+
+export function quotedPermission(tier: AgentPermission) {
+  return `“${permissionNames[tier]}”`;
+}
 
 export function changeSummary(change: AgentSetting) {
   return AgentSetting.match(change, {
-    Permission: ({ allow, tier }) => (allow ? "Turned on " : "Turned off ") + permissionNames[tier],
+    Permission: ({ allow, tier }) =>
+      (allow ? "Turned on " : "Turned off ") + quotedPermission(tier),
     Include: () => "Removed a session exclusion",
     Exclude: () => "Excluded a folder from session collection",
     RemoveTransferFolder: ({ receive }) =>
       receive ? "Removed a receive folder" : "Removed a send folder",
   });
+}
+
+export function allowsPermission(caps: AgentCapabilities, permission: AgentPermission): boolean {
+  if (permission === "repositories") {
+    return caps.permissions?.repositories !== false;
+  }
+
+  return permission === "t3-projects"
+    ? caps.permissions?.["t3-projects"] === true
+    : caps.allowedTiers.includes(permission);
 }
 
 export function settingProblem(
@@ -98,7 +129,14 @@ export function settingProblem(
 
   const { tier, allow } = op;
 
-  if (caps.allowedTiers.includes(tier) === allow) {
+  if (
+    (tier === "repositories" || tier === "t3-projects") &&
+    caps.permissions?.[tier] === undefined
+  ) {
+    return "Update the agent first.";
+  }
+
+  if (allowsPermission(caps, tier) === allow) {
     return allow ? "This permission is already on." : "This permission is already off.";
   }
 
@@ -113,7 +151,11 @@ export function settingProblem(
     (tier === "container-control" || tier === "container-cleanup") &&
     !caps.allowedTiers.includes("containers")
   ) {
-    return "Turn on container inventory first.";
+    return `Turn on ${quotedPermission("containers")} first.`;
+  }
+
+  if (allow && (tier === "git" || tier === "cleanup") && !allowsPermission(caps, "repositories")) {
+    return `Turn on ${quotedPermission("repositories")} first.`;
   }
 
   return null;

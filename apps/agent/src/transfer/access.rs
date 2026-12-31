@@ -7,7 +7,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::checkout_disks::{NetworkShare, network_share};
-use crate::{config, files::replace_private, paths, policy, protocol::Tier};
+use crate::{
+    config,
+    files::{refuse_linked_settings, replace_private},
+    paths, policy,
+    protocol::Tier,
+};
 
 use super::folders::{absolute_directory, inside_build_folder, protected};
 use super::identity::{Identity, create_code};
@@ -218,11 +223,15 @@ impl Root {
 #[derive(Serialize, Deserialize)]
 pub struct Settings {
     pub identity: Identity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
     send: Vec<Root>,
     receive: Vec<Root>,
 }
 
 const UNAVAILABLE: &str = "Check that the transfer folder exists and hasn't moved.";
+const NOT_LINKED: &str = "This machine isn't linked to any others.";
+const NO_CODE: &str = "This machine didn't save its linking code. Run fleetfrog agent files --code on another linked machine, or run fleetfrog agent files --new here and link the others again.";
 const SETUP: &str = "Run fleetfrog agent files --help on this machine for setup options.";
 
 pub fn file() -> String {
@@ -249,6 +258,10 @@ pub fn allowed(tier: Tier) -> Result<Settings, String> {
 }
 
 impl Settings {
+    pub fn code(&self) -> Result<&str, String> {
+        self.code.as_deref().ok_or_else(|| NO_CODE.into())
+    }
+
     pub fn roots(&self, tier: Tier) -> &[Root] {
         if tier == Tier::Send {
             &self.send
@@ -325,7 +338,7 @@ impl Settings {
     }
 }
 
-fn default_inbox() -> Result<String, String> {
+pub fn default_inbox() -> Result<String, String> {
     let path = paths::join(&paths::home(), "FleetFrog Inbox");
     match fs::DirBuilder::new().mode(0o700).create(&path) {
         Ok(()) => {}
@@ -402,113 +415,85 @@ pub fn change(tier: Tier, folder: Option<&str>, add: bool) -> Result<Change, Str
     Ok(Change::SetTier)
 }
 
-fn configured() -> Result<Option<Settings>, String> {
+pub fn configured() -> Result<Option<Settings>, String> {
     fs::exists(file())
         .map_err(|_| SETUP)?
         .then(read)
         .transpose()
 }
 
-fn listing(settings: Option<&Settings>, code: Option<String>) -> serde_json::Value {
-    let paths = |tier| {
-        settings
-            .into_iter()
-            .flat_map(|s| s.roots(tier))
-            .map(|r| &r.path)
-            .collect::<Vec<_>>()
-    };
-    serde_json::json!({"code":code,"send":paths(Tier::Send),"receive":paths(Tier::Receive)})
+pub enum Group {
+    Current,
+    New,
+    Join(String),
 }
 
-pub fn setup(args: &[String]) -> Result<serde_json::Value, String> {
-    if args.is_empty() {
-        return Ok(listing(configured()?.as_ref(), None));
-    }
-    let mut folders = Vec::new();
-    let mut join = false;
-    let mut new = false;
-    let mut args = args.iter().peekable();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--join" => join = true,
-            "--new" => new = true,
-            "--send" | "--receive" => {
-                let tier = if arg == "--send" {
-                    Tier::Send
-                } else {
-                    Tier::Receive
-                };
-                let folder = if let Some(path) = args.next_if(|s| !s.starts_with('-')) {
-                    crate::commands::full_path(path).map_err(|_| UNAVAILABLE)?
-                } else if tier == Tier::Receive {
-                    default_inbox()?
-                } else {
-                    return Err("Give a folder after --send.".into());
-                };
-                folders.push((tier, folder));
-            }
-            _ => return Err(
-                "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]]."
-                    .into(),
-            ),
-        }
-    }
-    if join && new {
-        return Err("Choose either --join or --new.".into());
-    }
-    let machine = config::load_agent_config()
+pub struct Joined {
+    pub settings: Settings,
+    pub new_code: Option<String>,
+}
+
+pub fn paired_machine() -> Result<String, String> {
+    config::load_agent_config()
         .map_err(|e| e.message)?
-        .ok_or("Pair this machine first.")?
-        .machine_id;
-    let joined = if join {
-        let code = if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
-            rpassword::prompt_password("Transfer group code: ").map_err(|e| e.to_string())?
-        } else {
-            let mut line = String::new();
-            std::io::stdin()
-                .read_line(&mut line)
-                .map_err(|e| e.to_string())?;
-            line.trim().to_owned()
-        };
-        Some(code)
-    } else {
-        None
-    };
-    let lock = policy::lock_policy().map_err(|e| e.message)?;
+        .map(|config| config.machine_id)
+        .ok_or_else(|| "Pair this machine first.".into())
+}
+
+pub fn set_up(group: Group, folders: &[(Tier, String)]) -> Result<Joined, String> {
+    let machine = paired_machine()?;
+    let _lock = policy::lock_policy().map_err(|e| e.message)?;
     let existing = configured()?;
-    let created = if !join && (new || existing.is_none()) {
-        Some(create_code()?)
-    } else {
-        None
+    let new_code = match &group {
+        Group::New => Some(create_code()?),
+        Group::Current if existing.is_none() => Some(create_code()?),
+        Group::Current | Group::Join(_) => None,
     };
-    let mut settings = if let Some(code) = joined.as_ref().or(created.as_ref()) {
-        let identity = Identity::join(machine, code)?;
-        if let Some(previous) = existing {
+    let code = match group {
+        Group::Join(code) => Some(code),
+        Group::Current | Group::New => new_code.clone(),
+    };
+    let mut settings = match (code, existing) {
+        (Some(code), existing) => {
+            let identity = Identity::join(machine, &code)?;
+            let (send, receive) = existing.map(|s| (s.send, s.receive)).unwrap_or_default();
             Settings {
                 identity,
-                ..previous
-            }
-        } else {
-            Settings {
-                identity,
-                send: Vec::new(),
-                receive: Vec::new(),
+                code: Some(code),
+                send,
+                receive,
             }
         }
-    } else {
-        existing.ok_or(SETUP)?
+        (None, Some(existing)) => existing,
+        (None, None) => return Err(SETUP.into()),
     };
-    let mut allow = Vec::new();
     for (tier, folder) in folders {
-        settings.allow(tier, &folder)?;
-        allow.push(tier);
+        settings.allow(*tier, folder)?;
     }
     save(&settings)?;
-    drop(lock);
-    if !allow.is_empty() {
-        policy::change_policy(&allow, &[]).map_err(|e| e.message)?;
+    if !folders.is_empty() {
+        let tiers: Vec<Tier> = folders.iter().map(|(tier, _)| *tier).collect();
+        policy::change_locked(&tiers, &[]).map_err(|e| e.message)?;
     }
-    Ok(listing(Some(&settings), created))
+    Ok(Joined { settings, new_code })
+}
+
+pub fn linking_code() -> Result<String, String> {
+    configured()?
+        .ok_or(NOT_LINKED)?
+        .code()
+        .map(ToOwned::to_owned)
+}
+
+pub fn unlink() -> Result<(), String> {
+    let _lock = policy::lock_policy().map_err(|e| e.message)?;
+    if !fs::exists(file()).map_err(|_| SETUP)? {
+        return Err(NOT_LINKED.into());
+    }
+    refuse_linked_settings(&file()).map_err(|e| e.to_string())?;
+    policy::load_policy().map_err(|e| e.message)?;
+    policy::change_locked(&[], &[Tier::Send, Tier::Receive]).map_err(|e| e.message)?;
+    fs::remove_file(file()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -544,6 +529,7 @@ mod tests {
                 &create_code().unwrap(),
             )
             .unwrap(),
+            code: None,
             send: vec![Root::new(&project).unwrap()],
             receive: vec![Root::new(&project).unwrap()],
         };

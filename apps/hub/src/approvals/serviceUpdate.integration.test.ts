@@ -125,7 +125,7 @@ test(
       yield* access(2, true);
       assert.match(yield* Effect.flip(ask()), {
         _tag: "InvalidAction",
-        reason: /Allow container control/,
+        reason: /Turn on “Control containers”/,
       });
     }),
   ),

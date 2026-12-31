@@ -158,7 +158,7 @@ export const CellPanel = Html.component({
       return h.div.children(
         header(),
         h.div
-          .class("mx-auto max-w-2xl px-4 py-6")
+          .class("px-4 pb-6 sm:px-8")
           .children(CloneSections(h, { key: machine.id, props: { fleet, repository, machine } })),
       );
     }
@@ -170,7 +170,7 @@ export const CellPanel = Html.component({
       current: tab,
       onChoose: (value) => PanelEvents.ChoseTab({ tab: value }),
       header,
-      content: h.div.class("px-4 pb-6 sm:px-6", tab === "about" && "mx-auto max-w-3xl").children(
+      content: h.div.class("px-4 pb-6 sm:px-8").children(
         tab === "about"
           ? AboutTab(h, { repository, machine, clones })
           : WorkingTreesTab(h, {

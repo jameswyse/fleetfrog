@@ -39,7 +39,10 @@ export function AboutTab<M>(
   const onGithub =
     repository.identity._tag === "Remote" && repository.identity.host === "github.com";
 
-  return h.div.class("space-y-5").children(
+  const layout =
+    "grid grid-cols-1 items-start gap-5 @min-[56rem]:grid-cols-2 @min-[39rem]:[&_dl]:grid-cols-[8rem_minmax(0,1fr)]";
+
+  const cards = h.div.class(layout).children(
     (github !== null || onGithub) &&
       ListSection(h, {
         title: "GitHub",
@@ -146,4 +149,6 @@ export function AboutTab<M>(
       }).key(clone.path);
     }),
   );
+
+  return h.div.class("@container").children(cards);
 }

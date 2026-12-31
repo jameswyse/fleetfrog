@@ -83,6 +83,8 @@ fun WeeklyChart(totals: Totals, agent: Agent?, cost: Boolean, setCost: (Boolean)
         if (showSwitch && totals.current.dollars != null) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("Tokens", "Est. cost (USD)").forEachIndexed { index, name ->
                 SegmentedButton(selected = cost == (index == 1), onClick = { setCost(index == 1) },
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = selectionColor(),
+                        activeContentColor = MaterialTheme.colorScheme.onSurface),
                     shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(name) }
             }
         }

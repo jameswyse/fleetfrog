@@ -36,7 +36,7 @@ export const TrashPage = Html.component({
       content: [
         admin && connecting
           ? LoadingTrash(h, { key: "loading", props: { reason: "Repositories" } })
-          : h.div.class("mx-auto w-full max-w-4xl space-y-10").children(
+          : h.div.class("space-y-10").children(
               admin &&
                 (fleet === null
                   ? waitingForHub(h, h.queries.fleet, "page", "Repositories")
@@ -48,6 +48,6 @@ export const TrashPage = Html.component({
                 }),
             ),
       ],
-    });
+    }).class("mx-auto w-full max-w-repositories wrap-anywhere");
   },
 });

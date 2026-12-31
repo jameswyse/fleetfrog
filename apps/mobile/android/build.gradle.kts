@@ -22,6 +22,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     implementation(platform("androidx.compose:compose-bom:2026.03.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")
@@ -30,3 +31,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.browser:browser:1.9.0")
 }
+
+val dashboardResources = layout.buildDirectory.dir("generated/dashboardArt").get().asFile
+val dashboardArt = tasks.register<Exec>("dashboardArt") {
+    val web = file("../../web")
+    inputs.files(web.resolve("mobileArt.ts"), web.resolve("src/ui/agentNames.ts"),
+        web.resolve("src/ui/iconLibrary.ts"), web.resolve("package.json"),
+        file("../../../packages/protocol/src/domain/agentNames.ts"))
+    outputs.dir(dashboardResources)
+    workingDir(web)
+    commandLine("pnpm", "exec", "node", "mobileArt.ts", dashboardResources)
+}
+
+android.sourceSets["main"].resources.directories.add(dashboardResources.path)
+tasks.named("preBuild") { dependsOn(dashboardArt) }

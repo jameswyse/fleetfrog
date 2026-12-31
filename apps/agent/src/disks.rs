@@ -500,6 +500,31 @@ pub async fn read_disks_with(home: &HomeDisk) -> Vec<Disk> {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn local_cache(path: &Path) -> bool {
+    let mounts = read_mounts();
+    path.to_str()
+        .and_then(|name| mount_holding(&mounts, name))
+        .is_some_and(|mount| mount.is_local_disk() || mount.is_zfs())
+        && !mounts
+            .iter()
+            .any(|mount| Path::new(&mount.point).starts_with(path))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn local_cache(path: &Path) -> bool {
+    mac::mounted_volumes().is_some_and(|mounts| {
+        mounts
+            .iter()
+            .filter(|volume| path.starts_with(&volume.point))
+            .max_by_key(|volume| volume.point.len())
+            .is_some_and(|volume| volume.source.starts_with("/dev/disk"))
+            && !mounts
+                .iter()
+                .any(|volume| Path::new(&volume.point).starts_with(path))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

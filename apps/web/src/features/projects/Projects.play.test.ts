@@ -79,7 +79,7 @@ const ProjectsPage = Html.component({
     subscriptions: ({ model }) => [
       Router.subscription(ProjectsRoute, model, (route) => Message.ChangedRoute({ route })),
     ],
-    view: (h, route) => Projects(h, { props: { owner: "tester", route } }),
+    view: (h, route) => Projects(h, { props: { owner: "tester", route, admin: true } }),
   })
   .pipe(
     Component.provide([

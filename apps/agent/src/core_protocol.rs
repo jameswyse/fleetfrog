@@ -104,8 +104,6 @@ pub struct SystemUsage {
     #[serde(flatten)]
     pub live: LiveUsage,
     pub disks: Vec<Disk>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub running_coding_agents: Option<usize>,
     pub sampled_at: Utc,
 }
 
@@ -146,6 +144,8 @@ pub struct ConnectionSettings {
     pub schedule: ReportSchedule,
     #[serde(default)]
     pub decompressed_message_limit: Option<usize>,
+    #[serde(default)]
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -206,6 +206,17 @@ pub enum CoreRequest {
         usage: LiveUsage,
     },
     Heartbeat(()),
+    TargetVersion(()),
+    ReportUpdateFailure {
+        version: String,
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rolled_back: Option<bool>,
+    },
 }
 
-impl Request for CoreRequest {}
+impl Request for CoreRequest {
+    fn repeats_until_stored(&self) -> bool {
+        matches!(self, CoreRequest::ReportUpdateFailure { .. })
+    }
+}

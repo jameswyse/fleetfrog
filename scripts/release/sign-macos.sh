@@ -1,9 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-unsigned=$1
-signed=$2
+files=$1
+unsigned=$2
+signed=$3
 agent=fleetfrog-macos-aarch64
+scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 keychain="$HOME/Library/Keychains/fleetfrog-release-$$.keychain-db"
 keychains=()
@@ -68,29 +70,72 @@ sign() {
     "$file"
 }
 
-sign "$work/build/$agent" fleetfrog
-sign "$work/build/FleetFrog.app" net.fleetfrog.menu-bar
-run ditto -c -k "$work/build" "$work/submission.zip"
-
 notary=(--key "$work/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID")
-xcrun notarytool submit "$work/submission.zip" "${notary[@]}" --wait --timeout 30m \
-  --output-format json >"$work/notary.json" 2>"$work/output" || true
-status=$(jq -r .status "$work/notary.json" 2>/dev/null || true)
 
-if [ "$status" != Accepted ]; then
-  hide_signer <"$work/output" >&2
-  submission=$(jq -r '.id // empty' "$work/notary.json" 2>/dev/null || true)
-  if [ -n "$submission" ]; then
-    xcrun notarytool log "$submission" "${notary[@]}" 2>/dev/null | jq .issues | hide_signer >&2 || true
+notarise() {
+  local status submission
+
+  xcrun notarytool submit "$1" "${notary[@]}" --wait --timeout 30m \
+    --output-format json >"$work/notary.json" 2>"$work/output" || true
+  status=$(jq -r .status "$work/notary.json" 2>/dev/null || true)
+
+  if [ "$status" != Accepted ]; then
+    hide_signer <"$work/output" >&2
+    submission=$(jq -r '.id // empty' "$work/notary.json" 2>/dev/null || true)
+    if [ -n "$submission" ]; then
+      xcrun notarytool log "$submission" "${notary[@]}" 2>/dev/null | jq .issues | hide_signer >&2 || true
+    fi
+    echo "::error::Apple didn't notarise $(basename "$1"). Its answer was \"${status:-nothing}\"." >&2
+    exit 1
   fi
-  echo "::error::Apple didn't notarise the build. Its answer was \"${status:-nothing}\"." >&2
-  exit 1
-fi
+}
 
-run xcrun stapler staple "$work/build/FleetFrog.app"
-run spctl --assess --type execute "$work/build/FleetFrog.app"
+staple_app() {
+  run xcrun stapler staple "$1"
+  run spctl --assess --type execute "$1"
+}
+
+sign_agent() {
+  local app="$work/build/FleetFrog.app"
+
+  sign "$work/build/$agent" fleetfrog
+  sign "$app" net.fleetfrog.menu-bar
+  run ditto -c -k "$work/build" "$work/submission.zip"
+  notarise "$work/submission.zip"
+  staple_app "$app"
+
+  mv "$work/build/$agent" "$signed/"
+  run ditto -c -k --keepParent "$app" "$signed/$agent-app.zip"
+}
+
+sign_app() {
+  local app="$work/build/FleetFrog.app" image="$work/FleetFrog.dmg"
+
+  sign "$app" net.fleetfrog.app
+  run ditto -c -k --keepParent "$app" "$work/submission.zip"
+  notarise "$work/submission.zip"
+  staple_app "$app"
+
+  run "$scripts/make-disk-image.sh" "$app" "$image"
+  sign "$image" net.fleetfrog.disk-image
+  notarise "$image"
+  run xcrun stapler staple "$image"
+  run spctl --assess --type open --context context:primary-signature "$image"
+
+  run ditto -c -k --keepParent "$app" "$signed/FleetFrog.zip"
+  mv "$image" "$signed/"
+}
 
 mkdir -p "$signed"
-mv "$work/build/$agent" "$signed/"
-run ditto -c -k --keepParent "$work/build/FleetFrog.app" "$signed/$agent-app.zip"
-echo "Signed and notarised $agent and FleetFrog.app."
+
+case $files in
+  agent) sign_agent ;;
+  app) sign_app ;;
+  *)
+    echo "::error::Choose which files to sign: agent or app." >&2
+    exit 1
+    ;;
+esac
+
+echo "Signed and notarised:"
+ls "$signed"

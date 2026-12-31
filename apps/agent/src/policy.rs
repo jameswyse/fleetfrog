@@ -372,11 +372,12 @@ mod tests {
 
         assert_eq!(
             read.policy.allowed_tiers,
-            vec![Tier::Git, Tier::Update, Tier::Sessions]
+            vec![Tier::Repositories, Tier::Git, Tier::Update, Tier::Sessions]
         );
         assert_eq!(
             read.defaulted,
             vec![
+                Tier::Repositories,
                 Tier::Update,
                 Tier::Sessions,
                 Tier::Containers,
@@ -384,7 +385,8 @@ mod tests {
                 Tier::ContainerCleanup,
                 Tier::Send,
                 Tier::Receive,
-                Tier::Management
+                Tier::Management,
+                Tier::T3Projects
             ]
         );
         assert!(read.incomplete);
@@ -393,7 +395,7 @@ mod tests {
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","t3-projects","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -407,11 +409,17 @@ mod tests {
 
         assert_eq!(
             read.policy.allowed_tiers,
-            vec![Tier::Cleanup, Tier::Update, Tier::Sessions]
+            vec![
+                Tier::Repositories,
+                Tier::Cleanup,
+                Tier::Update,
+                Tier::Sessions
+            ]
         );
         assert_eq!(
             read.defaulted,
             vec![
+                Tier::Repositories,
                 Tier::Cleanup,
                 Tier::Update,
                 Tier::Sessions,
@@ -420,7 +428,8 @@ mod tests {
                 Tier::ContainerCleanup,
                 Tier::Send,
                 Tier::Receive,
-                Tier::Management
+                Tier::Management,
+                Tier::T3Projects
             ]
         );
         assert!(read.incomplete);
@@ -429,7 +438,13 @@ mod tests {
 
         assert_eq!(
             missing.policy.allowed_tiers,
-            vec![Tier::Git, Tier::Cleanup, Tier::Update, Tier::Sessions]
+            vec![
+                Tier::Repositories,
+                Tier::Git,
+                Tier::Cleanup,
+                Tier::Update,
+                Tier::Sessions
+            ]
         );
         assert!(missing.incomplete);
     }
@@ -441,16 +456,21 @@ mod tests {
             r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update","sessions","t3code"]}"#,
         ] {
             let read = read(file);
-            assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
+            assert_eq!(
+                read.policy.allowed_tiers,
+                vec![Tier::Repositories, Tier::Git]
+            );
             assert_eq!(
                 read.defaulted,
                 vec![
+                    Tier::Repositories,
                     Tier::Containers,
                     Tier::ContainerControl,
                     Tier::ContainerCleanup,
                     Tier::Send,
                     Tier::Receive,
-                    Tier::Management
+                    Tier::Management,
+                    Tier::T3Projects
                 ]
             );
             assert!(read.incomplete);
@@ -464,7 +484,12 @@ mod tests {
         );
         assert_eq!(
             read.defaulted,
-            vec![Tier::ContainerCleanup, Tier::Management]
+            vec![
+                Tier::Repositories,
+                Tier::ContainerCleanup,
+                Tier::Management,
+                Tier::T3Projects
+            ]
         );
         assert!(!read.policy.allows(Tier::ContainerCleanup));
     }
@@ -477,14 +502,19 @@ mod tests {
         assert_eq!(
             read.defaulted,
             vec![
+                Tier::Repositories,
                 Tier::ContainerControl,
                 Tier::ContainerCleanup,
                 Tier::Send,
                 Tier::Receive,
-                Tier::Management
+                Tier::Management,
+                Tier::T3Projects
             ]
         );
-        assert_eq!(read.policy.allowed_tiers, vec![Tier::Containers]);
+        assert_eq!(
+            read.policy.allowed_tiers,
+            vec![Tier::Repositories, Tier::Containers]
+        );
         assert!(read.incomplete);
     }
 }
