@@ -6,6 +6,7 @@ import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   PageEntries,
   pageStorageLimit,
+  type PageChange,
   type SavePageStorage,
 } from "@fleetfrog/protocol/library/pageStorage";
 
@@ -17,6 +18,26 @@ import { libraryEditor } from "./libraryAccess.ts";
 const decode = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ entries: JsonColumn(PageEntries), revision: Schema.Int })),
 );
+
+export function changeValues(entries: PageEntries, change: PageChange) {
+  const values = new Map(entries);
+
+  switch (change._tag) {
+    case "Set":
+      values.set(change.key, change.value);
+      break;
+    case "Remove":
+      values.delete(change.key);
+      break;
+    case "Clear":
+      values.clear();
+      break;
+  }
+
+  const encoded = JSON.stringify([...values]);
+
+  return Buffer.byteLength(encoded) > pageStorageLimit ? null : encoded;
+}
 
 export const readPageStorage = Effect.fnUntraced(function* (owner: string, item: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -59,27 +80,13 @@ export const savePageStorage = Effect.fn("Library.savePageStorage")(function* ({
     return yield* new Conflict();
   }
 
-  const values = new Map(row.entries);
+  const encoded = changeValues(row.entries, change);
 
-  switch (change._tag) {
-    case "Set":
-      if (values.get(change.key) === change.value) {
-        return row.revision;
-      }
-
-      values.set(change.key, change.value);
-      break;
-    case "Remove":
-      values.delete(change.key);
-      break;
-    case "Clear":
-      values.clear();
-      break;
+  if (encoded === JSON.stringify(row.entries)) {
+    return row.revision;
   }
 
-  const encoded = JSON.stringify([...values]);
-
-  if (Buffer.byteLength(encoded) > pageStorageLimit) {
+  if (encoded === null) {
     return null;
   }
 

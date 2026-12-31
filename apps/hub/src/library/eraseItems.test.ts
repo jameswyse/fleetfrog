@@ -1,0 +1,209 @@
+import * as fs from "node:fs/promises";
+
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { HubConfig } from "../hubConfig.ts";
+import { eraseExpired, eraseFromLibrary, keepProjectFolder } from "./eraseItems.ts";
+import {
+  barn,
+  newFolder,
+  orchard,
+  organize,
+  owner,
+  readList,
+  readTree,
+  save,
+  saveItem,
+  treeLibrary,
+} from "./testTree.ts";
+
+const decodeRemovals = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ file: Schema.String, everything: Schema.Boolean })),
+);
+
+const waiting = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const { libraryDirectory } = yield* HubConfig;
+
+  const removals = yield* decodeRemovals(
+    yield* sql`
+    select item_id||'/'||folder||coalesce('/'||path,'') as file,path is null as everything
+    from library_removals order by id`,
+  );
+
+  return yield* Effect.forEach(removals, ({ file, everything }) =>
+    everything
+      ? Effect.succeed("everything")
+      : Effect.promise(() => fs.readFile(`${libraryDirectory}/items/${file}`, "utf8")),
+  );
+});
+
+const age = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`update library_items set trashed_at=trashed_at-interval '31 days'`;
+  yield* sql`update library_versions set trashed_at=trashed_at-interval '31 days'`;
+});
+
+test(
+  "a file that an old save still lists keeps its bytes when it leaves the Trash",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const plans = yield* newFolder("Plans");
+
+      const { files } = yield* save(
+        { "a.txt": "Listed", "b.txt": "B" },
+        { into: { folder: site } },
+      );
+
+      const loose = yield* save({ "c.txt": "Loose" }, { into: { folder: plans } });
+      const [listed] = files;
+      const [unlisted] = loose.files;
+      assert(listed && unlisted);
+
+      yield* organize({ _tag: "Trash", id: listed.id }, { _tag: "Trash", id: unlisted.id });
+      yield* eraseExpired;
+      assert.deepEqual(yield* waiting, []);
+      yield* age;
+      yield* eraseExpired;
+
+      assert.deepEqual(yield* waiting, ["Loose"]);
+      assert.deepEqual(yield* readList(site, 1), ["a.txt Listed", "b.txt B"]);
+
+      yield* organize({
+        _tag: "RestoreVersion",
+        id: listed.id,
+        version: 1,
+        to: { folder: plans },
+      });
+      assert.deepEqual(yield* readTree, ["Plans/", "Plans/a.txt v1", "Site/ v2", "Site/b.txt v1"]);
+
+      yield* organize({ _tag: "Trash", id: site });
+      yield* age;
+      yield* eraseExpired;
+      assert.deepEqual(yield* waiting, ["Loose", "B"]);
+      assert.deepEqual(yield* readTree, ["Plans/", "Plans/a.txt v1"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "deleting a file for good removes its bytes from old saves too and leaves its name there",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+
+      const { files } = yield* save(
+        { "a.txt": "Secret", "b.txt": "B" },
+        { into: { folder: site } },
+      );
+
+      const [file] = files;
+      assert(file);
+      const early = eraseFromLibrary({ item: file.id, version: null });
+      assert.match(yield* Effect.flip(early), { _tag: "LibraryItemMissing" });
+
+      yield* organize({ _tag: "Trash", id: file.id });
+      yield* early;
+      assert.deepEqual(yield* waiting, ["Secret"]);
+      assert.deepEqual(yield* readList(site, 1), ["a.txt gone", "b.txt B"]);
+      yield* organize({ _tag: "Rename", id: site, name: "Main site" });
+      assert.deepEqual(yield* readList(site), ["b.txt B"]);
+
+      yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      assert.deepEqual(yield* readList(site), ["b.txt B"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "a restored version shares its bytes, so deleting one of them keeps the file",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.txt": "One" }, { into: { folder: plans } });
+      const [file] = files;
+      assert(file);
+      const replaces = { id: file.id, version: 1 };
+      yield* save({ "a.txt": "Two" }, { details: { "a.txt": { replaces } } });
+      yield* organize({ _tag: "RestoreVersion", id: file.id, version: 1 });
+
+      yield* organize({ _tag: "Trash", id: file.id, version: 1 });
+      yield* eraseFromLibrary({ item: file.id, version: 1 });
+      assert.deepEqual(yield* waiting, []);
+
+      yield* organize({ _tag: "Trash", id: file.id, version: 2 });
+      yield* eraseFromLibrary({ item: file.id, version: 2 });
+      assert.deepEqual(yield* waiting, ["Two"]);
+      assert.deepEqual(yield* readTree, ["Plans/", "Plans/a.txt v3"]);
+
+      yield* organize({ _tag: "Trash", id: file.id });
+      yield* eraseFromLibrary({ item: file.id, version: null });
+      assert.deepEqual(yield* waiting, ["Two", "One"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "an old save of a folder takes the file versions only it lists when it's deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { item } = yield* saveItem(
+        { "a.txt": "A1", "b.txt": "B" },
+        { _tag: "New", title: "Set", project: null },
+      );
+
+      const version = { _tag: "Version", item } as const;
+      yield* saveItem({ "a.txt": "A2", "b.txt": "B" }, { ...version, expectedVersion: 1 });
+      yield* saveItem({ "a.txt": "A3", "b.txt": "B" }, { ...version, expectedVersion: 2 });
+      yield* organize({ _tag: "Trash", id: item, version: 2 });
+      yield* age;
+      yield* eraseExpired;
+      assert.deepEqual(yield* waiting, ["A2"]);
+      assert.deepEqual(yield* readList(item, 1), ["a.txt A1", "b.txt B"]);
+      assert.deepEqual(yield* readList(item, 3), ["a.txt A3", "b.txt B"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "deleting a folder for good leaves what was already in the Trash or still listed elsewhere",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.txt": "A", "b.txt": "B" }, { into: { folder: plans } });
+      const [a] = files;
+      assert(a);
+      yield* organize({ _tag: "Trash", id: a.id });
+      yield* organize({ _tag: "Trash", id: plans });
+      yield* eraseFromLibrary({ item: plans, version: null });
+      assert.deepEqual(yield* waiting, ["B"]);
+      yield* organize({ _tag: "Restore", id: a.id, to: { project: orchard } });
+      assert.deepEqual(yield* readTree, ["Project/", "Project/a.txt v1"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "a deleted project's folder stays as an ordinary folder with a free name",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* newFolder("Orchard");
+      yield* save({ "a.txt": "A" }, { into: { project: orchard } });
+
+      const { id } = yield* newFolder("Old", { in: { project: barn } }).pipe(
+        Effect.map((folder) => ({ id: folder })),
+      );
+
+      yield* organize({ _tag: "Move", id, to: null });
+
+      yield* keepProjectFolder(owner, orchard, "Orchard");
+      yield* keepProjectFolder(owner, barn, "Barn");
+      assert.deepEqual(yield* readTree, ["Old/", "Orchard/", "Orchard 2/", "Orchard 2/a.txt v1"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
