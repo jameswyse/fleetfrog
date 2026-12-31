@@ -478,6 +478,12 @@
       "_tag": "ProjectDeleted"
     },
     {
+      "_tag": "ProjectMirrored",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Birch",
+      "confirmed": true
+    },
+    {
       "_tag": "LibraryVersionSaved"
     },
     {
@@ -701,6 +707,27 @@
       "name": "Lid drawing",
       "folder": null,
       "pinned": false
+    },
+    {
+      "name": "Orchard",
+      "previousName": "orchard-web",
+      "mirrored": {
+        "added": false,
+        "restored": true,
+        "previousIcon": "leaf (green)",
+        "folders": ["/home/sam/Projects/orchard-api"],
+        "archived": ["orchard-api"]
+      }
+    },
+    {
+      "name": "Woodwork",
+      "mirrored": {
+        "added": true,
+        "restored": false,
+        "previousIcon": null,
+        "folders": ["/home/sam/Documents/Woodwork"],
+        "archived": []
+      }
     },
     { "name": "orchard on barn", "viaClient": "Workshop" },
     { "name": "orchard on barn", "askedBy": "Workshop" }

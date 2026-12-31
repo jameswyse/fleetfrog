@@ -61,6 +61,7 @@ import { PriceStore } from "./settings/priceStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
 import { RunnerPriceStore } from "./settings/runnerPriceStore.ts";
 import { TraceStore } from "./settings/traceStore.ts";
+import { T3ProjectUpdates } from "./t3Projects/t3ProjectUpdates.ts";
 import { TailscaleReadings } from "./tailscale/tailscaleReadings.ts";
 import { TailscaleStore } from "./tailscale/tailscaleStore.ts";
 import { UsageCounter } from "./usage/usageCounter.ts";
@@ -136,7 +137,8 @@ const Requests = Layer.mergeAll(
 
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
 
-export const StoredServices = Requests.pipe(
+export const StoredServices = T3ProjectUpdates.layer.pipe(
+  Layer.provideMerge(Requests),
   Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Files),
