@@ -30,7 +30,6 @@ const MAXIMUM_BODY: usize = 64 * 1024 * 1024;
 /// GitHub sends a release download through one redirect, to its storage host.
 const MAXIMUM_REDIRECTS: usize = 5;
 
-/// Connects to the URL's host before any TLS, so the caller can check which address answered.
 pub async fn connect(url: &Url) -> Result<TcpStream, String> {
     let host = url.host_str().ok_or_else(|| format!("{url} has no host"))?;
     let port = url
@@ -161,7 +160,6 @@ async fn send(
     send_over(open_stream(url, tls).await?, url, method, headers, body).await
 }
 
-/// Sends a request over a connection that's already open.
 pub(crate) async fn send_over(
     stream: Stream,
     url: &Url,

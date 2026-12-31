@@ -1,5 +1,3 @@
-//! Waiting on this computer for an answer that someone gives on a hub page in their browser.
-
 use std::io;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -46,7 +44,6 @@ pub fn open_browser(link: &Url) -> bool {
         .is_ok()
 }
 
-/// Waits for the browser to bring back an answer from `hub`, and ignores any other request.
 pub async fn answer(
     listener: TcpListener,
     hub: &str,

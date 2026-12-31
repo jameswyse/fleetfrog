@@ -25,7 +25,6 @@ pub fn suggest_local_network_access(message: &str) -> bool {
 
 const LOCAL_NETWORK_QUESTION: Duration = Duration::from_secs(45);
 
-/// macOS refuses local connections while it asks the person to allow them, so this keeps trying.
 async fn while_macos_asks<T>(
     mut attempt: impl AsyncFnMut() -> Result<T, String>,
 ) -> Result<T, String> {

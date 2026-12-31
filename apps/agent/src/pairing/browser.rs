@@ -1,5 +1,3 @@
-//! Asking the hub to approve this machine in the browser, in place of a pasted pairing string.
-
 use std::env;
 use std::net::IpAddr;
 use std::time::Duration;
@@ -88,7 +86,6 @@ struct Reply {
     body: Vec<u8>,
 }
 
-/// A request waiting for someone to answer it in the browser. Dropping it cancels it.
 pub struct ApprovalRequest {
     hub: Hub,
     listener: TcpListener,
@@ -98,7 +95,6 @@ pub struct ApprovalRequest {
     deadline: Instant,
 }
 
-/// A hub that can approve a machine in the browser.
 pub struct Hub {
     url: Url,
     origin: String,
@@ -124,7 +120,6 @@ impl Hub {
         Ok(hub)
     }
 
-    /// Starts a request, which expires in ten minutes.
     pub async fn request_approval(self) -> Result<ApprovalRequest, ApprovalError> {
         let unavailable = |error: std::io::Error| ApprovalError::Unreachable(error.to_string());
         let listener = TcpListener::bind("127.0.0.1:0")
