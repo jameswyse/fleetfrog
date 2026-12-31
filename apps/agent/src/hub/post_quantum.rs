@@ -1,3 +1,6 @@
+use std::path::Path;
+use std::sync::Once;
+
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -6,7 +9,10 @@ use crate::config::{config_directory, describe_io, read_optional};
 use crate::files::replace_private;
 use crate::http::{OpenError, Stream, open_stream};
 use crate::log;
-use crate::paths;
+
+const FILE: &str = "hub-certificate.json";
+
+static COULD_NOT_SAVE: Once = Once::new();
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -15,8 +21,23 @@ struct LearnedCertificate {
     post_quantum_fingerprint: String,
 }
 
-fn learned_path() -> String {
-    paths::join(&config_directory(), "hub-certificate.json")
+fn path_in(settings: &str) -> String {
+    Path::new(settings)
+        .join(FILE)
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[cfg(unix)]
+fn path_the_service_can_write() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn path_the_service_can_write() -> Option<String> {
+    crate::windows_service::serving()
+        .or_else(crate::windows_updater::updating)
+        .map(crate::windows_service::Places::learned_certificate)
 }
 
 fn pinned_fingerprint(certificate_pem: &str) -> Option<String> {
@@ -31,6 +52,52 @@ fn learned_in(path: &str, certificate_pem: &str) -> Option<String> {
         .then_some(learned.post_quantum_fingerprint)
 }
 
+fn learned_from(paths: impl IntoIterator<Item = String>, certificate_pem: &str) -> Option<String> {
+    paths
+        .into_iter()
+        .find_map(|path| learned_in(&path, certificate_pem))
+}
+
+fn learned(certificate_pem: &str) -> Option<String> {
+    learned_from(
+        path_the_service_can_write()
+            .into_iter()
+            .chain([path_in(&config_directory())]),
+        certificate_pem,
+    )
+}
+
+fn encode(certificate_pem: &str, post_quantum_fingerprint: &str) -> Option<String> {
+    let json = serde_json::to_string(&LearnedCertificate {
+        pinned_fingerprint: pinned_fingerprint(certificate_pem)?,
+        post_quantum_fingerprint: post_quantum_fingerprint.into(),
+    })
+    .expect("the certificate encodes as JSON");
+
+    Some(format!("{json}\n"))
+}
+
+#[cfg(windows)]
+pub fn copy_for_service(settings: &str, certificate_pem: &str) -> Option<String> {
+    encode(
+        certificate_pem,
+        &learned_in(&path_in(settings), certificate_pem)?,
+    )
+}
+
+#[cfg(windows)]
+pub fn forget(settings: &str) -> std::io::Result<()> {
+    std::fs::remove_file(path_in(settings))
+}
+
+fn save(path: &str, contents: &str) -> std::io::Result<()> {
+    if path_the_service_can_write().is_some() {
+        std::fs::write(path, contents)
+    } else {
+        replace_private(path, contents.as_bytes())
+    }
+}
+
 fn learn_in(
     path: &str,
     certificate_pem: &str,
@@ -40,26 +107,22 @@ fn learn_in(
         return Ok(());
     }
 
-    let Some(pinned_fingerprint) = pinned_fingerprint(certificate_pem) else {
-        return Ok(());
-    };
-    let json = serde_json::to_string(&LearnedCertificate {
-        pinned_fingerprint,
-        post_quantum_fingerprint: post_quantum_fingerprint.into(),
-    })
-    .expect("the certificate encodes as JSON");
-
-    replace_private(path, format!("{json}\n").as_bytes())
+    match encode(certificate_pem, post_quantum_fingerprint) {
+        Some(learned) => save(path, &learned),
+        None => Ok(()),
+    }
 }
 
 pub fn learn(certificate_pem: &str, post_quantum_fingerprint: &str) {
-    let path = learned_path();
+    let path = path_the_service_can_write().unwrap_or_else(|| path_in(&config_directory()));
 
     if let Err(error) = learn_in(&path, certificate_pem, post_quantum_fingerprint) {
-        log::warning(
-            "Couldn't save the hub's ML-DSA certificate fingerprint",
-            format!("{path}: {}", describe_io(&error)),
-        );
+        COULD_NOT_SAVE.call_once(|| {
+            log::warning(
+                "Couldn't save the hub's ML-DSA certificate fingerprint",
+                format!("{path}: {}", describe_io(&error)),
+            );
+        });
     }
 }
 
@@ -70,9 +133,7 @@ pub async fn open_hub_stream(url: &Url, certificate_pem: Option<&str>) -> Result
 
     match certificate_pem {
         None => Ok(open_stream(url, Some(tls::client_config(None)?)).await?),
-        Some(pinned) => {
-            open_pinned(url, pinned, learned_in(&learned_path(), pinned).as_deref()).await
-        }
+        Some(pinned) => open_pinned(url, pinned, learned(pinned).as_deref()).await,
     }
 }
 
@@ -299,5 +360,23 @@ mod tests {
 
         std::fs::write(path, "{").unwrap();
         assert_eq!(learned_in(path, &hub), None);
+    }
+
+    #[test]
+    fn prefers_what_the_service_learned_to_the_copy_from_setup() {
+        let sandbox = crate::test_support::Sandbox::new();
+        let by_the_service = sandbox.path("learned.json");
+        let from_setup = sandbox.path("copied.json");
+        let hub = tls::to_pem(b"one hub");
+        let learned = || learned_from([by_the_service.clone(), from_setup.clone()], &hub);
+
+        assert_eq!(learned(), None);
+        learn_in(&from_setup, &hub, "12:34").unwrap();
+        assert_eq!(learned().as_deref(), Some("12:34"));
+        learn_in(&by_the_service, &hub, "56:78").unwrap();
+        assert_eq!(learned().as_deref(), Some("56:78"));
+
+        learn_in(&by_the_service, &tls::to_pem(b"an earlier hub"), "56:78").unwrap();
+        assert_eq!(learned().as_deref(), Some("12:34"));
     }
 }
