@@ -9,7 +9,7 @@ import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
-import { hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
+import { filesIn, hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
 import { inSearch, matchedFile, oneOf, versionSource } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
@@ -48,7 +48,11 @@ const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)
 
 type Scope = Effect.Success<ReturnType<typeof findFolder>>;
 
-const conditions = Effect.fnUntraced(function* (input: Search, within: Scope) {
+const conditions = Effect.fnUntraced(function* (
+  reader: LibraryReader,
+  input: Search,
+  within: Scope,
+) {
   const sql = yield* SqlClient.SqlClient;
   const { text, projects, kinds, machines, pinned, archived = false, from, to, sha256 } = input;
 
@@ -84,7 +88,8 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: Scope) {
             select w.item_id from library_versions s
               join library_folder_files l on l.file_version_id=s.id
               join library_versions w on w.id=l.version_id
-              where s.sha256=${sha256} and w.trashed_at is null)`,
+              cross join lateral ${filesIn(sql, reader, sql`w.id`)} f
+              where s.sha256=${sha256} and w.trashed_at is null and f.id=s.id)`,
         ]
       : []),
   ]);
@@ -291,7 +296,7 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
   }
 
   const within = folder ?? null;
-  const chosen = yield* conditions(input, within);
+  const chosen = yield* conditions(reader, input, within);
 
   const searched =
     text === undefined
@@ -313,7 +318,11 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
       ? {}
       : yield* inSearch(
           text,
-          countArchived(reader, yield* conditions({ ...input, archived: true }, within), searched),
+          countArchived(
+            reader,
+            yield* conditions(reader, { ...input, archived: true }, within),
+            searched,
+          ),
         ).pipe(
           Effect.map((archivedToo) => ({ archived: archivedToo })),
           Effect.catchTag("SearchTimeout", () => Effect.succeed({})),

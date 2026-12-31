@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ZipBuffer } from "node:zlib";
 
 import { Array, Effect, Schema } from "effect";
 import { assert, test } from "ubqtest";
@@ -133,6 +134,131 @@ test(
 
       yield* organize({ _tag: "Trash", id });
       assert.deepEqual(yield* forLimited, [404, 404]);
+    }),
+  ),
+);
+
+test(
+  "a limited client finds nothing through a folder's old save once it's been thrown away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, openPage, request, organize, dashboard, ...library } = yield* setup;
+      const { grant, owner, project, reader, sql, libraryUpkeep } = library;
+
+      const contents = {
+        "index.html": "Home",
+        "dropped.html": "Dropped",
+        "replaced.html": "First draft",
+        "binned.html": "Binned",
+        "expired.html": "Expired",
+      };
+
+      const { folder, files } = yield* saveFiles(contents, {
+        into: { create: { name: "Pond site", in: { project } } },
+        keepTogether: true,
+      });
+
+      assert(folder);
+      const { id } = folder;
+      const version = { item: id, version: 1 };
+      const image = { mediaType: "image/png", data: png } as const;
+      yield* dashboard("SaveLibraryPreview", { ...version, image });
+      const [, dropped, replaced, binned, expired] = files;
+      assert(dropped && replaced && binned && expired);
+
+      const limited = yield* grant(owner, "read", [project]);
+      const token = { authorization: `Bearer ${limited.env.FLEETFROG_TOKEN}` };
+
+      const reading = (client: typeof limited.client, headers: Record<string, string>) =>
+        Effect.gen(function* () {
+          const { address } = yield* reader.client("DownloadFromLibrary", version);
+          const own = yield* limited.client("DownloadFromLibrary", version);
+          const signed = headers === token ? own.address : address;
+          const { shown, entry } = yield* client("OpenFromLibrary", { id, version: 1 });
+          const older = yield* client("LibraryItem", version);
+
+          const zip = yield* request(libraryFolderAddress(id, 1), { headers });
+          const zipped = new ZipBuffer(yield* Effect.promise(() => zip.arrayBuffer()));
+          const preview = yield* request(libraryPreviewAddress(id, 1), { headers });
+
+          const each = yield* Effect.forEach(Object.entries(contents), ([path, content]) =>
+            Effect.gen(function* () {
+              const text = yield* client("ReadLibraryFile", { ...version, path }).pipe(
+                Effect.map((page) => page?._tag === "Text" && page.text === content),
+                Effect.catchTag("LibraryFileMissing", () => Effect.succeed(false)),
+              );
+
+              const byChecksum = yield* client("SearchLibrary", {
+                sha256: describe({ [path]: content })[0].sha256,
+              });
+
+              const opened = yield* Effect.forEach(
+                [libraryFileAddress(id, 1, path), `${signed}/${path}`],
+                (from) => request(from, { headers }).pipe(Effect.map(({ status }) => status)),
+              );
+
+              return [path, text, byChecksum.entries.map((found) => found.id), ...opened];
+            }),
+          );
+
+          return {
+            entry: entry.id,
+            each,
+            shown: shown?.files.map(({ path }) => path),
+            lead: shown?.lead,
+            hasPreview: [shown?.preview, preview.status],
+            older: older.shown.files.map(({ path }) => path),
+            totals: older.versions.find((listed) => listed.version === 1)?.files,
+            zipped: [...zipped.keys()].map((name) => name.replace(/^[^/]+[/]/u, "")),
+          };
+        });
+
+      const everything = (paths: string[]) => ({
+        entry: id,
+        each: Object.keys(contents).map((path) =>
+          paths.includes(path) ? [path, true, [id], 200, 200] : [path, false, [], 404, 404],
+        ),
+        shown: paths,
+        lead: "index.html",
+        hasPreview: paths.length === files.length ? [true, 200] : [false, 404],
+        older: paths,
+        totals: paths.length,
+        zipped: paths,
+      });
+
+      const all = Object.keys(contents);
+      assert.deepEqual(yield* reading(limited.client, token), everything(all));
+
+      const page = yield* openPage(id, "binned.html");
+
+      yield* organize({ _tag: "Trash", id: expired.id });
+      yield* sql`update library_items set trashed_at=trashed_at-interval '31 days'`;
+      yield* libraryUpkeep.sweep;
+      yield* saveFiles(
+        { "replaced.html": "Second draft" },
+        { into: { folder: id }, remove: [dropped.id] },
+        { "replaced.html": { id: replaced.id, version: 1 } },
+      );
+      assert.deepEqual(
+        yield* reading(limited.client, token),
+        everything(all.filter((path) => path !== "expired.html")),
+      );
+
+      yield* organize(
+        { _tag: "Trash", id: replaced.id, version: 1 },
+        { _tag: "Trash", id: binned.id },
+      );
+      assert.deepEqual(
+        yield* reading(limited.client, token),
+        everything(["index.html", "dropped.html"]),
+      );
+      assert.deepEqual(
+        yield* reading(reader.client, {
+          authorization: `Bearer ${reader.env.FLEETFROG_TOKEN}`,
+        }),
+        everything(all),
+      );
+      assert.equal((yield* request(page, { headers: { "sec-fetch-dest": "iframe" } })).status, 200);
     }),
   ),
 );
