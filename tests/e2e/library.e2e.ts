@@ -46,7 +46,7 @@ async function addItem(
   }: { fleet: { url: string; directory: string }; browser: Browser; screen: Screen },
   title: string,
   contents: Readonly<Record<string, string | Uint8Array>>,
-  project?: string,
+  location?: string,
 ) {
   const files = Object.entries(contents).map(([name, content]) => {
     const file = path.join(fleet.directory, name);
@@ -70,8 +70,8 @@ async function addItem(
     .getByRole("textbox", { name: files.length > 1 ? "Folder name" : "Name" })
     .fill(title);
 
-  if (project !== undefined) {
-    await dialog.getByRole("combobox", { name: "Location" }).selectOption({ label: project });
+  if (location !== undefined) {
+    await dialog.getByRole("combobox", { name: "Location" }).selectOption({ label: location });
   }
 
   await dialog.getByRole("button", { name: "Upload files", exact: true }).click();
@@ -296,6 +296,46 @@ testOwner(
       await link(screen, "Back to folders").click();
       await expect(link(screen, "Shipping notes")).toBeVisible();
     }
+  },
+);
+
+testOwner(
+  "[deterministic] an ordinary folder opens in Trash and restoring it brings back its files",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library`);
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Irrigation");
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+    await addItem(
+      { fleet, browser, screen },
+      "Pump",
+      { "pump.md": "Check the lid." },
+      "Irrigation",
+    );
+    await addItem({ fleet, browser, screen }, "Valve", { "valve.md": "Turn left." }, "Irrigation");
+
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Folders").click();
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Move to Trash" }).click();
+    await expect(button(screen, "Irrigation")).toBeHidden();
+    await link(screen, "Trash").click();
+    await link(screen, "Irrigation").click();
+    await expect(link(screen, "Pump")).toBeVisible();
+    await expect(link(screen, "Valve")).toBeVisible();
+    await link(screen, "Open Trash").click();
+    await button(screen, "Restore Irrigation").click();
+    await expect(button(screen, "Restore Irrigation")).toBeHidden();
+
+    await browser.goto(`${fleet.url}/library`);
+    await link(screen, "Folders").click();
+    await button(screen, "Irrigation").click();
+    await expect(link(screen, "Pump")).toBeVisible();
+    await link(screen, "Valve").click();
+    await expect(screen.getByText("Turn left.")).toBeVisible();
   },
 );
 
