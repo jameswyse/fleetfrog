@@ -49,6 +49,51 @@ const twoVersions = [
 const report = (text: string) => ({ text, items: twoVersions });
 
 test(
+  "each ancestor in a Library folder path links to its own level",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const items = [
+        savedItem(1, {
+          title: "Tide schedule",
+          kind: "document",
+          project: orchard,
+          folder: "Tides/Forecasts",
+          files: [savedFile("tides.md")],
+        }),
+      ];
+
+      const { play, preferences } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(996) } }),
+        { items },
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: { ...saved.library, layout: "grid" as const },
+      }));
+      yield* TestHost.settle;
+
+      const inPath = Locator.inside(HtmlLocator.role("navigation", { name: "Folder path" }));
+
+      for (const [name, href] of [
+        ["Folders", "/library?browse=folders"],
+        ["Projects", "/library?browse=projects"],
+        ["Orchard", `/library?directory=${itemId(998)}`],
+        ["Tides", `/library?directory=${itemId(997)}`],
+      ] as const) {
+        const crumb = play.root.get(link(name).pipe(inPath));
+        assert.equal(crumb.attrs?.href, href);
+        assert.equal(Locator.textOf(crumb), name);
+      }
+
+      yield* play
+        .expect(link("Back to folders"))
+        .toHaveAttribute("href", `/library?directory=${itemId(997)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "Previous and Next step through the list you searched and filtered",
   testEffect(() =>
     Effect.gen(function* () {

@@ -867,16 +867,20 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         const page = rows.slice(start, start + pageSize);
         const last = page.at(-1);
 
+        const nestedLevel =
+          "folder" in place ? nested.findIndex((_, i) => itemId(997 - i) === place.folder) : -1;
+
         return {
           folder:
             "folder" in place
               ? {
                   id: place.folder,
-                  name: place.folder === itemId(999) ? "Unsorted" : "Guides",
+                  name:
+                    nested[nestedLevel] ?? (place.folder === itemId(999) ? "Unsorted" : "Guides"),
                   description: null,
-                  parent: null,
-                  project: null,
-                  path: [],
+                  parent: nestedLevel >= 0 ? itemId(998 - nestedLevel) : null,
+                  project: nestedLevel >= 0 ? orchard : null,
+                  path: nestedLevel >= 0 ? ["Orchard", ...nested.slice(0, nestedLevel)] : [],
                   pinned: false,
                   changedAt: "2026-01-03T00:00:00.000Z",
                   opened: null,

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { UiSchema, type View } from "effect/ui";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ArrowLeft, Download, Ellipsis, List, ScanEye } from "lucide";
 
@@ -12,6 +12,8 @@ import { Entry, Request, addressOf, filesOf, downloadOf } from "./entry.ts";
 import { entryMenu } from "./entryMenu.ts";
 import { actionButtons } from "./mounts.ts";
 
+import type { LibraryFolders } from "@fleetfrog/protocol/library/libraryEntries";
+
 const Events = UiSchema.TaggedEnum({ Requested: { request: Request } });
 
 const Message = UiSchema.TaggedEnum({
@@ -23,16 +25,35 @@ const folders = AppRoute.Library.href({ search: { browse: "folders" } });
 const projects = AppRoute.Library.href({ search: { browse: "projects" } });
 const link = "inline-flex min-h-11 items-center text-ink-muted hover:text-ink hover:underline";
 
-function folderPath<M>(
-  h: Html.H<M>,
-  back: string,
-  name: string,
-  ancestors: View.Input<M>,
-  hideSeparator = false,
-) {
+const Crumb = Schema.Struct({ name: Schema.String, href: Schema.String });
+type Crumb = typeof Crumb.Type;
+
+const root = { name: "Folders", href: folders };
+const projectRoot = { name: "Projects", href: projects };
+
+export function folderAncestors(entry: Entry, known: LibraryFolders | null): readonly Crumb[] {
+  const byId = new Map(known?.map((folder) => [folder.id, folder]));
+  const ancestors: Crumb[] = [];
+  let id = entry.parent;
+  let index = entry.path.length - 1;
+
+  while (id && index >= 0) {
+    const folder = byId.get(id);
+    ancestors.push({ name: folder?.name ?? entry.path[index] ?? "", href: filesOf(id) });
+    id = folder?.parent ?? null;
+    index--;
+  }
+
+  return [root, ...(entry.project ? [projectRoot] : []), ...ancestors.toReversed()];
+}
+
+function folderPath<M>(h: Html.H<M>, name: string, ancestors: readonly Crumb[], preview = false) {
+  const separator = h.span.attr("aria-hidden", "true").class("text-ink-muted").children("/");
+  const last = ancestors.at(-1);
+
   return [
     h.a
-      .attrs({ href: back, "aria-label": "Back to folders" })
+      .attrs({ href: last?.href ?? folders, "aria-label": "Back to folders" })
       .class(
         link,
         "-ms-[14px] w-[44px] shrink-0 justify-center rounded-md hover:bg-fill-hover max-xs:ms-0 max-xs:justify-start",
@@ -40,19 +61,31 @@ function folderPath<M>(
       .children(Icon(h, ArrowLeft)),
     h.nav
       .attr("aria-label", "Folder path")
-      .class("flex min-w-0 flex-1 items-center gap-2 overflow-hidden")
+      .class("@container min-w-0 flex-1")
       .children(
-        ancestors,
-        h.h1
-          .attrs({ title: name, "aria-label": name })
-          .class("min-w-0 truncate font-semibold")
-          .children(
+        h.div.class("flex min-w-0 items-center gap-2").children(
+          ancestors.map(({ name: label, href }, index) =>
             h.span
-              .attr("aria-hidden", "true")
-              .class("me-2 text-ink-muted", hideSeparator && "max-sm:hidden")
-              .children("/"),
-            name,
+              .key(href)
+              .class(
+                "flex min-w-0 max-w-[35%] items-center gap-2",
+                index > 0 && index < ancestors.length - 1 && "@max-xl:hidden",
+                index < ancestors.length - 1 && "@max-xs:hidden",
+                preview && "@max-xs:hidden",
+              )
+              .children(
+                h.a
+                  .attr("href", href)
+                  .class(link, "min-w-0")
+                  .children(h.span.class("truncate").children(label)),
+                separator,
+              ),
           ),
+          h.h1
+            .attrs({ title: name, "aria-current": "page" })
+            .class("min-w-0 truncate font-semibold")
+            .children(name),
+        ),
       ),
   ];
 }
@@ -60,15 +93,14 @@ function folderPath<M>(
 export function projectsHeader<M>(h: Html.H<M>) {
   return h.header
     .class("flex min-w-0 items-center gap-2 text-sm")
-    .children(
-      folderPath(h, folders, "Projects", h.a.attr("href", folders).class(link).children("Folders")),
-    );
+    .children(folderPath(h, "Projects", [root]));
 }
 
 export const FolderHeader = Html.component({
   name: "LibraryFolderHeader",
   props: Schema.Struct({
     entry: Entry,
+    ancestors: Schema.Array(Crumb),
     preview: Schema.Boolean,
     trashed: Schema.Boolean,
     canDownload: Schema.Boolean,
@@ -87,7 +119,7 @@ export const FolderHeader = Html.component({
   },
   view: (h, menu) => {
     const { entry, preview } = h.props;
-    const { path, project, id, name, parent, folder } = entry;
+    const { id, name, folder } = entry;
 
     const download = downloadOf(entry, {
       canDownload: h.props.canDownload,
@@ -95,30 +127,10 @@ export const FolderHeader = Html.component({
     });
 
     const label = "Actions for " + name;
-    const parentPage = parent ? filesOf(parent) : project ? projects : folders;
 
     return h.header.class("min-w-0 text-sm").children(
       h.div.class("flex min-w-0 items-center gap-2").children(
-        folderPath(
-          h,
-          parentPage,
-          name,
-          [
-            h.a.attr("href", folders).class(link, "max-sm:hidden").children("Folders"),
-            project &&
-              h.a.attr("href", projects).class(link, "max-sm:hidden").children("/ Projects"),
-            path.length > 1 &&
-              h.span
-                .class("min-w-0 truncate text-ink-muted max-lg:hidden")
-                .children("/ " + path.slice(0, -1).join(" / ")),
-            parent &&
-              h.a
-                .attr("href", parentPage)
-                .class(link, "min-w-0 max-w-[35%]", preview && "max-sm:hidden")
-                .children(h.span.class("truncate").children("/ " + (path.at(-1) ?? ""))),
-          ],
-          preview,
-        ),
+        folderPath(h, name, h.props.ancestors, preview),
         preview &&
           CopyLink(h, {
             key: id,
