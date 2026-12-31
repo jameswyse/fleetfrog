@@ -3071,6 +3071,25 @@ fn shows_docker_image_usage_separately_from_individual_sizes() {
 }
 
 #[test]
+fn library_undo_names_every_affected_item_even_after_an_id_is_gone() {
+    for reason in ["DeletedSince", "ChangedSince"] {
+        let screen = plain(80);
+        let mut page = Page::new(&screen);
+        library::refusal(
+            &mut page,
+            &json!({"reason":reason, "entries":[
+                {"id":null,"name":"Seed catalogue"},
+                {"id":"file-2","name":"Planting dates.md"}
+            ]}),
+        );
+        let shown = page.finish();
+        assert!(shown.contains("Seed catalogue"), "{shown}");
+        assert!(shown.contains("Planting dates.md"), "{shown}");
+        assert!(shown.contains("file-2"), "{shown}");
+    }
+}
+
+#[test]
 fn library_preview_shows_the_folder_and_access_without_printing_client_ids() {
     let answer = json!({
         "change":"move-1","preview":true,

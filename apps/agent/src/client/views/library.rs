@@ -111,7 +111,9 @@ fn entries(page: &mut Page, items: &[Value]) -> Option<()> {
             .collect::<Vec<_>>();
         path.push(item["name"].as_str()?);
         page.title(target(&path.join(" / "), &item["version"]));
-        page.line(2, &[cell(item["id"].as_str()?).quiet()]);
+        if let Some(id) = item["id"].as_str() {
+            page.line(2, &[cell(id).quiet()]);
+        }
         if let Some(files) = item["files"].as_u64() {
             page.line(2, &[cell(counted(files, "file", "files"))]);
         }
@@ -170,6 +172,11 @@ pub fn refusal(page: &mut Page, problem: &Value) {
         Some("OutOfDate") => {
             if let Some(files) = problem["files"].as_array() {
                 entries(page, files);
+            }
+        }
+        Some("ChangedSince" | "DeletedSince") => {
+            if let Some(items) = problem["entries"].as_array() {
+                entries(page, items);
             }
         }
         Some("NameTaken") => {
