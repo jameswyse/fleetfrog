@@ -282,10 +282,15 @@ export const restoreFolder = Effect.fnUntraced(function* (
     const file = id === null ? undefined : tree.items.get(id);
     const parent = yield* folderInside(tree, folder.id, folders);
 
-    const placed =
-      file && tree.stateOf(file.id) !== "Archived" && belongsIn(tree, folder.id, file)
-        ? tree.change(file, { parent, name, trashed: false, released: false })
-        : tree.create({ isFolder: false, parent, name });
+    const isIn = file && tree.stateOf(file.id) !== "Archived" && belongsIn(tree, folder.id, file);
+
+    if (!isIn || tree.stateOf(file.id) === "Trashed") {
+      tree.shownAgain.add(folder.id);
+    }
+
+    const placed = isIn
+      ? tree.change(file, { parent, name, trashed: false, released: false })
+      : tree.create({ isFolder: false, parent, name });
 
     const hasContents =
       !tree.versions.has(placed.id) &&

@@ -113,7 +113,7 @@ export function differences({ items, originals }: LibraryTree): readonly Differe
 
     const fields = stateFields.filter((field) => !sameState(original[field], item[field]));
 
-    return fields.length === 0
+    return fields.length === 0 && original.leftOutOf === item.leftOutOf
       ? []
       : {
           id,
@@ -176,7 +176,9 @@ const writeItems = Effect.fnUntraced(function* (
         opens_to=r.opens_to,page_storage=coalesce(r.page_storage,i.page_storage),
         page_storage_revision=i.page_storage_revision+(r.page_storage is not null)::integer,
         archived_at=case when r.archived then coalesce(i.archived_at,clock_timestamp()) end,
-        trashed_at=case when r.trashed then coalesce(i.trashed_at,now()) end,
+        trashed_at=case when r.trashed then
+          case when i.left_out_of is distinct from r.left_out_of then now()
+            else coalesce(i.trashed_at,now()) end end,
         released=r.released,last_folder=coalesce(r.last_folder,i.last_folder),
         left_out_of=r.left_out_of
       from jsonb_to_recordset(${JSON.stringify(kept.map(rowOf))}::jsonb) r${rowType(sql)}
@@ -369,7 +371,7 @@ const readList = Effect.fnUntraced(function* (folder: string) {
 type Listed = Effect.Success<ReturnType<typeof readList>>[number];
 
 const nextList = Effect.fnUntraced(function* (tree: LibraryTree, folder: TreeItem) {
-  const previous = (yield* readList(folder.id)).filter(({ file }) => file !== null);
+  const previous = yield* readList(folder.id);
   const files = yield* pathsInside(tree, folder);
   const latest = yield* latestIds(files.map(({ file }) => file));
   const given = tree.kept.get(folder.id)?.paths ?? new Map<string, string>();
@@ -378,11 +380,11 @@ const nextList = Effect.fnUntraced(function* (tree: LibraryTree, folder: TreeIte
   const allGiven = files.every(({ file }) => given.has(file));
 
   const listed = files.map(({ file, path, renamed }) => {
-    const before = was.get(file);
-    const same = before && !renamed && nameKey(before.path) === nameKey(path);
+    const written = given.get(file) ?? (renamed ? undefined : was.get(file)?.path);
+    const isSame = written !== undefined && nameKey(written) === nameKey(path);
 
     return {
-      path: given.get(file) ?? (same ? before.path : path),
+      path: isSame ? written : path,
       file,
       version: latest.get(file) ?? null,
     };
@@ -645,8 +647,13 @@ export const writeChange = Effect.fn("Library.writeChange")(function* (
       ${written.text},${written.pattern},coalesce(
         (select started_at from library_uploads where id=${upload}),clock_timestamp()))`;
 
-  const changed = differences(tree);
-  yield* writeItems(tree, changed);
+  const differing = differences(tree);
+  yield* writeItems(tree, differing);
+
+  const changed = differing.filter(
+    ({ created, removed, after }) => created || removed || fieldsIn(after).length > 0,
+  );
+
   yield* writeArchives(changed, change);
   yield* flipVersions(tree);
   const saved = [...(yield* writeVersions(tree, change))];

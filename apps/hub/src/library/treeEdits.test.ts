@@ -243,7 +243,7 @@ test(
 );
 
 test(
-  "undoing a move back to another project is refused once the file has a newer version",
+  "a file with a newer version doesn't go back to another project when a move is undone",
   inLibrary(
     Effect.gen(function* () {
       const plans = yield* newFolder("Plans", { in: { project: orchard } });
@@ -267,9 +267,9 @@ test(
         const to = { project: barn };
         const { change } = yield* organize({ _tag: "Move", id: moved, to });
         yield* update("a.txt", "Private", id, version);
-        assert.deepEqual(yield* refusalOf(undo(change)), {
-          _tag: "ChangedSince",
-          entries: [{ id, name: "a.txt" }],
+        assert.match(yield* refusalOf(undo(change)), {
+          _tag: "InAnotherProject",
+          entries: [{ id: moved, project: "Orchard" }],
         });
 
         if (moved === id) {
@@ -371,7 +371,7 @@ test(
 );
 
 test(
-  "undoing a batch that moved a file and then its old folder is refused once the file has a newer version",
+  "undoing a batch that moved a file and then its old folder to another project is refused",
   inLibrary(
     Effect.gen(function* () {
       const folder = yield* newFolder("Plans", { in: { project: orchard } });
@@ -386,8 +386,11 @@ test(
 
       yield* update("a.txt", "Private", file.id, 1);
       assert.match(yield* refusalOf(undo(change)), {
-        _tag: "ChangedSince",
-        entries: [{ id: file.id, name: "a.txt" }],
+        _tag: "InAnotherProject",
+        entries: [
+          { id: file.id, name: "a.txt" },
+          { id: folder, name: "Plans" },
+        ],
       });
     }),
   ),
@@ -415,6 +418,28 @@ test(
       assert.match(yield* refusalOf(undo(change)), changedSince);
       yield* sweep;
       assert.deepEqual(yield* readList(id, 1), ["a.txt Only copy", "b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "a folder's list has the new names when things are renamed as the folder is restored",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const parts = yield* newFolder("Parts", { in: { folder: site } });
+      const { files } = yield* save({ "a.txt": "A", "Parts/b.txt": "B" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+
+      yield* organize(
+        { _tag: "RestoreVersion", id: site, version: 1 },
+        { _tag: "Rename", id: a.id, name: "c.txt" },
+        { _tag: "Rename", id: parts, name: "Beds" },
+      );
+
+      assert.deepEqual((yield* readList(site)).toSorted(), ["Beds/b.txt B", "c.txt A"]);
     }),
   ),
 );
@@ -666,6 +691,31 @@ test(
       yield* organize({ _tag: "Trash", id: site, version: 2 });
       yield* eraseFromLibrary({ item: site, version: 2 });
       assert.deepEqual(yield* inTrash, []);
+    }),
+  ),
+);
+
+test(
+  "a left-out file that someone brings back and throws away again is theirs, with 30 days of its own",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A", "b.txt": "B" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: site, expectedVersion: 1 });
+      yield* sql`update library_items set trashed_at=trashed_at-interval '29 days'
+        where id=${a.id}`;
+      yield* organize({ _tag: "Restore", id: a.id }, { _tag: "Trash", id: a.id });
+      assert.deepEqual(
+        yield* sql`select trashed_at>now()-interval '1 day' as fresh from library_items
+          where id=${a.id}`,
+        [{ fresh: true }],
+      );
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* inTrash, ["a.txt"]);
     }),
   ),
 );

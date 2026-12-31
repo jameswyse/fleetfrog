@@ -103,6 +103,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   const kept = new Map<string, FolderSave>();
   const versions = new Map<string, Contents>();
   const versionsFlipped = new Map<string, Map<number, boolean>>();
+  const shownAgain = new Set<string>();
   yield* lockLibrary(owner);
 
   const index = (item: TreeItem) => {
@@ -430,6 +431,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
     projectFolder,
     folderAt,
     versionsFlipped,
+    shownAgain,
     flipVersion: (
       { id }: TreeItem,
       { number, trashed }: { readonly number: number; readonly trashed: boolean },

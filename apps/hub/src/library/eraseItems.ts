@@ -97,7 +97,7 @@ const eraseVersion = Effect.fnUntraced(function* (owner: UserId, version: string
       and i.trashed_at<=erased.trashed_at
       and not exists (select 1 from library_comments where item_id=i.id)
       and not exists (select 1 from library_versions v where v.item_id=i.id
-        and (v.trashed_at is not null or not exists (select 1 from library_folder_files
+        and (not exists (select 1 from library_folder_files
             where file_version_id=v.id and version_id=erased.id)
           or exists (select 1 from library_folder_files
             where file_version_id=v.id and version_id<>erased.id)))`;
