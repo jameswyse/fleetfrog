@@ -227,8 +227,7 @@ test(
   ),
 );
 
-test(
-  "scheduled Trash cleanup and deletion on another machine exclude each other only for the source machine",
+const competingArchiveActions = (readded: boolean) =>
   liveEffect(() =>
     Effect.gen(function* () {
       const { addMachine } = yield* setUp;
@@ -237,7 +236,13 @@ test(
       const activity = yield* ActivityStore;
       const active = activity.activeRuns({ role: "admin" });
       const original = trashedDaysAgo(8);
-      const { machineId: source } = yield* addMachine(["cleanup"], [original]);
+      const { machineId: savedBy } = yield* addMachine(["cleanup"], [original]);
+      let source = savedBy;
+
+      if (readded) {
+        yield* MachineStore.use((machines) => machines.remove(savedBy));
+        source = (yield* addMachine(["cleanup"], [original])).machineId;
+      }
 
       const { machineId: other } = yield* addMachine(["cleanup"], [trashedDaysAgo(9)], {
         deletesArchives: true,
@@ -246,7 +251,7 @@ test(
       const record = {
         id: randomUUID(),
         share: randomUUID(),
-        originalPath: "/pear",
+        originalPath: readded ? original.originalPath : "/orchard-9",
         archivedAt: now,
         review: {
           beforeBytes: 8,
@@ -263,7 +268,7 @@ test(
 
       const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SharedRecord))(record);
       yield* sql`insert into shared_archives (id,run_id,source_machine_id,source_machine,share,record_json,archived_at)
-        values (${record.id},'saved',${source},'desk',${record.share},${encoded},now())`;
+        values (${record.id},'saved',${savedBy},'desk',${record.share},${encoded},now())`;
 
       const remove = dispatcher.start(
         {
@@ -301,6 +306,10 @@ test(
       const before = yield* latest;
       yield* emptyOldTrash(7);
       assert.deepEqual(yield* latest, before);
+      assert.equal(
+        (yield* active).some((run) => run.machineId === source),
+        false,
+      );
       yield* dispatcher.start(
         {
           _tag: "Targeted",
@@ -324,5 +333,14 @@ test(
         true,
       );
     }).pipe(Effect.scoped, Effect.provide(hub)),
-  ),
+  );
+
+test(
+  "scheduled Trash cleanup and deletion on another machine exclude each other only for the source machine",
+  competingArchiveActions(false),
+);
+
+test(
+  "Trash cleanup and archive deletion block each other after the source is added as a new machine",
+  competingArchiveActions(true),
 );

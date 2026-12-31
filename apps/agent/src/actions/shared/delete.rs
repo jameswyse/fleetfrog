@@ -56,15 +56,15 @@ fn same_file(parent: &File, name: &str, file: &File) -> io::Result<()> {
     Ok(())
 }
 
-fn require_lock(result: Result<(), TryLockError>, id: &str) -> io::Result<()> {
+fn require_lock(result: Result<(), TryLockError>) -> io::Result<()> {
     match result {
         Ok(()) => Ok(()),
         Err(TryLockError::WouldBlock) => Err(io::Error::other(
             "Another machine is using this copy. Try again when it finishes.",
         )),
-        Err(TryLockError::Error(_)) => Err(io::Error::other(format!(
-            "File locks aren't available on this share. When no machine is using this copy, delete the folder {id} on the share, then delete the copy again in Archived."
-        ))),
+        Err(TryLockError::Error(_)) => Err(io::Error::other(
+            "Couldn't delete this copy because file locks aren't available on this share. Enable file locking, or try again from a machine that supports it.",
+        )),
     }
 }
 
@@ -110,7 +110,7 @@ fn prepare(home: &str, record: &Record) -> io::Result<Option<Deletion>> {
         OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     )?);
-    require_lock(manifest.try_lock(), &record.id)?;
+    require_lock(manifest.try_lock())?;
     let plan = Deletion {
         root,
         folder,
@@ -175,6 +175,7 @@ pub async fn delete(
             .await;
     let (record, plan) = match checked {
         Ok(Ok(value)) => value,
+        Ok(Err(error)) if error.kind() == io::ErrorKind::Other => return failed(error.to_string()),
         Ok(Err(error)) => return failed(format!("Couldn't check this saved copy. {error}")),
         Err(_) => return failed("The archive check stopped. Try again."),
     };
@@ -198,8 +199,7 @@ pub async fn delete(
 #[test]
 fn deletion_requires_file_lock_support() {
     let error = TryLockError::Error(io::ErrorKind::Unsupported.into());
-    let message = require_lock(Err(error), "copy-id").unwrap_err().to_string();
-    assert!(message.contains("File locks"));
-    assert!(message.contains("copy-id"));
-    assert!(message.contains("again in Archived"));
+    let message = require_lock(Err(error)).unwrap_err().to_string();
+    assert!(message.contains("Enable file locking"));
+    assert!(!message.contains("folder"));
 }

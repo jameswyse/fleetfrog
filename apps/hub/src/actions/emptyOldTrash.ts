@@ -45,7 +45,10 @@ export const emptyOldTrash = Effect.fnUntraced(
     );
 
     const runs = old
-      .filter(({ machine, trashed }) => !deleting.has(machine.id) && !tried.has(trashed.id))
+      .filter(
+        ({ machine, trashed }) =>
+          !deleting(machine.id, trashed.originalPath) && !tried.has(trashed.id),
+      )
       .toSorted((left, right) => DateTime.Order(left.trashed.trashedAt, right.trashed.trashedAt))
       .slice(0, maximumBatchRuns)
       .map(({ machine, trashed }) => ({

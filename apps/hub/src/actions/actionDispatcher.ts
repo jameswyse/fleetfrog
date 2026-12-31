@@ -202,12 +202,16 @@ export class ActionDispatcher extends Context.Service<
                   continue;
                 }
 
-                if (deleting?.has(machineId)) {
+                if (
+                  deleting?.(
+                    machineId,
+                    action._tag === "Purge" && action.target._tag === "Checkout" ? path : undefined,
+                  )
+                ) {
                   yield* settle(
                     { runId, machineId },
                     ActionOutcome.cases.Failed.make({
-                      message:
-                        "A saved copy from this machine is being deleted. Try again when it finishes.",
+                      message: "A saved copy is being deleted. Try again when it finishes.",
                     }),
                   );
                   continue;
@@ -235,8 +239,11 @@ export class ActionDispatcher extends Context.Service<
                     join shared_archives a on a.id = ${action.record.id}
                     where r.status in ('Queued','Running') and r.id <> ${runId}
                     and (r.id = a.run_id
-                      or (${action._tag === "DeleteArchive"} and r.machine_id = a.source_machine_id
-                        and r.request_json::json ->> '_tag' = 'Purge')
+                      or (${action._tag === "DeleteArchive"} and r.request_json::json ->> '_tag' = 'Purge'
+                        and (r.machine_id = a.source_machine_id
+                          or (r.request_json::json -> 'target' ->> '_tag' = 'Checkout'
+                            and r.path = ${action.record.originalPath}
+                            and not exists (select 1 from machines where id = a.source_machine_id))))
                       or (r.request_json::json -> 'record' ->> 'id' = a.id
                         and (${action._tag === "DeleteArchive"} or r.request_json::json ->> '_tag' = 'DeleteArchive')))
                     limit 1`;
@@ -247,7 +254,7 @@ export class ActionDispatcher extends Context.Service<
                       ActionOutcome.cases.Failed.make({
                         message:
                           busy[0]?.kind === "Purge"
-                            ? "The machine that saved this copy is emptying Trash. Try again when it finishes."
+                            ? "Wait for Trash cleanup to finish, then try again."
                             : "Another machine is using this saved copy. Try again when it finishes.",
                       }),
                     );
