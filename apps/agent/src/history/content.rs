@@ -20,7 +20,8 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
             npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{34}|tskey-[a-z]+-[A-Za-z0-9]|
             AIza[A-Za-z0-9_-]{35}|ya29\.[A-Za-z0-9_-]|AKIA[A-Z0-9]{16}|
             xox[baprs]-[A-Za-z0-9]|xapp-[0-9]-[A-Za-z0-9]|AGE-SECRET-KEY-1[A-Z0-9]|
-            eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.
+            eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.|
+            fft[12]_[A-Za-z0-9_-]{12}|M[A-Za-z0-9+/_-]{2}CAQ[AE]w[A-Za-z0-9+/_-]{40}
         )
         [A-Za-z0-9_.-]*",
     )
@@ -305,7 +306,12 @@ pub(super) fn tokens(row: &Value, key: &str) -> Option<u64> {
 mod tests {
     use std::time::{Duration, Instant};
 
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use rcgen::{KeyPair, PKCS_ED25519};
+    use serde_json::json;
+
     use super::clean;
+    use crate::transfer::identity::{Identity, create_code};
 
     #[test]
     fn keeps_ordinary_text_that_resembles_a_credential() {
@@ -393,6 +399,24 @@ mod tests {
     }
 
     #[test]
+    fn removes_a_linked_machines_code_and_private_key() {
+        let earlier = KeyPair::generate_for(&PKCS_ED25519)
+            .unwrap()
+            .serialize_der();
+        let earlier = format!("fft1_{}", URL_SAFE_NO_PAD.encode(earlier));
+
+        for code in [create_code().unwrap(), earlier] {
+            let machine = json!(Identity::join("kermit".into(), &code).unwrap());
+            let saved = json!({ "code": code, "identity": machine }).to_string();
+            let cleaned = clean(&saved);
+
+            assert!(!cleaned.contains(&code));
+            assert!(!cleaned.contains(machine["key"].as_str().unwrap()));
+            assert!(cleaned.contains(machine["cert"].as_str().unwrap()));
+        }
+    }
+
+    #[test]
     fn removes_a_credential_and_keeps_the_text_around_it() {
         for (before, credential, after) in [
             (
@@ -427,6 +451,16 @@ mod tests {
             ),
             ("tailscale up --authkey ", "tskey-auth-example", " --ssh"),
             ("identity: ", "AGE-SECRET-KEY-1QPZRY9X8GF2TVDW0S3JN54", ""),
+            (
+                r#"{"content":"{\"code\":\""#,
+                "fft2_AbCdEf0123456789-_AbCdEf0123456789",
+                r#"\",\"send\":[]}"}"#,
+            ),
+            (
+                "echo ",
+                "fft1_AbCdEf0123456789-_AbCdEf0123456789",
+                " | fleetfrog agent files --join",
+            ),
             (r"\b", "sk-proj-AbCdEf0123456789", r"\f"),
             ("\u{1b}(B", "sk-proj-AbCdEf0123456789", ""),
             (

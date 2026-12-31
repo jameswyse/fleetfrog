@@ -7,7 +7,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::checkout_disks::{NetworkShare, network_share};
-use crate::{config, files::replace_private, paths, policy, protocol::Tier};
+use crate::{
+    config,
+    files::{refuse_linked_settings, replace_private},
+    paths, policy,
+    protocol::Tier,
+};
 
 use super::folders::{absolute_directory, inside_build_folder, protected};
 use super::identity::{Identity, create_code};
@@ -218,11 +223,15 @@ impl Root {
 #[derive(Serialize, Deserialize)]
 pub struct Settings {
     pub identity: Identity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
     send: Vec<Root>,
     receive: Vec<Root>,
 }
 
 const UNAVAILABLE: &str = "Check that the transfer folder exists and hasn't moved.";
+const NOT_LINKED: &str = "This machine isn't linked to any others.";
+const NO_CODE: &str = "This machine didn't save its linking code. Run fleetfrog agent files --code on another linked machine, or run fleetfrog agent files --new here and link the others again.";
 const SETUP: &str = "Run fleetfrog agent files --help on this machine for setup options.";
 
 pub fn file() -> String {
@@ -249,6 +258,10 @@ pub fn allowed(tier: Tier) -> Result<Settings, String> {
 }
 
 impl Settings {
+    pub fn code(&self) -> Result<&str, String> {
+        self.code.as_deref().ok_or_else(|| NO_CODE.into())
+    }
+
     pub fn roots(&self, tier: Tier) -> &[Root] {
         if tier == Tier::Send {
             &self.send
@@ -436,16 +449,17 @@ pub fn set_up(group: Group, folders: &[(Tier, String)]) -> Result<Joined, String
         Group::Current if existing.is_none() => Some(create_code()?),
         Group::Current | Group::Join(_) => None,
     };
-    let code = match &group {
+    let code = match group {
         Group::Join(code) => Some(code),
-        Group::Current | Group::New => new_code.as_ref(),
+        Group::Current | Group::New => new_code.clone(),
     };
     let mut settings = match (code, existing) {
         (Some(code), existing) => {
-            let identity = Identity::join(machine, code)?;
+            let identity = Identity::join(machine, &code)?;
             let (send, receive) = existing.map(|s| (s.send, s.receive)).unwrap_or_default();
             Settings {
                 identity,
+                code: Some(code),
                 send,
                 receive,
             }
@@ -462,6 +476,24 @@ pub fn set_up(group: Group, folders: &[(Tier, String)]) -> Result<Joined, String
         policy::change_locked(&tiers, &[]).map_err(|e| e.message)?;
     }
     Ok(Joined { settings, new_code })
+}
+
+pub fn linking_code() -> Result<String, String> {
+    configured()?
+        .ok_or(NOT_LINKED)?
+        .code()
+        .map(ToOwned::to_owned)
+}
+
+pub fn unlink() -> Result<(), String> {
+    let _lock = policy::lock_policy().map_err(|e| e.message)?;
+    if !fs::exists(file()).map_err(|_| SETUP)? {
+        return Err(NOT_LINKED.into());
+    }
+    refuse_linked_settings(&file()).map_err(|e| e.to_string())?;
+    policy::load_policy().map_err(|e| e.message)?;
+    policy::change_locked(&[], &[Tier::Send, Tier::Receive]).map_err(|e| e.message)?;
+    fs::remove_file(file()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -497,6 +529,7 @@ mod tests {
                 &create_code().unwrap(),
             )
             .unwrap(),
+            code: None,
             send: vec![Root::new(&project).unwrap()],
             receive: vec![Root::new(&project).unwrap()],
         };
