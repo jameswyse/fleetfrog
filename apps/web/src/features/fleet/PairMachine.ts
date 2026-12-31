@@ -177,7 +177,7 @@ function instructions(
       directions(),
       known?.info.platform === "windows" && [
         " ",
-        guideLink(h, "Add a Windows PC", "fleet.md#add-a-windows-pc"),
+        guideLink(h, "Download the Windows agent", "fleet.md#download-the-windows-agent"),
       ],
     ),
     known !== undefined &&
