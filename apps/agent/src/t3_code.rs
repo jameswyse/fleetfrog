@@ -203,7 +203,7 @@ async fn follow(
             turn = reports.send(reads_threads, send(client.clone(), version, answer.take())) => turn,
         };
         let Some(turn) = turn else {
-            pause(look_again_at, stop).await;
+            pause(Instant::now() + REPORT_RETRY_DELAY, stop).await;
             continue;
         };
         let wait = match (turn, &installed) {

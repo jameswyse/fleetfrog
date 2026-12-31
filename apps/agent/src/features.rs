@@ -704,14 +704,14 @@ impl Session {
                 session.scanner.discovered().await;
 
                 let folders = session.folders.lock().unwrap().clone();
-                let may_read_sessions = !repositories_only
-                    && load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
+                let allows = |tier| load_policy().is_ok_and(|policy| policy.allows(tier));
+                let may_read_sessions = !repositories_only && allows(Tier::Sessions);
 
                 disk_use::measure(
                     MeasuredFolders {
                         checkouts: session.scanner.locations(),
                         archive: folders.resolve().await.archive,
-                        trash: default_trash_directory(),
+                        trash: allows(Tier::Repositories).then(default_trash_directory),
                         home: session.home.clone(),
                         sessions: may_read_sessions
                             .then(disk_use::session_places)

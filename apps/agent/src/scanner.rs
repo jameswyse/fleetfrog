@@ -56,6 +56,33 @@ struct Present {
     unavailable: Vec<String>,
 }
 
+fn may_show_repositories() -> bool {
+    load_policy().is_ok_and(|policy| policy.allows(Tier::Repositories))
+}
+
+fn names_something(report: &ScanReport) -> bool {
+    match report {
+        ScanReport::Discovery {
+            checkouts, roots, ..
+        } => !checkouts.is_empty() || !roots.is_empty(),
+        ScanReport::Status {
+            changed,
+            removed_paths,
+            unavailable_paths,
+            discovered_roots,
+            ..
+        } => {
+            !changed.is_empty()
+                || !removed_paths.is_empty()
+                || !unavailable_paths.is_empty()
+                || discovered_roots
+                    .as_ref()
+                    .is_some_and(|roots| !roots.is_empty())
+        }
+        ScanReport::Trash { .. } => true,
+    }
+}
+
 async fn find_present(locations: &[CheckoutLocation]) -> Present {
     let mut found = Present::default();
     let mut reads = stream::iter(locations.to_vec())
@@ -368,6 +395,10 @@ impl Scanner {
     }
 
     async fn report(&self, report: ScanReport) -> Result<(), String> {
+        if names_something(&report) && !may_show_repositories() {
+            return Err("This machine stopped showing its repos during the scan".into());
+        }
+
         self.client
             .call(AgentRequest::Report { report })
             .await
@@ -376,7 +407,7 @@ impl Scanner {
     }
 
     pub async fn report_trash(&self) -> Result<(), String> {
-        if !load_policy().is_ok_and(|policy| policy.allows(Tier::Repositories)) {
+        if !may_show_repositories() {
             return Ok(());
         }
 
