@@ -41,6 +41,7 @@ const record: MachineRecord = {
   features: { repositories: true, sessions: true },
   chosenFeatures: { repositories: true, sessions: true },
   allowsRepositories: true,
+  allowsT3Projects: null,
   sessionCollection: [],
   t3CodeVersion: null,
   codingAgents: null,

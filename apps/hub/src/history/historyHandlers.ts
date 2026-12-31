@@ -58,6 +58,30 @@ import type { HistoryReader } from "./visibleHistory.ts";
 
 const denied = new Denied();
 
+export const readSnapshot = <A, E>(
+  run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
+) =>
+  SqlClient.SqlClient.use((sql) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`set transaction isolation level repeatable read`;
+          const reader = yield* historyReader(yield* CurrentCaller);
+
+          return yield* run({ ...reader, repeatableRead: true });
+        }),
+      )
+      .pipe(
+        Effect.retry({
+          times: 2,
+          while: (error) =>
+            error instanceof StorageUnavailable ||
+            (SqlError.isSqlError(error) && error.reason._tag === "SerializationError"),
+        }),
+        rpcStorage,
+      ),
+  );
+
 export const HistoryHandlers = HistoryRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
@@ -81,23 +105,6 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const read = <A, E>(
       run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient | CurrentCaller>,
     ) => sql.withTransaction(asReader(run)).pipe(rpcStorage);
-
-    const readSnapshot = <A, E>(
-      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
-    ) =>
-      sql
-        .withTransaction(
-          Effect.andThen(sql`set transaction isolation level repeatable read`, asReader(run)),
-        )
-        .pipe(
-          Effect.retry({
-            times: 2,
-            while: (error) =>
-              error instanceof StorageUnavailable ||
-              (SqlError.isSqlError(error) && error.reason._tag === "SerializationError"),
-          }),
-          rpcStorage,
-        );
 
     const readableRepositories = Effect.gen(function* () {
       const caller = yield* CurrentCaller;

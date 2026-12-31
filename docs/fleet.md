@@ -54,24 +54,13 @@ If the hub's address starts with `http://`, use a pairing code instead, or add `
 
 ### Add a Windows PC
 
-Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11, and isn't in FleetFrog's releases yet. Update your hub first, because an older one can't add a Windows PC. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
 
-#### Download the Windows agent
+1. In the dashboard, choose **Add machine** and create a pairing code.
+2. Within 10 minutes, open PowerShell on the PC and run the Windows command. It downloads the agent and installs it.
+3. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed for Windows. If **Smart App Control** is on, it blocks the agent for the same reason.
 
-Sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it.
-
-#### Install it on the PC
-
-1. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and Macs, so copy only the word that starts with `ffp1_`.
-2. Within 10 minutes, open a terminal in the unzipped folder and run this with your code:
-
-   ```powershell
-   .\fleetfrog.exe agent install <pairing-string>
-   ```
-
-3. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed.
-
-The agent now runs in the background and starts with the PC, before anyone signs in. You can delete the download.
+The agent now runs in the background and starts with the PC, before anyone signs in. You can delete `fleetfrog.exe` from your user folder.
 
 A frog near the clock shows how it's going. It's green when the agent is connected, red when it can't reach the hub for a few minutes, and grey with its eyes closed when the agent has stopped. Windows 11 hides new icons, so choose the arrow near the clock to find it, and drag it to the taskbar to keep it in view.
 
@@ -81,7 +70,7 @@ To see whether it's running and where its log is, open PowerShell and run:
 & "$env:ProgramFiles\FleetFrog\fleetfrog.exe" agent status
 ```
 
-To remove it, run the same command with `uninstall` in place of `status`, then remove the machine in the dashboard. To update it, download the new version and run `.\fleetfrog.exe agent install` without a code.
+To remove it, run the same command with `uninstall` in place of `status`, then remove the machine in the dashboard.
 
 ### If it doesn't appear or stays offline
 
@@ -264,7 +253,7 @@ Anyone with the code, including someone controlling a linked machine, can impers
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. The three container permissions and both file transfer permissions are off by default.
+You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions and syncing projects to T3 Code are off by default.
 
 | Permission                                | In commands         | What it allows                                                                                                                                                                     |
 | ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -278,6 +267,7 @@ You decide what the hub can ask each computer's agent to do. The three container
 | **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                              |
 | **Send files**                            | `send`              | Send files from the folders you choose to your other linked machines                                                                                                               |
 | **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                    |
+| **Sync projects to T3 Code**              | `t3-projects`       | Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask                                                                                               |
 | **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                               |
 
 Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
@@ -298,6 +288,14 @@ The hub can never send its own commands. It can only ask for the actions above, 
 
 - Linux: `$XDG_STATE_HOME/fleetfrog/actions.log`, usually `~/.local/state/fleetfrog/actions.log`
 - macOS: `~/Library/Logs/FleetFrog/actions.log`
+
+### How the agent reaches T3 Code
+
+With **Sync projects to T3 Code** on, the agent signs in to the T3 Code server on the same machine through T3's own `t3` command. The sign-in lasts five minutes at most, and the agent ends it when it finishes. It never deletes projects, threads or files.
+
+T3 Code's coding agents can read and change every folder in a project. The agent adds repos it has found itself, but the hub names any other folder. Leave this off if you don't trust the hub with that choice.
+
+With T3 Connect on, `t3` gives only the server's public address. The agent then reads the local address from `server-runtime.json` in T3 Code's data folder, and checks that both addresses reach the same server before it signs in.
 
 ### Limit where the agent can clone
 
@@ -322,13 +320,13 @@ Only new clones use these rules. Fetch and pull for existing repos stay the same
 
 ## Update an agent
 
-Each agent should run the same version as the hub. When some are behind, update them all from the alerts bell in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
+Each agent should run the same version as the hub. When some are behind, update them all from the alerts bell in the header or the button at the top of Fleet. To update one, use its settings or, on Linux or a Mac, run `fleetfrog update` on it.
 
 To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
-Before the new agent starts, it reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
+Before it switches to the new agent, FleetFrog checks that it runs and that the computer can reach the hub. If a check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
 
-Agents newer than 1.4.0 keep the previous version until the new one has stayed connected for two minutes. If the new agent crashes, the computer restarts or the agent keeps disconnecting for ten minutes, the previous version comes back. FleetFrog waits for you to retry that version.
+Agents newer than 1.4.0 keep the previous version until the new one has stayed connected for two minutes. If the new agent crashes, the computer restarts or the agent keeps disconnecting for ten minutes, the previous version comes back. FleetFrog waits for you to retry that version, except after a restart on Windows.
 
 ## Reconnect or remove a machine
 

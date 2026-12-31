@@ -2,6 +2,7 @@ use super::*;
 use crate::hub::rpc::read_exit;
 use crate::machine::{MachineKind, platform};
 use crate::pairing::{PairError, credentials};
+use crate::t3_code::projects::{self, Unavailable as T3Unavailable};
 use crate::update::release_version;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -255,14 +256,27 @@ fn rust_variants_have_examples() {
     );
     let commands = &MESSAGES["Connect"].stream;
     covered::<HubCommand>(commands, "_tag");
-    let (transfers, actions): (Vec<_>, Vec<_>) = commands
+    let (t3_projects, commands_with_actions): (Vec<_>, Vec<_>) = commands
+        .iter()
+        .cloned()
+        .partition(|message| message["_tag"] == "T3Projects");
+    let (transfers, actions): (Vec<_>, Vec<_>) = commands_with_actions
         .iter()
         .cloned()
         .partition(|message| message["_tag"] == "Transfer");
     covered::<ActionRequest>(&actions, "request._tag");
+    covered::<projects::Request>(&t3_projects, "request._tag");
+    covered::<projects::Target>(&t3_projects, "request.changes.project._tag");
+    covered::<projects::NewIcon>(&t3_projects, "request.changes.icon._tag");
     covered::<crate::transfer::Request>(&transfers, "request._tag");
     covered::<crate::transfer::Reply>(&MESSAGES["ReportTransfer"].payload, "reply._tag");
     covered::<TrashTarget>(commands, "request.target._tag");
+    let replies = &MESSAGES["ReportT3Projects"].payload;
+    covered::<projects::Reply>(replies, "reply._tag");
+    covered::<projects::Icon>(replies, "reply.projects.icon._tag");
+    covered::<projects::Problem>(replies, "reply.results.problem._tag");
+    covered::<projects::LeftoverOutcome>(replies, "reply.results.leftovers.outcome");
+    covered::<T3Unavailable>(replies, "reply.reason");
     let kinds: BTreeSet<_> = variants::<MachineKind>("")
         .iter()
         .map(|name| {
@@ -281,7 +295,7 @@ fn rust_variants_have_examples() {
     covered::<HistoryTool>(&[json!({"tools":HistoryTool::ALL})], "tools");
     covered::<HistoryTool>(connect, "capabilities.historyTools");
     let mut permissions = strings_at(connect, "capabilities.allowedTiers");
-    permissions.insert(Tier::Repositories.as_str());
+    permissions.extend([Tier::Repositories, Tier::T3Projects].map(Tier::as_str));
     assert_eq!(permissions, variants::<Tier>("").iter().copied().collect());
 
     let reports = &MESSAGES["Report"].payload;

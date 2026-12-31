@@ -8,6 +8,7 @@ import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
 import { archiveCopies } from "@fleetfrog/protocol/domain/archiveCopies";
@@ -22,7 +23,7 @@ import {
 
 import { ActionForm, formMessages, ready, submission } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { ArchiveLabel, archiveRow, archiveDetails } from "./ArchiveLabel.ts";
+import { ArchiveLabel } from "./ArchiveLabel.ts";
 import { savedCopy } from "./savedCopy.ts";
 
 export function usesSharedArchive(machine: Machine) {
@@ -394,7 +395,7 @@ export const SharedArchive = Html.component({
 
                   return h.li
                     .key(item.id)
-                    .class(archiveRow)
+                    .class(recoveryRow)
                     .children(
                       canDelete(machine) && !confirming && !busy
                         ? h.label
@@ -414,35 +415,45 @@ export const SharedArchive = Html.component({
                                 )
                                 .on("change", Message.Toggled({ id: item.id })),
                             )
-                        : Icon(h, Archive, "mt-0.5 text-ink-muted"),
-                      h.div.class(archiveDetails).children(
-                        ArchiveLabel(
-                          h,
-                          item.originalPath.split("/").at(-1) ?? item.originalPath,
-                          item.id,
-                          origin,
-                          sourceName,
-                        ),
-                        h.p
-                          .class("font-mono text-xs break-all text-ink-muted")
-                          .children(item.originalPath),
-                        savedCopy(h, {
-                          ...item,
-                          checkoutMachines,
-                          matchingCopy: matchingIds.some(
-                            (id) => !selected.includes(id) && !h.props.deleting.includes(id),
+                        : Icon(h, Archive, "text-ink-muted max-md:mt-0.5"),
+                      h.div.class(recoveryDetails).children(
+                        h.div
+                          .class("space-y-0.5")
+                          .children(
+                            ArchiveLabel(
+                              h,
+                              item.originalPath.split("/").at(-1) ?? item.originalPath,
+                              item.id,
+                              origin,
+                              sourceName,
+                            ),
+                            h.p
+                              .class("font-mono text-xs break-all text-ink-muted")
+                              .children(item.originalPath),
                           ),
-                        }),
-                        busy
-                          ? h.p("Deleting…")
-                          : copy.deleting && h.p("Select this copy to finish deleting it."),
+                        h.div.class("space-y-0.5").children(
+                          savedCopy(h, {
+                            ...item,
+                            checkoutMachines,
+                            matchingCopy: matchingIds.some(
+                              (id) => !selected.includes(id) && !h.props.deleting.includes(id),
+                            ),
+                          }),
+                          busy
+                            ? h.p("Deleting…")
+                            : copy.deleting && h.p("Select this copy to finish deleting it."),
+                        ),
                       ),
                       !busy &&
                         !confirming &&
                         !copy.deleting &&
-                        Button(h, { onPress: Message.Reviewed({ entry: copy }) }).children(
-                          "Restore…",
-                        ),
+                        h.div
+                          .class(recoveryActions)
+                          .children(
+                            Button(h, { onPress: Message.Reviewed({ entry: copy }) }).children(
+                              "Restore…",
+                            ),
+                          ),
                     );
                 }),
             ),

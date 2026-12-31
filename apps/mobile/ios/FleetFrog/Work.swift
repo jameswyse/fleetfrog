@@ -2,29 +2,15 @@ import Foundation
 
 enum Work: String, CaseIterable {
     case usage = "Usage"
-    case sessions = "Sessions"
     case projects = "Projects"
     case pulls = "PRs"
 
     var title: String { self == .pulls ? "Pull requests" : rawValue }
-    var icon: String {
-        switch self {
-        case .usage: "chart.bar"
-        case .sessions: "bubble.left.and.bubble.right"
-        case .projects: "folder"
-        case .pulls: "arrow.triangle.branch"
-        }
-    }
     var path: String { self == .pulls ? "/pull-requests" : "/" + rawValue.lowercased() }
 }
 
 func agentName(_ tool: String) -> String {
     Dashboard.agents[tool] ?? tool.capitalized
-}
-
-func instant(_ iso: String?) -> Date? {
-    guard let iso else { return nil }
-    return try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
 }
 
 struct Usage: Decodable {
@@ -158,14 +144,12 @@ struct Pulls: Decodable {
 
 enum WorkPage {
     case usage(Usage)
-    case sessions(Recent)
     case projects(Projects)
     case pulls(Pulls)
 
     var firstID: String? {
         switch self {
         case .usage(let page): page.agents.first?.id ?? page.plans.first?.id
-        case .sessions(let page): page.sessions.first?.id
         case .projects(let page): page.projects.first?.id
         case .pulls(let page): page.rows.first?.id
         }
@@ -174,7 +158,6 @@ enum WorkPage {
     func contains(_ id: String) -> Bool {
         switch self {
         case .usage(let page): page.agents.contains { $0.id == id } || page.plans.contains { $0.id == id }
-        case .sessions(let page): page.sessions.contains { $0.id == id }
         case .projects(let page): page.projects.contains { $0.id == id }
         case .pulls(let page): page.rows.contains { $0.id == id }
         }
@@ -183,7 +166,6 @@ enum WorkPage {
     static func read(_ work: Work, hub: Hub, page: Int) async throws -> WorkPage {
         switch work {
         case .usage: .usage(try await hub.read(work.path + "?timeZone=" + (TimeZone.current.identifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "UTC"), as: Usage.self))
-        case .sessions: .sessions(try await hub.read(work.path, as: Recent.self))
         case .projects: .projects(try await hub.read(work.path, as: Projects.self))
         case .pulls: .pulls(try await hub.read(work.path + "?page=\(page)", as: Pulls.self))
         }

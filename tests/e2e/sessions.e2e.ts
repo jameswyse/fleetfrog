@@ -6,7 +6,7 @@ import { expect } from "e2e";
 
 import { findSessions } from "../../tools/e2e/mcpClient.ts";
 import { fixturePaths } from "../../tools/e2e/repositories.ts";
-import { openPage, openSettings } from "./testFleet.ts";
+import { actionConfirmation, openPage, openSettings } from "./testFleet.ts";
 import {
   button,
   chooseLayout,
@@ -366,7 +366,7 @@ testCodexSession(
 
     await button(screen, "Session options").click();
     await button(screen, "Move to a project…").click();
-    const dialog = screen.getByRole("dialog", { name: /^Move session/ });
+    const dialog = await actionConfirmation(screen, /^Move session/);
     await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: "Orchard" });
     await expect(dialog.getByRole("checkbox", { name: /clean-project/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Move session" }).click();
@@ -477,7 +477,8 @@ testOwner(
 
     await button(screen, "Session options").click();
     await button(screen, "Delete session…").click();
-    await button(screen, "Delete session").click();
+    const dialog = await actionConfirmation(screen, /^Delete session/);
+    await dialog.getByRole("button", { name: "Delete session", exact: true }).click();
     await expect(screen.getByRole("heading", { name: "No sessions yet" })).toBeVisible();
   },
 );

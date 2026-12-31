@@ -1,3 +1,8 @@
+mod address;
+mod pictures;
+pub mod projects;
+mod server;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Output;

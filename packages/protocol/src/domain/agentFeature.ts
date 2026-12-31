@@ -10,6 +10,7 @@ export const AgentFeature = Schema.Literals([
   "disk-use",
   "files",
   "updates",
+  "permissions",
 ]);
 export type AgentFeature = typeof AgentFeature.Type;
 
@@ -24,6 +25,7 @@ const beforeAgentsReportedSupport: ReadonlyArray<string> = [
   "disk-use",
   "files",
   "updates",
+  "permissions",
 ];
 
 export function supports({ info }: SupportingMachine, feature: AgentFeature): boolean {
@@ -41,17 +43,21 @@ const permissionFeatures = {
   "container-cleanup": "containers",
   send: "files",
   receive: "files",
+  "t3-projects": "repositories",
 } as const satisfies Record<AgentPermission, AgentFeature>;
 
 export function supportsPermission(
   machine: SupportingMachine,
   permission: AgentPermission,
 ): boolean {
-  return supports(machine, permissionFeatures[permission]);
+  return supports(machine, "permissions") && supports(machine, permissionFeatures[permission]);
 }
 
 export function supportsAnyPermission(machine: SupportingMachine): boolean {
-  return Object.values(permissionFeatures).some((feature) => supports(machine, feature));
+  return (
+    supports(machine, "permissions") &&
+    Object.values(permissionFeatures).some((feature) => supports(machine, feature))
+  );
 }
 
 export function supportsOperation(machine: SupportingMachine, operation: AgentOperation): boolean {

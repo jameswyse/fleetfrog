@@ -116,9 +116,15 @@ function allowed(machine: Machine) {
 function isAllowed(machine: Machine, permission: AgentPermission) {
   const tiers = allowed(machine);
 
-  return permission === "repositories"
-    ? tiers !== undefined && machine.allowsRepositories !== false
-    : Boolean(tiers?.includes(permission));
+  if (permission === "repositories") {
+    return tiers && machine.allowsRepositories !== false;
+  }
+
+  if (permission === "t3-projects") {
+    return capabilities(machine) ? machine.allowsT3Projects === true : machine.allowsT3Projects;
+  }
+
+  return tiers?.includes(permission);
 }
 
 const transfer = (tier: AgentPermission) => tier === "send" || tier === "receive";
@@ -322,13 +328,13 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
 
   const name = permissionNames[tier] + " on " + machineLabel(machine);
   const off = locked ? "Off · Set on the machine" : "Off";
-  const status = !tiers ? "Unknown" : on ? "On" : off;
+  const status = on === undefined ? "Unknown" : on ? "On" : off;
   const symbol = on ? Check : locked ? LockKeyhole : Minus;
-  const cell = tiers ? Icon(h, symbol, on ? "size-5" : "size-4") : "?";
+  const cell = on !== undefined ? Icon(h, symbol, on ? "size-5" : "size-4") : "?";
 
   if (!admin || !capabilities(machine)?.settings || !tiers?.includes("management")) {
     if (detail) {
-      return h.span.class("font-medium").children(on ? "On" : tiers ? "Off" : "Unknown");
+      return h.span.class("font-medium").children(on ? "On" : on === false ? "Off" : "Unknown");
     }
 
     return h.span
@@ -436,6 +442,7 @@ const headings = {
   "container-cleanup": "Clean up",
   send: "Send",
   receive: "Receive",
+  "t3-projects": "Projects",
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
@@ -443,6 +450,7 @@ const groups = [
   ["Agent", 2],
   ["Containers", 3],
   ["Files", 2],
+  ["T3 Code", 1],
 ] as const;
 
 const searchRef = Html.ref("Search agents", "input");

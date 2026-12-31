@@ -352,6 +352,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                     ? ["repositories"]
                     : []),
                   ...tiers,
+                  ...(found.allowsT3Projects ? ["t3-projects"] : []),
                 ],
                 revision: revision ?? null,
                 ...(caps?.settings && !revision && { optIn: "fleetfrog agent allow management" }),

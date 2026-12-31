@@ -422,6 +422,49 @@ test(
 );
 
 test(
+  "a machine that lets FleetFrog sync projects to T3 Code says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: settings(machine.id),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      });
+
+      assert(play.root.query(Locator.text("Allowed: Sync projects to T3 Code")));
+    }).pipe(
+      Effect.provide([
+        unconfirmedHub(
+          Stream.make(
+            live({
+              ...fleet,
+              machines: [
+                {
+                  ...machine,
+                  connection: {
+                    _tag: "Online",
+                    since: at,
+                    capabilities: {
+                      allowedTiers: [],
+                      permissions: { "t3-projects": true },
+                      policyReadable: true,
+                      updatesItself: false,
+                    },
+                  },
+                },
+              ],
+            }),
+          ),
+          Stream.never,
+        ),
+        TestHost.layer(),
+      ]),
+    ),
+  ),
+);
+
+test(
   "turning a feature off saves it, and a refused change returns to the saved setting",
   testEffect(() =>
     Effect.gen(function* () {

@@ -7,9 +7,6 @@ import type { Html } from "effect/ui/html";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-export const archiveRow = "flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3";
-export const archiveDetails = "min-w-0 flex-1 space-y-0.5 wrap-anywhere max-md:basis-48";
-
 export function ArchiveLabel<M>(
   h: Html.H<M>,
   label: string,

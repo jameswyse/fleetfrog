@@ -23,6 +23,7 @@ import { ServiceCommand } from "../domain/serviceUpdate.ts";
 import { SharedRecord, SharedInspection } from "../domain/sharedArchive.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
+import { T3ProjectsReply, T3ProjectsRequest } from "../domain/t3Projects.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
 import { MenuBarReading } from "./menuBar.ts";
@@ -104,6 +105,7 @@ export const HubCommand = Schema.TaggedUnion({
   },
   Transfer: { requestId: Schema.String, request: TransferCommand },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
+  T3Projects: { requestId: Schema.String, request: T3ProjectsRequest },
   Inspect: {
     sharedArchive: Schema.optionalKey(Schema.Boolean),
     localOnly: Schema.optionalKey(Schema.Boolean),
@@ -169,6 +171,9 @@ export class AgentRpcs extends RpcGroup.make(
   }),
   Rpc.make("ReportTransfer", { payload: { requestId: Schema.String, reply: TransferReply } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
+  Rpc.make("ReportT3Projects", {
+    payload: { requestId: Schema.String, reply: T3ProjectsReply },
+  }),
   Rpc.make("ReportUsage", {
     payload: {
       usage: ReportedUsage,

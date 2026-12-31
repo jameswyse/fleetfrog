@@ -27,16 +27,17 @@ import {
   connectMobile,
   exchangeMobileCode,
   mobileAccount,
-  requestedMobileHash,
   mobileUnauthorized,
+  requestedMobileHash,
+  signedInHeaders,
 } from "./mobileSessions.ts";
 import { usage, sessions, conversation, projects, problems, pullRequests } from "./mobileWork.ts";
+import { PhonePush } from "./notifications/applePush.ts";
+import { subscription } from "./notifications/subscription.ts";
 
 import type { Schema } from "effect";
 
 const headers = { "cache-control": "no-store" };
-
-const signedInHeaders = (expiresAt: string) => ({ ...headers, "fleetfrog-expires-at": expiresAt });
 
 function read<A, E, R>(
   schema: Schema.ConstraintCodec<A, unknown, unknown>,
@@ -113,7 +114,7 @@ export const MobileRoutes = Layer.mergeAll(
   HttpRouter.add(
     "GET",
     "/mobile/v1",
-    Effect.succeed(
+    PhonePush.useSync(({ send }) =>
       HttpServerResponse.jsonUnsafe(
         {
           version: 1,
@@ -127,6 +128,7 @@ export const MobileRoutes = Layer.mergeAll(
             "projects",
             "pullRequests",
             "signIn",
+            ...(send ? ["notifications"] : []),
           ],
         },
         { headers },
@@ -135,6 +137,8 @@ export const MobileRoutes = Layer.mergeAll(
   ),
   HttpRouter.add("POST", "/mobile/v1/authorize", connectMobile),
   HttpRouter.add("POST", "/mobile/v1/token", exchangeMobileCode),
+  HttpRouter.add("GET", "/mobile/v1/notifications", subscription),
+  HttpRouter.add("POST", "/mobile/v1/notifications", subscription),
   HttpRouter.add("POST", "/mobile/v1/logout", signOut),
   HttpRouter.add("GET", "/mobile/v1/sign-in", signIn),
   HttpRouter.add("GET", "/mobile/v1/fleet", fleet),

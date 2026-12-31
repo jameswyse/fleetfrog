@@ -36,6 +36,7 @@ const upgrade = upgradedTestDatabase(
       values (${owner},'kit@example.test','Kit','user',${at})`;
     yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at,device_id,device_label)
       values ('mobile-read:phone',${owner},${at},${future},${id},'Phone')`;
+    yield* sql`insert into mobile_notifications(device_id) values (${id})`;
   }),
 );
 
@@ -53,6 +54,7 @@ test(
       yield* disconnectDevice(owner, id);
       yield* disconnectDevice(owner, id);
       assert.deepEqual(yield* connectedDevices(owner), []);
+      assert.deepEqual(yield* sql`select device_id from mobile_notifications`, []);
       assert.deepEqual(yield* markers, [{ token_hash: "mobile-read:phone", expires_at: future }]);
       yield* restore;
       assert.deepEqual(yield* markers, []);

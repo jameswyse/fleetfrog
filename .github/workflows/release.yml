@@ -55,7 +55,8 @@ jobs:
         run: |
           version=$(jq -r .version apps/hub/package.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if ! gh release view "v$version" > /dev/null 2>&1; then
+          released=$(gh release list --limit 100 --json tagName --jq "any(.tagName == \"v$version\")")
+          if [ "$released" = false ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -105,13 +106,61 @@ jobs:
       - if: runner.os == 'macOS'
         working-directory: apps/agent
         run: |
-          ./${{ matrix.asset }} write-unsigned-app FleetFrog.app
+          ./${{ matrix.asset }} write-unsigned-menu-bar-app FleetFrog.app
           tar -cf unsigned-macos.tar ${{ matrix.asset }} FleetFrog.app
       - if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-macos
           path: apps/agent/unsigned-macos.tar
+          if-no-files-found: error
+      - if: runner.os == 'macOS'
+        continue-on-error: true
+        working-directory: apps/agent
+        run: |
+          mkdir mac-app
+          ./${{ matrix.asset }} write-unsigned-app mac-app/FleetFrog.app
+          tar -cf unsigned-mac-app.tar -C mac-app FleetFrog.app
+      - if: runner.os == 'macOS'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-app
+          path: apps/agent/unsigned-mac-app.tar
+          if-no-files-found: error
+
+  agent-windows:
+    name: Agent for Windows (${{ matrix.architecture }})
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - { architecture: x86_64, runner: windows-2025 }
+          - { architecture: aarch64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/agent
+    env:
+      ASSET: fleetfrog-windows-${{ matrix.architecture }}.exe
+      AWS_LC_SYS_PREBUILT_NASM: 1
+      FLEETFROG_RELEASE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: |
+          cargo build --release --locked --bin fleetfrog-tray
+          FLEETFROG_TRAY=target/release/fleetfrog-tray.exe cargo build --release --locked --bin fleetfrog
+          cp target/release/fleetfrog.exe "$ASSET"
+          test "$("./$ASSET" --version | tr -d '\r')" = "$(sed -n 's/.*"version": "\(.*\)".*/\1/p' ../hub/package.json | tr -d '\r')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fleetfrog-windows-${{ matrix.architecture }}
+          path: apps/agent/${{ env.ASSET }}
           if-no-files-found: error
 
   sign-macos:
@@ -128,7 +177,7 @@ jobs:
         with:
           name: unsigned-macos
           path: ${{ runner.temp }}/unsigned
-      - run: scripts/release/sign-macos.sh "$RUNNER_TEMP/unsigned/unsigned-macos.tar" signed
+      - run: scripts/release/sign-macos.sh agent "$RUNNER_TEMP/unsigned/unsigned-macos.tar" signed
         env:
           APPLE_SIGNING_KEY: ${{ secrets.APPLE_SIGNING_KEY }}
           APPLE_SIGNING_CERTIFICATE: ${{ secrets.APPLE_SIGNING_CERTIFICATE }}
@@ -138,6 +187,34 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fleetfrog-macos-aarch64
+          path: signed/*
+          if-no-files-found: error
+
+  sign-mac-app:
+    name: Sign the Mac app
+    needs: [version, agent]
+    if: needs.version.outputs.release == 'true'
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-mac-app
+          path: ${{ runner.temp }}/unsigned
+      - run: scripts/release/sign-macos.sh app "$RUNNER_TEMP/unsigned/unsigned-mac-app.tar" signed
+        env:
+          APPLE_SIGNING_KEY: ${{ secrets.APPLE_SIGNING_KEY }}
+          APPLE_SIGNING_CERTIFICATE: ${{ secrets.APPLE_SIGNING_CERTIFICATE }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-mac-app
           path: signed/*
           if-no-files-found: error
 
@@ -198,7 +275,7 @@ jobs:
     name: Versioned hub image
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
-    needs: [version, agent, sign-macos, hub-image]
+    needs: [version, agent, agent-windows, sign-macos, hub-image]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
@@ -233,7 +310,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, agent, sign-macos, hub-manifest]
+    needs: [version, agent, agent-windows, sign-macos, hub-manifest]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -259,6 +336,8 @@ jobs:
           mv "$builds/fleetfrog-linux-aarch64/fleetfrog-linux-aarch64" .
           mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64" .
           mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64-app.zip" .
+          mv "$builds/fleetfrog-windows-x86_64/fleetfrog-windows-x86_64.exe" .
+          mv "$builds/fleetfrog-windows-aarch64/fleetfrog-windows-aarch64.exe" .
           cp ../scripts/release/install.sh .
           sha256sum fleetfrog-* install.sh > SHA256SUMS
       - working-directory: assets

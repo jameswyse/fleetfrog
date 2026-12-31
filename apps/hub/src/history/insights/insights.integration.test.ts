@@ -704,8 +704,18 @@ test(
   "only unrestricted presets store reports, and every stored part matches its live read",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { upload, prepare, reader, owner, project, rpc, sql, setSessionAccess } =
-        yield* measuredHub;
+      const {
+        upload,
+        prepare,
+        describer,
+        usageCounter,
+        reader,
+        owner,
+        project,
+        rpc,
+        sql,
+        setSessionAccess,
+      } = yield* measuredHub;
 
       const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
       const now = (value: string) => value.replaceAll(period.to, today);
@@ -713,6 +723,8 @@ test(
         { ...turn, at: now(turn.at), until: now(turn.until) },
       ]);
       yield* prepare;
+      yield* describer.describeUnread;
+      yield* usageCounter.countStale;
       const live = { from: today, to: today, timeZone: "UTC" };
       const preset = { ...live, preset: "today" } as const;
       const saved = reader.client("StoredInsights", preset);
@@ -722,6 +734,7 @@ test(
       yield* reader.client("Insights", { ...preset, section: "tools", from: "2025-01-01" });
       assert.deepEqual(yield* saved, {});
       const overview = yield* reader.client("InsightOverview", live);
+      assert.match(overview, { current: { tokens: 1100 }, uncounted: 0 });
       const turns = yield* reader.client("Insights", { ...live, section: "turns" });
       const filters = yield* reader.client("Insights", { ...live, section: "skills" });
       const skills = yield* reader.client("SkillInsights", live);

@@ -9,11 +9,7 @@ use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
 
-use super::{Places, TRAY};
-
-pub fn tray_beside_this_program() -> Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name(TRAY))
-}
+use super::Places;
 
 fn windows_folder() -> Result<PathBuf> {
     let mut path = [0; MAX_PATH as usize];

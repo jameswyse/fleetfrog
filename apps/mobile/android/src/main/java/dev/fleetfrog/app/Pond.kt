@@ -37,6 +37,11 @@ fun sectionColor(color: String?): Color = when (color) {
 }
 
 @Composable
+fun LoadingBar(modifier: Modifier = Modifier) {
+    LinearProgressIndicator(modifier, color = sectionColor("green"), trackColor = MaterialTheme.colorScheme.surfaceVariant)
+}
+
+@Composable
 fun Pond(modifier: Modifier, face: Int = R.drawable.frog_wink, pull: Float = 0f, refreshing: Boolean = false) {
     val progress = remember { Animatable(0f) }
     val motion = android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -71,25 +76,18 @@ fun WaterBackdrop() {
     }
 }
 
-fun face(fleet: Fleet, unavailable: Boolean) = when {
-    unavailable -> R.drawable.frog_sleep
-    fleet.requests.isNotEmpty() -> R.drawable.frog_ready
-    fleet.machines.any { !it.online } -> R.drawable.frog_wait
-    fleet.alerts.isNotEmpty() -> R.drawable.frog_warn
-    else -> R.drawable.frog_wink
-}
+fun memorySize(bytes: Double) = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(bytes / 1073741824) + " GB"
 
 @Composable
-fun FleetOverview(fleet: Fleet, unavailable: Boolean, pull: Float, refreshing: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (refreshing) "Refreshing…" else fleet.online, Modifier.weight(1f), color = sectionColor(null), style = MaterialTheme.typography.titleMedium)
-        Pond(Modifier.fillMaxWidth(0.59f).semantics {
-            liveRegion = LiveRegionMode.Polite
-            if (refreshing) stateDescription = "Refreshing fleet"
-        }, face(fleet, unavailable), pull, refreshing)
+fun FleetOverview(fleet: Fleet, statsVisible: Boolean, updates: FleetUpdates) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(fleet.online, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (statsVisible && updates.live) LiveControl(updates)
     }
+    if (!statsVisible) return
     fleet.stats?.let { stats ->
-        FlowRow(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 14.dp, top = 6.dp),
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainer, androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Figure("Cores", stats.cores, stats.machines, null, Modifier.weight(1f))
             Figure("Memory", stats.memory, stats.machines, 1024.0, Modifier.weight(1f))
@@ -122,6 +120,6 @@ private fun Figure(label: String, reading: Capacity, count: Int, base: Double?, 
             Text(number, Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineMedium)
             if (unit.isNotEmpty()) Text(unit, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelLarge)
         }
-        if (reading.machines in 1 until count) Text(reading.machines.toString() + " of " + count, style = MaterialTheme.typography.bodySmall)
+        if (reading.machines < count) Text(reading.machines.toString() + " of " + count + if (count == 1) " machine" else " machines", style = MaterialTheme.typography.bodySmall)
     }
 }

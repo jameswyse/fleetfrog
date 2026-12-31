@@ -15,11 +15,12 @@ use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
 use crate::pairing::{PairError, check_invite, decode_pairing_string, redeem};
 use crate::windows_service::{
-    self, Places, ServiceStatus, SetupStopped, Step, TRAY, is_approved, read_status, show_tray,
-    tray_beside_this_program,
+    self, Places, ServiceStatus, SetupStopped, Step, is_approved, read_status, show_tray,
 };
 use crate::windows_text::wide;
-use crate::{config, instance, log, report_failure, runtime, usage_error, version};
+use crate::{
+    config, instance, log, report_failure, runtime, usage_error, version, windows_updater,
+};
 
 const NOT_PAIRED: &str = r"This computer isn't paired yet. Add a machine in the dashboard, copy the word that starts with ffp1_ from its command and run `.\fleetfrog.exe agent install <pairing-string>`.";
 
@@ -136,7 +137,7 @@ fn describe(stopped: &SetupStopped) -> String {
         Some(Step::Pairing) => failed("read the saved pairing"),
         Some(Step::Stop) => failed("stop the agent"),
         Some(Step::Service) => failed("change the Windows service"),
-        Some(Step::Program) => failed(&format!("copy the programs to {folder}")),
+        Some(Step::Program) => failed(&format!("copy the program to {folder}")),
         Some(Step::Key) => failed("save this computer's key"),
         Some(Step::Start) => failed("start the agent"),
         Some(Step::Remove) => failed(&format!("remove everything from {folder}")),
@@ -185,12 +186,6 @@ fn install(arguments: &[String]) -> ExitCode {
         return report_failure(&format!(
             "Only one agent can run in the background on Windows. Clear {} and try again.",
             instance::VARIABLE
-        ));
-    }
-
-    if !tray_beside_this_program().is_ok_and(|tray| tray.exists()) {
-        return report_failure(&format!(
-            "{TRAY} is missing. Put it in the same folder as fleetfrog.exe and try again."
         ));
     }
 
@@ -475,6 +470,11 @@ pub fn main() -> ExitCode {
         ["agent", "uninstall"] => uninstall(),
         ["agent"] | ["agent", "status"] => status(),
         ["agent", "service"] => windows_service::run(),
+        ["agent", "updater"] => windows_updater::run(),
+        ["agent", windows_service::SAVE_TRAY] => match windows_service::save_tray() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => report_failure(&error.to_string()),
+        },
         ["agent", windows_service::FINISH_INSTALL, settings] => {
             finish(windows_service::finish_install(settings))
         }
