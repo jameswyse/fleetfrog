@@ -3,14 +3,14 @@ mod places;
 mod serve;
 mod setup;
 mod status;
+mod tray;
 
 pub use approval::is_approved;
-pub use places::Places;
+pub use places::{Places, TRAY};
 pub use serve::{record_connected, run, serving, write_log};
 pub use setup::{SetupStopped, Step, finish_install, finish_uninstall};
-pub use status::{ServiceStatus, read_status};
-
-pub const NAME: &str = "FleetFrogAgent";
+pub use status::{NAME, ServiceStatus, read_status};
+pub use tray::{show_tray, tray_beside_this_program};
 
 pub const FINISH_INSTALL: &str = "finish-install";
 pub const FINISH_UNINSTALL: &str = "finish-uninstall";

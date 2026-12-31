@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath};
 
+pub const TRAY: &str = "fleetfrog-tray.exe";
+
 pub struct Places {
     folder: PathBuf,
 }
@@ -42,6 +44,10 @@ impl Places {
 
     pub fn program(&self) -> String {
         self.inside("fleetfrog.exe")
+    }
+
+    pub fn tray(&self) -> String {
+        self.inside(TRAY)
     }
 
     pub fn settings(&self) -> String {

@@ -9,24 +9,29 @@ use windows_service::service::{
     ServiceStartType, ServiceState, ServiceType,
 };
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
-use windows_sys::Win32::Foundation::{ERROR_SERVICE_NOT_ACTIVE, LocalFree};
+use windows_sys::Win32::Foundation::{ERROR_SERVICE_NOT_ACTIVE, ERROR_SUCCESS, LocalFree};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::LookupAccountNameW;
 use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
+use windows_sys::Win32::System::Registry::{
+    HKEY_LOCAL_MACHINE, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
+};
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO,
     SERVICE_REQUIRED_PRIVILEGES_INFOW,
 };
 
 use super::status::is_missing;
-use super::{NAME, Places};
+use super::{NAME, Places, tray_beside_this_program};
 use crate::config::{load_pairing, pairing_file};
 use crate::files::{AccessRules, create_folder, protect_folder, replace_file};
 use crate::windows_text::wide;
 
 const RESTART_AFTER: Duration = Duration::from_secs(10);
 const LONGEST_CHANGE: Duration = Duration::from_secs(30);
+const LONGEST_WAIT_FOR_TRAY: Duration = Duration::from_secs(10);
 const BETWEEN_CHECKS: Duration = Duration::from_millis(200);
+const AT_SIGN_IN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const LONGEST_SID: usize = 68;
 
 const ADMINISTRATORS_AND_WINDOWS: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
@@ -45,9 +50,10 @@ pub enum Step {
     Key,
     Start,
     Remove,
+    Tray,
 }
 
-const STEPS: [Step; 12] = [
+const STEPS: [Step; 13] = [
     Step::Approval,
     Step::Declined,
     Step::Link,
@@ -60,6 +66,7 @@ const STEPS: [Step; 12] = [
     Step::Key,
     Step::Start,
     Step::Remove,
+    Step::Tray,
 ];
 
 #[derive(Debug)]
@@ -164,19 +171,68 @@ fn remove_program(program: &str) -> Result<()> {
     }
 }
 
-fn copy_program(program: &str) -> Result<()> {
+fn save_program(contents: &[u8], program: &str) -> Result<()> {
     let access = AccessRules::described_by("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;BU)")?;
     let staged = format!("{program}.{}.new", crate::random_suffix());
-    let copied = std::fs::read(std::env::current_exe()?)
-        .and_then(|contents| replace_file(&staged, &contents, &access))
+    let saved = replace_file(&staged, contents, &access)
         .and_then(|()| remove_program(program))
         .and_then(|()| std::fs::rename(&staged, program));
 
-    if copied.is_err() {
+    if saved.is_err() {
         let _ = std::fs::remove_file(&staged);
     }
 
-    copied
+    saved
+}
+
+fn remove_tray(tray: &str) -> Result<()> {
+    let deadline = Instant::now() + LONGEST_WAIT_FOR_TRAY;
+
+    while unless_missing(std::fs::remove_file(tray)).is_err() && Instant::now() < deadline {
+        std::thread::sleep(BETWEEN_CHECKS);
+    }
+
+    remove_program(tray)
+}
+
+fn from_windows(result: u32) -> Result<()> {
+    if result == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(Error::from_raw_os_error(result as i32))
+    }
+}
+
+fn start_tray_at_sign_in(tray: &str) -> Result<()> {
+    let command = wide(&format!("\"{tray}\""));
+
+    from_windows(unsafe {
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(AT_SIGN_IN).as_ptr(),
+            wide(NAME).as_ptr(),
+            REG_SZ,
+            command.as_ptr().cast(),
+            size_of_val(command.as_slice()) as u32,
+        )
+    })
+}
+
+fn install_tray(places: &Places) -> Result<()> {
+    let program = std::fs::read(tray_beside_this_program()?)?;
+
+    save_program(&program, &places.tray())?;
+    start_tray_at_sign_in(&places.tray())
+}
+
+fn forget_tray_at_sign_in() -> Result<()> {
+    unless_missing(from_windows(unsafe {
+        RegDeleteKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            wide(AT_SIGN_IN).as_ptr(),
+            wide(NAME).as_ptr(),
+        )
+    }))
 }
 
 fn wait_until(
@@ -347,6 +403,9 @@ pub fn finish_install(settings: &str) -> std::result::Result<(), SetupStopped> {
         .map_err(|error| Step::Pairing.stopped(Error::other(error.message)))?
         .map(|pairing| pairing_file(&pairing));
 
+    let agent = std::env::current_exe()
+        .and_then(std::fs::read)
+        .during(Step::Program)?;
     let programs =
         AccessRules::described_by(&format!("{ADMINISTRATORS_AND_WINDOWS}(A;OICI;FRFX;;;BU)"))
             .during(Step::Folder)?;
@@ -378,7 +437,7 @@ pub fn finish_install(settings: &str) -> std::result::Result<(), SetupStopped> {
         Err(error) => return Err(error).during(Step::Service),
     };
 
-    copy_program(&places.program()).during(Step::Program)?;
+    save_program(&agent, &places.program()).during(Step::Program)?;
 
     let service = define_service(&manager, existing, places.program()).during(Step::Service)?;
 
@@ -386,7 +445,9 @@ pub fn finish_install(settings: &str) -> std::result::Result<(), SetupStopped> {
         .and_then(|sid| save_key(&places, &sid, moved.as_deref()))
         .during(Step::Key)?;
     service.start::<&str>(&[]).during(Step::Start)?;
-    wait_until(&service, |state| state != ServiceState::StartPending).during(Step::Start)
+    wait_until(&service, |state| state != ServiceState::StartPending).during(Step::Start)?;
+
+    install_tray(&places).during(Step::Tray)
 }
 
 fn remove_files(places: &Places) -> Result<()> {
@@ -399,6 +460,7 @@ fn remove_files(places: &Places) -> Result<()> {
     unless_missing(std::fs::remove_dir_all(places.settings()))?;
     unless_missing(std::fs::remove_dir_all(places.activity()))?;
     remove_program(&places.program())?;
+    remove_tray(&places.tray())?;
     unless_missing(std::fs::remove_dir(&folder)).or_else(|_| delete_at_restart(&folder))
 }
 
@@ -416,7 +478,10 @@ pub fn finish_uninstall() -> std::result::Result<(), SetupStopped> {
         Err(error) => return Err(error).during(Step::Service),
     }
 
-    remove_files(&places).during(Step::Remove)
+    let files = remove_files(&places).during(Step::Remove);
+    let sign_in = forget_tray_at_sign_in().during(Step::Tray);
+
+    files.and(sign_in)
 }
 
 #[cfg(test)]

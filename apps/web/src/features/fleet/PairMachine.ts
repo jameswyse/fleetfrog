@@ -173,7 +173,13 @@ function instructions(
       .children(Button(h, { type: "submit", tone, disabled: creating }).children("New code"));
 
   const steps = [
-    h.p(directions()),
+    h.p.children(
+      directions(),
+      known?.info.platform === "windows" && [
+        " ",
+        guideLink(h, "Download the Windows agent", "fleet.md#download-the-windows-agent"),
+      ],
+    ),
     known !== undefined &&
       features.sessions &&
       (released
