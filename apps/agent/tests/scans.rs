@@ -2137,12 +2137,18 @@ PATH="${PATH#*:}" exec git "$@"
             })
         })
         .await;
+    world.state().reports.clear();
     std::fs::remove_file(world.path("hold")).unwrap();
     world
         .until("nothing is reported", |state| {
             discoveries(state).last() == Some(&(0, 0))
         })
         .await;
+    let sent_after_denial = json!(world.state().reports).to_string();
+    assert!(
+        !sent_after_denial.contains("orchard"),
+        "{sent_after_denial}"
+    );
 
     std::fs::remove_file(world.path("git-calls")).unwrap();
     world.write("Projects/orchard/new-file", "", 0);

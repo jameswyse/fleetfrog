@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use tokio::sync::{Mutex, watch};
 
-const LONGEST_WAIT: Duration = Duration::from_secs(5);
+const LONGEST_REPORT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Default)]
 pub struct ProgramReports(Arc<Mutex<()>>);
@@ -22,7 +22,7 @@ impl ProgramReports {
             let still_allowed = *allowed.borrow();
 
             if still_allowed {
-                Some(report.await)
+                tokio::time::timeout(LONGEST_REPORT, report).await.ok()
             } else {
                 None
             }
@@ -33,7 +33,7 @@ impl ProgramReports {
     }
 
     pub async fn finish(&self) {
-        let _ = tokio::time::timeout(LONGEST_WAIT, self.0.lock()).await;
+        drop(self.0.lock().await);
     }
 }
 
@@ -75,19 +75,15 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_unanswered_report_only_delays_turning_reports_off() {
+    async fn an_unanswered_report_ends_and_lets_the_next_one_go() {
         let reports = ProgramReports::default();
         let (_allow, allowed) = watch::channel(true);
-        let sending = tokio::spawn({
-            let reports = reports.clone();
-            async move { reports.send(&allowed, std::future::pending::<()>()).await }
-        });
-        tokio::task::yield_now().await;
-        tokio::task::yield_now().await;
+        let unanswered = reports.send(&allowed, std::future::pending::<()>());
 
         let start = tokio::time::Instant::now();
+        assert_eq!(unanswered.await, None);
+        assert_eq!(start.elapsed(), LONGEST_REPORT);
         reports.finish().await;
-        assert_eq!(start.elapsed(), LONGEST_WAIT);
-        sending.abort();
+        assert_eq!(reports.send(&allowed, async { "next" }).await, Some("next"));
     }
 }
