@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Container, get, list, request, socket};
 use crate::audit::{self, AuditEntry};
-use crate::config::load_policy;
+use crate::policy::load_policy;
 use crate::protocol::Tier;
 
 pub(super) const PROTECTED: &str = "FleetFrog needs this container. Manage it on the machine.";

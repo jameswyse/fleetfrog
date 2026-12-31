@@ -7,8 +7,9 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
+use crate::cancel::Cancel;
 use crate::paths;
-use crate::process::{Cancel, ToolProcesses, signal_group};
+use crate::process::{ToolProcesses, signal_group};
 
 const OUTPUT_LIMIT: u64 = 1024 * 1024;
 const LONGEST_VERSION: usize = 64;

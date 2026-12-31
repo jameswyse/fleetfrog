@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 
 use super::{Inventory, get, request};
-use crate::config::{config_directory, load_policy, lock_policy};
+use crate::config::config_directory;
 use crate::files::replace_private;
+use crate::policy::{load_policy, lock_policy};
 use crate::protocol::Tier;
 use crate::time::Utc;
 

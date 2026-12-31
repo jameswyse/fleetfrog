@@ -1,32 +1,15 @@
-use crate::cpu_temperature::read_cpu_celsius;
-use crate::cpu_usage::{SystemTicks, read_ticks};
+use crate::cancel::Cancel;
+use crate::core_protocol::{Cpu, GithubCli, MachineInfo, MachineModel, SystemInfo, Versions};
 use crate::discovery::root_path;
-use crate::disks::read_disks;
 use crate::installed_programs::{Patience, find_in, is_version, program_folders, version_output};
-use crate::memory_usage::{read_memory_used, read_total_memory};
-use crate::network_usage::{Interfaces, read_interfaces, speed_between};
+use crate::memory_usage::read_total_memory;
 use crate::paths;
-use crate::process::{Cancel, run_tool};
+use crate::process::run_tool;
 use crate::processor::processor_name;
-use crate::protocol::{
-    Cpu, GithubCli, LiveUsage, MachineInfo, MachineModel, NetworkSpeed, SystemInfo, SystemUsage,
-    Versions,
-};
 use crate::time::Utc;
+use crate::version::{AGENT_COMMIT, AGENT_VERSION};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-
-pub const AGENT_VERSION: &str = env!("FLEETFROG_AGENT_VERSION");
-const AGENT_COMMIT: Option<&str> = option_env!("FLEETFROG_AGENT_COMMIT");
-
-pub fn agent_build() -> String {
-    match AGENT_COMMIT {
-        Some(commit) => format!("{AGENT_VERSION} ({commit})"),
-        None => AGENT_VERSION.to_string(),
-    }
-}
-const FIRST_SAMPLE: Duration = Duration::from_secs(1);
+use std::time::Duration;
 
 pub fn platform() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -620,97 +603,6 @@ pub async fn read_system_info() -> SystemInfo {
         memory_bytes: read_total_memory().unwrap_or(0),
         booted_at: Utc::from_millis(now.millis() - (uptime_seconds().round() as i64) * 1000),
         versions,
-    }
-}
-
-struct Counters {
-    cpu: Option<SystemTicks>,
-    network: Option<Interfaces>,
-    read_at: Instant,
-}
-
-impl Counters {
-    fn read() -> Self {
-        Self {
-            cpu: read_ticks(),
-            network: read_interfaces(),
-            read_at: Instant::now(),
-        }
-    }
-
-    fn cpu_share_since(&self, previous: &Self) -> Option<f64> {
-        self.cpu?.busy_share_since(previous.cpu?)
-    }
-
-    fn network_speed_since(&self, previous: &Self) -> Option<NetworkSpeed> {
-        speed_between(
-            previous.network.as_ref()?,
-            self.network.as_ref()?,
-            self.read_at - previous.read_at,
-        )
-    }
-}
-
-#[derive(Clone, Default)]
-pub struct LiveUsageReader {
-    last_counters: Arc<Mutex<Option<Counters>>>,
-}
-
-impl LiveUsageReader {
-    async fn read_rates(&self) -> (Option<f64>, Option<NetworkSpeed>) {
-        let last = self.last_counters.lock().unwrap().take();
-        let previous = match last {
-            Some(counters) => counters,
-            None => {
-                let counters = Counters::read();
-
-                tokio::time::sleep(FIRST_SAMPLE).await;
-                counters
-            }
-        };
-        let current = Counters::read();
-        let rates = (
-            current.cpu_share_since(&previous),
-            current.network_speed_since(&previous),
-        );
-
-        *self.last_counters.lock().unwrap() = Some(current);
-        rates
-    }
-
-    pub async fn read(&self) -> LiveUsage {
-        let (cpu_used_share, network_speed) = self.read_rates().await;
-        let mut load = [0f64; 3];
-
-        // SAFETY: `getloadavg` writes at most three samples.
-        unsafe {
-            libc::getloadavg(load.as_mut_ptr(), 3);
-        }
-
-        LiveUsage {
-            cpu_used_share,
-            memory_used_bytes: read_memory_used(),
-            load_average: Some(load),
-            network_speed,
-            cpu_celsius: read_cpu_celsius(),
-            gpu_used_share: crate::gpu_usage::read_gpu_used_share().await,
-        }
-    }
-}
-
-#[derive(Clone, Default)]
-pub struct UsageReader {
-    live: LiveUsageReader,
-}
-
-impl UsageReader {
-    pub async fn read(&self) -> SystemUsage {
-        SystemUsage {
-            live: self.live.read().await,
-            disks: read_disks().await,
-            running_coding_agents: None,
-            sampled_at: Utc::now(),
-        }
     }
 }
 

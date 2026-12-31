@@ -15,7 +15,7 @@ pub mod this_machine;
 mod values;
 pub mod views;
 
-use crate::{config, runtime, service};
+use crate::{config, policy, runtime, service};
 use page::Page;
 use serde_json::{Value, json};
 use std::{
@@ -122,12 +122,12 @@ pub fn status(include_client: bool, json: bool) -> ExitCode {
         });
     }
     if let Some(screen) = Screen::of(&io::stdout()).filter(|_| !json) {
-        return crate::status(&screen, client.as_deref());
+        return crate::commands::status(&screen, client.as_deref());
     }
     result["agent"] = match config::load_agent_config() {
         Ok(None) => Value::Null,
         Ok(Some(pairing)) => {
-            let Ok(policy) = config::load_policy() else {
+            let Ok(policy) = policy::load_policy() else {
                 return report_failure("Could not read the agent policy.");
             };
             let Ok(private) = crate::private_folders::load() else {

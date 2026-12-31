@@ -7,12 +7,11 @@ use base64::Engine;
 use serde_json::Value;
 use url::Url;
 
-use crate::audit::{self, AuditEntry};
-use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable, save_agent_config};
+use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable};
+use crate::core_protocol::{CoreRequest, PairingFailure, Request};
 use crate::http::open_stream;
 use crate::hub::{hub_endpoint, post_json, tls};
-use crate::machine::{read_machine_info, suggest_discovery_roots};
-use crate::protocol::{AgentRequest, PairingFailure};
+use crate::machine::read_machine_info;
 
 pub const LOCAL_NETWORK_HELP: &str = "On this Mac, open System Settings › Privacy & Security › Local Network and allow fleetfrog. If you're using SSH, check the Mac's screen for a permission request.";
 
@@ -27,8 +26,39 @@ pub enum PairError {
     InvalidPairingCode,
     CertificateMismatch,
     ConfigUnavailable(ConfigUnavailable),
-    PolicyUnavailable(ConfigUnavailable),
     HubUnreachable(String),
+}
+
+const WRONG_ADDRESS: &str = "If agents should use another address, set FLEETFROG_AGENT_URL on the hub, then create a new pairing code.";
+
+impl PairError {
+    pub fn describe(&self, agent_url: &str) -> String {
+        match self {
+            PairError::Refused(message) => message.clone(),
+            PairError::StorageUnavailable => {
+                "The hub couldn't access its data. Get a new pairing code and try again.".into()
+            }
+            PairError::InvalidPairingCode => "The hub rejected the pairing code. Codes work once and expire after 10 minutes. Create a new code in the dashboard and run its command.".into(),
+            PairError::CertificateMismatch => format!(
+                "The certificate at {agent_url} does not match the pairing string, so nothing was sent.\n{WRONG_ADDRESS}"
+            ),
+            PairError::ConfigUnavailable(error) => format!(
+                "Could not save the pairing to {}: {}",
+                error.path, error.message
+            ),
+            PairError::HubUnreachable(message) => {
+                let hint = if suggest_local_network_access(message) {
+                    format!("{LOCAL_NETWORK_HELP}\n")
+                } else {
+                    String::new()
+                };
+
+                format!(
+                    "Could not reach the hub at {agent_url}: {message}\n{hint}{WRONG_ADDRESS}"
+                )
+            }
+        }
+    }
 }
 
 const PREFIX: &str = "ffp1_";
@@ -124,13 +154,17 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
     Ok((machine_id, token))
 }
 
-/// Redeems a pairing invite with the hub and saves the resulting credentials. Returns the
-/// machine's id.
-pub async fn pair_with_hub(
+pub struct CheckedInvite {
+    invite: PairingInvite,
+    url: Url,
+    certificate_pem: Option<String>,
+}
+
+/// Finds what would stop a pairing without spending the invite's code.
+pub async fn check_invite(
     invite: PairingInvite,
     insecure: bool,
-    allow: &[crate::protocol::Tier],
-) -> Result<String, PairError> {
+) -> Result<CheckedInvite, PairError> {
     let url = Url::parse(&invite.agent_url).ok().filter(|url| matches!(url.scheme(), "ws" | "wss")).ok_or_else(|| {
         PairError::Refused(format!(
             "The pairing string points at \"{}\", which is not a WebSocket address. Check FLEETFROG_AGENT_URL on the hub.",
@@ -157,15 +191,29 @@ pub async fn pair_with_hub(
         _ => None,
     };
 
-    // The code is spent on first use, so confirm the token can be saved before redeeming it.
     ensure_config_writable().map_err(PairError::ConfigUnavailable)?;
-    drop(crate::config::lock_policy().map_err(PairError::PolicyUnavailable)?);
 
+    Ok(CheckedInvite {
+        invite,
+        url,
+        certificate_pem,
+    })
+}
+
+/// Redeems a checked invite with the hub. Returns the pairing for the caller to save.
+pub async fn redeem(
+    CheckedInvite {
+        invite,
+        url,
+        certificate_pem,
+    }: CheckedInvite,
+    suggested_roots: Vec<String>,
+) -> Result<AgentConfig, PairError> {
     let info = read_machine_info().await;
-    let request = AgentRequest::Pair {
+    let request = CoreRequest::Pair {
         code: invite.code,
         info,
-        suggested_roots: suggest_discovery_roots(),
+        suggested_roots,
     }
     .message(0);
     let (status, body) = post_json(
@@ -194,21 +242,12 @@ pub async fn pair_with_hub(
 
     let (machine_id, token) = credentials(exit)?;
 
-    let _lock = crate::config::lock_policy().map_err(PairError::PolicyUnavailable)?;
-    save_agent_config(&AgentConfig {
-        agent_url: invite.agent_url.clone(),
-        machine_id: machine_id.clone(),
+    Ok(AgentConfig {
+        agent_url: invite.agent_url,
+        machine_id,
         token,
         certificate_pem,
     })
-    .map_err(PairError::ConfigUnavailable)?;
-    audit::write(AuditEntry::Paired {
-        agent_url: invite.agent_url,
-        machine_id: machine_id.clone(),
-    });
-
-    crate::config::change_locked(allow, &[]).map_err(PairError::PolicyUnavailable)?;
-    Ok(machine_id)
 }
 
 #[cfg(test)]

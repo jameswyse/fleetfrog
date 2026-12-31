@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 
 use super::program::{Home, Program};
 use super::{Reading, account_key, decode};
-use crate::machine::AGENT_VERSION;
 use crate::protocol::{LimitCredits, LimitReset, LimitWindow};
 use crate::time::Utc;
+use crate::version::AGENT_VERSION;
 
 const SHARED_LIMIT: &str = "codex";
 const ARGS: [&str; 5] = ["-s", "read-only", "-a", "never", "app-server"];

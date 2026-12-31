@@ -226,7 +226,7 @@ pub async fn execute(job: Job, config: AgentConfig, run: &Running) -> Reply {
 
 fn finish(
     result: Option<Reply>,
-    cancel: &crate::process::Cancel,
+    cancel: &crate::cancel::Cancel,
     tier: Tier,
     done: usize,
     total: usize,
@@ -290,7 +290,7 @@ mod tests {
     #[tokio::test]
     async fn transfer_cancel_during_a_buffered_copy_keeps_the_last_commit() {
         for done in [1, 2] {
-            let cancel = crate::process::Cancel::new();
+            let cancel = crate::cancel::Cancel::new();
             let result = cancel
                 .unless_cancelled(async {
                     cancel.cancel();
@@ -310,7 +310,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancelling_while_waiting_for_the_sender_to_close_cannot_undo_the_last_commit() {
-        let cancel = crate::process::Cancel::new();
+        let cancel = crate::cancel::Cancel::new();
         let mut done = 0;
         let result = cancel
             .unless_cancelled(async {
