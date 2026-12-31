@@ -172,7 +172,12 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   }
 
   if (update?._tag === "Missing") {
-    return `The agent hasn't come back since it started updating to ${update.version}. Check that the machine is on, then run fleetfrog status on it.`;
+    const check =
+      machine.info.platform === "windows"
+        ? "Check that the PC is on, then point at the frog near its clock to see whether the agent is running."
+        : "Check that the machine is on, then run fleetfrog status on it.";
+
+    return `The agent hasn't come back since it started updating to ${update.version}. ${check}`;
   }
 
   if (refusal !== null) {
@@ -232,7 +237,7 @@ export const AgentUpdate = Html.component({
       if (replacedByHand(machine, hubVersion)) {
         return SettingsRow(h, {
           title: "Agent version",
-          description: `Runs ${buildName(machine.info.agentVersion, machine.info.agentCommit)}. The hub runs ${hubVersion}. ${replaceByHand}`,
+          description: `Runs ${buildName(machine.info.agentVersion, machine.info.agentCommit)}. The hub runs ${hubVersion}. ${replaceByHand(machine)}`,
         });
       }
 

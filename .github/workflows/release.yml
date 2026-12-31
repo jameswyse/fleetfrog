@@ -129,6 +129,40 @@ jobs:
           path: apps/agent/unsigned-mac-app.tar
           if-no-files-found: error
 
+  agent-windows:
+    name: Agent for Windows (${{ matrix.architecture }})
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - { architecture: x86_64, runner: windows-2025 }
+          - { architecture: aarch64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/agent
+    env:
+      ASSET: fleetfrog-windows-${{ matrix.architecture }}.exe
+      AWS_LC_SYS_PREBUILT_NASM: 1
+      FLEETFROG_RELEASE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: |
+          cargo build --release --locked --bin fleetfrog-tray
+          FLEETFROG_TRAY=target/release/fleetfrog-tray.exe cargo build --release --locked --bin fleetfrog
+          cp target/release/fleetfrog.exe "$ASSET"
+          test "$("./$ASSET" --version | tr -d '\r')" = "$(sed -n 's/.*"version": "\(.*\)".*/\1/p' ../hub/package.json | tr -d '\r')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fleetfrog-windows-${{ matrix.architecture }}
+          path: apps/agent/${{ env.ASSET }}
+          if-no-files-found: error
+
   sign-macos:
     name: Sign the Mac agent
     needs: agent
@@ -241,7 +275,7 @@ jobs:
     name: Versioned hub image
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
-    needs: [version, agent, sign-macos, hub-image]
+    needs: [version, agent, agent-windows, sign-macos, hub-image]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
@@ -276,7 +310,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, agent, sign-macos, hub-manifest]
+    needs: [version, agent, agent-windows, sign-macos, hub-manifest]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -302,6 +336,8 @@ jobs:
           mv "$builds/fleetfrog-linux-aarch64/fleetfrog-linux-aarch64" .
           mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64" .
           mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64-app.zip" .
+          mv "$builds/fleetfrog-windows-x86_64/fleetfrog-windows-x86_64.exe" .
+          mv "$builds/fleetfrog-windows-aarch64/fleetfrog-windows-aarch64.exe" .
           cp ../scripts/release/install.sh .
           sha256sum fleetfrog-* install.sh > SHA256SUMS
       - working-directory: assets

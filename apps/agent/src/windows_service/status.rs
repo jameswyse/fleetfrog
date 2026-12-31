@@ -9,6 +9,7 @@ use super::Places;
 
 pub const NAME: &str = "FleetFrogAgent";
 pub const CONNECTED: &str = "connected";
+pub const CONNECTED_STEADILY: &str = "connected steadily";
 pub const DISCONNECTED: &str = "disconnected";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,18 @@ fn says_connected(mut file: impl Read) -> bool {
     let mut text = [0u8; CONNECTED.len()];
 
     file.read_exact(&mut text).is_ok() && text == *CONNECTED.as_bytes()
+}
+
+fn is_recorded(places: &Places, connection: &str) -> bool {
+    std::fs::read(places.connection()).is_ok_and(|text| text == connection.as_bytes())
+}
+
+pub fn is_connected_steadily(places: &Places) -> bool {
+    is_recorded(places, CONNECTED_STEADILY)
+}
+
+pub fn is_recorded_disconnected(places: &Places) -> bool {
+    is_recorded(places, DISCONNECTED)
 }
 
 pub fn read_status(places: &Places) -> Result<ServiceStatus, Error> {
@@ -55,6 +68,7 @@ mod tests {
     #[test]
     fn only_the_whole_word_means_connected() {
         assert!(says_connected(CONNECTED.as_bytes()));
+        assert!(says_connected(CONNECTED_STEADILY.as_bytes()));
         assert!(!says_connected(DISCONNECTED.as_bytes()));
         assert!(!says_connected("connect".as_bytes()));
         assert!(!says_connected("".as_bytes()));

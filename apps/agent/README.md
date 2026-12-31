@@ -26,7 +26,13 @@ Source builds can't update themselves. To update a running service, pull the new
 
 ## Try it on Windows
 
-[Add a Windows PC](../../docs/fleet.md#add-a-windows-pc) explains how to download the Windows build and keep it running in the background. It isn't in releases, so use one from the same revision as the hub.
+[Add a Windows PC](../../docs/fleet.md#add-a-windows-pc) explains how to install the agent from a release. For a newer build, sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it. In the dashboard, create a pairing code and copy only the word that starts with `ffp1_`. Then open PowerShell in the unzipped folder and run:
+
+```powershell
+.\fleetfrog.exe agent install <pairing-string>
+```
+
+It updates itself when your hub moves to a newer release. To try a newer build before then, download it and run `.\fleetfrog.exe agent install` without a code.
 
 To try it without installing it, open a terminal in the folder with `fleetfrog.exe` and run:
 
@@ -37,7 +43,7 @@ To try it without installing it, open a terminal in the folder with `fleetfrog.e
 
 It runs until you press Ctrl+C or close the terminal. It keeps its settings in `%LOCALAPPDATA%\FleetFrog`, which only your account and administrators can read. To move it to the background, stop it and run `.\fleetfrog.exe agent install`.
 
-To build it on Windows, install Rust and the Visual Studio C++ build tools. In this folder, set `AWS_LC_SYS_PREBUILT_NASM` to `1` and run `cargo build --release --locked --bins`. The other tests in this folder need Linux or macOS, so run `cargo test --locked --bins` on Windows.
+To build it on Windows, install Rust and the Visual Studio C++ build tools. In this folder, set `AWS_LC_SYS_PREBUILT_NASM` to `1` and run `cargo build --release --locked --bin fleetfrog-tray`. Set `FLEETFROG_TRAY` to the full path of the `fleetfrog-tray.exe` it makes, then run `cargo build --release --locked --bin fleetfrog`, which puts the frog inside `fleetfrog.exe`. Without `FLEETFROG_TRAY`, `agent install` sets up the agent with no frog. The other tests in this folder need Linux or macOS, so run `cargo test --locked --bins` on Windows.
 
 ## Develop
 

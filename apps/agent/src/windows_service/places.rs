@@ -4,8 +4,6 @@ use std::path::PathBuf;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath};
 
-pub const TRAY: &str = "fleetfrog-tray.exe";
-
 pub struct Places {
     folder: PathBuf,
 }
@@ -34,6 +32,11 @@ impl Places {
         found
     }
 
+    #[cfg(test)]
+    pub fn in_folder(folder: PathBuf) -> Places {
+        Places { folder }
+    }
+
     fn inside(&self, name: &str) -> String {
         self.folder.join(name).to_string_lossy().into_owned()
     }
@@ -46,8 +49,20 @@ impl Places {
         self.inside("fleetfrog.exe")
     }
 
+    pub fn new_program(&self) -> String {
+        self.inside("fleetfrog.exe.new")
+    }
+
+    pub fn previous_program(&self) -> String {
+        self.inside("fleetfrog.exe.previous")
+    }
+
+    pub fn old_program(&self) -> String {
+        self.inside("fleetfrog.exe.old")
+    }
+
     pub fn tray(&self) -> String {
-        self.inside(TRAY)
+        self.inside("fleetfrog-tray.exe")
     }
 
     pub fn settings(&self) -> String {
@@ -68,5 +83,25 @@ impl Places {
 
     pub fn connection(&self) -> String {
         self.inside(r"log\connection")
+    }
+
+    pub fn reported_update_failure(&self) -> String {
+        self.inside(r"log\reported-update-failure")
+    }
+
+    pub fn hub(&self) -> String {
+        self.inside("updater-hub.json")
+    }
+
+    pub fn update_failure(&self) -> String {
+        self.inside("updater-failure.json")
+    }
+
+    pub fn update_log(&self) -> String {
+        self.inside("updater.log")
+    }
+
+    pub fn rotated_update_log(&self) -> String {
+        self.inside("updater.log.1")
     }
 }

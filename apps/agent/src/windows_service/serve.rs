@@ -1,88 +1,37 @@
 use std::ffi::OsString;
-use std::io::Write;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use windows_service::define_windows_service;
-use windows_service::service::{
-    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
-};
-use windows_service::service_control_handler::{
-    ServiceControlHandlerResult, ServiceStatusHandle, register,
-};
 use windows_service::service_dispatcher;
 
-use super::status::{CONNECTED, DISCONNECTED};
-use super::{NAME, Places};
-use crate::cancel::Cancel;
+use super::services::let_updater_end_this_process;
+use super::status::DISCONNECTED;
+use super::{NAME, Places, RunningService, log_to};
 use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
 use crate::{log, report_failure, runtime};
 
-const LONGEST_STOP: Duration = Duration::from_secs(20);
-const ROTATE_LOG_AT_BYTES: u64 = 1024 * 1024;
-
 static SERVING: OnceLock<Places> = OnceLock::new();
-static WAS_CONNECTED: AtomicBool = AtomicBool::new(false);
+static SAVED_CONNECTION: Mutex<Option<&str>> = Mutex::new(None);
 
 pub fn serving() -> Option<&'static Places> {
     SERVING.get()
 }
 
-pub fn write_log(line: &str) -> bool {
+pub fn record_connection(connection: &'static str) {
     let Some(places) = serving() else {
-        return false;
+        return;
     };
-    let path = places.log();
+    let mut saved = SAVED_CONNECTION.lock().unwrap();
 
-    if std::fs::metadata(&path).is_ok_and(|log| log.len() >= ROTATE_LOG_AT_BYTES) {
-        let _ = std::fs::rename(&path, format!("{path}.1"));
+    if *saved == Some(connection) {
+        return;
     }
 
-    let _ = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .and_then(|mut log| log.write_all(format!("{line}\r\n").as_bytes()));
-
-    true
-}
-
-fn save_connection(places: &Places, connected: bool) {
-    let word = if connected { CONNECTED } else { DISCONNECTED };
-
-    if let Err(error) = std::fs::write(places.connection(), word) {
-        log::warning("Could not save whether the hub is connected", error);
-    }
-}
-
-pub fn record_connected(connected: bool) {
-    if let Some(places) = serving()
-        && WAS_CONNECTED.swap(connected, Ordering::Relaxed) != connected
-    {
-        save_connection(places, connected);
-    }
-}
-
-fn status(state: ServiceState) -> ServiceStatus {
-    ServiceStatus {
-        service_type: ServiceType::OWN_PROCESS,
-        current_state: state,
-        controls_accepted: if state == ServiceState::Running {
-            ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN
-        } else {
-            ServiceControlAccept::empty()
-        },
-        exit_code: ServiceExitCode::NO_ERROR,
-        checkpoint: 0,
-        wait_hint: if state == ServiceState::StopPending {
-            LONGEST_STOP
-        } else {
-            Duration::ZERO
-        },
-        process_id: None,
+    match std::fs::write(places.connection(), connection) {
+        Ok(()) => *saved = Some(connection),
+        Err(error) => log::warning("Could not save whether the hub is connected", error),
     }
 }
 
@@ -98,42 +47,27 @@ fn serve(_arguments: Vec<OsString>) {
     };
     let places = SERVING.get_or_init(|| places);
 
+    log_to(places.log());
+
     std::panic::set_hook(Box::new(|panic| {
         log::error("The agent stopped unexpectedly", panic);
     }));
-    save_connection(places, false);
+    record_connection(DISCONNECTED);
 
-    let stopping = Cancel::new();
-    let handle = Arc::new(OnceLock::<ServiceStatusHandle>::new());
-    let registered = register(NAME, {
-        let (stopping, handle) = (stopping.clone(), handle.clone());
+    if let Err(error) = let_updater_end_this_process() {
+        log::warning("The updater can't end this agent if it hangs", error);
+    }
 
-        move |control| match control {
-            ServiceControl::Stop | ServiceControl::Shutdown => {
-                if let Some(handle) = handle.get() {
-                    let _ = handle.set_service_status(status(ServiceState::StopPending));
-                }
-
-                stopping.cancel();
-                ServiceControlHandlerResult::NoError
-            }
-            ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
-            _ => ServiceControlHandlerResult::NotImplemented,
-        }
-    });
-    let handle = match registered {
-        Ok(registered) => *handle.get_or_init(|| registered),
+    let service = match RunningService::start(NAME) {
+        Ok(service) => service,
         Err(error) => {
             log::error("Could not answer Windows as a service", error);
             let_windows_restart_it();
         }
     };
+    let stopped = runtime().block_on(run_agent(service.stopping.clone(), Arc::new(Recovery)));
 
-    let _ = handle.set_service_status(status(ServiceState::Running));
-
-    let stopped = runtime().block_on(run_agent(stopping, Arc::new(Recovery)));
-
-    record_connected(false);
+    record_connection(DISCONNECTED);
 
     match stopped {
         AgentStopped::Stopped => log::info("Stopped"),
@@ -154,7 +88,7 @@ fn serve(_arguments: Vec<OsString>) {
         AgentStopped::Updated { executable } => match executable {},
     }
 
-    let _ = handle.set_service_status(status(ServiceState::Stopped));
+    service.stopped();
 }
 
 pub fn run() -> ExitCode {

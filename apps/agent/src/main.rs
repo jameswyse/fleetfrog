@@ -96,14 +96,18 @@ cfg_select! {
         mod commands;
         #[path = "disks/windows.rs"]
         mod disks;
-        #[path = "features/absent.rs"]
+        #[path = "features/windows.rs"]
         mod features;
         #[path = "files/windows.rs"]
         mod files;
         #[path = "machine/windows.rs"]
         mod machine;
+        #[path = "update/windows.rs"]
+        mod update;
+        mod windows_clock;
         mod windows_service;
         mod windows_text;
+        mod windows_updater;
     }
 }
 

@@ -777,7 +777,7 @@ impl Session {
 
                     if let Err(error) = session
                         .client
-                        .call(AgentRequest::ReportUpdateFailure { version, message, rolled_back: None })
+                        .call(CoreRequest::ReportUpdateFailure { version, message, rolled_back: None })
                         .await
                     {
                         log::warning("Could not report the failed update", error);
