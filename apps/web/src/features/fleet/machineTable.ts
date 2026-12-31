@@ -143,7 +143,7 @@ function machineUptimeCell<M>(h: Html.H<M>, machine: Machine) {
   return uptimeCell(
     h,
     connection._tag === "Online" && system !== null
-      ? OnlineUptime(h, { key: id, props: { bootedAt: system.bootedAt } })
+      ? OnlineUptime(h, { key: id, props: { bootedAt: system.bootedAt, onlyDays: true } })
       : missingReading(h, unreadNote(machine)),
   );
 }

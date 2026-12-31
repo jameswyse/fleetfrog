@@ -524,7 +524,20 @@ const pi = {
   info: { ...machine.info, agentVersion: fleet.hubVersion, system: raspberryPi },
 };
 
-for (const { title, hiddenColumns, online, offline: seen } of [
+const steadyPi = {
+  ...pi,
+  info: {
+    ...pi.info,
+    system: { ...raspberryPi, bootedAt: DateTime.makeUnsafe("2026-08-31T22:00:00Z") },
+  },
+};
+
+const uptimeRows: ReadonlyArray<{
+  title: string;
+  hiddenColumns: FleetView["hiddenColumns"];
+  online: RegExp;
+  offline: RegExp;
+}> = [
   {
     title: "Uptime has its own column and Status leaves it out",
     hiddenColumns: [],
@@ -534,7 +547,7 @@ for (const { title, hiddenColumns, online, offline: seen } of [
   {
     title: "Status shows uptime when the Uptime column is hidden",
     hiddenColumns: ["uptime"],
-    online: /Online.*Up 1 day/s,
+    online: /Online.*Up 1 day 2 hr/s,
     offline: /Offline.*1 hour ago/s,
   },
   {
@@ -543,7 +556,9 @@ for (const { title, hiddenColumns, online, offline: seen } of [
     online: /Online\. .*Uptime 1 day/s,
     offline: /Offline, seen 1 hour ago.*Uptime –/s,
   },
-] as const) {
+];
+
+for (const { title, hiddenColumns, online, offline: seen } of uptimeRows) {
   test(
     title,
     testEffect(() =>
@@ -554,6 +569,11 @@ for (const { title, hiddenColumns, online, offline: seen } of [
 
             assert.match(row("pi"), online);
             assert.equal(row("pi").split("1 day").length, 2);
+            assert.equal(row("pi").includes("2 hr"), hiddenColumns.includes("uptime"));
+            assert.equal(
+              play.root.all(Locator.attr("title", /^1 day 2 hr/)).length,
+              hiddenColumns.includes("uptime") ? 0 : 1,
+            );
             assert.match(row("shed"), seen);
             assert.notContains(row("shed"), "1 day");
           }),
@@ -562,9 +582,9 @@ for (const { title, hiddenColumns, online, offline: seen } of [
           shown: {
             ...fleet,
             machines: [
-              pi,
+              steadyPi,
               {
-                ...pi,
+                ...steadyPi,
                 id: laptopId,
                 customName: "shed",
                 connection: {

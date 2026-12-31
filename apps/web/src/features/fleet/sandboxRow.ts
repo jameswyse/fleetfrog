@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
 import { TriangleAlert } from "lucide";
 
-import { formatMinutes } from "#/ui/formatDuration.ts";
+import { formatMinutes, wholeDays } from "#/ui/formatDuration.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { integrationIcons } from "#/ui/integrationIcons.ts";
@@ -206,8 +206,19 @@ function describeStop(stopsAt: DateTime.Utc, now: number) {
   return remaining < minute ? "Stops within a minute" : `Stops in ${formatMinutes(remaining)}`;
 }
 
-const timeSince = (start: DateTime.Utc, now: number) =>
-  formatMinutes(Math.max(0, now - DateTime.toEpochMillis(start)));
+const elapsed = (start: DateTime.Utc, now: number) =>
+  Math.max(0, now - DateTime.toEpochMillis(start));
+
+const timeSince = (start: DateTime.Utc, now: number) => formatMinutes(elapsed(start, now));
+
+function sandboxUptimeCell<M>(h: Html.H<M>, start: DateTime.Utc, now: number) {
+  return uptimeCell(
+    h,
+    h.span
+      .attr("title", timeSince(start, now))
+      .children(formatMinutes(wholeDays(elapsed(start, now)))),
+  );
+}
 
 const showsUptime = (columns: ReadonlyArray<FleetColumn>) => columns.includes("uptime");
 
@@ -373,9 +384,7 @@ export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options:
     memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
     disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
     uptime: () =>
-      awakeSince === null
-        ? emptyOverviewCell(h, "uptime")
-        : uptimeCell(h, timeSince(awakeSince, now)),
+      awakeSince === null ? emptyOverviewCell(h, "uptime") : sandboxUptimeCell(h, awakeSince, now),
     cost: () => costCell(h, listed, { compact, dollarsPerHour }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
@@ -502,8 +511,10 @@ export function jobRow<M>(h: Html.H<M>, job: RunningJob, { columns, compact, now
   const dollars = estimatedDollars(job, now);
   const repository = joined([job.repository, job.branch], " · ");
   const showRepository = showsStatus(columns);
-  const uptime = timeSince(job.startedAt, now);
-  const info = showsUptime(columns) ? job.label : `${job.label} · Up ${uptime}`;
+
+  const info = showsUptime(columns)
+    ? job.label
+    : `${job.label} · Up ${timeSince(job.startedAt, now)}`;
 
   const cells = {
     status: () =>
@@ -524,7 +535,7 @@ export function jobRow<M>(h: Html.H<M>, job: RunningJob, { columns, compact, now
         ? emptyOverviewCell(h, "memory")
         : capacityCell(h, "memory", `${job.memory} GB`),
     disk: () => emptyOverviewCell(h, "disk"),
-    uptime: () => uptimeCell(h, uptime),
+    uptime: () => sandboxUptimeCell(h, job.startedAt, now),
     cost: () =>
       dollars === null
         ? emptyOverviewCell(h, "cost")

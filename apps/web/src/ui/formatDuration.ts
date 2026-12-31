@@ -46,6 +46,11 @@ export function formatDuration(milliseconds: number, display: Display = "short")
   return next === undefined || rest === 0 ? whole : `${whole} ${formats[next[0]].format(rest)}`;
 }
 
+const dayMilliseconds = 86_400_000;
+
+export const wholeDays = (milliseconds: number) =>
+  milliseconds < dayMilliseconds ? milliseconds : milliseconds - (milliseconds % dayMilliseconds);
+
 export function formatMinutes(milliseconds: number) {
   const seconds = Math.round(milliseconds / 1000);
 

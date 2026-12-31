@@ -595,6 +595,23 @@ test(
   ),
 );
 
+test(
+  "a sandbox awake for more than a day shows whole days under Uptime",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, rows } = yield* openAll(
+        [{ ...boat, reading: boatReading }],
+        "2026-12-30T14:00:00Z",
+        { columns: ["uptime"] },
+      );
+
+      contains(rows()[0], ["Uptime 2 days"]);
+      assert.notContains(rows()[0] ?? "", "2 hr");
+      assert(play.root.query(Locator.attr("title", /^2 days 2 hr/)));
+    }),
+  ),
+);
+
 for (const columns of [["status", "uptime"], ["uptime"]] as const) {
   test(
     `sandboxes and runners show their uptime once with ${columns.join(" and ")} shown`,
