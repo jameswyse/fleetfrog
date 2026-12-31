@@ -1,11 +1,9 @@
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { SqlClient } from "effect/sql";
 
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { ImageMediaType } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibrarySaving, LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
-import { FilePath, isText, mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
+import { FilePath, mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryFileUnexpected,
   libraryFilesPath,
@@ -17,15 +15,24 @@ import {
 import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
 import { authenticate } from "../client/clientAuthenticationLive.ts";
-import { byteRange } from "../http/byteRange.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { transaction } from "../persistence/transaction.ts";
+import {
+  delivery,
+  disposition,
+  fileNotFound as notFound,
+  opensByLink,
+  privately,
+  safeFileHeaders,
+  sendFile,
+  sendPreview,
+  servedType,
+} from "./deliverFile.ts";
 import { findFolderFiles } from "./folderZip.ts";
 import { requireLibrary } from "./installedLibrary.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { downloadRoute, openDownload } from "./libraryDownloads.ts";
 import { receiveFile, uploadOffset } from "./libraryUploads.ts";
-import { hasPreview } from "./openLibrary.ts";
 import {
   callerHoldsPage,
   describeSavedPage,
@@ -35,23 +42,10 @@ import {
   savedPageRoute,
   type PageHolder,
 } from "./savedPages.ts";
-import {
-  findFile,
-  openVersion,
-  readStored,
-  VersionAddress,
-  type VersionFile,
-} from "./versionFiles.ts";
+import { findFile, VersionAddress, type VersionFile } from "./versionFiles.ts";
 import { findVersionFiles, zipFiles } from "./versionZip.ts";
 
 import type { LibraryReader } from "./libraryAccess.ts";
-
-const safeHeaders = {
-  "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox",
-  "cross-origin-resource-policy": "same-origin",
-  "x-content-type-options": "nosniff",
-};
 
 const anyPageCanRead = {
   "access-control-allow-origin": "*",
@@ -71,10 +65,6 @@ const ownPolicy = ({ headers }: HttpServerResponse.HttpServerResponse) =>
     ? {}
     : { "content-security-policy": headers["content-security-policy"] };
 
-const privately = "private, no-cache, no-transform";
-
-const notFound = HttpServerResponse.text("No such file.", { status: 404 });
-
 const downloadNotFound = HttpServerResponse.text(
   "No such file, or this address has expired. Ask for a new download address.",
   { status: 404 },
@@ -85,65 +75,13 @@ const pageNotFound = HttpServerResponse.text(
   { status: 404 },
 );
 
-interface Delivery {
-  readonly contentType: string;
-  readonly attached: boolean;
-}
-
 const isPage = ({ path }: { readonly path: string }) => mediaTypeOf(path) === "text/html";
-
-function servedType(path: string) {
-  const mediaType = mediaTypeOf(path);
-
-  return isText(mediaType) ? `${mediaType}; charset=utf-8` : mediaType;
-}
-
-const shownInBrowser = (mediaType: string) =>
-  /^(?:image|video)\//u.test(mediaType) || mediaType === "application/pdf";
-
-const opensByLink = (mediaType: string) =>
-  mediaType !== "image/svg+xml" && (isText(mediaType) || mediaType.startsWith("image/"));
-
-function delivery(path: string, download: boolean): Delivery {
-  const mediaType = mediaTypeOf(path);
-
-  if (shownInBrowser(mediaType)) {
-    return { contentType: mediaType, attached: download };
-  }
-
-  return isText(mediaType)
-    ? { contentType: "text/plain; charset=utf-8", attached: download }
-    : { contentType: "application/octet-stream", attached: true };
-}
-
-function disposition(path: string, attached: boolean) {
-  const name = path.split("/").at(-1) ?? path;
-  const plain = name.replace(/[^\w .()-]/gu, "_");
-
-  const encoded = encodeURIComponent(name).replace(
-    /['()*]/gu,
-    (character) => `%${character.codePointAt(0)?.toString(16).toUpperCase()}`,
-  );
-
-  return `${attached ? "attachment" : "inline"}; filename="${plain}"; filename*=UTF-8''${encoded}`;
-}
-
-const alreadyHas = (request: HttpServerRequest.HttpServerRequest, etag: string) =>
-  request.headers["if-none-match"]
-    ?.split(",")
-    .some((tag) => tag.trim().replace(/^W\//u, "") === etag) ?? false;
 
 const decodeVersionAddress = Schema.decodeUnknownOption(VersionAddress);
 const decodeItem = Schema.decodeUnknownOption(LibraryVersion.fields.item);
 
 const decodeUploadPath = Schema.decodeUnknownOption(FilePath);
 const decodePath = Schema.decodeUnknownOption(Schema.String);
-
-const decodePreview = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({ mediaType: ImageMediaType, data: Schema.Uint8Array, version: Schema.String }),
-  ),
-);
 
 const requestedVersion = Effect.gen(function* () {
   const { headers } = yield* HttpServerRequest.HttpServerRequest;
@@ -178,54 +116,6 @@ const requestedFile = <Found extends { reader: LibraryReader; version: LibraryVe
 
     return file ? { ...found, file } : null;
   }).pipe(transaction);
-
-const sendFile = Effect.fnUntraced(function* (
-  file: VersionFile,
-  { contentType, attached }: Delivery,
-) {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  const { headers } = request;
-  const { size, sha256, path } = file;
-  const etag = `"${sha256}"`;
-
-  const described = {
-    "accept-ranges": "bytes",
-    "cache-control": privately,
-    "content-disposition": disposition(path, attached),
-    etag,
-  };
-
-  if (alreadyHas(request, etag)) {
-    return HttpServerResponse.empty({ status: 304, headers: described });
-  }
-
-  const usesRange = headers["if-range"] === undefined || headers["if-range"] === etag;
-  const range = usesRange && headers.range ? byteRange(headers.range, size) : null;
-
-  if (range === "unsatisfiable") {
-    return HttpServerResponse.empty({
-      status: 416,
-      headers: { ...described, "content-range": `bytes */${size}` },
-    });
-  }
-
-  const { start, length } = range ?? { start: 0, length: size };
-  const content = yield* readStored(file, { start, length });
-
-  if (content === null) {
-    return notFound;
-  }
-
-  return HttpServerResponse.stream(content, {
-    status: range ? 206 : 200,
-    contentType,
-    contentLength: length,
-    headers: {
-      ...described,
-      ...(range && { "content-range": `bytes ${start}-${start + length - 1}/${size}` }),
-    },
-  });
-});
 
 interface RequestedPage {
   readonly file: VersionFile;
@@ -340,30 +230,12 @@ const servePage = Effect.gen(function* () {
     : sendFile(file, delivery(file.path, false));
 });
 
-const servePreview = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const found = yield* requestedVersion;
-
-  if (found === null) {
-    return notFound;
-  }
-
-  const [preview] = yield* sql`${openVersion(sql, found.reader, found.version)}
-    select p.media_type as "mediaType",p.data,o.id as version
-    from opened o join library_previews p on p.version_id=o.id
-    where ${hasPreview(sql, found.reader, sql`o.id`)}`.pipe(Effect.flatMap(decodePreview));
-
-  if (!preview) {
-    return notFound;
-  }
-
-  const etag = `"${preview.version}"`;
-  const headers = { "cache-control": privately, etag };
-
-  return alreadyHas(yield* HttpServerRequest.HttpServerRequest, etag)
-    ? HttpServerResponse.empty({ status: 304, headers })
-    : HttpServerResponse.uint8Array(preview.data, { contentType: preview.mediaType, headers });
-}).pipe(transaction);
+const servePreview = requestedVersion.pipe(
+  Effect.flatMap((found) =>
+    found === null ? Effect.succeed(notFound) : sendPreview(found.reader, found.version),
+  ),
+  transaction,
+);
 
 const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
   response.pipe(
@@ -377,7 +249,7 @@ const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServe
     }),
     httpStorage,
     Effect.map((answer) =>
-      HttpServerResponse.setHeaders(answer, { ...safeHeaders, ...ownPolicy(answer) }),
+      HttpServerResponse.setHeaders(answer, { ...safeFileHeaders, ...ownPolicy(answer) }),
     ),
   );
 

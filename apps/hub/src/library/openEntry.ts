@@ -59,6 +59,7 @@ const decodeFiles = Schema.decodeUnknownEffect(
 const readShown = Effect.fnUntraced(function* (
   reader: LibraryReader,
   { id, version }: LibraryTreeRead["Entry"],
+  latestOnly: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -71,7 +72,9 @@ const readShown = Effect.fnUntraced(function* (
     from library_versions v join library_items i on i.id=v.item_id
       join library_changes c on c.id=v.change_id ${totalsOf(sql, reader, sql`v.id`)}
     where v.item_id=${id} and not v.released and (v.trashed_at is null ${trashedToo})
-    order by v.number desc`.pipe(Effect.flatMap(decodeVersions));
+    order by v.number desc ${latestOnly ? sql`limit 1` : sql``}`.pipe(
+    Effect.flatMap(decodeVersions),
+  );
 
   const versions = saved.flatMap(({ trashed, details }) => (trashed ? [] : details));
 
@@ -110,8 +113,11 @@ const readShown = Effect.fnUntraced(function* (
 
 export const openFromLibrary = Effect.fn("Library.open")(function* (
   input: LibraryTreeRead["Entry"],
+  mode: "history" | "latest" = "history",
 ) {
-  const reader = yield* libraryReader;
+  const access = yield* libraryReader;
+  const latestOnly = mode === "latest";
+  const reader = latestOnly ? { ...access, trash: false } : access;
   const sql = yield* SqlClient.SqlClient;
 
   const [found] = yield* sql`with ${openLibrary(sql, reader)}
@@ -134,7 +140,7 @@ export const openFromLibrary = Effect.fn("Library.open")(function* (
     entry,
     ...times,
     ...(versioned || input.version !== undefined
-      ? yield* readShown(reader, input)
+      ? yield* readShown(reader, input, latestOnly)
       : { versions: [], shown: null }),
     ...(Predicate.isNotNullish(pageValues) && { pageValues }),
   });

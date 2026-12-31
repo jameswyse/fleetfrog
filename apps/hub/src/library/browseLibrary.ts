@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { LibraryFolders, mostRecent } from "@fleetfrog/protocol/library/libraryEntries";
+import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
 import { snapshot } from "../persistence/transaction.ts";
@@ -49,12 +50,21 @@ export const readFolders = Effect.fn("Library.folders")(function* () {
     order by cardinality(i.names),lower(i.title),i.id`.pipe(Effect.flatMap(decodeFolders));
 }, snapshot);
 
-export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryTreeRead["Folder"]) {
-  const reader = yield* libraryReader;
+export const readFolder = Effect.fn("Library.folder")(function* (
+  input: LibraryTreeRead["Folder"],
+  mode: "full" | "activeByName" = "full",
+) {
+  const access = yield* libraryReader;
+  const activeByName = mode === "activeByName";
+  const reader = activeByName ? { ...access, trash: false } : access;
   const folder = input.in && (yield* findFolder(reader, input.in));
 
   if (folder === null) {
     return { folder: null, entries: [], archived: 0, next: null };
+  }
+
+  if (activeByName && folder?.archived) {
+    return yield* new LibraryItemMissing();
   }
 
   const sql = yield* SqlClient.SqlClient;
@@ -75,19 +85,25 @@ export const readFolder = Effect.fn("Library.folder")(function* (input: LibraryT
         order by number desc limit 1) v ${totalsOf(sql, reader, sql`v.id`)}),0)`,
   }[sort.by];
 
+  const rank = activeByName
+    ? sql`0`
+    : sql`case when i.is_folder then 0 else 2 end+(not i.pinned)::integer`;
+
   const { page, next } = yield* readPage(
     tables,
-    sql`select i.id,case when i.is_folder then 0 else 2 end+(not i.pinned)::integer as rank,
+    sql`select i.id,${rank} as rank,
         ${key} as key
       from items i where ${inside} and ${archived ? asArchived : sql`not ${asArchived}`}`,
     input,
     sort,
   );
 
-  const [{ count }] = yield* sql`with ${tables}
-    select count(*)::integer as count from items i where ${inside} and ${asArchived}`.pipe(
-    Effect.flatMap(decodeCount),
-  );
+  const [{ count }] = activeByName
+    ? [{ count: 0 }]
+    : yield* sql`with ${tables}
+        select count(*)::integer as count from items i where ${inside} and ${asArchived}`.pipe(
+        Effect.flatMap(decodeCount),
+      );
 
   const described = yield* describeEntries(reader, [
     ...(folder ? [folder.id] : []),

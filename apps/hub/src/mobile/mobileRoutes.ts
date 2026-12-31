@@ -2,12 +2,7 @@ import { DateTime, Effect, Layer, Stream } from "effect";
 import { Ndjson } from "effect/encoding";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 
-import {
-  CurrentCaller,
-  Denied,
-  ProjectsUnavailable,
-  SearchTimeout,
-} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   MobileSignInV1,
   MobileFleetV1,
@@ -32,7 +27,9 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
+import { MobileLibraryRoutes } from "./mobileLibraryRoutes.ts";
 import { projectProblems, repositories } from "./mobileProjects.ts";
+import { readMobileJson as read } from "./mobileRead.ts";
 import { mobileSandboxes } from "./mobileSandboxes.ts";
 import {
   connectMobile,
@@ -55,53 +52,7 @@ import {
 import { PhonePush } from "./notifications/applePush.ts";
 import { subscription } from "./notifications/subscription.ts";
 
-import type { Schema } from "effect";
-
 const headers = { "cache-control": "no-store" };
-
-function read<A, E, R>(
-  schema: Schema.ConstraintCodec<A, unknown, unknown>,
-  query: Effect.Effect<NoInfer<A> | null, E, R>,
-) {
-  const encode = HttpServerResponse.schemaJson(schema);
-
-  return Effect.gen(function* () {
-    const account = yield* mobileAccount;
-
-    if (!account) {
-      return yield* mobileUnauthorized;
-    }
-
-    const data = yield* query.pipe(
-      Effect.provideService(CurrentCaller, {
-        _tag: "Owner",
-        owner: account.owner,
-        role: account.role,
-        projects: Effect.succeed("all" as const),
-        history: Effect.succeed("all" as const),
-        write: Effect.fail(new Denied()),
-      }),
-    );
-
-    if (data === null) {
-      return HttpServerResponse.empty({ status: 404, headers });
-    }
-
-    return yield* encode(data, {
-      headers: signedInHeaders(account.expiresAt),
-    });
-  }).pipe(
-    httpStorage,
-    Effect.catchIf(
-      (error) => error instanceof Denied,
-      () => Effect.succeed(HttpServerResponse.empty({ status: 404, headers })),
-    ),
-    Effect.catchIf(
-      (error) => error instanceof ProjectsUnavailable || error instanceof SearchTimeout,
-      () => Effect.succeed(HttpServerResponse.empty({ status: 503, headers })),
-    ),
-  );
-}
 
 const fleet = read(MobileFleetV1, CurrentCaller.use(mobileFleet));
 
@@ -170,6 +121,7 @@ const signOut = Effect.gen(function* () {
 }).pipe(httpStorage);
 
 export const MobileRoutes = Layer.mergeAll(
+  MobileLibraryRoutes,
   HttpRouter.add(
     "GET",
     "/mobile/v1",
@@ -193,6 +145,7 @@ export const MobileRoutes = Layer.mergeAll(
             "pullRequestDetails",
             "projectPages",
             "signIn",
+            "library",
             ...(send ? ["notifications"] : []),
           ],
         },

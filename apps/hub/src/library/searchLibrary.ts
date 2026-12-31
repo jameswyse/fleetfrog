@@ -344,7 +344,10 @@ const readMatches = Effect.fnUntraced(function* (
   );
 });
 
-export const searchLibrary = Effect.fn("Library.search")(function* (input: Search) {
+export const searchLibrary = Effect.fn("Library.search")(function* (
+  input: Search,
+  { countArchive = true }: { readonly countArchive?: boolean } = {},
+) {
   const reader = yield* libraryReader;
   const { text, sha256, archived = false, after } = input;
   const folder = input.in ? yield* findFolder(reader, input.in) : undefined;
@@ -372,7 +375,7 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
   const entries = yield* describeEntries(reader, ids);
 
   const others: { readonly archived?: number } =
-    after || archived
+    !countArchive || after || archived
       ? {}
       : yield* inSearch(
           text,

@@ -1,0 +1,48 @@
+import { Schema, Struct } from "effect";
+
+import { EntryContents, LibraryEntry, LibraryOpened } from "../library/libraryEntries.ts";
+
+const folder = LibraryEntry.fields.folder.members[0];
+const opened = LibraryOpened.fields.shown.members[0];
+const file = opened.fields.files.value;
+
+const row = Schema.Struct({
+  ...Struct.pick(LibraryEntry.fields, [
+    "id",
+    "name",
+    "description",
+    "parent",
+    "project",
+    "path",
+    "pinned",
+    "changedAt",
+    "archived",
+  ]),
+  folder: Schema.NullOr(
+    Schema.Struct(Struct.pick(folder.fields, ["keepTogether", "opensTo", "files"])),
+  ),
+  contents: Schema.NullOr(
+    Schema.Struct({
+      ...Struct.pick(EntryContents.fields, ["version", "kind", "size", "files", "missing", "lead"]),
+      savedAt: EntryContents.fields.saved.fields.at,
+    }),
+  ),
+  previewUrl: Schema.NullOr(Schema.String),
+});
+
+export const MobileLibraryPageV1 = Schema.Struct({
+  rows: Schema.Array(row),
+  next: Schema.NullOr(Schema.String),
+});
+
+export const MobileLibraryItemV1 = Schema.Struct({
+  entry: row,
+  version: Schema.NullOr(opened.fields.version),
+  lead: opened.fields.lead,
+  files: Schema.Array(
+    Schema.Struct({
+      ...file.fields,
+      url: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
