@@ -50,7 +50,7 @@ export const tierNames = {
 export const consequences = {
   git: "Fetch, pull, clone, switch branches and stash changes. These actions can change working files.",
   cleanup:
-    "Archive repos, delete repos, branches, stashes and worktrees, clear build files and discard changes when you or an agent asks. Deleted repos go to the Trash unless you choose to delete them permanently. The Trash is emptied when you ask, or on a schedule if one is set.",
+    "Archive repos, delete repos, branches, stashes and worktrees, clear build files and discard changes when you or an agent asks. Deleted repos go to the Trash unless you choose to delete them permanently. Removing a worktree or clearing build files skips the Trash. The Trash is emptied when you ask, or on a schedule if one is set.",
   update:
     "The hub can install signed updates and restart the agent. It does this by itself only if automatic updates are on.",
   sessions:
