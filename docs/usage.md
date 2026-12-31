@@ -45,4 +45,4 @@ Choose **GitHub Actions** to check runner costs across the GitHub accounts the h
 
 GitHub reports one count of minutes per runner. **Cost** is what you pay in US dollars. **Before discounts** shows the full price. **Discounts** includes the value of your included minutes. GitHub can take time to report usage, so the hub checks recent days again when you open them.
 
-[Fleet](fleet.md#see-cloud-sandboxes) includes Actions storage in the monthly bill. It estimates jobs still running by rounding each job up to a whole minute before any included minutes. Changing a runner price in **Settings › Prices** affects estimates only.
+The cost doesn't include Actions storage. [Fleet](fleet.md#see-cloud-sandboxes) estimates jobs still running by rounding each job up to a whole minute before any included minutes. Changing a runner price in **Settings › Prices** affects estimates only.

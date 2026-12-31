@@ -8,8 +8,6 @@ import { changeConnections } from "../connections/changeConnections.ts";
 import { adminChange } from "../dashboard/adminChange.ts";
 import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
-import { demoActionsCost } from "../demo/demoActionsUsage.ts";
-import { actionsCost, GithubBilling } from "../github/githubBilling.ts";
 import { GithubJobs, runningJobs, visibleJobReadings } from "../github/githubJobs.ts";
 import { GithubStore } from "../github/githubStore.ts";
 import { demoJobs, withoutBoat } from "../github/runningJob.ts";
@@ -29,7 +27,6 @@ const watch = (provider: SandboxProvider, { store, readings }: SandboxConnection
 
 export const SandboxHandlers = SandboxRpcs.toLayer(
   Effect.gen(function* () {
-    const billing = yield* GithubBilling;
     const github = yield* GithubStore;
     const jobs = yield* GithubJobs;
     const { watchers } = yield* DashboardPresence;
@@ -52,20 +49,6 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
         Stream.zipLatestAll(
           SubscriptionRef.changes(sandboxes.before),
           demo
-            ? Stream.fromEffect(
-                DateTime.now.pipe(
-                  Effect.map((now) => ({
-                    since: DateTime.startOf(now, "month"),
-                    dollars: demoActionsCost(now),
-                    partial: false,
-                  })),
-                ),
-              )
-            : Stream.zipLatestAll(
-                SubscriptionRef.changes(github.connection),
-                SubscriptionRef.changes(billing),
-              ).pipe(Stream.mapEffect(([settings, latest]) => actionsCost(settings, latest))),
-          demo
             ? Stream.zipLatestWith(Stream.fromEffect(DateTime.now), rates, demoJobs)
             : Stream.zipLatestAll(
                 SubscriptionRef.changes(github.connection),
@@ -78,14 +61,13 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
               ),
           ...SandboxProvider.literals.map((provider) => watch(provider, connections[provider])),
         ).pipe(
-          Stream.map(([before, cost, running, ...providers]) => {
+          Stream.map(([before, running, ...providers]) => {
             const connected = providers.flat();
             const visible = withoutBoat(running, connected);
 
             return {
               connected,
               before,
-              ...(cost !== undefined && { actionsCost: cost }),
               ...(visible.length > 0 && { jobs: visible }),
             };
           }),

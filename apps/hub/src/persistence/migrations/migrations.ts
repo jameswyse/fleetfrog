@@ -174,6 +174,7 @@ import { archiveDeletion } from "./0176_archiveDeletion.ts";
 import { mobileNotifications } from "./0177_mobileNotifications.ts";
 import { t3Projects } from "./0178_t3Projects.ts";
 import { disconnectedDevices } from "./0179_disconnectedDevices.ts";
+import { syncRequests } from "./0180_syncRequests.ts";
 import { linkedMachines } from "./0182_linkedMachines.ts";
 
 export const migrations = {
@@ -353,5 +354,6 @@ export const migrations = {
   "0177_mobileNotifications": mobileNotifications,
   "0178_t3Projects": t3Projects,
   "0179_disconnectedDevices": disconnectedDevices,
+  "0180_syncRequests": syncRequests,
   "0182_linkedMachines": linkedMachines,
 };

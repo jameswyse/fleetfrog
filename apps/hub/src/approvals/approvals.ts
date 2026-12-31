@@ -52,9 +52,12 @@ import { deleteProblemRecord } from "../projects/projectProblems.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
+import { decodeT3Sync, describeT3Problems, reviewT3Sync } from "../t3Projects/requestT3Sync.ts";
+import { T3ProjectUpdates } from "../t3Projects/t3ProjectUpdates.ts";
 import { approvalInspections } from "./approvalInspections.ts";
 import {
   canSeeApproval,
+  unconfirmedSync,
   findRequest,
   forgetOldRequests,
   lockRequests,
@@ -144,6 +147,7 @@ export const approvals = Effect.gen(function* () {
   const remove = yield* removeMachine;
   const manage = yield* manageAgent;
   const { cleanup, services } = yield* ContainerControls;
+  const t3 = yield* T3ProjectUpdates;
 
   yield* outliveFailures(forgetOldRequests, "Removing old approval requests").pipe(
     Effect.repeat(Schedule.spaced(cleanupInterval)),
@@ -253,6 +257,10 @@ export const approvals = Effect.gen(function* () {
 
     if (request.action === "UpdateService") {
       return yield* reviewServiceUpdate(request, services);
+    }
+
+    if (request.action === "SyncToT3Code") {
+      return yield* reviewT3Sync(request);
     }
 
     if (request.action === "ChangeSettings") {
@@ -489,6 +497,19 @@ export const approvals = Effect.gen(function* () {
         });
       }
 
+      if (request.action === "SyncToT3Code") {
+        const problem =
+          request.agent_result === null ? unconfirmedSync : request.agent_result || null;
+
+        return Approval.cases.Finished.make({
+          ...approved,
+          batchId,
+          outcome: problem === null ? null : { _tag: "Failed", message: problem },
+          done: problem === null ? 1 : 0,
+          kept: 0,
+        });
+      }
+
       const deletionProblem =
         request.action === "DeleteProject"
           ? "The project is still there."
@@ -721,6 +742,14 @@ export const approvals = Effect.gen(function* () {
                 };
               }
 
+              if (request.action === "SyncToT3Code") {
+                return {
+                  _tag: "ApprovedT3Sync" as const,
+                  ...(yield* decodeT3Sync(request.input_json)),
+                  client: request.client,
+                };
+              }
+
               if (request.action === "CleanContainers") {
                 return {
                   _tag: "ApprovedCleanup" as const,
@@ -781,6 +810,19 @@ export const approvals = Effect.gen(function* () {
             : { problem: "The client no longer has permission to change this agent." };
 
         yield* sql`update approval_requests set agent_result=${result.problem ?? ""} where id=${id} and owner=${owner}`;
+      } else if (answer?._tag === "ApprovedT3Sync") {
+        const approved = yield* findRequest(owner, id);
+
+        const problem =
+          approved?.permitted && approved.role === "admin"
+            ? yield* t3.update({ owner, by: { grant: answer.client } }, answer.changes).pipe(
+                Stream.runCollect,
+                Effect.map((results) => describeT3Problems(results, answer.machines)),
+                Effect.orElseSucceed(() => unconfirmedSync),
+              )
+            : "The client no longer has permission to sync projects.";
+
+        yield* sql`update approval_requests set agent_result=${problem ?? ""} where id=${id} and owner=${owner}`;
       } else if (answer?._tag === "ApprovedCleanup" || answer?._tag === "ApprovedService") {
         const approved = yield* findRequest(owner, id);
 
@@ -842,6 +884,7 @@ export const approvals = Effect.gen(function* () {
             switch (request.action) {
               case "UpdateService":
               case "CleanContainers":
+              case "SyncToT3Code":
                 return null;
 
               case "ChangeSettings": {

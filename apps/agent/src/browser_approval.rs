@@ -1,4 +1,5 @@
 use std::io;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -29,6 +30,7 @@ pub fn challenge_for(secret: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, secret.as_bytes()))
 }
 
+#[cfg(unix)]
 pub fn open_browser(link: &Url) -> bool {
     let program = if cfg!(target_os = "macos") {
         "open"
@@ -42,6 +44,28 @@ pub fn open_browser(link: &Url) -> bool {
         .stderr(Stdio::null())
         .spawn()
         .is_ok()
+}
+
+#[cfg(windows)]
+pub fn open_browser(link: &Url) -> bool {
+    use crate::windows_text::wide;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    const LARGEST_ERROR: usize = 32;
+
+    let opened = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            wide("open").as_ptr(),
+            wide(link.as_str()).as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+
+    opened as usize > LARGEST_ERROR
 }
 
 pub async fn answer(

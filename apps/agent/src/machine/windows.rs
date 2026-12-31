@@ -64,7 +64,11 @@ fn registry_text(key: &str, value: &str) -> Option<String> {
     Some(narrow(&text).trim().to_string()).filter(|text| !text.is_empty())
 }
 
-fn hostname() -> String {
+pub async fn read_pretty_name() -> Option<String> {
+    None
+}
+
+pub fn hostname() -> String {
     let mut name = [0u16; 256];
     let mut length = name.len() as u32;
     let read = unsafe {

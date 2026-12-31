@@ -18,22 +18,32 @@ export function ProjectLabel<M>(
     name,
     icon,
     group,
+    wraps = false,
   }: {
     readonly name: string;
     readonly icon: string | null;
     readonly group?: { readonly color: string | null } | null;
+    readonly wraps?: boolean;
   },
 ) {
   return h.span
     .attr("data-color", group?.color ?? "none")
-    .class(group === undefined ? "" : "flex min-w-0 items-center gap-2")
+    .class(
+      group !== undefined && "flex min-w-0 gap-2",
+      group !== undefined && (wraps ? "items-start" : "items-center"),
+    )
     .children(
       h.span
         .attr("aria-hidden", "true")
-        .class(group === undefined ? "me-2 inline-block align-text-bottom" : "group-mark")
+        .class(
+          group === undefined ? "me-2 inline-block align-text-bottom" : "group-mark",
+          wraps && "flex h-lh items-center",
+        )
         .children(
           PickedIcon(h, { key: "project-" + key, icon, fallback: "project", className: "size-4" }),
         ),
-      group === undefined ? name : h.span.class("truncate").children(name),
+      group === undefined
+        ? name
+        : h.span.class(wraps ? "min-w-0 wrap-anywhere" : "truncate").children(name),
     );
 }
