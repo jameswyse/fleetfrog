@@ -461,6 +461,58 @@ test(
 );
 
 test(
+  "a folder pages through pins before other folders and files in either sort direction",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, dashboard } = yield* setup;
+      const [outer, pinnedFolder, ordinaryFolder] = [randomUUID(), randomUUID(), randomUUID()];
+      const place = { folder: outer };
+
+      yield* organize(
+        { _tag: "CreateFolder", id: outer, name: "Workshop", in: null },
+        { _tag: "CreateFolder", id: pinnedFolder, name: "Parts", in: place },
+        { _tag: "CreateFolder", id: ordinaryFolder, name: "Drawings", in: place },
+        { _tag: "Pin", id: pinnedFolder, pinned: true },
+      );
+
+      for (const [name, pinned] of [
+        ["Checklist.md", true],
+        ["Stock.md", false],
+      ] as const) {
+        const {
+          files: [file],
+        } = yield* saveFiles({ [name]: name }, { into: place });
+
+        assert(file);
+
+        if (pinned) {
+          yield* organize({ _tag: "Pin", id: file.id, pinned: true });
+        }
+      }
+
+      for (const descending of [false, true]) {
+        const args = { in: place, limit: 1, sort: { by: "name", descending } } as const;
+        const all: string[] = [];
+        let page = yield* dashboard("LibraryFolder", args);
+
+        all.push(...page.entries.map(({ name }) => name));
+
+        while (page.next) {
+          page = yield* dashboard("LibraryFolder", { ...args, after: page.next });
+          all.push(...page.entries.map(({ name }) => name));
+        }
+
+        assert.deepEqual(all, [
+          ...(descending ? ["Parts", "Checklist.md"] : ["Checklist.md", "Parts"]),
+          "Drawings",
+          "Stock.md",
+        ]);
+      }
+    }),
+  ),
+);
+
+test(
   "the top level lists folders like any other, and the Trash says where a folder was",
   liveEffect(() =>
     Effect.gen(function* () {

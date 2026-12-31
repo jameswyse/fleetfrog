@@ -86,7 +86,7 @@ export const readFolder = Effect.fn("Library.folder")(function* (
 
   const rank = activeByName
     ? sql`0`
-    : sql`case when i.is_folder then 0 else 2 end+(not i.pinned)::integer`;
+    : sql`case when i.pinned then 0 when i.is_folder then 1 else 2 end`;
 
   const { page, next } = yield* readPage(
     tables,

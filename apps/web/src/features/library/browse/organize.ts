@@ -9,6 +9,8 @@ import { describeFailure, refusal } from "../libraryFailure.ts";
 import { invalidateItems } from "../libraryQueries.ts";
 import { FolderPage, OpenEntry, Recent, Found, Folders } from "./treeQueries.ts";
 
+import type { EntrySort } from "@fleetfrog/protocol/library/libraryEntries";
+
 import type { Entry } from "./entry.ts";
 
 export const Change = UiSchema.TaggedEnum({
@@ -66,6 +68,22 @@ const patchEntry = (entry: Entry, steps: readonly OrganizeStep[]) => {
   return changed;
 };
 
+const folderRank = (entry: Entry) => (entry.pinned ? 0 : entry.folder ? 1 : 2);
+
+const compareFolderEntries = (a: Entry, b: Entry, sort: EntrySort) => {
+  const order =
+    sort.by === "name"
+      ? a.name.toLowerCase().localeCompare(b.name.toLowerCase())
+      : sort.by === "changed"
+        ? a.changedAt.localeCompare(b.changedAt)
+        : (a.contents?.size ?? 0) - (b.contents?.size ?? 0);
+
+  return (
+    folderRank(a) - folderRank(b) ||
+    (sort.descending ? -1 : 1) * (order || a.id.localeCompare(b.id))
+  );
+};
+
 export class Organize extends Command.Service<Organize>()("Library/organize", {
   args: {
     owner: Schema.String,
@@ -111,9 +129,14 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
           return page;
         }
 
+        const entries = page.entries.filter((entry) => entry.id !== move?.id).map(update);
+        const pinChanged = entries.some((entry, i) => entry.pinned !== page.entries[i]?.pinned);
+
         return {
           ...page,
-          entries: page.entries.filter((entry) => entry.id !== move?.id).map(update),
+          entries: pinChanged
+            ? entries.toSorted((a, b) => compareFolderEntries(a, b, args.sort))
+            : entries,
         };
       }),
       Folders.patchAll((folders, args) =>

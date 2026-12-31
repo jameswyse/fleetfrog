@@ -85,6 +85,7 @@ const Message = UiSchema.TaggedEnum({
   Toggled: { id: Schema.String },
   Menu: { change: ContextMenuChange },
   More: {},
+  MoreGrid: { cursors: Schema.Array(EntryCursor) },
   Prepare: { id: Schema.String, place: LibraryPlace, preview: Schema.Boolean },
   Ready: { id: Schema.String, problem: Schema.NullOr(Schema.String) },
   Loaded: { page: LibraryFolderPage },
@@ -103,6 +104,9 @@ export const folderSort = ({ sort }: LibraryView) => ({
   descending: sort.descending,
 });
 
+const sameCursor = (a: EntryCursor, b: EntryCursor) =>
+  a.id === b.id && a.rank === b.rank && a.key === b.key;
+
 const feedback = notice("library-folder");
 
 const shell = "overflow-clip rounded-xl border border-line bg-surface";
@@ -119,6 +123,7 @@ export const Collection = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenContextMenu),
     more: Schema.Boolean,
+    gridCursors: Schema.Array(EntryCursor),
     opening: Schema.Array(Schema.String),
     previous: Schema.NullOr(LibraryFolderPage),
   }),
@@ -167,6 +172,19 @@ export const Collection = Html.component({
           : undefined;
       },
     },
+    gridPages: {
+      queryMany: FolderPage,
+      args: ({ props: { owner, scope, view }, model }) =>
+        view.layout === "grid" && scope._tag === "Folder"
+          ? model.gridCursors.map((after) => ({
+              owner,
+              in: scope.place,
+              archived: scope.archived,
+              sort: folderSort(view),
+              after,
+            }))
+          : [],
+    },
     found: {
       query: Found,
       args: ({ props: { owner, scope, after } }) =>
@@ -176,7 +194,14 @@ export const Collection = Html.component({
     },
   },
 }).make({
-  init: () => ({ menu: null, more: false, opening: [], previous: null }),
+  init: () => ({ menu: null, more: false, gridCursors: [], opening: [], previous: null }),
+  onPropsChange: (props, previous) =>
+    props.scope._tag !== previous.scope._tag ||
+    props.view.layout !== previous.view.layout ||
+    props.view.sort.by !== previous.view.sort.by ||
+    props.view.sort.descending !== previous.view.sort.descending
+      ? Message.MoreGrid({ cursors: [] })
+      : undefined,
   update: {
     Prepare: ($, { id, place, preview }) => {
       if ($.model.opening.includes(id)) {
@@ -217,6 +242,7 @@ export const Collection = Html.component({
     Toggled: ($, { id }) => $.emit(Events.Toggled({ id })),
     Menu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
     More: ($) => $.evolve({ more: true }),
+    MoreGrid: ($, { cursors }) => $.evolve({ gridCursors: cursors }),
     Retry: ($) => $.run(retryTree.make({})),
   },
   view: (h, { menu, more, opening, previous }) => {
@@ -262,6 +288,28 @@ export const Collection = Html.component({
     };
 
     const results = [h.queries.recent, h.queries.folder, h.queries.found, h.queries.roots];
+    let gridNext = currentPage?.next;
+    const gridCursors: EntryCursor[] = [];
+    const gridEntries: Entry[] = [];
+    let loadingGrid = false;
+
+    for (const { args, result } of h.queries.gridPages) {
+      if (!gridNext || !args.after || !sameCursor(gridNext, args.after)) {
+        break;
+      }
+
+      results.push(result);
+
+      if (!AsyncResult.isSuccess(result)) {
+        loadingGrid = true;
+        break;
+      }
+
+      gridCursors.push(args.after);
+      gridEntries.push(...result.value.entries);
+      gridNext = result.value.next;
+    }
+
     const error = failureOf(...results);
 
     if (error !== undefined) {
@@ -285,6 +333,7 @@ export const Collection = Html.component({
 
     const entries: Entry[] = recent?.flatMap((row) => row.entries) ?? [
       ...(folder?.entries ?? found?.entries ?? []),
+      ...gridEntries,
     ];
 
     const projects: Entry[] = [];
@@ -339,7 +388,8 @@ export const Collection = Html.component({
       entries.push(...projects, ...empty);
     }
 
-    const next = scope._tag === "Search" ? found?.next : currentPage?.next;
+    const pagedGrid = grid && scope._tag === "Folder" && requested._tag === "Folder";
+    const next = scope._tag === "Search" ? found?.next : pagedGrid ? gridNext : currentPage?.next;
 
     const projectsFolder = {
       id: "projects",
@@ -513,16 +563,32 @@ export const Collection = Html.component({
           : emptyText;
       }
 
+      const morePages =
+        pagedGrid && next ? Message.MoreGrid({ cursors: [...gridCursors, next] }) : Message.More();
+
       const continuation =
         next &&
-        (more
-          ? nested(JSON.stringify(["next", view.sort, next]), { ...childProps, scope, after: next })
-          : h.button
-              .attr("type", "button")
-              .onMount(nearEnd({}).pipe(Mount.map(() => Message.More())))
-              .on("click", Message.More())
-              .class("min-h-11 w-full text-sm text-accent-text")
-              .children("Show more"));
+        (() => {
+          if (loadingGrid) {
+            return PanelLoading(h, "Loading folders…");
+          }
+
+          if (more && !pagedGrid) {
+            return nested(JSON.stringify(["next", view.sort, next]), {
+              ...childProps,
+              scope,
+              after: next,
+            });
+          }
+
+          return h.button
+            .key(JSON.stringify(next))
+            .attr("type", "button")
+            .onMount(nearEnd({}).pipe(Mount.map(() => morePages)))
+            .on("click", morePages)
+            .class("min-h-11 w-full text-sm text-accent-text")
+            .children("Show more");
+        })();
 
       if (scope._tag === "Root") {
         const local = entries.filter((e) => !projectFolder(e));
@@ -628,6 +694,10 @@ export const Collection = Html.component({
 
       const pinned = scope._tag === "Search" && scope.filter.pinned;
 
+      const byPin = gridEntries.length
+        ? entries.toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
+        : entries;
+
       const split =
         grid &&
         scope._tag === "Folder" &&
@@ -638,8 +708,8 @@ export const Collection = Html.component({
         ? h.div
             .class("space-y-3")
             .children(
-              section("Folders", rows(entries.filter((e) => e.folder && !e.folder.keepTogether))),
-              section("Files", rows(entries.filter((e) => !e.folder || e.folder.keepTogether))),
+              section("Folders", rows(byPin.filter((e) => e.folder && !e.folder.keepTogether))),
+              section("Files", rows(byPin.filter((e) => !e.folder || e.folder.keepTogether))),
             )
         : null;
 
@@ -651,7 +721,7 @@ export const Collection = Html.component({
             ? [...Map.groupBy(entries, (entry) => entry.path.join(" / ") || "Folders")].map(
                 ([name, list]) => section(name, rows(list)),
               )
-            : rows(entries));
+            : rows(byPin));
 
       const archive = folder?.archived ?? found?.archived ?? 0;
 
