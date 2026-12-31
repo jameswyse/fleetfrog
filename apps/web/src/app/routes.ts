@@ -42,6 +42,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId, RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
+import { LibraryMaker } from "@fleetfrog/protocol/library/libraryEntries";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolderPath, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import { pairingPagePath, PairingRequest } from "@fleetfrog/protocol/pairing/browserPairing";
@@ -265,6 +266,8 @@ export const AppRoute = Route.union({
       tab: Schema.optionalKey(ProjectTab),
       status: Schema.optionalKey(ClosedAs),
       problem: Schema.optionalKey(ProjectProblem.fields.problemId),
+      authors: Schema.optionalKey(Schema.fromJsonString(Schema.Array(LibraryMaker))),
+      pinned: Schema.optionalKey(Schema.Literal(true)),
       type: Schema.optionalKey(LibraryType),
       folders: Schema.optionalKey(Schema.fromJsonString(LibraryFolders)),
       machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
@@ -307,6 +310,10 @@ export const AppRoute = Route.union({
   }),
   Library: Route.make("/library", {
     search: {
+      browse: Schema.optionalKey(Schema.Literals(["folders", "projects"])),
+      directory: Schema.optionalKey(item),
+      authors: Schema.optionalKey(Schema.fromJsonString(Schema.Array(LibraryMaker))),
+      pinned: Schema.optionalKey(Schema.Literal(true)),
       type: Schema.optionalKey(LibraryType),
       folders: Schema.optionalKey(Schema.fromJsonString(LibraryFolders)),
       projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),

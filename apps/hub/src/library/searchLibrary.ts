@@ -18,7 +18,7 @@ import {
   openLibrary,
   visibleComments,
 } from "./openLibrary.ts";
-import { inSearch, matchedFile, oneOf } from "./readLibrary.ts";
+import { inFolder, inSearch, matchedFile, oneOf } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -108,6 +108,7 @@ const conditions = Effect.fnUntraced(function* (
       ? []
       : [sql`i.parent_id in (select id from folders where ${within.id}::uuid=any(inside))`]),
     ...(projects ? [oneOf(sql, sql`i.project`, projects)] : []),
+    ...(input.folders ? [inFolder(sql, input.folders)] : []),
     ...(pinned === undefined ? [] : [sql`i.pinned=${pinned}`]),
     ...(saved.length === 0
       ? []

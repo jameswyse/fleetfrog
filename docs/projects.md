@@ -4,7 +4,7 @@ A project groups everything about one thing you're working on. It can hold:
 
 - **Repos**, with every copy on your computers
 - **Sessions** from your coding agents
-- **Library** items, such as reports and drawings
+- **Library** files and folders, such as reports and drawings
 - **Problems** that need fixing
 - **Services and folders**, such as a Jira board, a Sentry project or a folder on one computer
 - **Usage**, with what the work cost
@@ -36,6 +36,8 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. On a phone, open **Actions** to fetch or pull. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
+
+**Library** shows the project's folder, the same folder as under **Projects** in the [Library](library.md)'s **Folders** view. Files and folders inside it belong to the project, and moving one in or out changes its project.
 
 ## Problems
 
@@ -76,4 +78,4 @@ Once you [connect an agent](mcp.md), it can look up the project it's working in 
 
 ## Delete a project
 
-Deleting a project removes its problems and links. Your files, sessions and Library items stay.
+Deleting a project removes its problems and links. Your files and sessions stay. The project's Library folder becomes an ordinary folder named after the project.

@@ -1,4 +1,4 @@
-import { Clock, Effect, Queue, Schedule, Schema, Stream } from "effect";
+import { Clock, Effect, Predicate, Queue, Schedule, Schema, Stream } from "effect";
 import { Command, UiSchema, type Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -8,10 +8,12 @@ import {
   LibraryUploadClosed,
 } from "@fleetfrog/protocol/library/libraryItem";
 
-import { CountItems, ListItems, ReadItem, ReadNeighbours } from "../libraryQueries.ts";
+import { Destination } from "../browse/location.ts";
+import { invalidateItems } from "../libraryQueries.ts";
 import { ChosenFile } from "./chosenFiles.ts";
 import { FileUpload } from "./FileUpload.ts";
 import {
+  startUpload,
   cancelSave,
   describeRefusal,
   mayPass,
@@ -19,6 +21,8 @@ import {
   startSave,
   type SaveRefusal,
 } from "./startSave.ts";
+
+import type { SaveToLibrary } from "@fleetfrog/protocol/library/libraryChanges";
 
 const { save: Id } = LibrarySave.fields;
 
@@ -30,18 +34,19 @@ export const Upload = UiSchema.TaggedEnum({
 });
 type Upload = typeof Upload.Type;
 
-const refreshed = Effect.all([
-  ListItems.invalidate(),
-  CountItems.invalidate(),
-  ReadItem.invalidate(),
-  ReadNeighbours.invalidate(),
-]);
-
 export class UploadItem extends Command.Service<UploadItem>()("Library/upload", {
   args: {
     owner: Schema.String,
     save: Id,
-    to: LibrarySave.fields.to,
+    to: Schema.Union([
+      LibrarySave.fields.to,
+      Schema.TaggedStruct("Upload", {
+        place: Destination,
+        title: Schema.String,
+        together: Schema.Boolean,
+        opensTo: Schema.NullOr(Schema.String),
+      }),
+    ]),
     files: Schema.NonEmptyArray(ChosenFile),
   },
   success: Upload,
@@ -57,13 +62,29 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
           const [first, ...others] = files;
           const declare = ({ path, file }: ChosenFile) => ({ path, size: file.size });
 
-          const input: LibrarySave = {
-            save,
-            to,
-            files: [declare(first), ...others.map(declare)],
-          };
+          const parts: SaveToLibrary["files"] = [declare(first), ...others.map(declare)];
 
-          const start = startSave(api, owner, input);
+          const start = Effect.gen(function* () {
+            if (to._tag !== "Upload") {
+              return yield* startSave(api, owner, { save, to, files: parts });
+            }
+
+            return yield* startUpload(api, owner, {
+              save,
+              files: parts,
+              agreed: true,
+              ...(to.together
+                ? {
+                    into: { create: { name: to.title, in: to.place } },
+                    keepTogether: true,
+                    opensTo: to.opensTo,
+                  }
+                : to.place
+                  ? { into: to.place }
+                  : { into: { create: { name: "Unsorted", in: null } }, keepTogether: false }),
+            });
+          });
+
           const sent = new Map(files.map(({ path, file }) => [path, file.size]));
 
           const reports = Effect.suspend(() =>
@@ -115,7 +136,17 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
               ),
             );
 
-            return started.item;
+            if ("item" in started && Predicate.isString(started.item)) {
+              return started.item;
+            }
+
+            const finished = yield* start;
+
+            if (finished._tag !== "Saved") {
+              return yield* new LibraryUploadClosed();
+            }
+
+            return finished.item;
           });
 
           return transfer.pipe(
@@ -126,7 +157,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
               schedule: Schedule.min([reconnecting, Schedule.spaced("30 seconds")]),
               while: mayPass,
             }),
-            Effect.ensuring(refreshed),
+            Effect.ensuring(invalidateItems),
             Effect.onInterrupt(() => cancelSave(api, owner, save)),
             Effect.map((item) => Upload.Finished({ item })),
             Effect.catch((refusal: SaveRefusal) =>

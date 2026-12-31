@@ -1,7 +1,12 @@
 import { Array as Arr, Effect, Latch, Layer, Ref } from "effect";
 
-import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { LibraryRpcs, LibraryTreeRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import {
+  LibraryRefused,
+  type LibraryRefusal,
+  type LibraryChanged,
+} from "@fleetfrog/protocol/library/libraryChanges";
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryItemMissing,
@@ -21,6 +26,7 @@ import {
 
 import {
   makeTestHub,
+  noTreeHandlers,
   noLibrary,
   orchard,
   pumpSession,
@@ -28,6 +34,8 @@ import {
   workshop,
 } from "../sessions/testSessions.ts";
 import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpload.ts";
+
+import type { LibraryEntry, LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
@@ -133,6 +141,59 @@ export function listing({ versions, files, earlierFiles: _, ...item }: TestItem)
     preview: false,
   };
 }
+
+export const testEntry = (row: LibraryListing): LibraryEntry => {
+  const {
+    item,
+    title,
+    project,
+    folder,
+    pinned,
+    savedAt,
+    version,
+    kind,
+    size,
+    files,
+    filesMissing,
+    source,
+    savedBy,
+    reportedOrigin,
+    lead,
+    excerpt,
+    preview,
+    archived,
+  } = row;
+
+  return {
+    id: item,
+    name: title,
+    project,
+    parent: itemId(999),
+    pinned,
+    description: null,
+    folder: null,
+    path: [...(project === orchard ? ["Orchard"] : []), ...(folder ? [folder] : [])],
+    changedAt: savedAt,
+    opened: null,
+    ...(archived && { archived }),
+    contents: {
+      version,
+      kind,
+      size,
+      files,
+      missing: filesMissing,
+      saved: {
+        change: item,
+        at: savedAt,
+        note: null,
+        by: { client: savedBy, source, ...(reportedOrigin && { reportedOrigin }) },
+      },
+      lead,
+      excerpt,
+      preview,
+    },
+  };
+};
 
 export const orchardItems: ReadonlyArray<TestItem> = [
   savedItem(1, {
@@ -263,6 +324,36 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   pageSize: number = 100,
 ) {
   const requests: Array<LibraryRead["Items"]> = [];
+  const undoRefusal = yield* Ref.make<LibraryRefusal | null>(null);
+  const undoPreviews: boolean[] = [];
+  const versionReader = yield* Ref.make<{ client: string; label: string } | null>(null);
+  const interruptedMove = yield* Ref.make(false);
+  const moved: string[] = [];
+  const parents = new Map<string, string>();
+  const edits: string[] = [];
+  const nested = saved.find((item) => item.folder)?.folder?.split("/") ?? [];
+  const nestedId = itemId(998 - nested.length);
+
+  const testFolder = (
+    index: number,
+    name: string,
+    parent: string | null,
+    project: string | null,
+  ) => ({
+    id: itemId(index),
+    name,
+    parent,
+    project,
+    changedAt: "2026-01-03T00:00:00.000Z",
+    description: null,
+    archived: false,
+    pinned: false,
+    keepTogether: false,
+    opensTo: null,
+    files: 0,
+  });
+
+  const folderReads: Array<LibraryTreeRead["Folder"]> = [];
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
@@ -493,12 +584,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
     LibraryTrash: () =>
       Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
-        targets.flatMap(({ item, version }) =>
+        targets.flatMap((target) =>
           all
-            .filter((other) => other.item === item)
+            .filter((other) => other.item === target.item)
             .map(({ title, kind, project, versions }) => ({
-              item,
-              version,
+              ...target,
               title,
               path: [],
               kind,
@@ -548,10 +638,6 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
     TrashFromLibrary: (target) =>
       answering.await.pipe(Effect.andThen(Ref.update(trashed, (targets) => [...targets, target]))),
-    RestoreToLibrary: ({ item, version }) =>
-      Ref.update(trashed, (targets) =>
-        targets.filter((target) => target.item !== item || target.version !== version),
-      ),
   });
 
   const receive = Effect.fnUntraced(function* (address: string, file: File) {
@@ -615,7 +701,257 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
   });
 
-  const hub = yield* makeTestHub(handlers);
+  const newest = { by: "saved", descending: true } as const;
+
+  const tree = LibraryTreeRpcs.toLayer({
+    ...noTreeHandlers,
+    UndoInLibrary: ({ change, preview = false }) =>
+      Effect.gen(function* () {
+        undoPreviews.push(preview);
+
+        if (yield* Ref.get(interruptedMove)) {
+          return yield* new StorageUnavailable();
+        }
+
+        const reason = yield* Ref.get(undoRefusal);
+
+        return reason ? yield* new LibraryRefused({ reason }) : { change, preview, results: [] };
+      }),
+    OrganizeLibrary: ({ change, preview = false, steps }) =>
+      Effect.gen(function* () {
+        const results: Array<LibraryChanged["results"][number]> = [];
+
+        for (const step of steps) {
+          if (!preview) {
+            edits.push(step._tag);
+          }
+
+          if (
+            step._tag === "Move" ||
+            ((step._tag === "Restore" || step._tag === "Unarchive") && step.to)
+          ) {
+            if (!preview) {
+              moved.push(step.id);
+
+              if (step.to && "folder" in step.to) {
+                parents.set(step.id, step.to.folder);
+              }
+            }
+
+            if (
+              step.to &&
+              "folder" in step.to &&
+              step.to.folder === itemId(998) &&
+              (yield* Ref.get(undoRefusal))
+            ) {
+              results.push({
+                id: step.id,
+                name: "Report",
+                files: 1,
+                path: ["Orchard"],
+                newReaders: [{ client, label: "Orchard team" }],
+              });
+            }
+
+            continue;
+          }
+
+          if (step._tag === "Describe") {
+            continue;
+          }
+
+          if (step._tag !== "Restore") {
+            return yield* Effect.die(new Error("Expected a restore"));
+          }
+
+          const reader = yield* Ref.get(versionReader);
+
+          if (step.version !== undefined && reader) {
+            results.push({
+              id: step.id,
+              name: "Connector lid",
+              files: 2,
+              path: ["Orchard"],
+              newReaders: [reader],
+            });
+          }
+
+          if (!preview) {
+            yield* Ref.update(trashed, (targets) =>
+              targets.filter(
+                (target) => target.item !== step.id || target.version !== (step.version ?? null),
+              ),
+            );
+          }
+        }
+
+        return { change, preview, results };
+      }),
+    LibraryAuthors: () => Effect.succeed([]),
+    MarkLibraryOpened: () => Effect.void,
+    LibraryFolders: () =>
+      Effect.map(Ref.get(undoRefusal), (refused) => [
+        testFolder(999, "Unsorted", null, null),
+        ...(refused || nested.length > 0 ? [testFolder(998, "Orchard", null, orchard)] : []),
+        ...nested.map((name, i) => testFolder(997 - i, name, itemId(998 - i), orchard)),
+      ]),
+    OpenFromLibrary: ({ id }) =>
+      Effect.gen(function* () {
+        yield* answering.await;
+
+        if (yield* Ref.get(interruptedMove)) {
+          return yield* new StorageUnavailable();
+        }
+
+        const item = (yield* Ref.get(items)).find((candidate) => candidate.item === id);
+
+        if (!item) {
+          return yield* new LibraryItemMissing();
+        }
+
+        const row = {
+          ...listing(item),
+          ...describeArchive(yield* Ref.get(items), yield* Ref.get(archives), id),
+        };
+
+        return {
+          entry: {
+            ...testEntry(row),
+            parent: parents.get(id) ?? (item.folder ? nestedId : itemId(999)),
+          },
+          shown: null,
+          versions: [],
+          createdAt: row.savedAt,
+          trashedAt: isTrashed(yield* Ref.get(trashed), id) ? "2026-09-01T07:00:00.000Z" : null,
+        };
+      }),
+    RecentInLibrary: () =>
+      Effect.gen(function* () {
+        yield* answering.await;
+        requests.push({ sort: newest });
+
+        if (yield* Ref.get(interrupted)) {
+          return yield* new StorageUnavailable();
+        }
+
+        return (yield* matching({ sort: newest })).slice(0, 100).map((row) => ({
+          at: row.savedAt,
+          why: "saved" as const,
+          entries: [testEntry(row)] as const,
+        }));
+      }),
+    LibraryFolder: (input) =>
+      Effect.gen(function* () {
+        const { in: place, archived, sort, after } = input;
+        folderReads.push(input);
+
+        if (!place) {
+          return { folder: null, entries: [], archived: 0, next: null };
+        }
+
+        yield* answering.await;
+
+        if (yield* Ref.get(interrupted)) {
+          return yield* new StorageUnavailable();
+        }
+
+        const by = ({ name: "title", size: "size", changed: "saved" } as const)[sort.by];
+
+        const rows = yield* matching({
+          sort: { by, descending: sort.descending },
+          ...(archived && { archived }),
+          ...("project" in place && { projects: [place.project] }),
+        });
+
+        const start = after ? rows.findIndex((row) => row.item === after.id) + 1 : 0;
+        const page = rows.slice(start, start + pageSize);
+        const last = page.at(-1);
+
+        return {
+          folder:
+            "folder" in place
+              ? {
+                  id: place.folder,
+                  name: place.folder === itemId(999) ? "Unsorted" : "Guides",
+                  description: null,
+                  parent: null,
+                  project: null,
+                  path: [],
+                  pinned: false,
+                  changedAt: "2026-01-03T00:00:00.000Z",
+                  opened: null,
+                  folder: { keepTogether: false, opensTo: null, files: rows.length, archived: 0 },
+                  contents: null,
+                }
+              : null,
+          entries: page.map(testEntry),
+          archived: 0,
+          next:
+            last && start + pageSize < rows.length
+              ? { id: last.item, rank: 0, key: order[by](last) }
+              : null,
+        };
+      }),
+    SearchLibrary: (input) =>
+      Effect.gen(function* () {
+        yield* answering.await;
+        const { after: _, ...options } = input;
+
+        const filter = {
+          ...options,
+          sort: newest,
+          ...(input.in && "project" in input.in && { projects: [input.in.project] as const }),
+          ...(input.in &&
+            "folder" in input.in &&
+            input.in.folder === nestedId && {
+              folders: [nested.join("/")] as const,
+            }),
+        };
+
+        requests.push(filter);
+        const rows = yield* matching(filter);
+
+        const entries = rows
+          .filter((row) => !input.pinned || row.pinned)
+          .map((row) => ({ ...testEntry(row), ...(row.match && { match: row.match }) }));
+
+        return {
+          entries,
+          archived: (yield* matching({ ...filter, archived: true })).length,
+          next: null,
+        };
+      }),
+    SaveToLibrary: ({ save, into, files }) =>
+      Effect.sync(() => {
+        const created = into && "create" in into ? into.create : null;
+        const title = created?.name ?? files[0].path.replace(/\.[^.]+$/u, "");
+
+        if (finished.has(save)) {
+          return {
+            _tag: "Saved" as const,
+            save,
+            folder: created ? { id: addedItem, version: 1 } : null,
+            files: [{ id: addedItem, name: title, version: 1 }],
+          };
+        }
+
+        saves.push({
+          save,
+          to: { _tag: "New", title, project: into && "project" in into ? into.project : null },
+          files,
+        });
+
+        return {
+          _tag: "Uploading" as const,
+          save,
+          address: "/uploads/" + save,
+          expiresAt: "2026-09-02T06:00:00.000Z",
+          waiting: files.filter((file) => !received.get(save)?.has(file.path)).map((f) => f.path),
+        };
+      }),
+  });
+
+  const hub = yield* makeTestHub(handlers, undefined, tree);
 
   return {
     ...hub,
@@ -628,6 +964,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     trashed,
     archives,
     listed: requests,
+    folderReads,
+    undoRefusal,
+    undoPreviews,
+    versionReader,
+    interruptedMove,
+    moved,
+    edits,
     items,
     unavailable,
     interrupted,

@@ -56,7 +56,7 @@ test(
       const { play, history } = yield* open([orchard, workshop, orchard]);
       yield* play.click(HtmlLocator.role("button", { name: "Filters" }));
       yield* play.click(HtmlLocator.role("button", { name: "Type" }));
-      yield* play.click(HtmlLocator.role("button", { name: /^Documents\s*2$/u }));
+      yield* play.click(HtmlLocator.role("button", { name: "Documents" }));
       yield* TestHost.settle;
 
       assert.equal(history.entries().at(-1), `/projects/${orchard}?tab=library&type=documents`);
@@ -70,8 +70,8 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* open([workshop]);
-      assert(play.root.query(Locator.text("No items yet")));
-      assert.equal(play.root.all(HtmlLocator.role("button", { name: "Save item" })).length, 2);
+      assert(play.root.query(Locator.text("This folder is empty.")));
+      assert.equal(play.root.all(HtmlLocator.role("button", { name: "Add" })).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

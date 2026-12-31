@@ -13,6 +13,7 @@ import {
   longestTitle,
 } from "@fleetfrog/protocol/library/libraryItem";
 
+import { Change, Organize } from "../browse/organize.ts";
 import { newestFirst } from "../libraryListing.ts";
 import { ListItems } from "../libraryQueries.ts";
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./ChangeArchive.ts";
@@ -55,6 +56,7 @@ export const ArchiveItemDialog = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     item: Id,
+    folder: Schema.optionalKey(Schema.Boolean),
     subject: Schema.optionalKey(Schema.String),
   }),
   model: Draft,
@@ -104,6 +106,28 @@ export const ArchiveItemDialog = Html.component({
           ...(replacement !== null && { replacement: replacement.item }),
         };
 
+        if ($.props.folder) {
+          const { item: id, ...details } = archiving;
+
+          return $.evolve({ problem: null }).run(
+            Command.map(
+              Organize.make({
+                owner,
+                action: Change.Apply({ steps: [{ _tag: "Archive", id, ...details }] }),
+              }),
+              (outcome) =>
+                Message.Finished({
+                  outcome:
+                    outcome._tag === "Changed"
+                      ? ArchiveOutcome.Changed()
+                      : ArchiveOutcome.Refused({
+                          message: outcome._tag === "Failed" ? outcome.problem : outcome.message,
+                        }),
+                }),
+            ),
+          );
+        }
+
         return $.evolve({ problem: null }).run(
           Command.map(
             ChangeArchive.make({ owner, change: ArchiveChange.Archive({ archiving }) }),
@@ -118,7 +142,7 @@ export const ArchiveItemDialog = Html.component({
         }),
     },
     view: (h, draft) => {
-      const archiving = h.isRunning(ChangeArchive);
+      const archiving = h.isRunning(ChangeArchive) || h.isRunning(Organize);
       const found = loadedValue(h.queries.items)?.items ?? [];
 
       return Dialog(h, {
@@ -179,4 +203,4 @@ export const ArchiveItemDialog = Html.component({
       });
     },
   })
-  .pipe(Component.provide([ListItems.layer, ChangeArchive.layer]));
+  .pipe(Component.provide([ListItems.layer, ChangeArchive.layer, Organize.layer]));

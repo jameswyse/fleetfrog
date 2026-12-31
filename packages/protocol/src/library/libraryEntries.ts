@@ -8,6 +8,7 @@ import { Id } from "../projects/projectFields.ts";
 import { Checksum, LibraryKind } from "./libraryFiles.ts";
 import {
   LibraryArchived,
+  LibraryFilter,
   LibraryKindName,
   LibraryMatch,
   LibraryVersion,
@@ -138,6 +139,7 @@ export const LibraryTreeRead = {
     kinds: chosen(LibraryKind, LibraryKind.literals.length),
     authors: chosen(LibraryMaker, longestList),
     machines: chosen(Schema.NullOr(MachineId), mostMachines),
+    folders: LibraryFilter.fields.folders,
     pinned: Schema.optionalKey(Schema.Boolean),
     archived: Schema.optionalKey(Schema.Boolean),
     from: Schema.optionalKey(Instant),

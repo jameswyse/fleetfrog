@@ -19,7 +19,7 @@ export const RelativeTime = Html.component({
   name: "RelativeTime",
   props: Schema.Struct({
     at: Schema.DateTimeUtc,
-    format: Schema.optionalKey(Schema.Literals(["age", "phrase"])),
+    format: Schema.optionalKey(Schema.Literals(["age", "phrase", "short"])),
   }),
   model: Schema.Null,
   message: Schema.Never,
@@ -35,9 +35,13 @@ export const RelativeTime = Html.component({
 
       const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
 
-      return format === "age"
+      const age = formatAge(at, now);
+
+      return format === "age" || format === "short"
         ? time.children(
-            h.span.attr("aria-hidden", "true").children(formatAge(at, now)),
+            h.span
+              .attr("aria-hidden", "true")
+              .children(format === "short" && age !== "now" ? age + " ago" : age),
             h.span.class("sr-only").children(speakAge(at, now)),
           )
         : time.children(formatRelative(at, now));

@@ -7,11 +7,7 @@ import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 import { describeFailure } from "../libraryFailure.ts";
 import { invalidateItems } from "../libraryQueries.ts";
 
-export const ItemChange = Schema.Literals([
-  "TrashFromLibrary",
-  "RestoreToLibrary",
-  "EraseFromLibrary",
-]);
+export const ItemChange = Schema.Literals(["TrashFromLibrary", "EraseFromLibrary"]);
 export type ItemChange = typeof ItemChange.Type;
 
 export const ChangeOutcome = UiSchema.TaggedEnum({
@@ -21,7 +17,6 @@ export const ChangeOutcome = UiSchema.TaggedEnum({
 
 const doing = {
   TrashFromLibrary: "delete this",
-  RestoreToLibrary: "restore this",
   EraseFromLibrary: "delete this permanently",
 } satisfies Record<ItemChange, string>;
 

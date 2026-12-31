@@ -1,11 +1,12 @@
 import { Effect, Schedule } from "effect";
 
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { LibraryUploadClosed } from "@fleetfrog/protocol/library/libraryItem";
 
-import { describeFailure, unavailableReasons } from "../libraryFailure.ts";
+import { describeFailure, unavailableReasons, refusal as explain } from "../libraryFailure.ts";
 
 import type { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
-import type { LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
+import type { SaveToLibrary, LibraryUploadError } from "@fleetfrog/protocol/library/libraryChanges";
 import type {
   LibraryAllowanceExceeded,
   LibraryChecksumNeeded,
@@ -57,6 +58,41 @@ export const startSave = Effect.fnUntraced(function* (
   return answer._tag === "Uploading" || answer._tag === "Saved" ? answer : yield* answer;
 });
 
+export const startUpload = Effect.fnUntraced(function* (
+  api: OwnerClient["Service"],
+  owner: string,
+  input: SaveToLibrary,
+) {
+  const answer = yield* api.request(owner, (client) =>
+    client("SaveToLibrary", input).pipe(
+      Effect.catchTags({
+        LibraryAllowanceExceeded: (v) => Effect.succeed(v),
+        LibraryChecksumNeeded: (v) => Effect.succeed(v),
+        LibraryFileTooLarge: (v) => Effect.succeed(v),
+        LibraryFull: (v) => Effect.succeed(v),
+        LibraryRefused: (v) => Effect.succeed(v),
+        LibraryUnavailable: (v) => Effect.succeed(v),
+      }),
+    ),
+  );
+
+  if (answer._tag === "Uploading") {
+    return answer;
+  }
+
+  if (answer._tag !== "Saved") {
+    return yield* answer;
+  }
+
+  const item = input.keepTogether ? answer.folder?.id : answer.files[0]?.id;
+
+  if (!item) {
+    return yield* new LibraryUploadClosed();
+  }
+
+  return { ...answer, item };
+});
+
 export const cancelSave = (api: OwnerClient["Service"], owner: string, save: string) =>
   api
     .write(owner, ({ request }) => request((client) => client("CancelLibrarySave", { save })), {
@@ -105,6 +141,10 @@ export function describeRefusal(refusal: SaveRefusal) {
 
   if (refusal._tag === "LibraryRefused" && refusal.reason._tag === "OneFileOnly") {
     return "This item is one file, so a new version can only have one. To keep several files together, add them as a new item.";
+  }
+
+  if (refusal._tag === "LibraryRefused") {
+    return explain(refusal.reason);
   }
 
   if (refusal._tag === "LibraryItemMissing") {

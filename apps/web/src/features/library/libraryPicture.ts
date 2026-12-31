@@ -98,7 +98,7 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several")
 
   return h.svg
     .attrs({ viewBox: "0 0 180 108", preserveAspectRatio: "xMidYMin slice", "aria-hidden": "true" })
-    .class("size-full")
+    .class("size-full bg-[#f4f6f4]")
     .children(
       pages === "several" &&
         [
@@ -128,7 +128,10 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several")
 
 export function libraryPicture<M>(
   h: Html.H<M>,
-  item: LibraryListing,
+  item: Pick<
+    LibraryListing,
+    "item" | "version" | "kind" | "files" | "lead" | "excerpt" | "preview" | "filesMissing"
+  >,
   options: { readonly available: boolean; readonly iconClass: string },
 ) {
   const { version, kind, lead, excerpt, preview, filesMissing } = item;
@@ -157,7 +160,10 @@ export function libraryPicture<M>(
 
 export function rowPicture<M>(
   h: Html.H<M>,
-  item: LibraryListing,
+  item: Pick<
+    LibraryListing,
+    "item" | "version" | "kind" | "files" | "lead" | "excerpt" | "preview" | "filesMissing"
+  >,
   { available, compact }: { readonly available: boolean; readonly compact: boolean },
 ) {
   return h.span

@@ -1060,3 +1060,29 @@ for (const source of ["folder", "file", "unknown"] as const) {
     ),
   );
 }
+
+test(
+  "erasing the first regrouped snapshot keeps a file restored while Keep together was off",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "First" }, keptIn(site));
+      const [file] = files;
+      assert(file);
+      yield* update("a.txt", "Second", file.id, 1);
+
+      yield* organize({ _tag: "SetFolder", id: site, keepTogether: false });
+      yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      yield* organize({ _tag: "Trash", id: site, version: 1 });
+      yield* eraseFromLibrary({ item: site, version: 1 });
+      assert.deepEqual(yield* contentsOf(file.id), ["Second", "First"]);
+
+      yield* organize({ _tag: "SetFolder", id: site, keepTogether: true });
+      yield* update("a.txt", "Latest", file.id, 3);
+      yield* organize({ _tag: "Trash", id: site, version: 3 });
+      yield* eraseFromLibrary({ item: site, version: 3 });
+
+      assert.deepEqual(yield* contentsOf(file.id), ["Second", "First", "Latest"]);
+    }),
+  ),
+);

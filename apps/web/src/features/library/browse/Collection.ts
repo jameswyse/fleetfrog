@@ -1,0 +1,754 @@
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, FolderOpen } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { Button } from "#/ui/Button.ts";
+import {
+  changedMenu,
+  openInNewTab,
+  ContextMenu,
+  ContextMenuChange,
+  OpenContextMenu,
+  type MenuArea,
+} from "#/ui/ContextMenu.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { keepRowFocus } from "#/ui/keepRowFocus.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
+import { plural } from "#/ui/plural.ts";
+import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
+import { LibraryView } from "@fleetfrog/protocol/domain/preferences";
+import {
+  EntryCursor,
+  LibraryPlace,
+  LibraryFolderPage,
+  LibraryTreeRead,
+  type LibraryRecent,
+} from "@fleetfrog/protocol/library/libraryEntries";
+import { LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
+
+import { LoadFailed } from "../../overview/LoadFailed.ts";
+import { LiveProjects } from "../../projects/projectCommands.ts";
+import { failureOf } from "../../sessions/sessionFailure.ts";
+import { loadedPlaces, noPlaces } from "../../sessions/sessionList.ts";
+import { SearchText, Today } from "../../sessions/sessionQueries.ts";
+import { dayOf } from "../../sessions/sessionsView.ts";
+import { describeFailure } from "../libraryFailure.ts";
+import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
+import { dragSource } from "./drag.ts";
+import { Request, projectFolder, type Entry } from "./entry.ts";
+import { entryMenu } from "./entryMenu.ts";
+import { entryRow, sorts } from "./entryRow.ts";
+import { actionButtons, nearEnd } from "./mounts.ts";
+import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
+
+export const Scope = UiSchema.TaggedEnum({
+  Recent: {},
+  Root: { projects: Schema.Boolean },
+  Folder: { place: LibraryPlace, archived: Schema.Boolean },
+  Search: { filter: LibraryTreeRead.Search, text: SearchText },
+});
+
+const Props = Schema.Struct({
+  owner: Schema.String,
+  view: LibraryView,
+  project: Schema.NullOr(Schema.String),
+  scope: Scope,
+  base: Schema.optionalKey(Scope),
+  fullName: Schema.optionalKey(Schema.Boolean),
+  after: Schema.NullOr(EntryCursor),
+  depth: Schema.Int,
+  dragging: Schema.Boolean,
+  expanded: Schema.Array(Schema.String),
+});
+type Props = typeof Props.Type;
+
+const Events = UiSchema.TaggedEnum({
+  Toggled: { id: Schema.String },
+  Requested: { request: Request },
+  Archived: {},
+  Sorted: { sort: LibrarySort },
+  Cleared: {},
+});
+
+const Message = UiSchema.TaggedEnum({
+  Requested: { request: Request },
+  Archived: {},
+  Sorted: { sort: LibrarySort },
+  Cleared: {},
+  Toggled: { id: Schema.String },
+  Menu: { change: ContextMenuChange },
+  More: {},
+  Prepare: { id: Schema.String, place: LibraryPlace, preview: Schema.Boolean },
+  Ready: { id: Schema.String, problem: Schema.NullOr(Schema.String) },
+  Loaded: { page: LibraryFolderPage },
+  Ordered: { ids: Schema.Array(Schema.String) },
+  Retry: {},
+});
+type Message = typeof Message.Type;
+
+type Content = View.Content<
+  Message,
+  FolderPage | Folders | Found | LiveProjects | Recent | Today | PrepareFolder
+>;
+
+export const folderSort = ({ sort }: LibraryView) => ({
+  by: ({ title: "name", size: "size", saved: "changed", files: "changed" } as const)[sort.by],
+  descending: sort.descending,
+});
+
+const feedback = notice("library-folder");
+
+const shell = "overflow-clip rounded-xl border border-line bg-surface";
+
+const header =
+  "flex min-h-9 items-center border-b border-line bg-surface-raised/50 px-3.5 text-[0.8125rem] font-semibold text-ink-muted";
+
+const groupName = ({ entries }: LibraryRecent[number]) =>
+  plural(entries.length, entries.every((e) => e.contents?.kind === "image") ? "image" : "file");
+
+export const Collection = Html.component({
+  name: "LibraryCollection",
+  props: Props,
+  model: Schema.Struct({
+    menu: Schema.NullOr(OpenContextMenu),
+    more: Schema.Boolean,
+    opening: Schema.Array(Schema.String),
+    previous: Schema.NullOr(LibraryFolderPage),
+  }),
+  message: Message,
+  events: Events,
+  reads: {
+    list: { provider: OpenLibraryList, optional: true },
+    toasts: { provider: ToastProvider, optional: true },
+  },
+  queries: {
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    day: { query: Today, args: () => ({}) },
+    recent: {
+      query: Recent,
+      onChange: (result) =>
+        AsyncResult.isSuccess(result)
+          ? Message.Ordered({
+              ids: result.value.flatMap((row) =>
+                row.entries.filter((entry) => !entry.folder).map((entry) => entry.id),
+              ),
+            })
+          : undefined,
+      args: ({ props: { owner, scope, base } }) =>
+        (base ?? scope)._tag === "Recent" ? { owner } : undefined,
+    },
+    roots: {
+      query: Folders,
+      args: ({ props: { owner, scope, base, after } }) =>
+        !after && (base ?? scope)._tag === "Root" ? { owner } : undefined,
+    },
+    folder: {
+      query: FolderPage,
+      dropPrevious: true,
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) ? Message.Loaded({ page: result.value }) : undefined,
+      args: ({ props: { owner, view, scope, base, after } }) => {
+        const source = base ?? scope;
+
+        return source._tag === "Folder" || (source._tag === "Root" && !source.projects)
+          ? {
+              owner,
+              ...(source._tag === "Folder" && { in: source.place, archived: source.archived }),
+              sort: folderSort(view),
+              ...(after && { after }),
+            }
+          : undefined;
+      },
+    },
+    found: {
+      query: Found,
+      args: ({ props: { owner, scope, after } }) =>
+        scope._tag === "Search"
+          ? { owner, text: scope.text, filter: { ...scope.filter, ...(after && { after }) } }
+          : undefined,
+    },
+  },
+}).make({
+  init: () => ({ menu: null, more: false, opening: [], previous: null }),
+  update: {
+    Prepare: ($, { id, place, preview }) => {
+      if ($.model.opening.includes(id)) {
+        return preview ? $ : $.evolve({ opening: (ids) => ids.filter((x) => x !== id) });
+      }
+
+      const { owner, view } = $.props;
+
+      const load = PrepareFolder.make({
+        owner,
+        in: place,
+        archived: false,
+        sort: folderSort(view),
+        preview,
+      });
+
+      return (preview ? $ : $.evolve({ opening: (ids) => [...ids, id] })).run(
+        Command.map(load, (problem) => (preview ? Component.noop : Message.Ready({ id, problem }))),
+      );
+    },
+    Ordered: ($, { ids }) => $.send(OpenLibraryList, RecentOrder({ ids })),
+    Loaded: ($, { page }) => ($.props.after ? $ : $.evolve({ previous: page })),
+    Ready: ($, { id, problem }) => {
+      if (!$.model.opening.includes(id)) {
+        return $;
+      }
+
+      const done = $.evolve({ opening: (ids) => ids.filter((x) => x !== id) });
+
+      return problem
+        ? done.send(ToastProvider, feedback.failed(problem))
+        : done.send(ToastProvider, feedback.cleared).emit(Events.Toggled({ id }));
+    },
+    Sorted: ($, { sort }) => $.emit(Events.Sorted({ sort })),
+    Requested: ($, { request }) => $.evolve({ menu: null }).emit(Events.Requested({ request })),
+    Archived: ($) => $.emit(Events.Archived()),
+    Cleared: ($) => $.emit(Events.Cleared()),
+    Toggled: ($, { id }) => $.emit(Events.Toggled({ id })),
+    Menu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
+    More: ($) => $.evolve({ more: true }),
+    Retry: ($) => $.run(retryTree.make({})),
+  },
+  view: (h, { menu, more, opening, previous }) => {
+    const { expanded } = h.props;
+
+    function nested(key: string, props: Props): Content {
+      return Collection(h, { key, props, onEmit: (event) => event });
+    }
+
+    const { view, project, scope: requested, depth, after, dragging, base } = h.props;
+    const grid = view.layout === "grid";
+    const frame = grid ? "" : shell;
+
+    const heading = grid
+      ? "flex min-h-9 items-center text-sm font-semibold text-ink-muted"
+      : header;
+
+    const hint = view.compact ? "library-tight min-h-9 text-sm" : "min-h-12 text-[0.9375rem]";
+    const places = loadedPlaces(h.queries.projects) ?? noPlaces;
+    const day = loadedValue(h.queries.day);
+    const found = requested._tag === "Search" ? loadedValue(h.queries.found) : null;
+    const scope = found ? requested : (base ?? requested);
+    const recent = scope._tag === "Recent" ? loadedValue(h.queries.recent) : null;
+
+    const currentPage = loadedValue(h.queries.folder);
+
+    const folder =
+      scope._tag === "Folder" || scope._tag === "Root" ? (currentPage ?? previous) : null;
+
+    const roots = scope._tag === "Root" ? loadedValue(h.queries.roots) : null;
+    const fullName = Boolean(h.props.fullName) || Boolean(folder?.folder?.folder?.keepTogether);
+
+    const childProps = {
+      owner: h.props.owner,
+      view,
+      project,
+      depth,
+      after,
+      dragging,
+      fullName,
+      expanded,
+    };
+
+    const results = [h.queries.recent, h.queries.folder, h.queries.found, h.queries.roots];
+    const error = failureOf(...results);
+
+    if (error !== undefined) {
+      return LoadFailed(h, {
+        key: "failure",
+        props: {
+          message: describeFailure(error, "load these files"),
+          waiting: results.some((result) => result.waiting),
+        },
+        onEmit: () => Message.Retry(),
+      });
+    }
+
+    if (
+      !day ||
+      !(recent || folder || found || roots) ||
+      (scope._tag === "Root" && !after && !roots)
+    ) {
+      return depth || after ? h.div : PanelLoading(h, "Loading the Library…");
+    }
+
+    const entries: Entry[] = recent?.flatMap((row) => row.entries) ?? [
+      ...(folder?.entries ?? found?.entries ?? []),
+    ];
+
+    const projects: Entry[] = [];
+    const empty: Entry[] = [];
+
+    if (roots) {
+      const known = new Set<string>();
+
+      for (const f of roots) {
+        if (f.parent || f.archived || !f.project) {
+          continue;
+        }
+
+        const entry = {
+          ...f,
+          archived: undefined,
+          path: [],
+          opened: null,
+          folder: { ...f, archived: 0 },
+          contents: null,
+        };
+
+        const { archived: _, ...root } = entry;
+
+        if (f.project) {
+          known.add(f.project);
+          (f.files || roots.some((child) => child.parent === f.id && !child.archived)
+            ? projects
+            : empty
+          ).push(root);
+        }
+      }
+
+      for (const [id, p] of places.projects) {
+        if (!known.has(id)) {
+          empty.push({
+            id,
+            name: p.name,
+            description: null,
+            parent: null,
+            project: id,
+            pinned: false,
+            path: [],
+            changedAt: "",
+            opened: null,
+            folder: { keepTogether: false, opensTo: null, files: 0, archived: 0 },
+            contents: null,
+          });
+        }
+      }
+
+      entries.push(...projects, ...empty);
+    }
+
+    const next = scope._tag === "Search" ? found?.next : currentPage?.next;
+
+    const projectsFolder = {
+      id: "projects",
+      name: "Projects",
+      path: [],
+      description: null,
+      pinned: false,
+      opened: null,
+      changedAt: projects.reduce((latest, p) => (p.changedAt > latest ? p.changedAt : latest), ""),
+      contents: null,
+      folder: { files: projects.length, archived: 0, opensTo: null, keepTogether: false },
+      project: null,
+      parent: null,
+    };
+
+    const projectLink = AppRoute.Library.href({ search: { browse: "projects" } });
+
+    const current =
+      menu?.target === projectsFolder.id
+        ? projectsFolder
+        : entries.find((e) => e.id === menu?.target);
+
+    const paths = Boolean(recent) || Boolean(found);
+    const archivedKey = "archived-" + (folder?.folder?.id ?? project ?? "");
+    const toggle = (id: string) => Message.Toggled({ id });
+
+    const layout = grid
+      ? view.smallTiles
+        ? "grid grid-cols-[repeat(auto-fill,minmax(min(10rem,100%),1fr))] gap-3"
+        : "grid grid-cols-[repeat(auto-fill,minmax(min(15.5rem,100%),1fr))] gap-4"
+      : "";
+
+    const child = (id: string, level: number, body: Content) =>
+      h.div
+        .key("under-" + id)
+        .class(
+          grid ? "col-span-full" : "library-branch",
+          !grid && paths && "library-session",
+          view.compact && "library-tight",
+        )
+        .style({ "--level": String(Math.min(level, 7)) })
+        .children(body);
+
+    const render = (area: MenuArea<Message>) => {
+      const row = (entry: Entry, activity?: LibraryRecent[number], virtual = false): Content => {
+        const group = activity && activity.entries.length > 1;
+        const id = group ? "session-" + entry.id : entry.id;
+        const open = expanded.includes(id);
+
+        const inline =
+          group ||
+          (!grid && entry.folder && !entry.folder.keepTogether && !paths && !entry.archived);
+
+        const level =
+          depth + (scope._tag === "Root" && !scope.projects && entry.project !== null ? 1 : 0);
+
+        const place = virtual ? { project: entry.id } : { folder: entry.id };
+        const prepare = (preview: boolean) => Message.Prepare({ id, place, preview });
+
+        const title = entryRow(h, entry, {
+          level,
+          loading: opening.includes(id),
+          warm:
+            !group &&
+            entry.folder &&
+            !entry.folder.keepTogether &&
+            !entry.archived &&
+            (inline ? !open : !entry.folder.opensTo)
+              ? prepare(true)
+              : null,
+          view,
+          project,
+          area,
+          places,
+          paths,
+          fullName,
+          open,
+          toggle: inline ? (open || group ? toggle(id) : prepare(false)) : null,
+          ...(activity && { recent: activity }),
+          ...(group && { session: groupName(activity) }),
+          ...(virtual && {
+            virtual,
+            href: AppRoute.Project.href({
+              params: { projectId: entry.project ?? entry.id },
+              search: { tab: "library" },
+            }),
+          }),
+        });
+
+        return h.li
+          .key(id)
+          .attr("data-row-key", id)
+          .class("contents")
+          .children(
+            title,
+            inline &&
+              open &&
+              child(
+                id,
+                level,
+                group
+                  ? h.ul.class(layout).children(activity.entries.map((e) => row(e)))
+                  : nested(id, {
+                      ...childProps,
+                      depth: level + 1,
+                      scope: Scope.Folder({
+                        place,
+                        archived: false,
+                      }),
+                      after: null,
+                    }),
+              ),
+          );
+      };
+
+      const rows = (list: readonly Entry[]) =>
+        h.ul.class(layout).children(list.map((entry) => row(entry)));
+
+      const section = (title: string, body: Content) =>
+        h.section.key(title).class(frame).children(h.h2.class(heading).children(title), body);
+
+      const emptyText = h.div
+        .class(
+          depth
+            ? "library-hint flex items-center text-ink-muted"
+            : "p-5 text-center text-sm text-ink-muted",
+          depth > 0 && hint,
+        )
+        .style({ "--level": String(Math.min(depth, 8)) })
+        .children(
+          scope._tag === "Search"
+            ? [
+                scope.filter.archived ? "Nothing archived." : "No matches.",
+                Button(h, { tone: "quiet", onPress: Message.Cleared() }).children("Show all"),
+              ]
+            : scope._tag === "Recent"
+              ? "No recent files."
+              : "This folder is empty.",
+        );
+
+      const period = (at: string) => {
+        const date = dayOf(at, day.zone) ?? day.today;
+
+        if (date >= day.today) {
+          return "Today";
+        }
+
+        if (date === addDays(day.today, -1)) {
+          return "Yesterday";
+        }
+
+        if (date >= addDays(day.today, -7)) {
+          return "Previous 7 days";
+        }
+
+        if (date >= addDays(day.today, -30)) {
+          return "Previous 30 days";
+        }
+
+        return "Earlier";
+      };
+
+      if (recent) {
+        return recent.length
+          ? [...Map.groupBy(recent, (r) => period(r.at))].map(([date, items]) =>
+              section(
+                date,
+                h.ul.class(layout).children(items.map((item) => row(item.entries[0], item))),
+              ),
+            )
+          : emptyText;
+      }
+
+      const continuation =
+        next &&
+        (more
+          ? nested(JSON.stringify(["next", view.sort, next]), { ...childProps, scope, after: next })
+          : h.button
+              .attr("type", "button")
+              .onMount(nearEnd({}).pipe(Mount.map(() => Message.More())))
+              .on("click", Message.More())
+              .class("min-h-11 w-full text-sm text-accent-text")
+              .children("Show more"));
+
+      if (scope._tag === "Root") {
+        const local = entries.filter((e) => !projectFolder(e));
+
+        if (after) {
+          return h.div.children(rows(local), continuation);
+        }
+
+        const all = dragging || expanded.includes("empty");
+        const show = scope.projects || dragging || (!grid && !expanded.includes("projects"));
+
+        const { by: orderBy, descending } = folderSort(view);
+
+        const visible = [...projects, ...(all ? empty : [])].toSorted((a, b) => {
+          const name = a.name.localeCompare(b.name);
+
+          const order =
+            orderBy === "name"
+              ? name
+              : orderBy === "changed"
+                ? a.changedAt.localeCompare(b.changedAt)
+                : 0;
+
+          return Number(b.pinned) - Number(a.pinned) || (descending ? -order : order) || name;
+        });
+
+        const listed = h.div.children(
+          h.ul.class(layout).children(visible.map((e) => row(e, undefined, e.id === e.project))),
+          empty.length > 0 &&
+            !dragging &&
+            h.button
+              .attrs({ type: "button", "aria-expanded": all ? "true" : "false" })
+              .class(
+                grid
+                  ? "min-h-11 text-sm text-accent-text"
+                  : "library-hint text-accent-text hover:underline",
+                !grid && hint,
+              )
+              .style({ "--level": scope.projects ? "0" : "1" })
+              .on("click", toggle("empty"))
+              .children(all ? "Hide empty projects" : "Show empty projects"),
+        );
+
+        return scope.projects
+          ? section("Projects", listed)
+          : h.section
+              .attr("aria-label", "Folders")
+              .class(frame)
+              .children(
+                h.div.class(heading, "justify-between max-xs:flex-wrap").children(
+                  "Folders",
+                  h.div.class("flex items-center gap-1 font-normal").children(
+                    h.select
+                      .attr("aria-label", "Sort folders by")
+                      .class("h-9 rounded bg-transparent px-1 hover:bg-fill-hover")
+                      .value(view.sort.by === "files" ? "saved" : view.sort.by)
+                      .on("change", ({ value }) => {
+                        const by = sorts.find((x) => x.by === value)?.by ?? "title";
+
+                        return Message.Sorted({ sort: { by, descending: by !== "title" } });
+                      })
+                      .children(
+                        sorts.map(({ by, label }) =>
+                          h.option.key(by).attr("value", by).children(label),
+                        ),
+                      ),
+                    h.button
+                      .attrs({
+                        type: "button",
+                        "aria-label": view.sort.descending ? "Sort ascending" : "Sort descending",
+                      })
+                      .on(
+                        "click",
+                        Message.Sorted({
+                          sort: { ...view.sort, descending: !view.sort.descending },
+                        }),
+                      )
+                      .class("grid size-9 place-items-center rounded hover:bg-fill-hover")
+                      .children(
+                        Icon(h, view.sort.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide),
+                      ),
+                  ),
+                ),
+                h.div.class(layout).children(
+                  entryRow(h, projectsFolder, {
+                    view,
+                    area,
+                    project,
+                    places,
+                    paths: false,
+                    open: show,
+                    toggle: grid ? null : toggle("projects"),
+                    virtual: true,
+                    href: projectLink,
+                  }),
+                  show && child("projects", 0, listed),
+                  h.ul.class("contents").children(local.map((e) => row(e))),
+                ),
+                !folder && PanelLoading(h, "Loading folders…"),
+                continuation,
+              );
+      }
+
+      const pinned = scope._tag === "Search" && scope.filter.pinned;
+
+      const split =
+        grid &&
+        scope._tag === "Folder" &&
+        entries.some((e) => e.folder && !e.folder.keepTogether) &&
+        entries.some((e) => !e.folder || e.folder.keepTogether);
+
+      const grouped = split
+        ? h.div
+            .class("space-y-3")
+            .children(
+              section("Folders", rows(entries.filter((e) => e.folder && !e.folder.keepTogether))),
+              section("Files", rows(entries.filter((e) => !e.folder || e.folder.keepTogether))),
+            )
+        : null;
+
+      const listing =
+        grouped ??
+        (entries.length === 0
+          ? emptyText
+          : pinned
+            ? [...Map.groupBy(entries, (entry) => entry.path.join(" / ") || "Folders")].map(
+                ([name, list]) => section(name, rows(list)),
+              )
+            : rows(entries));
+
+      const archive = folder?.archived ?? found?.archived ?? 0;
+
+      const body = h.div.class(pinned ? "space-y-3" : "").children(
+        listing,
+        continuation,
+        !after &&
+          archive > 0 &&
+          scope._tag === "Search" &&
+          !scope.filter.archived &&
+          Button(h, { tone: "quiet", onPress: Message.Archived() }).children(
+            "Show " + plural(archive, "archived item"),
+          ),
+        !after &&
+          archive > 0 &&
+          scope._tag === "Folder" &&
+          !scope.archived && [
+            h.button
+              .attrs({
+                type: "button",
+                "aria-expanded": expanded.includes(archivedKey) ? "true" : "false",
+              })
+              .on("click", toggle(archivedKey))
+              .class(
+                grid
+                  ? "min-h-11 text-sm text-accent-text"
+                  : "library-hint text-accent-text hover:underline",
+                !grid && hint,
+              )
+              .style({ "--level": String(Math.min(depth, 8)) })
+              .children(`${archive} archived`),
+            expanded.includes(archivedKey) &&
+              nested("archive", {
+                ...childProps,
+                depth: depth + 1,
+                scope: { ...scope, archived: true },
+              }),
+          ],
+      );
+
+      if (after || depth || pinned) {
+        return body;
+      }
+
+      return scope._tag === "Folder"
+        ? h.section
+            .attr("aria-label", folder?.folder?.name ?? "Files")
+            .class(frame)
+            .children(body)
+        : section(scope._tag === "Search" && scope.filter.archived ? "Archive" : "Results", body);
+    };
+
+    return ContextMenu(h, {
+      key: "entries",
+      label: "Actions for " + (current?.name ?? "file"),
+      open: menu,
+      sections:
+        current === projectsFolder
+          ? [
+              [
+                {
+                  kind: "link",
+                  href: projectLink,
+                  label: "Open folder",
+                  icon: Icon(h, FolderOpen),
+                },
+                openInNewTab(h, projectLink),
+              ],
+            ]
+          : current
+            ? entryMenu(h, current, project, (request) => Message.Requested({ request }))
+            : [],
+      onChange: (change) => Message.Menu({ change }),
+      view: (area) =>
+        h.div
+          .attr("aria-busy", h.queries.found.waiting ? "true" : "false")
+          .onMount(keepRowFocus())
+          .children(
+            h.div
+              .attr("data-entry-list", "")
+              .class(!depth && !after && "@container")
+              .onMount(actionButtons({}))
+              .children(
+                h.div
+                  .onMount(
+                    dragSource({}).pipe(
+                      Mount.map((id) => {
+                        const entry = entries.find((e) => e.id === id);
+
+                        return entry
+                          ? Message.Requested({ request: { entry, action: "Lift" } })
+                          : Component.noop;
+                      }),
+                    ),
+                  )
+                  .class("space-y-3")
+                  .children(render(area)),
+              ),
+          ),
+    });
+  },
+});

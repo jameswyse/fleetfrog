@@ -1,4 +1,4 @@
-import { Option, Redacted, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -12,17 +12,13 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
+import { Switch } from "#/ui/TextField.ts";
 import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibrarySave, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryName, nameFromTitle } from "@fleetfrog/protocol/library/libraryNames";
 
-import {
-  chosenFolder,
-  FolderChoice,
-  folderField,
-  foldersIn,
-  noFolder,
-} from "../folders/folderField.ts";
-import { CountItems } from "../libraryQueries.ts";
+import { Destination, locationField } from "../browse/location.ts";
+import { Folders } from "../browse/treeQueries.ts";
 import {
   Choice,
   ChosenFile,
@@ -37,6 +33,8 @@ import {
 import { droppedFiles } from "./droppedFiles.ts";
 import { Upload, UploadItem } from "./UploadItem.ts";
 
+import type { LibraryFolders } from "@fleetfrog/protocol/library/libraryEntries";
+
 const { save: Id } = LibrarySave.fields;
 
 const Message = UiSchema.TaggedEnum({
@@ -46,8 +44,9 @@ const Message = UiSchema.TaggedEnum({
   Hovered: { over: Schema.Boolean },
   RemovedFile: { position: Schema.Int },
   Named: { title: Schema.String },
-  ChoseProject: { project: Schema.NullOr(Id) },
-  ChoseFolder: { folder: FolderChoice },
+  ChoseLocation: { place: Destination },
+  Toggled: { keep: Schema.Boolean },
+  Picked: { path: Schema.String },
   Submitted: {},
   Uploaded: { upload: Upload },
   Closed: {},
@@ -55,7 +54,8 @@ const Message = UiSchema.TaggedEnum({
 
 export const Saving = UiSchema.TaggedEnum({
   New: {
-    project: Schema.NullOr(Id),
+    place: Destination,
+    choice: Schema.NullOr(Choice),
     projects: Schema.NullOr(Schema.Array(Schema.Struct({ id: Id, name: Schema.String }))),
   },
   Version: {
@@ -108,8 +108,18 @@ function addChoice(
     : { files: inOrder(all), leftOut: leftOut || choice.leftOut };
 }
 
-const offered = (project: string | null, projects: ReadonlyArray<{ readonly id: string }> | null) =>
-  projects === null || projects.some(({ id }) => id === project) ? project : null;
+const unsortedFolder = (folders: LibraryFolders) => {
+  const folder = folders.find(
+    (f) => !f.parent && !f.project && !f.archived && f.name.toLowerCase() === "unsorted",
+  );
+
+  return folder ? { folder: folder.id } : null;
+};
+
+const initialFile = (files: readonly { path: string }[], picked: string | null) =>
+  picked !== null && (!picked || files.some((f) => f.path === picked))
+    ? picked
+    : (files.find((f) => /^index\.html?$/iu.test(f.path))?.path ?? "");
 
 export const AddItem = Html.component({
   name: "AddItem",
@@ -124,8 +134,9 @@ export const AddItem = Html.component({
     over: Schema.Boolean,
     reading: Schema.Int,
     title: Schema.NullOr(Schema.String),
-    project: Schema.NullOr(Id),
-    folder: FolderChoice,
+    place: Destination,
+    keep: Schema.Boolean,
+    opensTo: Schema.NullOr(Schema.String),
     sent: Schema.NullOr(Schema.Int),
     interrupted: Schema.Boolean,
     problem: Schema.NullOr(Schema.String),
@@ -133,25 +144,31 @@ export const AddItem = Html.component({
   message: Message,
   events: Events,
   queries: {
-    counts: {
-      query: CountItems,
-      args: ({ props: { owner, saving } }) =>
-        saving._tag === "New" ? { owner, text: Redacted.make("") } : undefined,
+    folders: {
+      query: Folders,
+      args: ({ props: { owner, saving } }) => (saving._tag === "New" ? { owner } : undefined),
     },
   },
 })
   .make({
     init: ({ props: { saving } }) => ({
-      files: [],
-      leftOut: false,
+      files:
+        saving._tag === "New" && saving.choice && saving.choice.files.length <= maximumFiles
+          ? saving.choice.files
+          : [],
+      leftOut: saving._tag === "New" && Boolean(saving.choice?.leftOut),
       over: false,
       reading: 0,
       title: null,
-      project: saving._tag === "New" ? saving.project : null,
-      folder: noFolder,
+      place: saving._tag === "New" ? saving.place : null,
+      keep: false,
+      opensTo: null,
       sent: null,
       interrupted: false,
-      problem: null,
+      problem:
+        saving._tag === "New" && saving.choice && saving.choice.files.length > maximumFiles
+          ? tooManyFiles
+          : null,
     }),
     update: {
       Chose: ($, { choice }) => $.evolve({ problem: null, ...addChoice($.model, choice) }),
@@ -165,8 +182,9 @@ export const AddItem = Html.component({
         return $.evolve({ files, leftOut: $.model.leftOut && files.length > 0, problem: null });
       },
       Named: ($, { title }) => $.evolve({ title }),
-      ChoseProject: ($, { project }) => $.evolve({ project, folder: noFolder }),
-      ChoseFolder: ($, { folder }) => $.evolve({ folder }),
+      ChoseLocation: ($, { place }) => $.evolve({ place, problem: null }),
+      Picked: ($, { path }) => $.evolve({ opensTo: path }),
+      Toggled: ($, { keep }) => $.evolve({ keep }),
       Submitted: ($) => {
         const { sent, reading } = $.model;
 
@@ -189,25 +207,52 @@ export const AddItem = Html.component({
 
         const save = SecureRandom.uuidV4Unsafe();
 
-        const folder = chosenFolder($.model.folder);
+        const { place, keep } = $.model;
+        const title = ($.model.title ?? titleFrom($.model.files)).trim();
 
-        const to = Saving.match(saving, {
-          New: ({ projects }) => ({
-            _tag: "New" as const,
-            title: ($.model.title ?? titleFrom($.model.files)).trim(),
-            project: offered($.model.project, projects),
-            ...(folder !== null && { folder }),
-          }),
-          Version: ({ item, expectedVersion }) => ({
-            _tag: "Version" as const,
-            item,
-            expectedVersion,
-          }),
-        });
+        if (
+          saving._tag === "New" &&
+          (keep || files.length === 1) &&
+          !Schema.is(LibraryName)(title)
+        ) {
+          return $.evolve({ problem: "Enter a name without slashes or line breaks." });
+        }
+
+        const folders = loadedValue($.queries.folders);
+        const together = keep && files.length > 1;
+
+        if (saving._tag === "New" && !place && !together && !folders) {
+          return $.evolve({ problem: "Wait for the folders to load or choose a folder." });
+        }
+
+        if (saving._tag === "New" && !together && !place && saving.choice && folders?.length) {
+          return $.evolve({ problem: "Choose a folder for these files." });
+        }
+
+        const to =
+          saving._tag === "New"
+            ? {
+                _tag: "Upload" as const,
+                place: place ?? (together ? null : unsortedFolder(folders ?? [])),
+                together,
+                title,
+                opensTo: initialFile(files, $.model.opensTo) || null,
+              }
+            : {
+                _tag: "Version" as const,
+                item: saving.item,
+                expectedVersion: saving.expectedVersion,
+              };
+
+        const selected =
+          saving._tag === "New" && files.length === 1
+            ? { ...first, path: nameFromTitle(title, first.path) }
+            : first;
 
         return $.evolve({ sent: 0, problem: null }).run(
-          Command.map(UploadItem.make({ owner, save, to, files: [first, ...others] }), (upload) =>
-            Message.Uploaded({ upload }),
+          Command.map(
+            UploadItem.make({ owner, save, to, files: [selected, ...others] }),
+            (upload) => Message.Uploaded({ upload }),
           ),
         );
       },
@@ -220,12 +265,12 @@ export const AddItem = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { files: chosen, leftOut, over, reading, title, project, folder, ...upload }) => {
-      const { sent, interrupted, problem } = upload;
+    view: (h, { files: chosen, leftOut, over, reading, title, place, keep, ...upload }) => {
+      const { sent, interrupted, problem, opensTo } = upload;
       const files = placeFiles(chosen);
       const chose = (from: readonly File[]) => Message.Chose({ choice: filesFromInput(from) });
       const { largest, saving } = h.props;
-      const action = saving._tag === "New" ? "Save item" : "Add version";
+      const action = saving._tag === "New" ? "Upload files" : "Add version";
       const uploading = sent !== null;
       const size = totalSize(files);
       const refusals = describeProblems(files, largest);
@@ -315,55 +360,72 @@ export const AddItem = Html.component({
           }),
         );
 
-      const details = ({ projects }: Extract<typeof Saving.Type, { _tag: "New" }>) => {
-        const folders = foldersIn(loadedValue(h.queries.counts), offered(project, projects));
+      const details = ({ projects, choice }: Extract<typeof Saving.Type, { _tag: "New" }>) => {
+        const folders = loadedValue(h.queries.folders);
+        const together = keep && files.length > 1;
+        const fallback = !together && (!choice || !folders?.length);
+        const unsorted = fallback && unsortedFolder(folders ?? []);
 
         return h.div
           .key("details")
-          .class("grid gap-4 sm:grid-cols-2")
+          .class("space-y-4")
           .children(
-            h.label.class("font-medium").children(
-              "Title",
-              h.input
-                .attrs({
-                  name: "title",
-                  required: files.length > 0 ? "" : undefined,
-                  maxlength: String(longestTitle),
-                  pattern: ".*\\S.*",
-                  title: "Include at least one character that isn’t a space.",
-                  autocomplete: "off",
-                  dir: "auto",
-                })
-                .value(title ?? titleFrom(chosen))
-                .disabled(uploading)
-                .on("input", ({ value }) => Message.Named({ title: value }))
-                .class(field + " font-normal"),
-            ),
-            h.label.class("font-medium").children(
-              "Project",
-              Select(h, {
-                className: "mt-1.5 font-normal",
-                element: h.select
-                  .attr("name", "project")
-                  .value(offered(project, projects) ?? "")
+            files.length > 1 &&
+              h.div.class("flex justify-between gap-2 font-medium").children(
+                "Keep together in a new folder",
+                Switch(h, {
+                  label: "Keep together in a new folder",
+                  checked: keep,
+                  onToggle: (checked) => Message.Toggled({ keep: checked }),
+                }),
+              ),
+            together &&
+              h.p
+                .class("text-ink-muted")
+                .children("Pages with scripts can read every file in the new folder."),
+            (files.length === 1 || together) &&
+              h.label.class("block font-medium").children(
+                together ? "Folder name" : "Name",
+                h.input
+                  .attrs({
+                    name: "name",
+                    required: "",
+                    maxlength: String(longestTitle),
+                    dir: "auto",
+                    autocomplete: "off",
+                  })
+                  .value(title ?? titleFrom(chosen))
                   .disabled(uploading)
-                  .on("change", ({ value }) => Message.ChoseProject({ project: value || null })),
-                children: [
-                  h.option.key("none").attr("value", "").children("No project"),
-                  ...(
-                    projects ??
-                    (project === null ? [] : [{ id: project, name: "Loading projects…" }])
-                  ).map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
-                ],
-              }),
-            ),
-            folders.length > 0 &&
-              folderField(h, {
-                folders,
-                choice: folder,
-                disabled: uploading,
-                onChange: (next) => Message.ChoseFolder({ folder: next }),
-              }),
+                  .on("input", ({ value }) => Message.Named({ title: value }))
+                  .class(field + " font-normal"),
+              ),
+            together &&
+              h.label.class("block font-medium").children(
+                "Opens to",
+                Select(h, {
+                  className: "mt-1.5 font-normal",
+                  element: h.select
+                    .attr("name", "opens")
+                    .disabled(uploading)
+                    .value(initialFile(files, opensTo))
+                    .on("change", ({ value }) => Message.Picked({ path: value })),
+                  children: [
+                    h.option.key("list").attr("value", "").children("List of files"),
+                    ...files.map(({ path }, i) =>
+                      h.option.key(String(i)).attr("value", path).children(path),
+                    ),
+                  ],
+                }),
+              ),
+            locationField(h, {
+              folders,
+              projects: projects ?? [],
+              value: place ?? (unsorted || null),
+              root: together,
+              unsorted: fallback && !unsorted,
+              onChange: (chosenPlace) => Message.ChoseLocation({ place: chosenPlace }),
+              disabled: uploading,
+            }),
           );
       };
 
@@ -449,4 +511,4 @@ export const AddItem = Html.component({
       });
     },
   })
-  .pipe(Component.provide([UploadItem.layer, CountItems.layer]));
+  .pipe(Component.provide([UploadItem.layer, Folders.layer]));

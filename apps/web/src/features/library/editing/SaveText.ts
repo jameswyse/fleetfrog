@@ -31,6 +31,7 @@ export const TextPlace = Schema.Struct({
   owner: Schema.String,
   item: LibraryItem.fields.item,
   path: Schema.String,
+  fileId: Schema.optionalKey(Schema.String),
 });
 export type TextPlace = typeof TextPlace.Type;
 
@@ -101,7 +102,7 @@ const makeSaveText = Effect.gen(function* () {
   );
 
   const saveOnce = Effect.fnUntraced(function* <E>(
-    { owner, item, path }: TextPlace,
+    { owner, item, path, fileId }: TextPlace,
     change: (latest: LatestText) => Effect.Effect<string | null, E>,
   ) {
     const readItem = api
@@ -112,7 +113,7 @@ const makeSaveText = Effect.gen(function* () {
     const { version, kind } = versions[0];
     const current = shown.files.find((file) => file.path === path);
 
-    if (current === undefined) {
+    if (!current || (fileId && current.id !== fileId)) {
       return yield* new TextNotEditable({ reason: "Gone" });
     }
 
@@ -145,7 +146,7 @@ const makeSaveText = Effect.gen(function* () {
       owner,
       {
         save: SecureRandom.uuidV4Unsafe(),
-        to: { _tag: "Version", item, expectedVersion: version },
+        to: { _tag: "Version", item, expectedVersion: version, keepName: true },
         ...(kind !== "document" && { kind }),
         files: [declare(first), ...others.map(declare)],
       },

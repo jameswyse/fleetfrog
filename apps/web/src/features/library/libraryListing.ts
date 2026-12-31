@@ -1,21 +1,15 @@
-import { Equal } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import { chosenDays } from "../sessions/sessionDates.ts";
 import { inProject } from "../sessions/sessionList.ts";
 import { typedText } from "./libraryQueries.ts";
-import { chosenKinds, libraryFilter, onlyProject } from "./libraryView.ts";
-
-import type { Query } from "effect/ui";
+import { libraryFilter, onlyProject } from "./libraryView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
-import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryView, Preferences } from "@fleetfrog/protocol/domain/preferences";
-import type { LibraryFilter, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryFilter } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { Day, SearchText } from "../sessions/sessionQueries.ts";
-import type { LibrarySearch } from "./libraryView.ts";
 
 export const newestFirst = { by: "saved", descending: true } as const;
 
@@ -33,30 +27,6 @@ interface Loaded {
 
 export const typedArgs = ({ text }: Pick<LibraryListingProps, "text">) =>
   typedText(text) === "" ? undefined : { text };
-
-interface LoadedItems {
-  readonly items: ReadonlyArray<LibraryListing>;
-  readonly pages: ReadonlyArray<Pick<LibraryFilter, "kinds">>;
-  readonly more: Query.More<ClientError>;
-}
-
-export function itemsToShow(
-  { items, pages, more }: LoadedItems,
-  { type }: LibrarySearch,
-  expected: number,
-): Pick<LoadedItems, "items" | "more"> | null {
-  const wanted = chosenKinds(type);
-
-  if (Equal.equals(pages[0]?.kinds, wanted)) {
-    return { items, more };
-  }
-
-  const matching = items.filter(({ kind }) => wanted?.includes(kind));
-
-  return matching.length < expected
-    ? null
-    : { items: matching.slice(0, expected), more: { _tag: "End" } };
-}
 
 const arrangement = ({ sort, sections }: LibraryView) => ({
   sort,
@@ -88,20 +58,6 @@ export function listArgs(
         ...(typedText(text) === ""
           ? arrangement(preview ?? preferences.value.library)
           : { sort: newestFirst }),
-      }
-    : undefined;
-}
-
-export function countArgs(
-  { owner, overview, text }: LibraryListingProps,
-  { day }: Pick<Loaded, "day">,
-) {
-  return AsyncResult.isSuccess(day)
-    ? {
-        owner,
-        text,
-        ...chosenDays(overview.search, day.value),
-        ...(overview.search.archived && { archived: true }),
       }
     : undefined;
 }
