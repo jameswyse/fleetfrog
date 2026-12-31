@@ -1,11 +1,12 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ArrowLeft, Download, Ellipsis, List, ScanEye } from "lucide";
+import { Download, Ellipsis, List, ScanEye } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PathBar } from "#/ui/PathBar.ts";
 
 import { CopyLink } from "../CopyLink.ts";
 import { Entry, Request, addressOf, filesOf, downloadOf } from "./entry.ts";
@@ -47,53 +48,13 @@ export function folderAncestors(entry: Entry, known: LibraryFolders | null): rea
   return [root, ...(entry.project ? [projectRoot] : []), ...ancestors.toReversed()];
 }
 
-function folderPath<M>(h: Html.H<M>, name: string, ancestors: readonly Crumb[], preview = false) {
-  const separator = h.span.attr("aria-hidden", "true").class("text-ink-muted").children("/");
-  const last = ancestors.at(-1);
-
-  return [
-    h.a
-      .attrs({ href: last?.href ?? folders, "aria-label": "Back to folders" })
-      .class(
-        link,
-        "-ms-[14px] w-[44px] shrink-0 justify-center rounded-md hover:bg-fill-hover max-xs:ms-0 max-xs:justify-start",
-      )
-      .children(Icon(h, ArrowLeft)),
-    h.nav
-      .attr("aria-label", "Folder path")
-      .class("@container min-w-0 flex-1")
-      .children(
-        h.div.class("flex min-w-0 items-center gap-2").children(
-          ancestors.map(({ name: label, href }, index) =>
-            h.span
-              .key(href)
-              .class(
-                "flex min-w-0 max-w-[35%] items-center gap-2",
-                index > 0 && index < ancestors.length - 1 && "@max-xl:hidden",
-                index < ancestors.length - 1 && "@max-xs:hidden",
-                preview && "@max-xs:hidden",
-              )
-              .children(
-                h.a
-                  .attr("href", href)
-                  .class(link, "min-w-0")
-                  .children(h.span.class("truncate").children(label)),
-                separator,
-              ),
-          ),
-          h.h1
-            .attrs({ title: name, "aria-current": "page" })
-            .class("min-w-0 truncate font-semibold")
-            .children(name),
-        ),
-      ),
-  ];
-}
-
 export function projectsHeader<M>(h: Html.H<M>) {
-  return h.header
-    .class("flex min-w-0 items-center gap-2 text-sm")
-    .children(folderPath(h, "Projects", [root]));
+  return PathBar(h, {
+    name: "Projects",
+    levels: [root],
+    label: "Folder path",
+    backLabel: "Back to folders",
+  });
 }
 
 export const FolderHeader = Html.component({
@@ -129,57 +90,62 @@ export const FolderHeader = Html.component({
     const label = "Actions for " + name;
 
     return h.header.class("min-w-0 text-sm").children(
-      h.div.class("flex min-w-0 items-center gap-2").children(
-        folderPath(h, name, h.props.ancestors, preview),
-        preview &&
-          CopyLink(h, {
-            key: id,
-            props: { item: id, version: entry.contents?.version ?? null, file: h.props.file },
-          }),
-        preview &&
-          download &&
-          h.a
-            .attrs({
-              href: download,
-              download: download === h.props.download ? "" : undefined,
-              rel: "external",
-              "aria-label": "Download",
-              title: "Download",
-            })
-            .class(
-              "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-fill-hover",
-            )
-            .children(Icon(h, Download)),
-        !h.props.trashed &&
-          ContextMenu(h, {
-            key: "folder",
-            label,
-            open: menu,
-            sections: entryMenu(h, entry, null, (request) => Message.Requested({ request }), {
-              canDownload: h.props.canDownload,
+      PathBar(h, {
+        name,
+        levels: h.props.ancestors,
+        label: "Folder path",
+        backLabel: "Back to folders",
+        actions: [
+          preview &&
+            CopyLink(h, {
+              key: id,
+              props: { item: id, version: entry.contents?.version ?? null, file: h.props.file },
             }),
-            onChange: (change) => Message.Menu({ change }),
-            view: (area) =>
-              h.div
-                .attr("data-entry-list", "")
-                .onMount(actionButtons({}))
-                .children(
-                  area(id).children(
-                    h.button
-                      .attrs({
-                        type: "button",
-                        "data-entry-actions": "",
-                        "aria-label": label,
-                        "aria-haspopup": "menu",
-                      })
-                      .class(
-                        "grid size-11 place-items-center rounded-md text-ink-muted hover:bg-fill-hover",
-                      )
-                      .children(Icon(h, Ellipsis)),
+          preview &&
+            download &&
+            h.a
+              .attrs({
+                href: download,
+                download: download === h.props.download ? "" : undefined,
+                rel: "external",
+                "aria-label": "Download",
+                title: "Download",
+              })
+              .class(
+                "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-fill-hover",
+              )
+              .children(Icon(h, Download)),
+          !h.props.trashed &&
+            ContextMenu(h, {
+              key: "folder",
+              label,
+              open: menu,
+              sections: entryMenu(h, entry, null, (request) => Message.Requested({ request }), {
+                canDownload: h.props.canDownload,
+              }),
+              onChange: (change) => Message.Menu({ change }),
+              view: (area) =>
+                h.div
+                  .attr("data-entry-list", "")
+                  .onMount(actionButtons({}))
+                  .children(
+                    area(id).children(
+                      h.button
+                        .attrs({
+                          type: "button",
+                          "data-entry-actions": "",
+                          "aria-label": label,
+                          "aria-haspopup": "menu",
+                        })
+                        .class(
+                          "grid size-11 place-items-center rounded-md text-ink-muted hover:bg-fill-hover",
+                        )
+                        .children(Icon(h, Ellipsis)),
+                    ),
                   ),
-                ),
-          }),
-      ),
+            }),
+        ],
+      }),
       !preview &&
         h.props.draft &&
         h.a
