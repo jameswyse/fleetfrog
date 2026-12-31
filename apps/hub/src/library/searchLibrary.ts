@@ -46,7 +46,8 @@ const inNames = (sql: SqlClient.SqlClient, text: string) =>
     select v.item_id from library_changes c join library_versions v on v.change_id=c.id
     where c.note is not null and ${everyWord(sql, text, sql`c.note`)}) or i.id in (
     select coalesce(t.kept_in,t.id) from library_comments c join items t on t.id=c.item_id
-    where not t.in_trash and (not t.in_archive or i.in_archive) and ${everyWord(sql, text, sql`c.text`)}))`;
+    left join folders kept on kept.id=t.kept_in
+    where not t.in_trash and (t.kept_in is null or not t.in_archive or kept.in_archive) and ${everyWord(sql, text, sql`c.text`)}))`;
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;
 

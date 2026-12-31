@@ -50,7 +50,7 @@ export const readComments = Effect.fn("Library.comments")(function* ({
   const sources = yield* receiptSource(caller, {
     owner: sql`i.owner`,
     key: sql`'comment:'||i.id||':'||c.id`,
-    written: sql`'comment:'||i.id||':'||c.id`,
+    library: { tool: "comment" },
     at: sql`c.written_at`,
   });
 

@@ -446,6 +446,7 @@ test(
         { to: { _tag: "New", title: "Report", project } },
       );
 
+      yield* dashboard("CommentOnLibrary", { id: item, action: "add", text: "Check the pump" });
       const deletion = { _tag: "Delete", projectId: project, commandId: randomUUID(), revision: 2 };
       assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
       assert.match(yield* dashboard("LibraryItem", { item }), {
@@ -466,7 +467,9 @@ test(
       yield* request(`${address}/recording.bin`, { method: "PUT", body: "partial" });
 
       yield* signIn("other");
+      assert.match(yield* dashboard("LibraryComments", { id: item }), [{ text: "Check the pump" }]);
       yield* users.remove(account.id, sessions.endForUser(account.id));
+      assert.deepEqual(yield* sql`select 1 from library_comments`, []);
       yield* libraryUpkeep.sweep;
       assert.deepEqual(yield* sql`select 1 from library_versions`, []);
       assert.deepEqual(

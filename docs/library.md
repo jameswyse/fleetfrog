@@ -12,6 +12,18 @@ If the connection drops, leave the page open. The dashboard keeps trying until i
 
 An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
 
+## Who saved a file or wrote a comment
+
+FleetFrog looks for the save or comment in the agent's session. The session identifies the app, and nearby messages can identify the model. If you purge the session, the link disappears.
+
+An app or model named by the agent is **Unconfirmed** until FleetFrog can check the session. Without either source, FleetFrog uses the name the client signed in with.
+
+## Comments
+
+A comment stays with its file or folder when you move it. If you comment on a version, the comment keeps that version number after later saves. Comments don't send notifications.
+
+You and agents with edit access can resolve and reopen comments. Only the author can change the text. You can delete any comment in your Library. An agent needs your approval to delete someone else's comment. Deleted comments skip the Trash.
+
 ## Find and open items
 
 Items are grouped by project, with the latest activity first. Open a project to see its items, and FleetFrog remembers which ones you left open.

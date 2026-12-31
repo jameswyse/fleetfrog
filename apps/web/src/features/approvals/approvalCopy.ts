@@ -225,7 +225,7 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
   }
 
   if (findings._tag === "DeleteLibraryComment") {
-    return lostForGood(["The comment"], phase);
+    return `The comment ${verbs[phase].one} lost for good`;
   }
 
   if (findings._tag === "DeleteLibraryVersion") {

@@ -16,7 +16,8 @@ import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrant
 
 export const versionReceipt = (sql: SqlClient.SqlClient) => ({
   owner: sql`c.owner`,
-  key: sql`'library:'||c.item_id||':'||c.id`,
+  key: sql`'library:'||c.id`,
+  library: { tool: "save" as const, legacy: sql`'library:'||c.item_id||':'||c.id` },
   written: writtenKey(sql, sql`c.id`),
   at: sql`c.started_at`,
 });

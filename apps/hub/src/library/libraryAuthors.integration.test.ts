@@ -1,0 +1,202 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { common, line } from "../history/testHistory.ts";
+import { recording } from "../history/testSaves.ts";
+import { describe } from "./testLibrary.ts";
+
+const author = { app: "ChatGPT", model: "claimed" };
+const note = "Check the hose connection on the pump";
+
+const setup = Effect.gen(function* () {
+  const hub = yield* recording;
+  const { editor, project, request, dashboard, at } = hub;
+  const save = randomUUID();
+  const text = "Use a small clamp.";
+  const [file] = describe({ "pump.md": text });
+
+  const progress = yield* editor.client("SaveToLibrary", {
+    save,
+    into: { project },
+    files: [file],
+    note,
+    ...author,
+  });
+
+  assert(progress._tag === "Uploading");
+  const uploaded = yield* request(progress.address + "/pump.md", { method: "PUT", body: text });
+  assert(uploaded.ok);
+  const { entries } = yield* dashboard("SearchLibrary", {});
+  const [entry] = entries;
+  assert(entry);
+  const { id } = entry;
+
+  const added = yield* editor.client("CommentOnLibrary", {
+    id,
+    action: "add",
+    text: "Which size?",
+    ...author,
+  });
+
+  assert("comment" in added);
+
+  const read = dashboard("OpenFromLibrary", { id }).pipe(
+    Effect.map(({ entry: opened }) => opened.contents?.saved.by),
+  );
+
+  const comments = dashboard("LibraryComments", { id });
+  const makers = dashboard("LibraryAuthors", {});
+
+  const result = (call: string, receipt: unknown) =>
+    line({
+      ...common,
+      kind: "result",
+      at: at(0),
+      call,
+      body: JSON.stringify({ content: [{ text: JSON.stringify(receipt) }] }),
+    });
+
+  const call = (tool: string, body: string) =>
+    line({
+      ...common,
+      kind: "call",
+      at: at(-1),
+      call: tool,
+      name: "mcp__executor__execute",
+      body: `return tools.library_${tool}(${body})`,
+    });
+
+  const saved = result("save", { status: "SavedToLibrary", save });
+  const commented = result("comment", added);
+
+  return { ...hub, id, change: save, read, comments, makers, call, saved, commented };
+});
+
+test(
+  "only the session that made the call confirms its model, and purging it removes the link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        call,
+        change,
+        read,
+        comments,
+        makers,
+        saved,
+        commented,
+        upload,
+        at,
+        start,
+        settle,
+        dashboard,
+        rpc,
+        owner,
+        id,
+        editor,
+        project,
+        grant,
+      } = yield* setup;
+
+      const claimed = { kind: "agent", ...author, confirmed: false } as const;
+      assert.deepEqual(yield* makers, [claimed]);
+      assert.match(yield* read, { client: editor.id, source: null, reportedOrigin: author });
+      assert.match(yield* comments, [{ by: { source: null, reportedOrigin: author } }]);
+      yield* upload([
+        start,
+        line({ ...common, kind: "assistant", body: "Here are the receipts", model: "copied" }),
+        saved,
+        commented,
+      ]);
+      yield* settle;
+      assert.match(yield* read, { source: null });
+      assert.match(yield* comments, [{ by: { source: null } }]);
+
+      const model = (name: string) =>
+        line({ ...common, at: at(-1), model: name, kind: "assistant", body: "Writing" });
+
+      const session = yield* upload([
+        start,
+        model("one"),
+        call("save", JSON.stringify({ save: change, note })),
+        saved,
+        call("comment", JSON.stringify({ id, text: "Which size?" })),
+        commented,
+        model("two"),
+      ]);
+
+      yield* settle;
+      const source = { session, tool: "claude-code", model: "one" } as const;
+      assert.match(yield* read, { source });
+      assert.match(yield* comments, [{ by: { source: { ...source, model: "two" } } }]);
+
+      const confirmed = {
+        kind: "agent",
+        app: "claude-code",
+        model: "one",
+        confirmed: true,
+      } as const;
+
+      assert.deepEqual(yield* makers, [confirmed]);
+      assert.match(yield* dashboard("SearchLibrary", { authors: [confirmed] }), {
+        entries: [{ id }],
+      });
+      assert.deepEqual((yield* dashboard("SearchLibrary", { authors: [claimed] })).entries, []);
+      const limited = yield* grant(owner, "read", [project]);
+      assert.deepEqual(yield* limited.client("LibraryAuthors", {}), []);
+      assert.deepEqual(
+        (yield* limited.client("SearchLibrary", { authors: [confirmed] })).entries,
+        [],
+      );
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session, otherCopies: 0 })).outcome,
+        "Success",
+      );
+      assert.match(yield* read, { source: null, reportedOrigin: author });
+      assert.match(yield* comments, [{ by: { source: null, reportedOrigin: author } }]);
+      assert.deepEqual(yield* makers, [claimed]);
+    }),
+  ),
+);
+
+test(
+  "the client sign-in label is available when neither a session nor a report identifies the app",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { save, editor, dashboard, sql } = yield* recording;
+      yield* sql`update project_grants set label='Executor' where id=${editor.id}`;
+      const { item: id } = yield* save({ "report.md": "first" });
+      yield* editor.client("CommentOnLibrary", { id, action: "add", text: "Check that" });
+      const by = { clientLabel: "Executor", source: null, reportedOrigin: null };
+      assert.match(yield* dashboard("OpenFromLibrary", { id }), {
+        entry: { contents: { saved: { by } } },
+      });
+      assert.match(yield* dashboard("LibraryComments", { id }), [{ by }]);
+      assert.deepEqual(yield* dashboard("LibraryAuthors", {}), [
+        { kind: "client", label: "Executor" },
+      ]);
+    }),
+  ),
+);
+
+for (const field of ["note", "save"] as const) {
+  test(
+    `an Executor call that hides the receipt links a save by its ${field}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { call, change, read, start, upload, settle } = yield* setup;
+
+        const session = yield* upload([
+          start,
+          call("save", JSON.stringify(field === "save" ? { save: change } : { note })),
+        ]);
+
+        yield* settle;
+        assert.match(yield* read, { source: { session } });
+      }),
+    ),
+  );
+}

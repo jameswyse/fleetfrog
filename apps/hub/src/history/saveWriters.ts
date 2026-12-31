@@ -18,6 +18,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 type Sql = SqlClient.SqlClient;
 
+export const librarySavePattern = "library[-_ ]?save";
 const shortestText = 16;
 const longestWait = "10 minutes";
 const clockDifference = "30 seconds";
@@ -41,9 +42,9 @@ interface Search {
 
 const matchingCalls = (sql: Sql, { owner, calls, saves }: Search) =>
   sql`with saves as materialized (
-      select ${writtenKey(sql, sql`s.id`)} as key,s.at,s.required_pattern,${withoutEscapes(sql, sql`s.text`)} as text
+      select ${writtenKey(sql, sql`s.id`)} as key,s.id,s.at,s.required_pattern,${withoutEscapes(sql, sql`s.text`)} as text
       from client_saves s where s.owner=${owner} and ${saves}
-        and char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText}
+        and (s.required_pattern=${librarySavePattern} or char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText})
     ), calls as materialized (
       select e.session,e.ordinal,e.body,e.details::json->>'name' as tool,${recordedAt(sql, "e")} as at
       from history_sessions h join history_events e using(owner,session)
@@ -52,7 +53,8 @@ const matchingCalls = (sql: Sql, { owner, calls, saves }: Search) =>
     )
     select c.session,c.ordinal,array_agg(s.key) as keys
     from calls c join saves s on ${madeBetween(sql, sql`c.at`, sql`c.at`)}
-      and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0
+      and ((s.required_pattern=${librarySavePattern} and strpos(c.body,s.id::text)>0)
+        or (char_length(s.text)>=${shortestText} and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0))
       and (s.required_pattern is null or c.body ~* s.required_pattern or c.tool ~* s.required_pattern)
     group by c.session,c.ordinal`;
 
@@ -99,22 +101,31 @@ const Unsearched = Schema.Struct({
   owner: UserId,
   id: Schema.String,
   text: Schema.NullOr(Schema.String),
+  library: Schema.Boolean,
 });
 
 const decodeUnsearched = Schema.decodeUnknownEffect(Schema.Array(Unsearched));
 
-const searchForWriter = Effect.fnUntraced(function* ({ owner, id, text }: typeof Unsearched.Type) {
+const searchForWriter = Effect.fnUntraced(function* ({
+  owner,
+  id,
+  text,
+  library,
+}: typeof Unsearched.Type) {
   const sql = yield* SqlClient.SqlClient;
 
   const parts = text?.match(indexedParts);
   let foundWriter = false;
 
-  if (parts) {
+  if (parts || library) {
     yield* lockHistory(owner);
 
     const matches = matchingCalls(sql, {
       owner,
-      calls: sql.and(parts.map((part) => containsText(sql, part))),
+      calls: sql.or([
+        ...(parts ? [sql.and(parts.map((part) => containsText(sql, part)))] : []),
+        ...(library ? [containsText(sql, id)] : []),
+      ]),
       saves: sql`s.id=${id}`,
     });
 
@@ -139,10 +150,11 @@ export class SaveWriters extends Context.Service<
       const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
-      const readUnsearched = sql`select owner,id,text from client_saves
+      const readUnsearched =
+        sql`select owner,id,text,required_pattern is not distinct from ${librarySavePattern} as library from client_saves
         where not writer_searched order by at limit ${savesPerPass}`.pipe(
-        Effect.flatMap(decodeUnsearched),
-      );
+          Effect.flatMap(decodeUnsearched),
+        );
 
       const findWriters = readUnsearched.pipe(
         Effect.tap(

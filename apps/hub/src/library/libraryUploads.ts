@@ -25,6 +25,7 @@ import { nameKey } from "@fleetfrog/protocol/library/libraryNames";
 
 import { hashGrant } from "../client/clientGrants.ts";
 import { reportedOrigin } from "../history/reportedOrigin.ts";
+import { librarySavePattern } from "../history/saveWriters.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -406,7 +407,7 @@ const patternFor = (expected: number) =>
 
 const writtenFor = (plan: SavePlan, files: FilesInSave) => {
   if (plan._tag === "Files") {
-    return { text: plan.note ?? files[0].path, pattern: "library[-_ ]?save" };
+    return { text: plan.note ?? files[0].path, pattern: librarySavePattern };
   }
 
   return plan.to._tag === "New"
