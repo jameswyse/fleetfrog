@@ -114,7 +114,7 @@ export const UndoInLibrary = Schema.Struct({
   change: Id,
   undo: Id,
   preview: Schema.optionalKey(Schema.Boolean),
-  note: written.note,
+  ...written,
 });
 export type UndoInLibrary = typeof UndoInLibrary.Type;
 
