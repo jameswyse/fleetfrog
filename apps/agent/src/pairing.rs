@@ -23,6 +23,7 @@ pub fn suggest_local_network_access(message: &str) -> bool {
 pub enum PairError {
     StorageUnavailable,
     Refused(String),
+    HubRefused,
     InvalidPairingCode,
     CertificateMismatch,
     ConfigUnavailable(ConfigUnavailable),
@@ -35,6 +36,7 @@ impl PairError {
     pub fn describe(&self, agent_url: &str) -> String {
         match self {
             PairError::Refused(message) => message.clone(),
+            PairError::HubRefused => "The hub couldn't pair this machine.".into(),
             PairError::StorageUnavailable => {
                 "The hub couldn't access its data. Get a new pairing code and try again.".into()
             }
@@ -136,7 +138,7 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
         return Err(match failure {
             Some(PairingFailure::InvalidPairingCode) => PairError::InvalidPairingCode,
             Some(PairingFailure::StorageUnavailable) => PairError::StorageUnavailable,
-            None => PairError::Refused("The hub couldn't pair this machine.".into()),
+            None => PairError::HubRefused,
         });
     }
 

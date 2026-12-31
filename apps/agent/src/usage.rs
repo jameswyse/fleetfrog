@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::core_protocol::{LiveUsage, NetworkSpeed, SystemUsage};
 use crate::cpu_temperature::read_cpu_celsius;
-use crate::cpu_usage::{SystemTicks, read_ticks};
+use crate::cpu_usage::{SystemTicks, read_load_average, read_ticks};
 use crate::disks::read_disks;
 use crate::memory_usage::read_memory_used;
 use crate::network_usage::{Interfaces, read_interfaces, speed_between};
@@ -68,17 +68,11 @@ impl LiveUsageReader {
 
     pub async fn read(&self) -> LiveUsage {
         let (cpu_used_share, network_speed) = self.read_rates().await;
-        let mut load = [0f64; 3];
-
-        // SAFETY: `getloadavg` writes at most three samples.
-        unsafe {
-            libc::getloadavg(load.as_mut_ptr(), 3);
-        }
 
         LiveUsage {
             cpu_used_share,
             memory_used_bytes: read_memory_used(),
-            load_average: Some(load),
+            load_average: read_load_average(),
             network_speed,
             cpu_celsius: read_cpu_celsius(),
             gpu_used_share: crate::gpu_usage::read_gpu_used_share().await,

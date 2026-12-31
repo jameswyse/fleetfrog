@@ -1,9 +1,8 @@
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::files::replace_private;
+use crate::files::{check_writable, create_private_folder, make_folder_private, replace_private};
 use crate::instance;
 use crate::paths;
 
@@ -24,6 +23,7 @@ pub struct ConfigUnavailable {
     pub message: String,
 }
 
+#[cfg(unix)]
 pub fn config_directory() -> String {
     paths::env("FLEETFROG_CONFIG_DIR")
         .map(|path| paths::normalize(&path))
@@ -36,8 +36,21 @@ pub fn config_directory() -> String {
         })
 }
 
+#[cfg(windows)]
+pub fn config_directory() -> String {
+    paths::env("FLEETFROG_CONFIG_DIR").unwrap_or_else(|| {
+        let settings = paths::env("LOCALAPPDATA")
+            .unwrap_or_else(|| format!("{}\\AppData\\Local", paths::home()));
+
+        format!("{settings}\\{}", instance::named("FleetFrog"))
+    })
+}
+
 pub fn config_path() -> String {
-    paths::join(&config_directory(), "agent.json")
+    std::path::Path::new(&config_directory())
+        .join("agent.json")
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Node's description of a file system error, such as `Error: ENOENT: no such file or directory`.
@@ -110,13 +123,6 @@ pub fn load_agent_config() -> Result<Option<AgentConfig>, ConfigUnavailable> {
         })
 }
 
-pub fn create_private_directory(directory: &str) -> std::io::Result<()> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
-}
-
 /// Creates the config directory and checks it can be written, before anything depends on it.
 pub fn ensure_config_writable() -> Result<(), ConfigUnavailable> {
     let directory = config_directory();
@@ -125,16 +131,16 @@ pub fn ensure_config_writable() -> Result<(), ConfigUnavailable> {
         message: describe_io(&error),
     };
 
-    create_private_directory(&directory).map_err(unavailable)?;
-
-    let path = std::ffi::CString::new(directory.as_str()).unwrap_or_default();
-
-    // SAFETY: `access` only reads the NUL-terminated path.
-    if unsafe { libc::access(path.as_ptr(), libc::W_OK) } != 0 {
-        return Err(unavailable(std::io::Error::last_os_error()));
-    }
-
-    Ok(())
+    create_private_folder(&directory)
+        .and_then(|()| {
+            if cfg!(windows) {
+                make_folder_private(&directory)
+            } else {
+                Ok(())
+            }
+        })
+        .and_then(|()| check_writable(&directory))
+        .map_err(unavailable)
 }
 
 /// Saves the pairing readable only by the current user, since it holds the agent's token.
@@ -147,10 +153,9 @@ pub fn save_agent_config(config: &AgentConfig) -> Result<(), ConfigUnavailable> 
     };
     let json = serde_json::to_string(config).expect("the pairing encodes as JSON");
 
-    create_private_directory(&directory).map_err(unavailable)?;
-    // Creation modes do not apply to a directory that already exists.
-    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
-        .map_err(unavailable)?;
+    create_private_folder(&directory).map_err(unavailable)?;
+    // Creating it leaves alone a directory that already exists.
+    make_folder_private(&directory).map_err(unavailable)?;
     replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
 }
 

@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::{self, AuditEntry};
 use crate::config::{
-    ConfigUnavailable, check_pairing, config_directory, create_private_directory, describe_io,
-    read_optional, save_agent_config,
+    ConfigUnavailable, check_pairing, config_directory, describe_io, read_optional,
+    save_agent_config,
 };
-use crate::files::replace_private;
+use crate::files::{create_private_folder, replace_private};
 use crate::machine::suggest_discovery_roots;
 use crate::pairing::{PairError, PairingInvite, check_invite, redeem};
 use crate::paths;
@@ -187,7 +187,7 @@ fn policy_lock_file() -> Result<std::fs::File, ConfigUnavailable> {
         .try_exists()
         .map_err(unavailable)?
     {
-        create_private_directory(&config_directory()).map_err(unavailable)?;
+        create_private_folder(&config_directory()).map_err(unavailable)?;
         create_policy_lock(&file).map_err(unavailable)?;
     }
     let handle = std::fs::OpenOptions::new()

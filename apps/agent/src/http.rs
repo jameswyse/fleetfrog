@@ -504,6 +504,7 @@ mod tests {
         Ok((head.status, String::from_utf8_lossy(&body).into_owned()))
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn library_uploads_resume_or_restart_when_the_offset_is_stale_or_unsupported() {
         let dir = crate::test_support::Sandbox::new();
