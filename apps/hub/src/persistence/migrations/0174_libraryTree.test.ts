@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { libraryTree } from "./0173_libraryTree.ts";
+import { libraryTree } from "./0174_libraryTree.ts";
 import { migrations } from "./migrations.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -126,9 +126,9 @@ const upgraded = <A, E, E2>(
       yield* check(seeded.value);
     }).pipe(
       Effect.provide(
-        upgradedTestDatabase("0173_libraryTree", before, {
+        upgradedTestDatabase("0174_libraryTree", before, {
           ...migrations,
-          "0173_libraryTree": libraryTree,
+          "0174_libraryTree": libraryTree,
         }),
       ),
     );
