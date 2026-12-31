@@ -2,6 +2,7 @@ import { DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import {
   inventoryStatus,
   resources,
@@ -35,7 +36,7 @@ export const listContainers = Effect.fn("Containers.list")(function* (
   const now = yield* DateTime.now;
 
   const machines = fleet.machines
-    .filter((m) => machine === undefined || m.id === machine)
+    .filter((m) => supports(m, "containers") && (machine === undefined || m.id === machine))
     .toSorted((a, b) => a.id.localeCompare(b.id))
     .map((m) => {
       const snapshot = byId.get(m.id);

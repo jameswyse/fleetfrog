@@ -15,6 +15,7 @@ import {
   live,
   machine,
   offline,
+  statsOnly,
   unconfirmed,
   unconfirmedHub,
 } from "./testFleet.ts";
@@ -224,4 +225,29 @@ test("changing a new machine's settings asks for a new code, and pairing again o
   assert(again.query(Locator.tag("form")));
   assert.equal(again.query(purpose), undefined);
   assert.equal(again.query(yes), undefined);
+});
+
+test("pairing a Windows machine again gives a command for the program already on it", () => {
+  const scene = HtmlScene.start(PairMachine, {
+    route: AppRoute.Pair({ search: { machine: statsOnly.id } }),
+  })
+    .loaded("fleet", live({ ...fleet, machines: [statsOnly] }))
+    .loaded("now", DateTime.toEpochMillis(DateTime.makeUnsafe("2026-09-01T00:00:00Z")))
+    .submit(Locator.tag("form"))
+    .resolve(
+      CreateOffer,
+      PairMessage.CreatedCode({
+        offer: {
+          pairingString: Redacted.make("ffp1_code"),
+          expiresAt: DateTime.makeUnsafe("2026-09-01T00:10:00Z"),
+          tailnet: false,
+          loopback: false,
+        },
+      }),
+    );
+
+  assert.equal(
+    Locator.textOf(scene.get(Locator.tag("code"))),
+    ".\\fleetfrog.exe agent pair ffp1_code",
+  );
 });

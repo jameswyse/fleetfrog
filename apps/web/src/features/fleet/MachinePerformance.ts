@@ -267,7 +267,10 @@ function figure(h: Html.H<Message>, text: string) {
   return h.span.class("font-medium text-ink tabular-nums").children(text);
 }
 
-function loadAverages(h: Html.H<Message>, [one, five, fifteen]: SystemUsage["loadAverage"]) {
+function loadAverages(
+  h: Html.H<Message>,
+  [one, five, fifteen]: NonNullable<SystemUsage["loadAverage"]>,
+) {
   return [
     h.span.children("Load average"),
     ...[["1 min", one] as const, ["5 min", five] as const, ["15 min", fifteen] as const].map(
@@ -318,7 +321,7 @@ function footnote(
 
   switch (shown.metric) {
     case "cpu":
-      return machine.usage && loadAverages(h, machine.usage.loadAverage);
+      return machine.usage?.loadAverage && loadAverages(h, machine.usage.loadAverage);
     case "memory":
       return free !== null && h.span.children(figure(h, free), " free");
     case "network":

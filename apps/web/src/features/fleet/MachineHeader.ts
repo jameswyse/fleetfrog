@@ -24,6 +24,8 @@ import { describeProcessorCount, formatMemory, shortHardwareName } from "./syste
 
 import type { View } from "effect/ui";
 
+import type { Platform } from "@fleetfrog/protocol/domain/machine";
+
 const Message = UiSchema.TaggedEnum({
   Resized: { phone: Schema.Boolean },
   ToggledMenu: { open: Schema.Boolean },
@@ -34,6 +36,12 @@ const Message = UiSchema.TaggedEnum({
 
 const iconSave = notice("machine-icon");
 
+const platformNames = {
+  darwin: "macOS",
+  linux: "Linux",
+  windows: "Windows",
+} satisfies Record<Platform, string>;
+
 const moreActions = Html.ref("More machine actions", "button");
 
 function facts<M>(
@@ -43,7 +51,7 @@ function facts<M>(
   const intended = purpose === null ? [] : [purposeLabels[purpose]];
 
   if (system === null) {
-    return [...intended, platform === "darwin" ? "macOS" : "Linux"];
+    return [...intended, platformNames[platform]];
   }
 
   const hardware = [

@@ -1221,6 +1221,8 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   Effect.fail(invalid("Choose a machine ID from the machines area.")),
                 MachineGroupChanged: () => Effect.fail(changed()),
                 InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
+                FeatureUnsupported: () =>
+                  Effect.fail(invalid("The agent on this machine doesn't report repos.")),
                 MachineGroupNameTaken: () =>
                   Effect.fail(invalid("Choose a different name for this machine group.")),
                 InvalidImage: () =>

@@ -33,6 +33,7 @@ import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
 import { ServiceSelection, serviceProblem } from "@fleetfrog/protocol/domain/serviceUpdate";
@@ -573,7 +574,10 @@ export const ContainersPage = Html.component({
       const now = DateTime.makeUnsafe(AsyncResult.getOrElse(h.queries.now, () => Date.now()));
       const { machine, kind = "containers", on, item, summary: showSummary } = h.props.route.search;
 
-      const all = fleet.machines.map((m) => machineInventory(m, snapshots.get(m.id), now));
+      const all = fleet.machines
+        .filter((m) => supports(m, "containers"))
+        .map((m) => machineInventory(m, snapshots.get(m.id), now));
+
       const { hosts, shown, empty } = inventoryView(all, machine);
 
       const notice =

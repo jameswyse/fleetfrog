@@ -1,4 +1,5 @@
 import { agentNames } from "#/ui/agentNames.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
@@ -141,6 +142,8 @@ export function compareTools(compared: ReadonlyArray<Machine>) {
         machines.some((machine) => missingAgents(machine).includes(tool)) &&
         !tools.some((comparison) => comparison.tool === tool),
     ),
-    unreported: machines.filter(({ codingAgents }) => codingAgents === null),
+    unreported: machines.filter(
+      (machine) => supports(machine, "sessions") && machine.codingAgents === null,
+    ),
   };
 }

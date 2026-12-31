@@ -6,6 +6,7 @@ import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
@@ -63,22 +64,23 @@ export const MachineFeatures = Html.component({
       title: "Features",
       status: SaveStatus(h, { state: latest.state }),
       children: [
-        SettingsRow(h, {
-          title: featureLabels.repositories,
-          description:
-            "Turning this off hides them, and their deleted branches and stashes in Trash. Nothing is deleted.",
-          htmlFor: repositoriesId,
-          control: FeatureSwitch(h, {
-            key: "repositories",
-            props: {
-              id: repositoriesId,
-              machineId,
-              feature: "repositories",
-              enabled: features.repositories,
-            },
-            onEmit: (state) => Message.ChangedSave({ field: "repositories", state }),
+        supports(machine, "repositories") &&
+          SettingsRow(h, {
+            title: featureLabels.repositories,
+            description:
+              "Turning this off hides them, and their deleted branches and stashes in Trash. Nothing is deleted.",
+            htmlFor: repositoriesId,
+            control: FeatureSwitch(h, {
+              key: "repositories",
+              props: {
+                id: repositoriesId,
+                machineId,
+                feature: "repositories",
+                enabled: features.repositories,
+              },
+              onEmit: (state) => Message.ChangedSave({ field: "repositories", state }),
+            }),
           }),
-        }),
         features.repositories &&
           SettingsRow(h, {
             title: "Repository folders",
@@ -106,22 +108,23 @@ export const MachineFeatures = Html.component({
               }),
             ],
           }),
-        SettingsRow(h, {
-          title: featureLabels.sessions,
-          description:
-            "Includes cost, usage and plan limits. Turning this off keeps sessions already collected.",
-          htmlFor: sessionsId,
-          control: FeatureSwitch(h, {
-            key: "sessions",
-            props: {
-              id: sessionsId,
-              machineId,
-              feature: "sessions",
-              enabled: features.sessions,
-            },
-            onEmit: (state) => Message.ChangedSave({ field: "sessions", state }),
+        supports(machine, "sessions") &&
+          SettingsRow(h, {
+            title: featureLabels.sessions,
+            description:
+              "Includes cost, usage and plan limits. Turning this off keeps sessions already collected.",
+            htmlFor: sessionsId,
+            control: FeatureSwitch(h, {
+              key: "sessions",
+              props: {
+                id: sessionsId,
+                machineId,
+                feature: "sessions",
+                enabled: features.sessions,
+              },
+              onEmit: (state) => Message.ChangedSave({ field: "sessions", state }),
+            }),
           }),
-        }),
         (menuBarVisible !== undefined || savingMenuBar) &&
           SettingsRow(h, {
             title: featureLabels.menuBar,

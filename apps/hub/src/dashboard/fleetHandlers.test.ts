@@ -519,3 +519,30 @@ test(
     }).pipe(Effect.scoped, Effect.provide(dashboard)),
   ),
 );
+
+test(
+  "a feature the machine's agent doesn't have can't be turned on",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const admin = yield* signIn("admin");
+      const { machineId } = yield* addMachine;
+      const machines = yield* MachineStore;
+      const { info } = yield* machines.find(machineId);
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: ["sessions"] } });
+
+      const turnOn = (feature: "repositories" | "sessions") =>
+        client.SetMachineFeature({ machineId, feature, enabled: true }, admin);
+
+      assert.match(yield* Effect.flip(turnOn("repositories")), {
+        _tag: "FeatureUnsupported",
+        feature: "repositories",
+      });
+      yield* turnOn("sessions");
+      assert.deepEqual((yield* machines.find(machineId)).features, {
+        repositories: false,
+        sessions: true,
+      });
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);

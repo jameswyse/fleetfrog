@@ -921,6 +921,7 @@ export const approvals = Effect.gen(function* () {
         LibraryOnlyVersion: Effect.die,
         LibraryVersionMissing: Effect.die,
         MachineNotFound: Effect.die,
+        FeatureUnsupported: Effect.die,
         NoCloneSource: Effect.die,
         NothingToRun: Effect.die,
         RepositoryNotFound: Effect.die,

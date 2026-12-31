@@ -14,6 +14,8 @@ import {
   agentBehindHub,
   agentsToUpdate,
   canUpdateAgent,
+  replaceByHand,
+  replacedByHand,
   updateRefusal,
   willRetryUpdate,
 } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -226,6 +228,13 @@ export const AgentUpdate = Html.component({
       const { hubVersion } = fleet;
       const { update } = machine;
       const note = describeAgentUpdate(machine, fleet);
+
+      if (replacedByHand(machine, hubVersion)) {
+        return SettingsRow(h, {
+          title: "Agent version",
+          description: `Runs ${buildName(machine.info.agentVersion, machine.info.agentCommit)}. The hub runs ${hubVersion}. ${replaceByHand}`,
+        });
+      }
 
       if (note === null) {
         return h.text("");

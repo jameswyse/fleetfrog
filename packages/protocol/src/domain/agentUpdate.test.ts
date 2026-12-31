@@ -1,7 +1,13 @@
 import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { canUpdateAgent, compareVersions } from "./agentUpdate.ts";
+import {
+  agentBehindHub,
+  agentsToUpdate,
+  canUpdateAgent,
+  compareVersions,
+  replacedByHand,
+} from "./agentUpdate.ts";
 import { Connection } from "./fleet.ts";
 
 import type { AgentCapabilities } from "./action.ts";
@@ -42,5 +48,16 @@ describe("canUpdateAgent", () => {
     assert.equal(canUpdateAgent(machine({}), "0.1.0"), false);
     assert.equal(canUpdateAgent(machine({ allowedTiers: ["git"] }), "0.2.0"), false);
     assert.equal(canUpdateAgent(machine({ updatesItself: false }), "0.2.0"), false);
+  });
+
+  test("an agent without updates is replaced by hand and never counted as out of date", () => {
+    const experimental = { ...machine({}), info: { agentVersion: "0.1.0", supports: [] } };
+
+    assert.equal(agentBehindHub(experimental, "0.2.0"), false);
+    assert.equal(canUpdateAgent(experimental, "0.2.0"), false);
+    assert.deepEqual(agentsToUpdate({ machines: [experimental], hubVersion: "0.2.0" }), []);
+    assert.equal(replacedByHand(experimental, "0.2.0"), true);
+    assert.equal(replacedByHand(experimental, "0.1.0"), false);
+    assert.equal(replacedByHand(machine({}), "0.2.0"), false);
   });
 });

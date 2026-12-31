@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Tier } from "@fleetfrog/protocol/domain/action";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { CodingAgentProgram } from "@fleetfrog/protocol/domain/codingAgent";
 import { Amount } from "@fleetfrog/protocol/domain/count";
@@ -400,8 +401,8 @@ export class MachineStore extends Context.Service<
             discovery_roots_json: encodeRoots(machine.discoveryRoots),
             paired_at: DateTime.formatIso(machine.pairedAt),
             purpose: machine.purpose,
-            has_repositories: machine.features.repositories,
-            has_sessions: machine.features.sessions,
+            has_repositories: machine.features.repositories && supports(machine, "repositories"),
+            has_sessions: machine.features.sessions && supports(machine, "sessions"),
           })}`;
           yield* sql`update machines set owner = (${
             machine.owner === null
@@ -422,7 +423,9 @@ export class MachineStore extends Context.Service<
           info,
         }) {
           yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now},
-              usage_json = (usage_json::jsonb - 'runningCodingAgents')::text
+              usage_json = (usage_json::jsonb - 'runningCodingAgents')::text,
+              has_repositories = has_repositories and ${supports({ info }, "repositories")},
+              has_sessions = has_sessions and ${supports({ info }, "sessions")}
             where id = ${machineId}`;
         }),
         recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (id, tiers) {

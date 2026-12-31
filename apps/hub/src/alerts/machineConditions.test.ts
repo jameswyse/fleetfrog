@@ -95,6 +95,14 @@ test("a full disk says how much is free and leads to Clean up, its Disk tab or i
 
   assert.match(withoutRepos, { fixPath: `/fleet/${laptop}?tab=disk` });
 
+  const [statsOnly] = answersFor("disk-nearly-full", {
+    ...withDisk(full),
+    info: { ...testMachine(laptop, "Atlas").info, supports: [] },
+    features: { repositories: false, sessions: false },
+  });
+
+  assert.match(statsOnly, { fixPath: `/fleet/${laptop}` });
+
   const [spare] = answersFor("disk-nearly-full", withDisk({ ...full, holdsHome: false }));
   assert.match(spare, { fixPath: `/fleet/${laptop}` });
 });

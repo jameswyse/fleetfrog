@@ -1,6 +1,7 @@
 import { Cache, Effect, Option, Ref, Schema, Stream } from "effect";
 
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import {
   copiesBytes,
   diskUseBreakdown,
@@ -30,6 +31,10 @@ export const MeasureDiskUse = Schema.Struct({
 
 function measuringProblem(machine: Machine) {
   const label = machineLabel(machine);
+
+  if (!supports(machine, "disk-use")) {
+    return `The FleetFrog agent on ${label} can't measure disk use.`;
+  }
 
   if (machine.connection._tag === "Offline") {
     return `${label} is offline. Reconnect it first.`;

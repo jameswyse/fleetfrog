@@ -374,3 +374,32 @@ test(
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );
+
+test(
+  "a machine loses the features its agent stops supporting, and keeps them off until someone turns them on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+      const features = machines.find(machineId).pipe(Effect.map((machine) => machine.features));
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info: { ...info, supports: ["sessions"] },
+        discoveryRoots: [],
+        pairedAt,
+      });
+      assert.deepEqual(yield* features, { repositories: false, sessions: true });
+
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: [] } });
+      assert.deepEqual(yield* features, { repositories: false, sessions: false });
+
+      yield* machines.recordConnection({ machineId, info });
+      assert.deepEqual(yield* features, { repositories: false, sessions: false });
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);

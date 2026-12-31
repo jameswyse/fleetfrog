@@ -1,3 +1,5 @@
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+
 import type { MachineTab } from "#/app/routes.ts";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -9,8 +11,10 @@ export const machineTabs = [
   { tab: "settings", label: "Settings" },
 ] as const satisfies ReadonlyArray<{ tab: MachineTab | undefined; label: string }>;
 
-const measuresDisk = ({ connection }: Machine) =>
-  connection._tag === "Offline" || connection.capabilities.measuresDiskUse === true;
+const measuresDisk = (machine: Machine) =>
+  supports(machine, "disk-use") &&
+  (machine.connection._tag === "Offline" ||
+    machine.connection.capabilities.measuresDiskUse === true);
 
 export const allows = (machine: Machine, tier: "send" | "receive") =>
   machine.connection._tag === "Online" &&

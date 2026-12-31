@@ -107,6 +107,7 @@ async fn read_github_cli() -> GithubCli {
 
 pub async fn read_machine_info() -> MachineInfo {
     MachineInfo {
+        supports: None,
         hostname: hostname(),
         pretty_name: read_pretty_name().await,
         platform: platform(),
@@ -689,7 +690,7 @@ impl LiveUsageReader {
         LiveUsage {
             cpu_used_share,
             memory_used_bytes: read_memory_used(),
-            load_average: load,
+            load_average: Some(load),
             network_speed,
             cpu_celsius: read_cpu_celsius(),
             gpu_used_share: crate::gpu_usage::read_gpu_used_share().await,

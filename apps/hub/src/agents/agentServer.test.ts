@@ -14,6 +14,7 @@ import { machineInfo } from "../demo/demoWorld.ts";
 import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -89,6 +90,18 @@ const ask = (socket: NodeWS.WebSocket, message: unknown) =>
     });
     socket.send(Buffer.isBuffer(message) ? message : JSON.stringify(message));
   });
+
+const decodePaired = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Tuple([
+      Schema.Struct({
+        exit: Schema.Struct({
+          value: Schema.Struct({ machineId: MachineId, token: Schema.String }),
+        }),
+      }),
+    ]),
+  ),
+);
 
 const compress = (message: unknown) => zstdCompressSync(JSON.stringify(message));
 
@@ -274,6 +287,98 @@ test(
       yield* exchange(right, left);
       stop();
       yield* refused(b.token, id);
+    }),
+  ),
+);
+
+test(
+  "an agent that only pairs, connects, sends heartbeats and reports usage is a complete machine",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address, context } = yield* startHub;
+
+      const { code } = yield* PairingOffers.use((offers) =>
+        offers.create({
+          kind: "NewMachine",
+          createdBy: null,
+          settings: { purpose: null, features: { repositories: true, sessions: true } },
+        }),
+      ).pipe(Effect.provide(context));
+
+      const at = "2026-01-01T00:00:00.000Z";
+
+      const info = {
+        hostname: "orchard-pc",
+        prettyName: null,
+        platform: "windows",
+        homeDirectory: "C:\\Users\\kit",
+        agentVersion: "1.0.0",
+        agentRuntime: "rust",
+        githubCli: { _tag: "Unavailable", reason: "" },
+        system: {
+          os: "Windows 11 Pro",
+          model: null,
+          kind: null,
+          hypervisor: null,
+          architecture: "x86_64",
+          cpu: { model: "Test processor", cores: 8 },
+          memoryBytes: 1000,
+          bootedAt: at,
+          versions: { git: null },
+        },
+        supports: [],
+      };
+
+      const request = (id: number, tag: string, payload: unknown) => ({
+        _tag: "Request",
+        id,
+        tag,
+        payload,
+        headers: [],
+      });
+
+      const reply = yield* Effect.promise(async () => {
+        const response = await fetch(`${address}/pair`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(request(0, "Pair", { code, info, suggestedRoots: [] })),
+        });
+
+        return response.text();
+      });
+
+      const [
+        {
+          exit: { value: paired },
+        },
+      ] = decodePaired(reply);
+
+      const socket = yield* connect(address, paired.token);
+      const capabilities = { allowedTiers: [], policyReadable: true, updatesItself: false };
+      const succeeded = { message: { _tag: "Exit", exit: { _tag: "Success" } } };
+
+      const usage = {
+        cpuUsedShare: 0.25,
+        memoryUsedBytes: 400,
+        disks: [{ name: "C:", holdsHome: true, totalBytes: 100, freeBytes: 60, purgeableBytes: 0 }],
+        sampledAt: at,
+      };
+
+      assert.match(yield* ask(socket, request(1, "Connect", { info, capabilities })), {
+        message: { _tag: "Chunk", values: [{ _tag: "Configure", collectSessions: [] }] },
+      });
+      assert.match(yield* ask(socket, request(2, "Heartbeat", null)), succeeded);
+      assert.match(yield* ask(socket, request(3, "ReportUsage", { usage })), succeeded);
+
+      const machine = yield* MachineStore.use((machines) => machines.find(paired.machineId)).pipe(
+        Effect.provide(context),
+      );
+
+      assert.match(machine, {
+        info: { platform: "windows", supports: [] },
+        features: { repositories: false, sessions: false },
+        usage: { cpuUsedShare: 0.25, memoryUsedBytes: 400 },
+      });
     }),
   ),
 );
