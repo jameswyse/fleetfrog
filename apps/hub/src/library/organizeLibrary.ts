@@ -41,7 +41,14 @@ const encodeUndo = Schema.encodeEffect(Schema.fromJsonString(UndoInLibrary));
 const decodeEntries = Schema.decodeUnknownEffect(JsonColumn(PageEntries));
 
 const decodeVersion = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ id: Schema.String, kind: LibraryKind, hasFile: Schema.Boolean })),
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      kind: LibraryKind,
+      hasFile: Schema.Boolean,
+      hidden: Schema.Boolean,
+    }),
+  ),
 );
 
 type Step<Tag extends OrganizeStep["_tag"]> = Extract<OrganizeStep, { _tag: Tag }>;
@@ -180,9 +187,13 @@ const restore = Effect.fnUntraced(function* (
   const item = yield* tree.need(id);
 
   if (version !== undefined) {
-    return tree.stateOf(id) === "Trashed"
-      ? yield* refuse({ _tag: "NotInThisState", id })
-      : yield* moveVersion(tree, item, { version, trashed: false });
+    if (tree.stateOf(id) === "Trashed") {
+      return yield* refuse({ _tag: "NotInThisState", id });
+    }
+
+    tree.shownAgain.add(id);
+
+    return yield* moveVersion(tree, item, { version, trashed: false });
   }
 
   if (tree.stateOf(id) !== "Trashed") {
@@ -208,11 +219,16 @@ const restoreVersion = Effect.fnUntraced(function* (
 
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select id,kind,path is not null as "hasFile" from library_versions
+  const [found] = yield* sql`select id,kind,path is not null as "hasFile",
+      (trashed_at is not null or released) as hidden from library_versions
     where item_id=${id} and number=${version}`.pipe(Effect.flatMap(decodeVersion));
 
   if (!found || found.hasFile === item.isFolder) {
     return yield* refuse({ _tag: "NotFound", id });
+  }
+
+  if (found.hidden) {
+    tree.shownAgain.add(id);
   }
 
   const gone = tree.stateOf(id) !== "Current";

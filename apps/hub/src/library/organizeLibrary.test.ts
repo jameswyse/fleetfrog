@@ -100,7 +100,7 @@ test(
 
       assert.deepEqual(yield* refusalOf(undo(named.change)), {
         _tag: "ChangedSince",
-        entries: [{ id: left, name: "Left" }],
+        entries: [{ id: left, name: "West" }],
       });
 
       yield* undo(described.change);
