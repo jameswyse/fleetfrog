@@ -181,7 +181,8 @@ test(
 
       yield* play.expect(link("Valve plan")).toHaveText(/Studio/u);
       assert(play.root.query(studioPicture.pipe(Locator.inside(link("Valve plan")))));
-      assert.equal(Locator.textOf(play.root.get(link("Valve notes"))).split("Executor").length, 2);
+      const notes = Locator.textOf(play.root.get(link("Valve notes")));
+      assert(!notes.replaceAll("Saved by Executor", "").includes("Executor"));
       yield* follow(link("Valve plan"));
       yield* play.expect(Locator.text("FleetFrog CLI on Studio")).toExist();
       assert(!play.root.query(link("Which pump suits the orchard?")));
@@ -1226,6 +1227,33 @@ test(
       assert.equal(play.root.all(pageFrame).length, 0);
       yield* play.click(button("Show the source"));
       yield* play.expect(Locator.text("<h2>Orchard</h2>")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "shortened standalone text and Markdown link back to the Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const route = AppRoute.LibraryItem({
+        params: { item: itemId(1) },
+        search: { standalone: true },
+      });
+
+      for (const path of ["log.txt", "log.md"]) {
+        const { play } = yield* openPage(route, {
+          items: [
+            savedItem(1, {
+              title: "Survey log",
+              kind: "document",
+              files: [savedFile(path, 600_000)],
+            }),
+          ],
+          text: "Readings collected at the harbour.",
+        });
+
+        assert.equal(play.root.get(link("Open in Library")).attrs?.href, `/library/${itemId(1)}`);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

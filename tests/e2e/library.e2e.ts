@@ -102,6 +102,191 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] all Library columns leave room for names and stay aligned",
+  async ({ fleet, browser, screen }) => {
+    const folders = ["Field work", "Surveys", "March"];
+
+    for (const [level, name] of folders.entries()) {
+      await browser.goto(`${fleet.url}/library?browse=folders`);
+
+      if (level === 0) {
+        await button(screen, "Add").click();
+        await button(screen, "New folder").click();
+      } else {
+        for (const parent of folders.slice(0, level - 1)) {
+          await button(screen, parent).click();
+        }
+
+        await button(screen, `Actions for ${folders[level - 1]}`).click();
+        await screen.getByRole("menuitem", { name: "New folder" }).click();
+      }
+
+      const dialog = screen.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      await dialog.getByRole("button", { name: "Create folder" }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    const title = "Harbour measurements";
+    await addItem(
+      { fleet, browser, screen },
+      title,
+      { "measurements.md": "High tide at 4 pm." },
+      folders.join(" / "),
+    );
+    const item = await itemIdFromAddress(browser);
+    const missing: string[] = [];
+
+    await browser.setViewport({ width: 600, height: 800 });
+    await browser.goto(`${fleet.url}/library`);
+
+    for (const layout of ["Regular", "Compact"]) {
+      await chooseLayout(screen, layout);
+      await expect(link(screen, title)).toBeVisible();
+
+      for (const width of [600, 760, 900, 1120]) {
+        await browser.setViewport({ width, height: 800 });
+
+        const shown = await browser.evaluate<{
+          date: number;
+          location: number;
+          activity: number;
+        }>(`(() => {
+          const row = document.querySelector('[data-entry="${item}"]');
+          const visible = (element) => element.getBoundingClientRect().width > 0;
+          const text = Array.from(row.querySelectorAll("span"))
+            .filter((element) => !element.querySelector("span") && visible(element))
+            .map((element) => element.textContent.trim());
+
+          return {
+            date: Array.from(row.querySelectorAll("time")).filter(visible).length,
+            location: text.filter((label) => label === ${JSON.stringify(folders.join(" / "))}).length,
+            activity: text.filter((label) => label === "Opened" || label.startsWith("Saved by ")).length,
+          };
+        })()`);
+
+        if (
+          shown.date !== 1 ||
+          (layout === "Regular" && (shown.location !== 1 || shown.activity !== 1))
+        ) {
+          missing.push(`${layout} at ${width}px: ${JSON.stringify(shown)}`);
+        }
+      }
+
+      await browser.setViewport({ width: 600, height: 800 });
+    }
+
+    assert.deepEqual(missing, []);
+
+    for (const tree of [false, true]) {
+      await browser.setViewport({ width: 1680, height: 800 });
+      await browser.goto(tree ? `${fleet.url}/library?browse=folders` : `${fleet.url}/library`);
+      await chooseLayout(screen, "Compact");
+      await button(screen, "View options").click();
+      const dialog = screen.getByRole("dialog", { name: "View options" });
+      const details = dialog.getByRole("switch", { name: "More details" });
+
+      if ((await details.isVisible()) && (await details.getAttribute("aria-checked")) === "false") {
+        await details.click();
+      }
+
+      const show = dialog.getByRole("button", { name: "Show all", exact: true });
+
+      if (await show.isVisible()) {
+        await show.click();
+      }
+
+      await button(screen, "Apply").click();
+
+      if (tree) {
+        for (const folder of folders) {
+          const control = button(screen, folder);
+
+          if ((await control.getAttribute("aria-expanded")) !== "true") {
+            await control.click();
+          }
+        }
+      }
+
+      await expect(link(screen, title)).toBeVisible();
+
+      for (const width of [1120, 920, 1680]) {
+        await browser.setViewport({ width, height: 800 });
+
+        const measured = await browser.evaluate<{
+          nameWidth: number;
+          header: readonly number[];
+          row: readonly number[];
+        }>(`(() => {
+            const row = document.querySelector('[data-entry="${item}"]');
+            const nameCell = row.querySelector("a").children[1];
+            const heading = row.closest("section").querySelector("h2").parentElement;
+            const positions = (cells) =>
+              Array.from(cells, (cell) => cell.getBoundingClientRect())
+                .filter(({ width }) => width > 1)
+                .map(({ left }) => left);
+
+            return {
+              nameWidth: nameCell.getBoundingClientRect().width,
+              header: positions(heading.children).slice(1),
+              row: positions(row.querySelector('[id^="about-"]').children),
+            };
+          })()`);
+
+        assert(
+          measured.nameWidth >= 192,
+          `${tree ? "Folders" : "Recent"} at ${width}px: ${measured.nameWidth}px for the name`,
+        );
+        assert.equal(measured.row.length, measured.header.length);
+
+        if (width >= 1120) {
+          assert(measured.row.length > 0);
+        }
+
+        assert(
+          measured.row.every(
+            (left, index) => Math.abs(left - (measured.header[index] ?? Infinity)) < 1,
+          ),
+        );
+
+        if (width === 1680) {
+          assert.equal(measured.row.length, 7);
+        }
+      }
+
+      await browser.setViewport({ width: 1120, height: 800 });
+      await button(screen, "View options").click();
+      await dialog.getByRole("button", { name: "Hide all", exact: true }).click();
+      await dialog.getByRole("checkbox", { name: "Machine", exact: true }).check();
+      await button(screen, "Apply").click();
+      await expect(screen.getByText("Machine", { exact: true })).toBeVisible();
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an empty folder kept together opens its file list in a new tab",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library?browse=folders`);
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Tide logs");
+    await dialog.getByRole("switch", { name: "Keep together" }).click();
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+
+    await button(screen, "Actions for Tide logs").click();
+    const open = screen.getByRole("menuitem", { name: "Open in new tab" });
+    const address = await open.getAttribute("href");
+    assert(address !== null && address.includes("standalone=true"));
+    await browser.goto(fleet.url + address);
+    await expect(screen.getByRole("heading", { name: "Tide logs" })).toBeVisible();
+    await expect(screen.getByText("This folder is empty.")).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] filters from a Library link can be removed separately or cleared together",
   async ({ fleet, screen, browser }) => {
     const valves = "Engineering/Installation/Specifications/Valves";

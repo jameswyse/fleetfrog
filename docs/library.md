@@ -42,7 +42,7 @@ If FleetFrog can't link a session to a save, the app supplies its own name and u
 
 Open a file to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open.
 
-Use **Open in new tab** to give a file or a folder with **Keep together** on the whole tab. Web pages use the same scripts and saved page data as they do in the dashboard.
+Use **Open in new tab** to give a file or a folder with **Keep together** the whole tab. Web pages use the same scripts and saved page data as they do in the dashboard. If a long text preview ends early, choose **Open in Library** to download the full file.
 
 Choose **Download** from a folder's menu to save it as a zip. This works for project folders and nested folders too. The zip keeps the folder structure and includes the latest files you can read. Folders with **Keep together** on contribute their latest saved set. The download may adjust names so they can be extracted on Windows.
 

@@ -104,12 +104,13 @@ const OpenPage = Html.component({
     update: {
       EnteredFolder: ($, { id, draft }) => {
         const { route } = $.props;
+        const opened = loadedValue($.queries.entry);
 
         if (
           route._tag !== "LibraryItem" ||
           route.params.item !== id ||
           route.search.file ||
-          (route.search.standalone && loadedValue($.queries.entry)?.entry.folder?.keepTogether)
+          (route.search.standalone && opened?.entry.folder?.keepTogether && opened.shown !== null)
         ) {
           return $.model;
         }
