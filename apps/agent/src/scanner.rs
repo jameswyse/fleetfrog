@@ -22,10 +22,11 @@ use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader, GithubScan, github_repository, pause_while_in_use};
 use crate::hub::rpc::HubClient;
 use crate::paths;
+use crate::policy::load_policy;
 use crate::process::look_behind_apple_git_launcher;
 use crate::protocol::{
     AgentRequest, AgentSchedule, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
-    RepositoryIdentity, ScanReport,
+    RepositoryIdentity, ScanReport, Tier,
 };
 use crate::scan_pace::{Finished, measure_read};
 use crate::silent_drives::{
@@ -375,6 +376,10 @@ impl Scanner {
     }
 
     pub async fn report_trash(&self) -> Result<(), String> {
+        if !load_policy().is_ok_and(|policy| policy.allows(Tier::Repositories)) {
+            return Ok(());
+        }
+
         let trash = self.trash_directory.clone();
         // A listing that failed isn't an empty trash, which would clear what the hub holds.
         let items = tokio::task::spawn_blocking(move || store::list_trash(&trash))

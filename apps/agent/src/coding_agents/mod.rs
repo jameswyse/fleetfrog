@@ -1,7 +1,4 @@
 mod programs;
-mod running;
-
-pub use running::running_count;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,6 +11,7 @@ use crate::cancel::Cancel;
 use crate::hub::rpc::HubClient;
 use crate::installed_programs::{self, PATIENCE, is_version, program_folders};
 use crate::log;
+use crate::program_reports::ProgramReports;
 use crate::protocol::{AgentRequest, CodingAgentProgram, HistoryTool};
 use crate::silent_drives::ask;
 
@@ -106,7 +104,13 @@ async fn check(answered: &AnsweredVersions, stop: &Cancel) -> Option<Vec<CodingA
     (!stop.is_cancelled()).then_some(programs)
 }
 
-async fn follow(client: &HubClient, answered: &AnsweredVersions, stop: &Cancel) {
+async fn follow(
+    client: &Arc<HubClient>,
+    reports: &ProgramReports,
+    recorded: &watch::Receiver<bool>,
+    answered: &AnsweredVersions,
+    stop: &Cancel,
+) {
     let mut reported = None;
 
     loop {
@@ -117,10 +121,16 @@ async fn follow(client: &HubClient, answered: &AnsweredVersions, stop: &Cancel) 
                 programs: programs.clone().unwrap_or_default(),
             };
 
-            match stop.unless_cancelled(client.call(request)).await {
+            let client = client.clone();
+            let report = reports.send(recorded, async move { client.call(request).await });
+
+            match stop.unless_cancelled(report).await {
                 None => return,
-                Some(Ok(_)) => reported = programs,
-                Some(Err(error)) => log::warning("Could not report the coding agents", error),
+                Some(Some(Ok(_))) => reported = programs,
+                Some(Some(Err(error))) => {
+                    log::warning("Could not report the coding agents", error);
+                }
+                Some(None) => {}
             }
         }
 
@@ -136,10 +146,13 @@ async fn follow(client: &HubClient, answered: &AnsweredVersions, stop: &Cancel) 
 
 pub async fn report(
     client: Arc<HubClient>,
+    reports: ProgramReports,
     mut recorded: watch::Receiver<bool>,
     answered: AnsweredVersions,
     stop: Cancel,
 ) {
+    let allowed = recorded.clone();
+
     loop {
         let started = stop
             .unless_cancelled(recorded.wait_for(|recorded| *recorded))
@@ -151,7 +164,7 @@ pub async fn report(
         }
 
         tokio::select! {
-            () = follow(&client, &answered, &stop) => return,
+            () = follow(&client, &reports, &allowed, &answered, &stop) => return,
             stopped = recorded.wait_for(|recorded| !*recorded) => {
                 if stopped.is_err() {
                     return;

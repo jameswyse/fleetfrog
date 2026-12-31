@@ -52,15 +52,13 @@ If pairing fails on a Mac or the agent log says `No route to host`, macOS may ha
 
 ### Compare coding agent and developer tool versions
 
-On an online machine, **Running processes** counts recognised coding agent executables under the same user account as FleetFrog. It updates once a minute and includes idle processes. Agents running under a generic name such as `node` can be missed. The agent sends only the count, and changes to it never trigger alerts.
-
 A machine's **Overview** lists its coding agents and their versions, and which supported ones aren't installed. Choose **Compare tool versions** there to see which machines are behind the newest version you have. The comparison includes Node.js, pnpm, Git and the Docker CLI when the agent can read their versions. It checks these tools when it connects and coding agents every 10 minutes. FleetFrog doesn't check for new releases.
 
 ### Turn off what a machine doesn't need
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
 
-You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). The agent stops reading its repos and refuses Git actions and clean-up there. To bring its repos back, allow them again:
+You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, so nothing in the Trash is deleted. To bring them back, allow them again:
 
 ```sh
 fleetfrog agent deny repositories

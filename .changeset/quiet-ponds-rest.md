@@ -1,8 +1,9 @@
 ---
-"@fleetfrog/agent": minor
-"@fleetfrog/hub": minor
-"@fleetfrog/web": minor
-"@fleetfrog/client-tools": minor
+"@fleetfrog/agent": patch
+"@fleetfrog/hub": patch
+"@fleetfrog/protocol": patch
+"@fleetfrog/client-tools": patch
+"@fleetfrog/web": patch
 ---
 
-Hide a machine's repos from the machine itself with `fleetfrog agent deny repositories`. They leave the dashboard and come back when you allow them again.
+Remove the running process count from machine details and the `machines-list` tool. It included idle coding agents and background helpers.

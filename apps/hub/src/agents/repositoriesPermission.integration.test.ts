@@ -1,11 +1,13 @@
 import { Effect, Fiber, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installationWithMachine } from "../client/testInstallation.ts";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 const capabilities: AgentCapabilities = {
   allowedTiers: [],
@@ -96,6 +98,59 @@ test(
 
       const all = ["~/Projects", "~/Archive"] as const;
       assert.deepEqual([...(yield* Fiber.join(configured))], [[...all], [null], [...all]]);
+    }),
+  ),
+);
+
+test(
+  "the hub hides a machine's Trash while the machine has its repos off, and keeps it when the policy can't be read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* installationWithMachine;
+      const { agent, agents, asMachine, feed, machineId, machines, scan, now } = hub;
+      yield* machines.setDiscoveryRoots({ machineId, roots: ["~/Projects"] });
+      yield* scan("orchard");
+      yield* Effect.asVoid(agents.connect({ machineId, capabilities }));
+
+      const trashed: TrashedCheckout = {
+        id: TrashId.make("11111111-1111-4111-8111-111111111111"),
+        originalPath: "/home/dev/Projects/old",
+        identity: { _tag: "RootCommit", sha: "abc" },
+        directoryName: "old",
+        branch: "main",
+        lastCommit: null,
+        trashedAt: now,
+        sizeBytes: 0,
+        worktrees: [],
+      };
+
+      yield* agent.Report({ report: { _tag: "Trash", items: [trashed] } }, asMachine);
+
+      const shown = feed.current("admin", true).pipe(
+        Effect.map((fleet) => ({
+          repositories: fleet.repositories.length,
+          trash: fleet.machines.find(({ id }) => id === machineId)?.trash.length,
+        })),
+      );
+
+      const reportsNothingFound = agent.Report(
+        { report: { _tag: "Discovery", roots: [], completedAt: now, checkouts: [] } },
+        asMachine,
+      );
+
+      const advertise = (change: Partial<AgentCapabilities>) =>
+        agent.Advertise({ capabilities: { ...capabilities, ...change } }, asMachine);
+
+      yield* advertise({ policyReadable: false, permissions: { repositories: false } });
+      yield* reportsNothingFound;
+      assert.deepEqual(yield* shown, { repositories: 1, trash: 1 });
+
+      yield* advertise({ permissions: { repositories: false } });
+      yield* reportsNothingFound;
+      assert.deepEqual(yield* shown, { repositories: 0, trash: 0 });
+
+      yield* advertise({});
+      assert.deepEqual(yield* shown, { repositories: 1, trash: 1 });
     }),
   ),
 );

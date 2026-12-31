@@ -19,6 +19,7 @@ use crate::limits::{self, FailingHomes};
 use crate::log;
 use crate::menu_bar::MenuBar;
 use crate::policy::{AgentPolicy, load_policy, policy_path, record_policy_defaults};
+use crate::program_reports::ProgramReports;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, CoreRequest,
     FolderOutcome, GithubCli, HistoryTool, HubCommand, MachineInfo, ReportedPermissions,
@@ -167,6 +168,7 @@ pub struct Session {
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
+    program_reports: ProgramReports,
     program_readers: Mutex<Vec<JoinHandle<()>>>,
     stopping: crate::cancel::Cancel,
     recovery: Arc<Recovery>,
@@ -183,6 +185,11 @@ impl Session {
         }
 
         warn_if_unreadable(&current);
+        if !current.allowed_tiers.contains(&Tier::Sessions) {
+            self.reads_t3_threads.send_replace(false);
+            self.records_coding_agents.send_replace(false);
+            self.program_reports.finish().await;
+        }
         match self
             .client
             .call(AgentRequest::Advertise {
@@ -839,7 +846,6 @@ impl Session {
 
     pub fn usage_reports(&self) -> UsageReports {
         UsageReports {
-            records_coding_agents: self.records_coding_agents.subscribe(),
             tailscale: NodeReader::default(),
             readiness: disk_use::Readiness::default(),
         }
@@ -847,17 +853,12 @@ impl Session {
 }
 
 pub struct UsageReports {
-    records_coding_agents: watch::Receiver<bool>,
     tailscale: NodeReader,
     readiness: disk_use::Readiness,
 }
 
 impl UsageReports {
-    pub async fn complete(&mut self, mut usage: SystemUsage) -> CoreRequest {
-        if *self.records_coding_agents.borrow() {
-            usage.running_coding_agents = coding_agents::running_count().await;
-        }
-
+    pub async fn complete(&mut self, usage: SystemUsage) -> CoreRequest {
         CoreRequest::ReportUsage {
             tailscale_node: self.tailscale.read().await,
             ready_to_measure_disk: self.readiness.sample(usage.live.cpu_used_share).await,
@@ -974,6 +975,7 @@ impl Features {
             reads_t3_threads: watch::channel(false).0,
             saves_session_titles: watch::channel(false).0,
             records_coding_agents: watch::channel(false).0,
+            program_reports: ProgramReports::default(),
             program_readers: Mutex::new(Vec::new()),
             stopping: crate::cancel::Cancel::new(),
             recovery: self.recovery.clone(),
@@ -1006,6 +1008,7 @@ impl Features {
         session.program_readers.lock().unwrap().extend([
             tokio::spawn(t3_code::report(
                 client.clone(),
+                session.program_reports.clone(),
                 session.reads_t3_threads.subscribe(),
                 session.collected_tools.subscribe(),
                 session.stopping.clone(),
@@ -1019,6 +1022,7 @@ impl Features {
             )),
             tokio::spawn(coding_agents::report(
                 client.clone(),
+                session.program_reports.clone(),
                 session.records_coding_agents.subscribe(),
                 self.agent_versions.clone(),
                 session.stopping.clone(),

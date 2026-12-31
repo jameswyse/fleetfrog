@@ -68,7 +68,6 @@ export const maximumDisks = 100;
 export const SystemUsage = Schema.Struct({
   cpuUsedShare: Schema.NullOr(Share),
   disks: ReportedList(Disk, maximumDisks),
-  runningCodingAgents: Schema.optionalKey(Count),
   memoryUsedBytes: Schema.NullOr(Amount),
   loadAverage: Schema.optionalKey(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
   networkSpeed: Schema.optionalKey(NetworkSpeed),
@@ -78,9 +77,7 @@ export const SystemUsage = Schema.Struct({
 });
 export type SystemUsage = typeof SystemUsage.Type;
 
-export const LiveUsage = SystemUsage.mapFields(
-  Struct.omit(["disks", "runningCodingAgents", "sampledAt"]),
-);
+export const LiveUsage = SystemUsage.mapFields(Struct.omit(["disks", "sampledAt"]));
 export type LiveUsage = typeof LiveUsage.Type;
 
 const AgentRuntime = Schema.Literals(["node", "rust"]);
