@@ -165,7 +165,7 @@ Update the agent on both machines. Choose a dedicated folder that contains only 
 fleetfrog agent files --send ~/Builds --receive
 ```
 
-The first time you add a folder, the command prints a linking code. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+The first machine you link prints a linking code. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
 
 ```sh
 fleetfrog agent files --join --receive
@@ -201,7 +201,7 @@ fleetfrog agent deny receive
 
 The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read. It never sends that file to the hub, and it removes linking codes from the coding agent sessions it collects. Both agents check that the other's certificate was signed with the same code and names the expected machine.
 
-Transfers use hybrid X25519 and ML-KEM-768 key exchange, so someone who records one now can't decrypt it later with a quantum computer. New linking codes and certificates use ML-DSA-65 signatures. Machines linked with version 1.6 or earlier keep their Ed25519 ones until you create a new code.
+Transfers use hybrid X25519 and ML-KEM-768 key exchange, so someone who records one now can't decrypt it later with a quantum computer. New linking codes and the certificates they sign use ML-DSA-65. A code from version 1.6 or earlier still uses Ed25519, including for machines you link with it now, until you create a new code.
 
 The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another linked machine or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a linked machine an attacker controls.
 
