@@ -260,12 +260,23 @@ const show = answeringOperation(
     }
 
     const saved = versions.find((v) => v.version === shown.version);
+    const lead = shown.files.find((file) => file.path === shown.lead);
+    const available = lead && !lead.deleted && !lead.missing;
+    const historicalFolder = entry.folder && shown.version !== entry.contents?.version;
 
     const value = {
-      ...details,
+      ...Struct.omit(details, ["kind"]),
+      ...(historicalFolder && {
+        folder: {
+          ...Struct.omit(entry.folder, ["opensTo"]),
+          files: shown.files.length,
+          ...(available && { openingFile: lead.id }),
+        },
+      }),
+      ...(lead && saved?.kind === "website" && { startPage: available ? lead.path : null }),
       version: shown.version,
       latestVersion: entry.contents?.version,
-      kind: saved?.kind,
+      ...(lead && saved && { kind: saved.kind }),
       size: saved?.size,
       savedAt: saved?.saved.at,
       note: saved?.saved.note,
@@ -278,7 +289,7 @@ const show = answeringOperation(
       return { value, image: null };
     }
 
-    const file = shown.files.find((f) => f.path === (path ?? shown.lead));
+    const file = path === undefined ? lead : shown.files.find((f) => f.path === path);
 
     if (!file) {
       return yield* new LibraryFileMissing();

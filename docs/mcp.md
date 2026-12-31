@@ -60,7 +60,7 @@ To reconnect after access expires or you revoke it, use the server name you chos
 A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
 
 - **Allow reading sessions** lets it read your prompts, tool results and usage. With **All projects**, it can also read and refresh plan limits.
-- **Allow editing projects and saving to the Library** lets it create and change projects, report problems, save files, archive Library items and move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. To grant this access later, sign in again from the client and select this option.
+- **Allow editing projects and saving to the Library** lets it create and change projects, report problems, save files, archive Library items and move items or versions to the Trash. After 30 days, FleetFrog automatically erases items in the Trash but keeps files that other folder versions still use. A client needs your approval to skip the Trash or erase something early. To grant this access later, sign in again from the client and select this option.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, requesting approval to permanently delete saved copies from the shared archive, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). With **All projects**, an admin's client can also [start sending traces to the configured receiver](hosting.md#send-traces-to-an-opentelemetry-receiver) without further approval. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
@@ -125,7 +125,7 @@ With **Allow editing projects and saving to the Library**, a client can ask you 
 
 - Deleting a project removes its problems and links. Your files, Library items and sessions stay.
 - Deleting a problem removes all its reports and updates.
-- Deleting a Library item erases all its versions. To keep the others, ask for just one version.
+- A client can request permanent deletion of a file, a folder kept together or a single version. For other folders, only you can delete them for good from the Library Trash in the dashboard. Deleting a whole item erases all its versions. Permanently deleting a file removes it from other saved versions of folders and websites too. Deleting a folder for good does the same for every file it contains.
 - Deleting a session also needs **Allow reading sessions**. The hub deletes its copies, subagents and token counts. It stops collecting them even if work continues on your machines.
 
 Approve only what you asked for. A request lasts 24 hours, and only you can open it. The agent can see whether you approved it and how it went.
@@ -203,6 +203,10 @@ Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`)
 | `library-storage`                                                                | Check storage use and missing files                               |
 
 Use `library-search` with `scope: "folders"` to choose a destination. To update a file, give `library-save` its `id` and the `version` you read. To update a website kept together, give the folder ID as `in` and its version as `version`. Omitted files stay. Give the person the link from the completed save.
+
+A website keeps its start page with each version. For an earlier folder version, `library-show` returns the ID of the file it opens as `folder.openingFile`. FleetFrog may have chosen that file automatically. The current folder's `opensTo` setting records an explicit choice. Set `opensTo` to a relative path in `library-save` or to a file ID in a `library-organize` settings step.
+
+A client can delete its own comments directly. Deleting anyone else's comment needs your approval.
 
 To link a save or comment to the agent's session, the recorded call needs to name `library-save` or `library-comment` and return the receipt. A script that prints only the receipt without showing which tool it called won't establish that link.
 

@@ -134,7 +134,7 @@ fn entries(page: &mut Page, items: &[Value]) -> Option<()> {
             }
         }
         if let Some(at) = item["erasedAfter"].as_str() {
-            page.line(2, &[cell(format!("Erased after {at}"))]);
+            page.line(2, &[cell(format!("Leaves the Trash after {at}"))]);
         }
     }
     Some(())
@@ -477,6 +477,11 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.facts(0, &[&item.attribution.label()], None);
     }
     page.link(0, &item.link);
+    match answer.get("startPage") {
+        Some(Value::String(path)) => page.facts(0, &[&format!("Opens {path}")], None),
+        Some(Value::Null) => page.facts(0, &["The start page is unavailable."], None),
+        _ => {}
+    }
     if !item.page_storage.is_empty() {
         page.heading("Saved page values");
         for (key, value) in &item.page_storage {
@@ -715,7 +720,7 @@ pub fn trashed(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             &[
                 &bytes(item["size"].as_f64()?),
                 &format!(
-                    "Erased after {}",
+                    "Leaves the Trash after {}",
                     when(page, Some(read(&item["erasedAfter"])?))
                 ),
             ],

@@ -48,7 +48,7 @@ export const connect = Effect.fnUntraced(function* (
       .pipe(Effect.tap((result) => Effect.sync(() => checkAnswer(tool, result))));
   };
 
-  return { tools, call, readResource: client.readResource };
+  return { tools, call, callTool: client.callTool, readResource: client.readResource };
 }, Effect.provide(NodeHttpClient.layerFetch));
 
 export const reply = (result: McpSchema.CallToolResult) => {

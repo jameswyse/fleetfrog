@@ -91,7 +91,8 @@ const readShown = Effect.fnUntraced(function* (
     Effect.flatMap(decodeFiles),
   );
 
-  const main = files.find(({ isLead }) => isLead);
+  const main =
+    files.find(({ isLead }) => isLead) ?? (reader.projects === "all" ? files[0] : undefined);
 
   return {
     versions,
@@ -101,7 +102,7 @@ const readShown = Effect.fnUntraced(function* (
         ...file,
         mediaType: mediaTypeOf(file.path),
       })),
-      lead: (main ?? files[0])?.path ?? null,
+      lead: main?.path ?? null,
       preview: shown.preview,
     },
   };

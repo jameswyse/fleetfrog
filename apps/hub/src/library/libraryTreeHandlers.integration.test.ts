@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ZipBuffer } from "node:zlib";
 
 import { Array, Effect, Schema } from "effect";
+import { McpSchema } from "effect/ai";
 import { assert, test } from "ubqtest";
 
 import { LibrarySaving } from "@fleetfrog/protocol/library/libraryChanges";
@@ -383,7 +384,7 @@ test(
       assert.match(listed, { items: [{ item: beds.id, folder }] });
       assert.match(yield* editor.client("LibraryItem", { item: beds.id }), { folder });
 
-      const { call } = yield* connect(editor.env);
+      const { call, callTool, tools } = yield* connect(editor.env);
       assert.match(answerOf(yield* call("projects-show", { project })), {
         libraryFolders: [folder],
       });
@@ -391,7 +392,10 @@ test(
       const { files: others } = yield* saveFiles({ "Pond.md": "Pond" }, { into: { project } });
       const [moved] = others;
       assert(moved);
-      yield* call("library-edit", { item: moved.id, folder });
+      assert(!tools.some(({ name }) => name === "library-edit"));
+      const edit = new McpSchema.Tool({ name: "library-edit", inputSchema: { type: "object" } });
+      const result = yield* callTool({ tool: edit, arguments: { item: moved.id, folder } });
+      assert.match(answerOf(result), { folder });
 
       const searched = yield* call("library-search", { project, folder });
       assert.match(answerOf(searched), { items: [{ folder }, { folder }] });
@@ -436,6 +440,22 @@ test(
       assert.deepEqual(yield* seen, { preview: 404, shown: ["index.html", false] });
       yield* organize({ _tag: "Move", id: main.id, to: { project: elsewhere } });
       assert.deepEqual(yield* seen, { preview: 404, shown: ["z.css", false] });
+
+      const version = { id: item, version: 1 };
+      assert.equal((yield* dashboard("OpenFromLibrary", version)).shown?.lead, "index.html");
+      const { call } = yield* connect(limited.env);
+      const legacy = answerOf(yield* call("library-show", { item, version: 1 }));
+      assert.match(legacy, { file: { path: "z.css" } });
+      const visible = answerOf(yield* call("library-show", version));
+      assert.match(visible, { fileCount: 1, files: [{ path: "z.css" }], folder: { files: 1 } });
+      assert(!("startPage" in visible));
+      assert(!("kind" in visible));
+      assert(!("reason" in visible));
+      assert(!("file" in visible));
+      assert(!JSON.stringify(visible).includes("index.html"));
+      assert(!JSON.stringify(visible).includes(main.id));
+      const requested = answerOf(yield* call("library-show", { ...version, path: "z.css" }));
+      assert.match(requested, { file: { path: "z.css" } });
     }),
   ),
 );

@@ -188,6 +188,8 @@ fleetfrog library save site/ --project Orchard --create 'Garden tour' --note 'Ad
 
 Use the version you read. If someone has saved a newer version, check their changes first. To update a website kept together, use `--in` with its folder ID and `--version` with the folder version. FleetFrog updates matching paths and keeps files you leave out. Pass the IDs of files to move to the Trash with `--remove`. If a save stops partway through, repeat it with the same files and options and the printed `--save` ID.
 
+Use `--opens-to pages/map.html` to choose a start page when saving a website. To change it later, use a `settings` step with the folder ID as `id` and the file ID as `opensTo`. Each version keeps its own start page.
+
 Downloading leaves matching files in place and refuses to replace other files. To find which version a file came from, run `fleetfrog library search --file drawing.pdf`.
 
 ### Tidy a folder
@@ -202,7 +204,11 @@ To create a folder in the same batch, start with a `create` step. Give it a new 
 
 To undo a batch, pass the change ID to `fleetfrog library organize --undo`. If that would move anything into another project, the whole batch stays as it is. Check the suggested destinations and preview only the moves you want. Moving a folder includes its contents. For items in the Trash, replace `move` with `restore` in the suggested command. For archived items, use `unarchive`. Check who would gain access before applying the change.
 
-Use `archive` for work that's out of date and `unarchive` to bring it back. Use `trash` to move a file, folder or version to the Trash for 30 days. Find it with `fleetfrog library search --scope trash` and use `restore` to bring it back. For a single version, include its `version` in the step. Deleting anything for good needs approval in the dashboard.
+Use `archive` for work that's out of date and `unarchive` to bring it back. Use `trash` to move a file, folder or version to the Trash for 30 days. Find it with `fleetfrog library search --scope trash` and use `restore` to bring it back. For a single version, include its `version` in the step. Use `restoreVersion` to make an earlier version current. After 30 days, FleetFrog automatically erases items in the Trash but keeps files that other folder versions still use.
+
+For a file, a folder kept together or a version, you can request approval to skip the Trash or erase it early. To erase any other folder early, open the Library Trash in the dashboard and delete it there. Permanently deleting a file removes it from other saved versions too. Deleting a folder for good does the same for all its files.
+
+You can delete comments written through this client directly. Deleting another client's comment or a person's comment needs approval.
 
 `fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library.
 

@@ -8,6 +8,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath, cliProcess, connect, connectToHub, laterHub } from "./testCli.ts";
@@ -89,8 +90,9 @@ const decodeDownloads = Schema.decodeUnknownEffect(
 const decodeLink = Schema.decodeUnknownEffect(Schema.Struct({ link: Schema.String }));
 
 const clients = Effect.gen(function* () {
-  const { signIn, grant, libraryDirectory, sql } = yield* installation;
+  const { signIn, grant, libraryDirectory, sql, url } = yield* installation;
   const cookie = yield* signIn("owner");
+  const dashboard = makeClient({ url, headers: { cookie } });
   const { env, client } = yield* grant(cookie, "edit");
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
@@ -108,7 +110,7 @@ const clients = Effect.gen(function* () {
       { includeStderr: true },
     );
 
-  return { env, client, cli, refusal, fs, folder, libraryDirectory, sql };
+  return { env, client, cli, refusal, fs, folder, libraryDirectory, sql, dashboard };
 });
 
 const lidFolder = Effect.gen(function* () {
@@ -1058,6 +1060,85 @@ const organize = (steps: readonly Schema.JsonObject[]) => [
   "--steps",
   JSON.stringify(steps),
 ];
+
+test(
+  "website details and restores use the start page saved with each version",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs, dashboard } = yield* clients;
+      const site = path.join(folder, "garden");
+      yield* fs.makeDirectory(site);
+      yield* fs.writeFileString(path.join(site, "index.html"), "Home");
+      yield* fs.writeFileString(path.join(site, "map.html"), "Map");
+
+      const { id, files } = yield* savedEntry(
+        yield* cli("library", "save", site, "--create", "Garden", "--agreed", "--note", "Publish"),
+      );
+
+      const home = files.find((file) => file.name === "index.html");
+      const map = files.find((file) => file.name === "map.html");
+      assert(home && map);
+      yield* cli(...organize([{ action: "settings", id, opensTo: map.id }]));
+      const show = (...args: string[]) => cli("library", "show", id, "--only", "details", ...args);
+      assert.match(JSON.parse(yield* show()), { version: 2, startPage: "map.html" });
+      assert.match(JSON.parse(yield* show("--version", "1")), {
+        startPage: "index.html",
+        folder: { openingFile: home.id },
+      });
+      yield* cli(...organize([{ action: "restoreVersion", id, version: 1 }]));
+      assert.match(JSON.parse(yield* show()), {
+        version: 3,
+        startPage: "index.html",
+        folder: { opensTo: home.id },
+      });
+      yield* cli(...organize([{ action: "trash", id: map.id }]));
+      const owner = yield* dashboard;
+      yield* owner("EraseFromLibrary", { item: map.id, version: null });
+      const deleted = yield* show("--version", "2");
+      assert.match(JSON.parse(deleted), { startPage: null });
+      assert(!deleted.includes('"openingFile"'));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an earlier document folder keeps its opening file and shows the archive count",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs } = yield* clients;
+      const docs = path.join(folder, "docs");
+      yield* fs.makeDirectory(docs);
+      yield* fs.writeFileString(path.join(docs, "notes.md"), "Notes");
+      yield* fs.writeFileString(path.join(docs, "plan.md"), "Plan");
+
+      const { id, files } = yield* savedEntry(
+        yield* cli(
+          "library",
+          "save",
+          docs,
+          "--create",
+          "Plans",
+          "--agreed",
+          "--keep-together",
+          "--opens-to",
+          "plan.md",
+          "--note",
+          "First draft",
+        ),
+      );
+
+      const plan = files.find((file) => file.name === "plan.md");
+      assert(plan);
+      yield* cli(...organize([{ action: "settings", id, opensTo: null }]));
+      const first = yield* cli("library", "show", id, "--only", "details", "--version", "1");
+      assert.match(JSON.parse(first), { folder: { openingFile: plan.id, archived: 0 } });
+      yield* cli(...organize([{ action: "settings", id, opensTo: plan.id }]));
+      const automatic = yield* cli("library", "show", id, "--only", "details", "--version", "2");
+      assert(!automatic.includes('"opensTo"'));
+      assert.contains(automatic, '"openingFile"');
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
 test(
   "a refused undo names the destination for a move back into another project",

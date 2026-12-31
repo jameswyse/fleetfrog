@@ -2859,10 +2859,33 @@ fn pull_requests_wrap_reviewers_and_keep_the_sort_value_at_eighty_columns() {
 }
 
 #[test]
+fn library_details_show_the_start_page_for_the_requested_version() {
+    let mut details = json!({"id":"site","name":"Garden","version":1,"latestVersion":2,
+        "link":"https://example.test/library/site","startPage":"pages/map.html"});
+    let show = |value: &Value| {
+        at(
+            80,
+            "library-show",
+            value,
+            json!({"version":1,"only":"details"}),
+        )
+    };
+    let shown = show(&details);
+    assert!(shown.contains("Opens pages/map.html"), "{shown}");
+    details["startPage"] = Value::Null;
+    let missing = show(&details);
+    assert!(
+        missing.contains("The start page is unavailable."),
+        "{missing}"
+    );
+    assert!(!missing.contains("Opens "), "{missing}");
+}
+
+#[test]
 fn library_trash_shows_which_version_to_restore_and_when_it_expires() {
     let listing = json!({"items":[{"item":"item-id","title":"Notes","version":2,"size":84,"erasedAfter":"2026-06-10T01:00:00Z"}]});
     let shown = at(60, "library-trashed", &listing, json!({}));
-    for label in ["Notes", "item-id", "version 2", "Erased after"] {
+    for label in ["Notes", "item-id", "version 2", "Leaves the Trash after"] {
         assert!(shown.contains(label), "{shown}");
     }
     let receipt = at(
