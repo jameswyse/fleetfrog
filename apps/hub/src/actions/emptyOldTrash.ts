@@ -1,10 +1,12 @@
 import { Array as Arr, DateTime, Effect, Equal, Schedule, Stream, SubscriptionRef } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { actionBlocker } from "@fleetfrog/protocol/domain/actionAvailability";
 import { fleetFrog, maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
 import { trashKeptUntil, type TrashDays } from "@fleetfrog/protocol/domain/automation";
 
 import { ActivityStore } from "../activity/activityStore.ts";
+import { deletingArchiveSources } from "../agents/sharedArchives.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { traceJob } from "../hubTracing.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
@@ -35,13 +37,15 @@ export const emptyOldTrash = Effect.fnUntraced(
       return;
     }
 
+    const deleting = yield* deletingArchiveSources(yield* SqlClient.SqlClient);
+
     const tried = yield* activity.triedToPurge(
       old.map(({ trashed }) => trashed.id),
       DateTime.subtract(now, { days: daysBetweenTries }),
     );
 
     const runs = old
-      .filter(({ trashed }) => !tried.has(trashed.id))
+      .filter(({ machine, trashed }) => !deleting.has(machine.id) && !tried.has(trashed.id))
       .toSorted((left, right) => DateTime.Order(left.trashed.trashedAt, right.trashed.trashedAt))
       .slice(0, maximumBatchRuns)
       .map(({ machine, trashed }) => ({

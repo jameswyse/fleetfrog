@@ -35,6 +35,22 @@ export const registerArchive = Effect.fn("registerArchive")(function* (
   );
 });
 
+const sourceIds = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ source_machine_id: MachineId })),
+);
+
+export const deletingArchiveSources = Effect.fn("deletingArchiveSources")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const rows = yield* sql`select distinct a.source_machine_id from action_runs r
+    join shared_archives a on a.id = r.request_json::json -> 'record' ->> 'id'
+    where r.status in ('Queued','Running') and r.request_json::json ->> '_tag' = 'DeleteArchive'`.pipe(
+    Effect.flatMap(sourceIds),
+  );
+
+  return new Set(rows.map((row) => row.source_machine_id));
+});
+
 const records = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({

@@ -415,6 +415,22 @@ async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
     }
 }
 
+fn copy_busy(outcome: &ActionOutcome) -> bool {
+    matches!(outcome, ActionOutcome::Failed { message } if message.contains("Another machine is using this copy"))
+}
+
+async fn retry_when_busy(remove: impl AsyncFn() -> ActionOutcome) -> ActionOutcome {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut outcome = remove().await;
+    while copy_busy(&outcome) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        outcome = remove().await;
+    }
+    outcome
+}
+
 #[tokio::test]
 async fn purge_blocks_deletion_while_packing() {
     purge_overlap(true).await;
@@ -427,7 +443,6 @@ async fn purge_blocks_deletion_before_removing_the_original() {
 
 async fn purge_overlap(during_pack: bool) {
     use std::os::unix::net::UnixStream;
-    use std::time::Duration;
 
     let home = sandbox();
     let path = fixture(&home).await;
@@ -440,10 +455,9 @@ async fn purge_overlap(during_pack: bool) {
     )
     .unwrap();
     let remove = || delete(other.path(""), record.clone(), async || true);
-    let busy = |outcome: &ActionOutcome| matches!(outcome, ActionOutcome::Failed { message } if message.contains("Another machine is using this copy"));
     let blocked = async || {
         let outcome = remove().await;
-        assert!(busy(&outcome), "{outcome:?}");
+        assert!(copy_busy(&outcome), "{outcome:?}");
     };
     if during_pack {
         let (mut reader, writer) = UnixStream::pair().unwrap();
@@ -478,12 +492,7 @@ async fn purge_overlap(during_pack: bool) {
         blocked().await;
         drop(guard);
     }
-    let deadline = std::time::Instant::now() + Duration::from_secs(1);
-    let mut retry = remove().await;
-    while busy(&retry) && std::time::Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        retry = remove().await;
-    }
+    let retry = retry_when_busy(remove).await;
     assert!(
         matches!(retry, ActionOutcome::Succeeded { .. }),
         "{retry:?}"
@@ -880,21 +889,26 @@ async fn deletion_checks_identity_and_links_and_keeps_unrelated_files() {
     ));
     drop(held);
     assert!(matches!(
-        delete(other.path(""), original.clone(), async || false).await,
-        ActionOutcome::Failed { .. }
+        retry_when_busy(async || delete(other.path(""), original.clone(), async || false).await).await,
+        ActionOutcome::Failed {message} if message.contains("confirm the deletion")
     ));
-    let swapped = delete(other.path(""), original.clone(), async || {
-        fs::write(&marker, random_uuid()).unwrap();
-        true
+    let swapped = retry_when_busy(async || {
+        delete(other.path(""), original.clone(), async || {
+            fs::write(&marker, random_uuid()).unwrap();
+            true
+        })
+        .await
     })
     .await;
-    assert!(matches!(swapped, ActionOutcome::Failed { .. }));
+    assert!(
+        matches!(swapped, ActionOutcome::Failed { message } if message.contains("finish deleting"))
+    );
     fs::write(&marker, &original.share).unwrap();
     assert!(dir.join("archive.json").exists());
     fs::write(dir.join("notes"), "mine").unwrap();
     fs::write(dir.join("files.tar"), "damaged").unwrap();
     assert!(matches!(
-        remove(original.clone()).await,
+        retry_when_busy(async || remove(original.clone()).await).await,
         ActionOutcome::Succeeded { .. }
     ));
     assert_eq!(fs::read_to_string(dir.join("notes")).unwrap(), "mine");

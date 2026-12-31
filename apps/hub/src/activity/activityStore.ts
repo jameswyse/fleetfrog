@@ -447,7 +447,7 @@ export class ActivityStore extends Context.Service<
         }),
         triedToPurge: Effect.fn("ActivityStore.triedToPurge")((ids, since) =>
           sql`with purges as materialized (
-                select status, request_json::json -> 'target' ->> 'id' as id from action_runs
+                select status, started_at, request_json::json -> 'target' ->> 'id' as id from action_runs
                 where batch_id in (
                   select id from action_batches
                   where kind = 'Purge' and requested_at >= ${DateTime.formatIso(since)}
@@ -455,7 +455,7 @@ export class ActivityStore extends Context.Service<
               )
               select distinct id from purges
               where ${sql.in("id", ids)}
-                and status not in ('Interrupted', 'MachineOffline')`.pipe(
+                and status not in ('Interrupted', 'MachineOffline') and (status <> 'Failed' or started_at is not null)`.pipe(
             Effect.flatMap(decodeTrashIds),
             Effect.map((rows) => new Set(rows.map(({ id }) => id))),
           ),

@@ -40,6 +40,6 @@ test(
       const [entry] = yield* archiveEntries(yield* SqlClient.SqlClient);
       assert.equal(entry?.record.id, id);
       assert.equal(entry?.deleting, undefined);
-    }).pipe(Effect.provide(upgradedTestDatabase("0174_archiveDeletion", saved))),
+    }).pipe(Effect.provide(upgradedTestDatabase("0176_archiveDeletion", saved))),
   ),
 );

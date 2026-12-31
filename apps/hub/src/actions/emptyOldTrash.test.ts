@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, Stream } from "effect";
+import { DateTime, Effect, Layer, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { fleetFrog } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { SharedRecord } from "@fleetfrog/protocol/domain/sharedArchive";
 import { TrashId, type TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -54,7 +55,12 @@ const setUp = Effect.gen(function* () {
     {
       firstReportedDaysAgo = 90,
       repositories = true,
-    }: { readonly firstReportedDaysAgo?: number; readonly repositories?: boolean } = {},
+      deletesArchives = false,
+    }: {
+      readonly firstReportedDaysAgo?: number;
+      readonly repositories?: boolean;
+      readonly deletesArchives?: boolean;
+    } = {},
   ) {
     const id = MachineId.make(randomUUID());
 
@@ -72,7 +78,13 @@ const setUp = Effect.gen(function* () {
 
     const commands = yield* sessions.connect({
       machineId: id,
-      capabilities: { allowedTiers, policyReadable: true, updatesItself: true },
+      capabilities: {
+        allowedTiers,
+        policyReadable: true,
+        updatesItself: true,
+        sharedArchive: true,
+        deletesArchives,
+      },
     });
 
     yield* FleetFeed.use((feed) => feed.invalidate);
@@ -166,17 +178,17 @@ test(
       const [first] = yield* deletions;
       assert(first);
 
-      yield* ActionDispatcher.use((dispatcher) =>
-        dispatcher.receive({
-          machineId,
-          runId: first.runId,
-          update: {
-            _tag: "Finished",
-            outcome: { _tag: "Failed", message: "A worktree still uses this checkout." },
-            output: [],
-          },
-        }),
-      );
+      const dispatcher = yield* ActionDispatcher;
+      yield* dispatcher.receive({ machineId, runId: first.runId, update: { _tag: "Started" } });
+      yield* dispatcher.receive({
+        machineId,
+        runId: first.runId,
+        update: {
+          _tag: "Finished",
+          outcome: { _tag: "Failed", message: "A worktree still uses this checkout." },
+          output: [],
+        },
+      });
 
       yield* emptyOldTrash(7).pipe(inDays(29));
       assert.deepEqual(yield* deletions, []);
@@ -211,6 +223,106 @@ test(
 
       yield* automation.update({ emptyTrashDays: null });
       assert.deepEqual(yield* nextCommand, [{ _tag: "CancelAction", runId: started.runId }]);
+    }).pipe(Effect.scoped, Effect.provide(hub)),
+  ),
+);
+
+test(
+  "scheduled Trash cleanup and deletion on another machine exclude each other only for the source machine",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { addMachine } = yield* setUp;
+      const dispatcher = yield* ActionDispatcher;
+      const sql = yield* SqlClient.SqlClient;
+      const activity = yield* ActivityStore;
+      const active = activity.activeRuns({ role: "admin" });
+      const original = trashedDaysAgo(8);
+      const { machineId: source } = yield* addMachine(["cleanup"], [original]);
+
+      const { machineId: other } = yield* addMachine(["cleanup"], [trashedDaysAgo(9)], {
+        deletesArchives: true,
+      });
+
+      const record = {
+        id: randomUUID(),
+        share: randomUUID(),
+        originalPath: "/pear",
+        archivedAt: now,
+        review: {
+          beforeBytes: 8,
+          keptBytes: 8,
+          files: 1,
+          excluded: [],
+          kept: [],
+          fingerprint: "a".repeat(64),
+        },
+        filesHash: "b".repeat(64),
+        bundleHash: "c".repeat(64),
+        storedBytes: 10,
+      };
+
+      const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SharedRecord))(record);
+      yield* sql`insert into shared_archives (id,run_id,source_machine_id,source_machine,share,record_json,archived_at)
+        values (${record.id},'saved',${source},'desk',${record.share},${encoded},now())`;
+
+      const remove = dispatcher.start(
+        {
+          _tag: "Targeted",
+          runs: [{ machineId: other, request: { _tag: "DeleteArchive", record } }],
+        },
+        null,
+      );
+
+      yield* emptyOldTrash(7);
+      const purges = yield* active;
+      assert.equal(purges.length, 2);
+      const sourcePurge = purges.find((run) => run.machineId === source);
+      assert(sourcePurge);
+      yield* remove;
+      assert.equal((yield* active).length, 2);
+
+      const interrupt = (machineId: MachineId, runId: typeof sourcePurge.id) =>
+        dispatcher.receive({
+          machineId,
+          runId,
+          update: { _tag: "Finished", outcome: { _tag: "Interrupted" }, output: [] },
+        });
+
+      yield* interrupt(source, sourcePurge.id);
+      yield* remove;
+      const deletion = (yield* active).find((run) => run.request._tag === "DeleteArchive");
+      assert(deletion);
+      yield* dispatcher.receive({
+        machineId: other,
+        runId: deletion.id,
+        update: { _tag: "Started" },
+      });
+      const latest = activity.latestRuns({ role: "admin" });
+      const before = yield* latest;
+      yield* emptyOldTrash(7);
+      assert.deepEqual(yield* latest, before);
+      yield* dispatcher.start(
+        {
+          _tag: "Targeted",
+          runs: [
+            {
+              machineId: source,
+              request: { _tag: "Purge", target: { _tag: "Checkout", id: original.id } },
+            },
+          ],
+        },
+        null,
+      );
+      assert.equal(
+        (yield* active).some((run) => run.machineId === source),
+        false,
+      );
+      yield* interrupt(other, deletion.id);
+      yield* emptyOldTrash(7);
+      assert.equal(
+        (yield* active).some((run) => run.machineId === source),
+        true,
+      );
     }).pipe(Effect.scoped, Effect.provide(hub)),
   ),
 );

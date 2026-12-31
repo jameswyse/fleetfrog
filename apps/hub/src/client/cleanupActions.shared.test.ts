@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Effect, Fiber } from "effect";
 import { assert, test } from "ubqtest";
 
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { archiveEntries } from "../agents/sharedArchives.ts";
@@ -161,7 +162,43 @@ test(
       const second = yield* ask;
       assert.notEqual(second.requestId, first.requestId);
       const again = waiting(yield* approval.show(second.requestId));
+      const id = TrashId.make(randomUUID());
+      yield* hub.machines.recordTrash({
+        machineId,
+        items: [
+          {
+            id,
+            originalPath: checkoutPath,
+            identity: { _tag: "RootCommit", sha: "0123456789abcdef" },
+            directoryName: "pear",
+            branch: "main",
+            lastCommit: null,
+            trashedAt: hub.now,
+            sizeBytes: 100,
+            worktrees: [],
+          },
+        ],
+      });
+      yield* hub.feed.invalidate;
+      yield* hub.dashboard.StartBatch(
+        {
+          request: {
+            _tag: "Targeted",
+            runs: [{ machineId, request: { _tag: "Purge", target: { _tag: "Checkout", id } } }],
+          },
+        },
+        { headers: { cookie: owner } },
+      );
       yield* approval.approve(second.requestId, again.revision);
+
+      const blocked =
+        yield* hub.sql`select status from action_runs where request_json::json ->> '_tag' = 'DeleteArchive'`;
+
+      assert.deepEqual(blocked, [{ status: "Failed" }]);
+      assert.match(yield* finish(done), { _tag: "Purge" });
+      const afterPurge = yield* ask;
+      const approved = waiting(yield* approval.show(afterPurge.requestId));
+      yield* approval.approve(afterPurge.requestId, approved.revision);
       const removal = yield* next("RunAction");
       assert.match(removal.request, { _tag: "DeleteArchive", record: { id: record.id } });
       assert.match(yield* archiveEntries(hub.sql), [{ record: { id: record.id }, deleting: true }]);

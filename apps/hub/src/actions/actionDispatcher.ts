@@ -13,6 +13,7 @@ import { mayRun } from "@fleetfrog/protocol/domain/user";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { deletingArchiveSources } from "../agents/sharedArchives.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { traceJob } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
@@ -185,6 +186,9 @@ export class ActionDispatcher extends Context.Service<
               const queued = new Set(pending.map(({ runId }) => runId));
               const blocker = client ? yield* client.checkRuns : undefined;
 
+              const deleting =
+                plan.kind === "Purge" ? yield* deletingArchiveSources(sql) : undefined;
+
               for (const {
                 id: runId,
                 machineId,
@@ -195,6 +199,17 @@ export class ActionDispatcher extends Context.Service<
                 guard,
               } of runs) {
                 if (!queued.has(runId)) {
+                  continue;
+                }
+
+                if (deleting?.has(machineId)) {
+                  yield* settle(
+                    { runId, machineId },
+                    ActionOutcome.cases.Failed.make({
+                      message:
+                        "A saved copy from this machine is being deleted. Try again when it finishes.",
+                    }),
+                  );
                   continue;
                 }
 
@@ -215,10 +230,14 @@ export class ActionDispatcher extends Context.Service<
                     continue;
                   }
 
-                  const busy = yield* sql`select 1 from action_runs r
+                  const busy =
+                    yield* sql`select r.request_json::json ->> '_tag' as kind from action_runs r
+                    join shared_archives a on a.id = ${action.record.id}
                     where r.status in ('Queued','Running') and r.id <> ${runId}
-                    and (r.id = (select run_id from shared_archives where id = ${action.record.id})
-                      or (r.request_json::json -> 'record' ->> 'id' = ${action.record.id}
+                    and (r.id = a.run_id
+                      or (${action._tag === "DeleteArchive"} and r.machine_id = a.source_machine_id
+                        and r.request_json::json ->> '_tag' = 'Purge')
+                      or (r.request_json::json -> 'record' ->> 'id' = a.id
                         and (${action._tag === "DeleteArchive"} or r.request_json::json ->> '_tag' = 'DeleteArchive')))
                     limit 1`;
 
@@ -227,7 +246,9 @@ export class ActionDispatcher extends Context.Service<
                       { runId, machineId },
                       ActionOutcome.cases.Failed.make({
                         message:
-                          "Another machine is using this saved copy. Try again when it finishes.",
+                          busy[0]?.kind === "Purge"
+                            ? "The machine that saved this copy is emptying Trash. Try again when it finishes."
+                            : "Another machine is using this saved copy. Try again when it finishes.",
                       }),
                     );
                     continue;
