@@ -355,11 +355,21 @@ const approveLabels = {
 function connectionProblem(
   approval: AsyncResult.AsyncResult<typeof LiveApproval.success.Type>,
   fleet: AsyncResult.AsyncResult<HubState>,
+  latest: Approval | null,
 ) {
   const status = AsyncResult.isSuccess(fleet) ? fleet.value.status : "Connecting";
 
   if (status === "Reconnecting" || status === "Restarting") {
     return "FleetFrog isn't answering. Reconnecting…";
+  }
+
+  const pairsMachineAgain =
+    latest?._tag === "Waiting" &&
+    latest.findings?._tag === "ChangeSettings" &&
+    latest.findings.change._tag === "ReconnectMachine";
+
+  if (pairsMachineAgain && currentFleet(fleet) === null) {
+    return "Connecting to FleetFrog…";
   }
 
   return AsyncResult.isSuccess(approval) && approval.value._tag === "Failed"
@@ -926,7 +936,7 @@ export const ApprovalPage = Html.component({
       const { user } = h.props;
       const { latest, reviewed } = model;
       const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
-      const connection = connectionProblem(h.queries.approval, h.queries.fleet);
+      const connection = connectionProblem(h.queries.approval, h.queries.fleet, latest);
 
       if (user === null) {
         return approvalCard(

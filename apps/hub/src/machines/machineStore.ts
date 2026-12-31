@@ -87,6 +87,7 @@ export interface MachineRecord {
   readonly purpose: MachinePurpose | null;
   readonly links: MachineLinks;
   readonly features: MachineFeatures;
+  readonly chosenFeatures: MachineFeatures;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -317,40 +318,45 @@ export class MachineStore extends Context.Service<
       const toRecords = (rows: ReadonlyArray<unknown>) =>
         decodeRows(rows).pipe(
           Effect.map((decoded) =>
-            decoded.map((row) => ({
-              id: row.id,
-              info: row.info_json,
-              lastPermissions: row.allowed_tiers_json,
-              customName: row.custom_name,
-              sshName: row.ssh_name,
-              includeInFleetStats: row.include_in_fleet_stats,
-              customIcon: row.custom_icon_json,
-              groupId: row.group_id,
-              purpose: row.purpose,
-              links: row.links_json,
-              features: chosenAndSupported(
-                { repositories: row.has_repositories, sessions: row.has_sessions },
-                row.info_json,
-              ),
-              discoveryRoots: row.discovery_roots_json,
-              archiveFolder: row.archive_folder,
-              rootStatuses: row.root_statuses_json,
-              usage: row.usage_json,
-              diskFigure: row.disk_figure_json,
-              trash: row.trash_json,
-              pairedAt: row.paired_at,
-              lastSeenAt: row.last_seen_at,
-              lastDiscoveryAt: row.last_discovery_at,
-              lastStatusAt: row.last_status_at,
-              sessionCollection: HistoryTool.literals.map((tool) => ({
-                tool,
-                enabled: !row.uncollected_tools.includes(tool),
-              })),
-              t3CodeVersion: row.t3_code_version,
-              codingAgents: row.coding_agents_json,
-              update: row.agent_update_json,
-              tailscaleNode: row.tailscale_node_id,
-            })),
+            decoded.map((row) => {
+              const chosenFeatures = {
+                repositories: row.has_repositories,
+                sessions: row.has_sessions,
+              };
+
+              return {
+                id: row.id,
+                info: row.info_json,
+                lastPermissions: row.allowed_tiers_json,
+                customName: row.custom_name,
+                sshName: row.ssh_name,
+                includeInFleetStats: row.include_in_fleet_stats,
+                customIcon: row.custom_icon_json,
+                groupId: row.group_id,
+                purpose: row.purpose,
+                links: row.links_json,
+                features: chosenAndSupported(chosenFeatures, row.info_json),
+                chosenFeatures,
+                discoveryRoots: row.discovery_roots_json,
+                archiveFolder: row.archive_folder,
+                rootStatuses: row.root_statuses_json,
+                usage: row.usage_json,
+                diskFigure: row.disk_figure_json,
+                trash: row.trash_json,
+                pairedAt: row.paired_at,
+                lastSeenAt: row.last_seen_at,
+                lastDiscoveryAt: row.last_discovery_at,
+                lastStatusAt: row.last_status_at,
+                sessionCollection: HistoryTool.literals.map((tool) => ({
+                  tool,
+                  enabled: !row.uncollected_tools.includes(tool),
+                })),
+                t3CodeVersion: row.t3_code_version,
+                codingAgents: row.coding_agents_json,
+                update: row.agent_update_json,
+                tailscaleNode: row.tailscale_node_id,
+              };
+            }),
           ),
         );
 
