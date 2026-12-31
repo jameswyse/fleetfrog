@@ -22,7 +22,7 @@ impl MenuBar {
 
         loop {
             let Ok(refresh) = state
-                .wait_for(|state| state.settings.runs())
+                .wait_for(State::wants_reading)
                 .await
                 .map(|state| state.wants_refresh)
             else {
@@ -54,7 +54,7 @@ impl MenuBar {
 
             let interval = until_next_reading(&state.borrow());
             let needs_reading =
-                state.wait_for(|state| !state.settings.runs() || state.wants_refresh);
+                state.wait_for(|state| !state.wants_reading() || state.wants_refresh);
 
             tokio::select! {
                 _ = tokio::time::timeout(interval, needs_reading) => {}
@@ -76,11 +76,12 @@ impl MenuBar {
         }
 
         self.show_news(reading.alerts, reading.resets);
+        self.show_linked_machines(reading.linked_machines);
     }
 }
 
 fn until_next_reading(state: &State) -> Duration {
-    if state.open_menu.is_some() {
+    if state.open_menu.is_some() || state.shows_links {
         WHILE_OPEN
     } else if state.settings.notifies() {
         WHILE_NOTIFYING
@@ -126,6 +127,9 @@ mod tests {
         state.settings.notifications = true;
         assert_eq!(until_next_reading(&state), WHILE_NOTIFYING);
         state.open_menu = Some(Menu::Limits);
+        assert_eq!(until_next_reading(&state), WHILE_OPEN);
+        state = State::default();
+        state.shows_links = true;
         assert_eq!(until_next_reading(&state), WHILE_OPEN);
     }
 

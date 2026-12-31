@@ -212,8 +212,12 @@ export class MachineStore extends Context.Service<
     }) => Effect.Effect<void, StorageError>;
     readonly recordPermissions: (
       id: MachineId,
-      reported: Pick<AgentCapabilities, "allowedTiers" | "permissions" | "policyReadable">,
+      reported: Pick<
+        AgentCapabilities,
+        "allowedTiers" | "linkGroup" | "permissions" | "policyReadable"
+      >,
     ) => Effect.Effect<{ readonly repositoriesChanged: boolean }, StorageError>;
+    readonly linkedTo: (id: MachineId) => Effect.Effect<readonly MachineRecord[], StorageError>;
     readonly recordSeen: (id: MachineId) => Effect.Effect<void, StorageError>;
     readonly recordScan: (scan: {
       readonly machineId: MachineId;
@@ -451,8 +455,11 @@ export class MachineStore extends Context.Service<
         }),
         recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (
           id,
-          { allowedTiers, permissions, policyReadable },
+          { allowedTiers, linkGroup = null, permissions, policyReadable },
         ) {
+          yield* sql`update machines set link_group=${linkGroup}
+            where id=${id} and link_group is distinct from ${linkGroup}`;
+
           if (!policyReadable) {
             yield* sql`update machines set allowed_tiers_json=null where id=${id}`;
 
@@ -475,6 +482,10 @@ export class MachineStore extends Context.Service<
 
           return { repositoriesChanged: changed.length > 0 };
         }),
+        linkedTo: Effect.fn("MachineStore.linkedTo")((id) =>
+          sql`select other.* from machines other join machines this using (link_group)
+            where this.id = ${id} and other.id <> this.id`.pipe(Effect.flatMap(toRecords)),
+        ),
         recordSeen: Effect.fn("MachineStore.recordSeen")(function* (id) {
           yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;
         }),

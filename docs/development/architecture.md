@@ -89,6 +89,8 @@ This app connects to its agent through [`app.sock`](../../apps/agent/src/menu_ba
 
 Opening this app shows its [Settings window](../../apps/agent/src/app_settings/mod.rs), except when the agent opens it. The views are SwiftUI, which `build.rs` compiles into the agent's binary. The window works the same with the agent stopped, because it reads and saves the files the commands use. It asks for the current settings every second, passes each choice back as JSON and tells the agent to read the menu bar settings again after changing them. The agent ignores permission changes sent over its socket.
 
+Its Files pane links machines and chooses transfer folders. Rust gives the window a linking code only in the reply to showing, or creating, one. The names of linked machines come from the hub: each agent reports a [fingerprint of its linking code's public key](../../apps/agent/src/transfer/identity.rs), the hub saves it with the machine, and `ReadMenuBar` returns the names of the others with the same one. The window tells the agent when it shows the list, because a hidden menu bar never reads from the hub.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ### How the agent is built
