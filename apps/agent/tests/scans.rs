@@ -96,6 +96,24 @@ async fn pairing_again_warns_before_the_new_hub_can_manage_permissions() {
 }
 
 #[tokio::test]
+async fn a_refused_pairing_creates_no_settings() {
+    let world = World::new().await;
+    let payload = URL_SAFE_NO_PAD.encode(
+        r#"{"agentUrl":"ws://another.example.invalid","code":"test","certificateFingerprint":null}"#,
+    );
+    let result = world
+        .command(&["agent", "pair", &format!("ffp1_{payload}")])
+        .env("FLEETFROG_CONFIG_DIR", world.path("unused"))
+        .output()
+        .await
+        .unwrap();
+
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains("does not use TLS"), "{stderr}");
+    assert!(!world.path("unused").exists());
+}
+
+#[tokio::test]
 async fn a_busy_policy_lock_does_not_withdraw_management_after_a_refused_change() {
     let mut world = World::new().await;
     assert!(

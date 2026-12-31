@@ -154,12 +154,17 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
     Ok((machine_id, token))
 }
 
-/// Redeems a pairing invite with the hub. Returns the pairing for the caller to save.
-pub async fn redeem(
+pub struct CheckedInvite {
+    invite: PairingInvite,
+    url: Url,
+    certificate_pem: Option<String>,
+}
+
+/// Finds what would stop a pairing without spending the invite's code.
+pub async fn check_invite(
     invite: PairingInvite,
     insecure: bool,
-    suggested_roots: Vec<String>,
-) -> Result<AgentConfig, PairError> {
+) -> Result<CheckedInvite, PairError> {
     let url = Url::parse(&invite.agent_url).ok().filter(|url| matches!(url.scheme(), "ws" | "wss")).ok_or_else(|| {
         PairError::Refused(format!(
             "The pairing string points at \"{}\", which is not a WebSocket address. Check FLEETFROG_AGENT_URL on the hub.",
@@ -186,9 +191,24 @@ pub async fn redeem(
         _ => None,
     };
 
-    // The code is spent on first use, so confirm the token can be saved before redeeming it.
     ensure_config_writable().map_err(PairError::ConfigUnavailable)?;
 
+    Ok(CheckedInvite {
+        invite,
+        url,
+        certificate_pem,
+    })
+}
+
+/// Redeems a checked invite with the hub. Returns the pairing for the caller to save.
+pub async fn redeem(
+    CheckedInvite {
+        invite,
+        url,
+        certificate_pem,
+    }: CheckedInvite,
+    suggested_roots: Vec<String>,
+) -> Result<AgentConfig, PairError> {
     let info = read_machine_info().await;
     let request = CoreRequest::Pair {
         code: invite.code,
