@@ -2,6 +2,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 import { startDemoHub } from "../../tools/demo/demoHub.ts";
+import { actionConfirmation } from "./testFleet.ts";
 
 test("[deterministic] browse and act on project problems without leaving the list", async ({
   browser,
@@ -124,7 +125,8 @@ test("[deterministic] post, correct and delete a problem update without reportin
       await screen.getByRole("button", { name: /^Merge The webhook/ }).click();
     }
 
-    await screen.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    const merge = await actionConfirmation(screen, "Merge duplicate problem");
+    await merge.getByRole("button", { name: "Cancel" }).click();
     await expect(field).toHaveValue("Try the new queue in #83.");
     await screen.getByRole("button", { name: "Post update" }).click();
     const remove = screen.getByRole("button", { name: /^Delete update: Try the new queue/ });

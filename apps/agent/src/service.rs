@@ -1,7 +1,8 @@
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::installed_app;
 use crate::instance;
 use crate::paths;
 use crate::process::{CommandFailed, run_tool};
@@ -178,13 +179,24 @@ fn launchd_plist(command: &[String]) -> String {
         })
         .collect();
 
+    let app = command
+        .first()
+        .and_then(|program| installed_app::around(Path::new(program)))
+        .map(|_| {
+            format!(
+                "\n  <key>AssociatedBundleIdentifiers</key>\n  <string>{}</string>",
+                installed_app::identifier()
+            )
+        })
+        .unwrap_or_default();
+
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>{label}</string>
+  <string>{label}</string>{app}
   <key>ProgramArguments</key>
   <array>
 {}
@@ -306,6 +318,18 @@ pub async fn install() -> Result<String, ServiceError> {
     Ok(unit)
 }
 
+pub fn forget_removed_app(program: &Path) {
+    let plist = launchd_plist_path();
+    let argument = format!(
+        "<string>{}</string>",
+        escape_xml(&program.to_string_lossy())
+    );
+
+    if std::fs::read_to_string(&plist).is_ok_and(|current| current.contains(&argument)) {
+        let _ = remove_file(&plist);
+    }
+}
+
 pub async fn uninstall() -> Result<String, ServiceError> {
     if cfg!(target_os = "macos") {
         let plist = launchd_plist_path();
@@ -333,4 +357,20 @@ pub async fn uninstall() -> Result<String, ServiceError> {
     run("systemctl", &["--user", "daemon-reload"]).await?;
 
     Ok(unit)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_agent_inside_an_app_names_the_app_in_its_launch_agent() {
+        let plist = |program: &str| launchd_plist(&[program.into(), "agent".into(), "run".into()]);
+
+        assert!(
+            plist("/Applications/FleetFrog.app/Contents/MacOS/FleetFrog")
+                .contains("<key>AssociatedBundleIdentifiers</key>\n  <string>net.fleetfrog.app")
+        );
+        assert!(!plist("/Users/kermit/.local/bin/fleetfrog").contains("AssociatedBundle"));
+    }
 }

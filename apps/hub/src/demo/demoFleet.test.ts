@@ -45,6 +45,7 @@ import { StoredServices } from "../hubServices.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { mobileSessionHash } from "../mobile/mobileSessions.ts";
+import { PhonePush } from "../mobile/notifications/applePush.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -310,6 +311,7 @@ describe("DemoFleet", () => {
           const request = (path: string, options: RequestInit = {}) =>
             fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
 
+          assert.equal((await request("notifications")).status, 404);
           const verifier = randomBytes(32).toString("base64url");
           const challenge = createHash("sha256").update(verifier).digest("base64url");
           const state = randomBytes(32).toString("base64url");
@@ -492,6 +494,205 @@ describe("DemoFleet", () => {
           assert.equal((await request("fleet", { headers })).status, 401);
         });
       }),
+    ),
+  );
+
+  test(
+    "only a separately authorised phone can subscribe and replace its notification choices",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { userId: owner } = yield* DemoVisitor;
+        const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
+        const sql = yield* SqlClient.SqlClient;
+        const other = randomUUID();
+        const secret = randomBytes(32).toString("base64url");
+        const now = yield* DateTime.now;
+        yield* sql`insert into users(id,email,display_name,role,created_at)
+          values (${other},'other@example.test','Other','user',${DateTime.formatIso(now)})`;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
+          values (${mobileSessionHash(url, secret)},${other},gen_random_uuid(),'Phone',${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { hours: 1 }))}, true)`;
+
+        const phone = yield* Effect.promise(async (signal) => {
+          const request = (path: string, options: RequestInit = {}) =>
+            fetch(url + "/mobile/v1" + path, { ...options, signal, redirect: "manual" });
+
+          assert.match(await (await fetch(url + "/auth/session", { signal })).json(), {
+            mobileNotifications: true,
+          });
+          assert.match(await (await request("")).text(), /notifications/u);
+          assert.equal((await request("/notifications")).status, 401);
+
+          const connect = async (allow: boolean) => {
+            const verifier = randomBytes(32).toString("base64url");
+            const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+            const answer = await request("/authorize", {
+              method: "POST",
+              headers: { origin: url },
+              body: new URLSearchParams({
+                owner,
+                challenge,
+                scope: "mobile-read",
+                state: verifier,
+                ...(allow && { notifications: "1" }),
+              }),
+            });
+
+            const code = new URL(answer.headers.get("location") ?? "").searchParams.get("code");
+
+            const token = await request("/token", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ code, verifier }),
+            });
+
+            const headers = {
+              authorization: "Bearer " + decodeAccess(await token.json()).token,
+              "content-type": "application/json",
+            };
+
+            return {
+              read: () => request("/notifications", { headers }),
+              save: (data: unknown) =>
+                request("/notifications", { headers, method: "POST", body: JSON.stringify(data) }),
+              logout: () => request("/logout", { headers, method: "POST" }),
+            };
+          };
+
+          const old = await connect(false);
+          const enabled = await connect(true);
+
+          const options = {
+            approvals: true,
+            resets: false,
+            route: randomUUID(),
+            token: "aa".repeat(32),
+            environment: "production",
+            timeZone: "Australia/Brisbane",
+          };
+
+          assert.equal((await old.save(options)).status, 403);
+
+          for (const change of [
+            { token: "not hex" },
+            { route: "bad" },
+            { timeZone: "No/Place" },
+            { environment: "other" },
+          ]) {
+            assert.equal((await enabled.save({ ...options, ...change })).status, 400);
+          }
+
+          const checkRenewal = (response: Response) =>
+            assert.match(response.headers.get("fleetfrog-expires-at") ?? "", /T23:59:59.999Z$/u);
+
+          const saved = await enabled.save(options);
+          assert.equal(saved.status, 204);
+          checkRenewal(saved);
+          const subscription = await enabled.read();
+          checkRenewal(subscription);
+          assert.deepEqual(await subscription.json(), {
+            allowed: true,
+            approvals: true,
+            resets: false,
+          });
+          assert.deepEqual(await (await old.read()).json(), {
+            allowed: false,
+            approvals: false,
+            resets: false,
+          });
+          assert.equal(
+            (await enabled.save({ ...options, token: "cc".repeat(32), resets: true })).status,
+            204,
+          );
+          assert.deepEqual(await (await enabled.read()).json(), {
+            allowed: true,
+            approvals: true,
+            resets: true,
+          });
+          const replacement = await connect(true);
+          const samePhone = { ...options, token: "cc".repeat(32), route: randomUUID() };
+          assert.equal(
+            (await replacement.save({ ...samePhone, environment: "sandbox" })).status,
+            204,
+          );
+          assert.match(await (await enabled.read()).json(), { approvals: true, resets: true });
+          assert.equal((await replacement.save(samePhone)).status, 204);
+          assert.match(await (await enabled.read()).json(), { approvals: false, resets: false });
+          assert.match(await (await replacement.read()).json(), { approvals: true, resets: false });
+          const disabled = await replacement.save({ approvals: false, resets: false });
+          assert.equal(disabled.status, 204);
+          checkRenewal(disabled);
+          assert.match(await (await replacement.read()).json(), {
+            approvals: false,
+            resets: false,
+          });
+          assert.equal((await replacement.save({ ...samePhone, resets: true })).status, 204);
+
+          const switched = await request("/notifications", {
+            method: "POST",
+            headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+            body: JSON.stringify({ ...samePhone, route: randomUUID() }),
+          });
+
+          assert.equal(switched.status, 204);
+          checkRenewal(switched);
+          assert.match(await (await replacement.read()).json(), {
+            approvals: false,
+            resets: false,
+          });
+          await replacement.logout();
+          assert.deepEqual(await (await enabled.read()).json(), {
+            allowed: true,
+            approvals: false,
+            resets: false,
+          });
+          await enabled.logout();
+          assert.equal((await enabled.save(options)).status, 401);
+          await old.logout();
+
+          return samePhone;
+        });
+
+        assert.deepEqual(
+          yield* sql`select user_id from dashboard_sessions join mobile_notifications using(device_id) where destination is not null`,
+          [{ user_id: other }],
+        );
+
+        const reconnect = randomBytes(32).toString("base64url");
+        const history = { day: DateTime.formatIsoDate(now), count: 3, covered: [randomUUID()] };
+        const sent = JSON.stringify({ approvals: history, resets: history });
+        yield* sql`update mobile_notifications set sent=${sent}`;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
+          select ${mobileSessionHash(url, reconnect)},user_id,gen_random_uuid(),device_label,created_at,expires_at,true
+          from dashboard_sessions where token_hash=${mobileSessionHash(url, secret)}`;
+
+        const response = yield* Effect.promise((signal) =>
+          fetch(url + "/mobile/v1/notifications", {
+            signal,
+            method: "POST",
+            headers: { authorization: "Bearer " + reconnect, "content-type": "application/json" },
+            body: JSON.stringify({ ...phone, route: randomUUID() }),
+          }),
+        );
+
+        assert.equal(response.status, 204);
+        assert.deepEqual(yield* sql`select sent from mobile_notifications`, [{ sent }]);
+      }).pipe(
+        Effect.provide(
+          HttpRouter.serve(Layer.merge(AuthRoutes, MobileRoutes), { disableLogger: true }).pipe(
+            Layer.provideMerge(NodeHttpServer.layerTest),
+            Layer.provide(
+              Layer.succeed(PhonePush)({ send: () => Effect.succeed("accepted" as const) }),
+            ),
+            Layer.provide(VisitorSignedIn),
+            Layer.provideMerge(DemoVisitor.layer),
+            Layer.provide(StoredServices),
+            Layer.provide(configuredStore),
+            Layer.provideMerge(TestDatabase),
+            Layer.provide(config),
+          ),
+        ),
+      ),
     ),
   );
 

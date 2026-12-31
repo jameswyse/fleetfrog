@@ -38,6 +38,7 @@ test("a permission is offered only when the agent has the feature it controls", 
     "cleanup",
     "send",
     "receive",
+    "t3-projects",
   ]);
 
   assert.equal(supportsOperation(machine([]), { _tag: "Folders" }), false);

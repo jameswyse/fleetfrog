@@ -355,9 +355,11 @@ mod tests {
             .is_err()
         );
         assert!(
-            std::fs::read_to_string(audit::audit_log_path())
+            audit::SAVED_IN_TESTS
+                .lock()
                 .unwrap()
-                .contains("admin")
+                .iter()
+                .any(|line| line.contains("admin"))
         );
     }
 }
