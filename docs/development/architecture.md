@@ -153,7 +153,7 @@ An agent that only reports a machine's stats needs four messages. [A test](../..
 
 `fleetfrog agent pair <hub-address>` gets its pairing code from the browser instead of from someone pasting it. [`pairing/browser.rs`](../../apps/agent/src/pairing/browser.rs) holds the agent's side as calls that a Mac app can use too.
 
-1. The agent asks `GET /pair/browser` whether the hub can do this. It listens on a free port on `127.0.0.1` and opens `/fleet/connect` with the machine's name, that port, a random `state` and the hash of a secret it keeps.
+1. The agent asks `GET /pair/browser` whether the hub can do this. It listens on a free port on `127.0.0.1` and opens `/fleet/connect` with the machine's name, that port, a random `state` and the hash of a secret it keeps. On Windows it adds the platform, so the page doesn't ask about repos and sessions, which a PC can't send.
 2. An admin approves the request. The dashboard calls `ApproveMachine`, which returns a code that works once, for a minute, and only with that secret. Connected clients can't call it. It also returns the machine's ID, chosen before a new machine pairs, so the page knows which one to wait for.
 3. The page sends the browser to `127.0.0.1` with the code, its `state` and the hub's address. The link can choose only the port, so the code never leaves the computer the browser is on. The agent ignores an answer with another `state` or from another hub.
 4. The agent sends the code and its secret to `POST /pair/browser`, gets an ordinary pairing code back, and pairs with it.
