@@ -12,6 +12,8 @@ import {
   MobileFleetV1,
   MobileReadingsV1,
   MobileUsageV1,
+  MobileUsagePeriodV1,
+  MobileLimitsV1,
   MobileSessionsV1,
   MobileConversationV1,
   MobileProjectsV1,
@@ -30,6 +32,7 @@ import {
   requestedMobileHash,
   signedInHeaders,
 } from "./mobileSessions.ts";
+import { mobileLimits, usagePeriod } from "./mobileUsage.ts";
 import { usage, sessions, conversation, projects, problems, pullRequests } from "./mobileWork.ts";
 import { PhonePush } from "./notifications/applePush.ts";
 import { subscription } from "./notifications/subscription.ts";
@@ -123,6 +126,8 @@ export const MobileRoutes = Layer.mergeAll(
             "alerts",
             "requests",
             "usage",
+            "usagePeriods",
+            "limits",
             "sessions",
             "projects",
             "pullRequests",
@@ -145,10 +150,18 @@ export const MobileRoutes = Layer.mergeAll(
   Layer.unwrap(
     databaseTimeZones.pipe(
       Effect.map((zones) =>
-        HttpRouter.add("GET", "/mobile/v1/usage", read(MobileUsageV1, usage(zones))),
+        Layer.mergeAll(
+          HttpRouter.add("GET", "/mobile/v1/usage", read(MobileUsageV1, usage(zones))),
+          HttpRouter.add(
+            "GET",
+            "/mobile/v1/usage/period",
+            read(MobileUsagePeriodV1, usagePeriod(zones)),
+          ),
+        ),
       ),
     ),
   ),
+  HttpRouter.add("GET", "/mobile/v1/limits", read(MobileLimitsV1, mobileLimits)),
   HttpRouter.add("GET", "/mobile/v1/sessions", read(MobileSessionsV1, sessions)),
   HttpRouter.add(
     "GET",

@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { UsageReport } from "../domain/usage.ts";
 import { PullRequestActions } from "./pullRequests.ts";
 
 const text = Schema.NullOr(Schema.String);
@@ -112,6 +113,44 @@ export const MobileUsageV1 = Schema.Struct({
   uncounted: Schema.Int,
   agents: Schema.Array(
     Schema.Struct({ tool: text, sessions: Schema.Int, tokens: Schema.Finite, ...costFields }),
+  ),
+});
+
+const usageTotals = Schema.Struct({
+  ...costFields,
+  from: Schema.String,
+  to: Schema.String,
+  tokens: Schema.Finite,
+  claudeUsageMayBeIncompleteBefore: UsageReport.fields.claudeUsageMayBeIncompleteBefore,
+});
+
+export const MobileUsagePeriodV1 = Schema.Struct({
+  ...usageTotals.fields,
+  uncounted: UsageReport.fields.uncounted,
+  previous: usageTotals,
+  groups: Schema.Array(
+    Schema.Struct({ ...costFields, id: text, label: text, tokens: Schema.Finite }),
+  ),
+  series: UsageReport.fields.series,
+});
+
+export const MobileLimitsV1 = Schema.Struct({
+  plans: Schema.Array(
+    Schema.Struct({
+      ...MobileUsageV1.fields.plans.value.fields,
+      id: Schema.String,
+      provider: Schema.String,
+      stale: Schema.Boolean,
+      windows: Schema.Array(
+        Schema.Struct({
+          ...MobileUsageV1.fields.plans.value.fields.windows.value.fields,
+          startsAt: text,
+          pace: Schema.NullOr(
+            Schema.Struct({ passed: Schema.Finite, difference: Schema.Int, runsOutAt: text }),
+          ),
+        }),
+      ),
+    }),
   ),
 });
 
