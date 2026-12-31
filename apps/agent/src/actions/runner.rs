@@ -70,6 +70,7 @@ enum Work {
     RestoreStash(CheckoutLocation, String),
     PurgeStash(CheckoutLocation, String),
     ShareArchive(CheckoutLocation, String),
+    DeleteArchive(Box<super::shared::Record>),
     RestoreArchive(String, Box<super::shared::Record>),
     Archive(CheckoutLocation),
     Unarchive(CheckoutLocation),
@@ -191,6 +192,10 @@ pub struct ActionRunner(Arc<Shared>);
 /// or None when it allows it. An unreadable policy allows nothing, and says so.
 fn policy_refusal(tier: Tier) -> Option<(String, ActionOutcome)> {
     match load_policy() {
+        Ok(policy) if !policy.allows(Tier::Repositories) => Some((
+            "The repositories tier is not allowed".into(),
+            skipped(SkipReason::RepositoriesOff),
+        )),
         Ok(policy) if policy.allows(tier) => None,
         Ok(_) => Some((
             format!("The {} tier is not allowed", tier.as_str()),
@@ -309,7 +314,7 @@ impl ActionRunner {
     }
 
     /// Waits for the first discovery walk, returning false if it takes too long.
-    async fn wait_for_discovery(&self) -> bool {
+    pub async fn wait_for_discovery(&self) -> bool {
         tokio::time::timeout(DISCOVERY_WAIT, self.0.scanner.discovered())
             .await
             .is_ok()
@@ -422,6 +427,11 @@ impl ActionRunner {
                     Work::ShareArchive(location, fingerprint.clone())
                 })
             }
+            ActionRequest::DeleteArchive { record } => Plan::Ready {
+                lock_key: format!("archive:{}", record.id),
+                network: true,
+                work: Work::DeleteArchive(record.clone()),
+            },
             ActionRequest::RestoreArchive { path, record } => Plan::Ready {
                 lock_key: format!("clone:{path}"),
                 network: true,
@@ -637,6 +647,20 @@ impl ActionRunner {
                 )
                 .await
             }
+            Work::DeleteArchive(record) => {
+                Ok(
+                    super::shared::delete(shared.home.clone(), *record.clone(), async || {
+                        self.0
+                            .client
+                            .call(AgentRequest::BeginArchiveDeletion {
+                                run_id: run_id.into(),
+                            })
+                            .await
+                            .is_ok_and(|reply| reply.as_bool() == Some(true))
+                    })
+                    .await,
+                )
+            }
             Work::RestoreArchive(path, record) => {
                 super::shared::restore(
                     shared.home.clone(),
@@ -762,6 +786,7 @@ impl ActionRunner {
 
                 scanner.report_trash().await
             }
+            Work::DeleteArchive(_) => Ok(()),
             Work::RestoreArchive(..) => match result {
                 Some(ActionResult::Unarchived { path, .. }) => {
                     scanner.follow_repository(None, Some(path)).await
@@ -825,9 +850,7 @@ impl ActionRunner {
         let cancel = &run.cancel;
         let by_owner = &run.by_owner;
         let output = ActionOutput::new();
-        let tier = request.tier();
-
-        if let Some((reason, outcome)) = policy_refusal(tier) {
+        if let Some((reason, outcome)) = policy_refusal(request.tier()) {
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
@@ -887,13 +910,13 @@ impl ActionRunner {
             None
         };
 
-        if let Some((reason, outcome)) = policy_refusal(tier) {
+        if let Some((reason, outcome)) = policy_refusal(request.tier()) {
             drop((slot, repository));
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
         let available = match &work {
-            Work::RestoreArchive(..) | Work::Clone { .. } => true,
+            Work::DeleteArchive(_) | Work::RestoreArchive(..) | Work::Clone { .. } => true,
             Work::ShareArchive(location, _)
             | Work::ClearRebuildable(location, _)
             | Work::Fetch(location)
@@ -1050,7 +1073,8 @@ impl ActionRunner {
         if shared_archive {
             if policy_refusal(Tier::Cleanup).is_some() {
                 return InspectionResult::Failed {
-                    message: "Allow cleanup actions on this machine first.".into(),
+                    message: "Turn on “Clean up repos and package caches” on this machine first."
+                        .into(),
                 };
             }
             let source = if path.is_empty() {
@@ -1089,7 +1113,9 @@ impl ActionRunner {
         let stopped = || failed("The inspection was stopped.".into());
 
         if policy_refusal(Tier::Cleanup).is_some() {
-            return failed("Cleanup actions are turned off on this machine.".into());
+            return failed(
+                "“Clean up repos and package caches” is turned off on this machine.".into(),
+            );
         }
 
         match unless_cancelled(stop, self.wait_for_discovery()).await {

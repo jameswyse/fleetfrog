@@ -177,7 +177,7 @@ jobs:
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --only-shell chromium
       - run: |
-          accounts=(tests/e2e/{approvals,authentication,library,updateScreen}.e2e.ts)
+          accounts=(tests/e2e/{approvals,authentication,connectMachine,library,updateScreen}.e2e.ts)
           projects=(tests/e2e/{clientSignIn,commandPalette,projects,sessions}.e2e.ts)
           case ${{ matrix.shard }} in
             1)

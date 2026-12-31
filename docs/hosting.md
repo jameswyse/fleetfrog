@@ -46,18 +46,21 @@ Caddy does all of this for you. Another proxy needs to:
 - Set `X-Forwarded-Proto` to `https`. Otherwise MCP clients and sign-in providers can't sign in.
 - Set `X-Forwarded-For` to the visitor's address. Otherwise one person's wrong passwords pause sign-in for everyone.
 - Forward WebSocket connections and let quiet connections stay open.
-- Send responses from `/client` without buffering them.
+- Send responses from `/client` and `/mobile/v1/live` without buffering them. Set the idle timeout for `/mobile/v1/live` longer than 15 seconds so the connection stays open between heartbeats.
 - Accept uploads to `/library-uploads` without buffering them, up to 2 GB or the limit you set in **Settings › Library**.
 
 If the proxy has its own sign-in page, agents and `fleetfrog` can't get past it. Let these paths through without it, and keep their `Authorization` header. FleetFrog checks access to them itself.
 
-- `/mobile/v1`, `/mobile/v1/token`, `/mobile/v1/logout`, `/mobile/v1/fleet`, `/mobile/v1/usage`, `/mobile/v1/pull-requests`, and `/mobile/v1/machines`, `/mobile/v1/sessions` and `/mobile/v1/projects` including their subpaths, for the phone and tablet apps
+- `/mobile/v1`, `/mobile/v1/token`, `/mobile/v1/logout`, `/mobile/v1/sign-in`, `/mobile/v1/notifications`, `/mobile/v1/fleet`, `/mobile/v1/live`, `/mobile/v1/sandboxes`, `/mobile/v1/usage`, `/mobile/v1/usage/period`, `/mobile/v1/limits`, `/mobile/v1/pull-requests`, `/mobile/v1/machines`, `/mobile/v1/sessions` and `/mobile/v1/projects` including their subpaths, for the phone and tablet apps
 - `/mcp`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` and everything under `/.well-known/oauth-`, for MCP clients and `fleetfrog`
+- `/pair/browser`, for adding a machine by the hub's address
 - everything under `/library-uploads` and `/library-downloads`, for agents that save and download files
 - everything under `/chat` and `/assets`, for Library items shown in a chat
 - everything under `/library-pages`, for web pages opened in the Library or a chat
 
-Keep `/oauth/authorize`, `/mobile/connect` and `/mobile/v1/authorize` behind the proxy sign-in. People open these in the browser.
+Keep `/oauth/authorize`, `/fleet/connect`, `/mobile/connect` and `/mobile/v1/authorize` behind the proxy sign-in. People open these in the browser.
+
+Pass through the `FleetFrog-Expires-At` and `FleetFrog-Sign-In` response headers, including on HTTP 401 responses. The apps use them to tell when a sign-in expires and whether you disconnected a device.
 
 To disconnect a lost phone or tablet, open your profile in the dashboard and remove it under **Connected devices**. This ends the app's access to this hub. The browser keeps its own sign-in.
 

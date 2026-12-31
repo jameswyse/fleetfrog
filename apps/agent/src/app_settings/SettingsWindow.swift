@@ -1,0 +1,127 @@
+import AppKit
+import SwiftUI
+
+@available(macOS 14, *)
+enum Pane: String, CaseIterable, Identifiable {
+    case general = "General"
+    case repos = "Repos"
+    case sessions = "AI coding sessions"
+    case containers = "Containers"
+    case menuBar = "Menu bar"
+
+    var id: Self { self }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .repos: "folder"
+        case .sessions: "bubble.left.and.bubble.right"
+        case .containers: "shippingbox"
+        case .menuBar: "menubar.rectangle"
+        }
+    }
+    var colour: Color {
+        switch self {
+        case .general, .menuBar: .gray
+        case .repos: .blue
+        case .sessions: .purple
+        case .containers: .teal
+        }
+    }
+}
+
+@available(macOS 14, *)
+private struct SettingsView: View {
+    @Bindable var model: SettingsModel
+
+    private var pane: Pane { model.pane ?? .general }
+
+    var body: some View {
+        NavigationSplitView {
+            List(Pane.allCases, selection: $model.pane) { pane in
+                Label {
+                    Text(pane.rawValue)
+                } icon: {
+                    Image(systemName: pane.symbol)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(pane.colour.gradient, in: RoundedRectangle(cornerRadius: 5))
+                }
+            }
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(200)
+        } detail: {
+            if let shown = model.shown {
+                Form {
+                    switch pane {
+                    case .general: GeneralSection(model: model, shown: shown)
+                    case .repos: ReposSection(model: model, shown: shown)
+                    case .sessions: SessionsSection(model: model, shown: shown)
+                    case .containers: ContainersSection(model: model, shown: shown)
+                    case .menuBar: MenuBarSection(model: model, shown: shown)
+                    }
+                }
+                .formStyle(.grouped)
+                .navigationTitle(pane.rawValue)
+            }
+        }
+        .frame(minWidth: 660, minHeight: 440)
+        .task {
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        .alert("Couldn't make that change", isPresented: $model.hasProblem) {
+            Button("OK") {}
+        } message: {
+            Text(model.problem ?? "")
+        }
+    }
+}
+
+@available(macOS 14, *)
+@MainActor
+private final class SettingsWindow: NSObject, NSWindowDelegate {
+    static let shared = SettingsWindow()
+    private var window: NSWindow?
+
+    func open() {
+        if window == nil {
+            let made = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
+            made.title = "FleetFrog Settings"
+            made.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            made.isReleasedWhenClosed = false
+            made.delegate = self
+            made.setContentSize(NSSize(width: 720, height: 520))
+            made.center()
+            window = made
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        window?.close()
+    }
+
+    func windowWillClose(_: Notification) {
+        window?.contentViewController = nil
+        window = nil
+        SettingsModel.afterSaving { [self] in
+            if window == nil { fleetfrog_settings_closed() }
+        }
+    }
+}
+
+@_cdecl("fleetfrog_open_settings")
+public func openSettings() {
+    guard #available(macOS 14, *) else { return }
+    MainActor.assumeIsolated { SettingsWindow.shared.open() }
+}
+
+@_cdecl("fleetfrog_close_settings")
+public func closeSettings() {
+    guard #available(macOS 14, *) else { return }
+    MainActor.assumeIsolated { SettingsWindow.shared.close() }
+}

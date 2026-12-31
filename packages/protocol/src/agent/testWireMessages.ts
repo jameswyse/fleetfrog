@@ -150,6 +150,7 @@ const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .concat([
     clear,
     tag("ShareArchive", { path, fingerprint: sharedReview.fingerprint }),
+    tag("DeleteArchive", { record: sharedRecord }),
     tag("RestoreArchive", { path, record: sharedRecord }),
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("FastForward", {
@@ -201,6 +202,7 @@ const capabilities = {
   settings: { revision: "one", hasSend: true, hasReceive: true },
   historyTools,
   allowedTiers: tiers,
+  permissions: { repositories: true, "t3-projects": true },
   policyReadable: true,
   updatesItself: true,
   refreshesLimits: true,
@@ -208,6 +210,7 @@ const capabilities = {
   reportsContainers: true,
   controlsContainers: true,
   cleansContainers: true,
+  cleansPackageCaches: true,
   readsContainerLogs: true,
   updatesServices: true,
   checksContainerUpdates: true,
@@ -220,10 +223,16 @@ const capabilities = {
   clearsRebuildable: true,
   sendsProjectFiles: true,
   sharedArchive: true,
+  deletesArchives: true,
   menuBarVisible: true,
 };
 
-const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
+const unreadablePolicy = {
+  ...capabilities,
+  allowedTiers: [],
+  permissions: { repositories: false, "t3-projects": false },
+  policyReadable: false,
+};
 
 const configuration = {
   discoveryRoots: ["/fixture"],
@@ -238,6 +247,36 @@ const cleanup = {
   branch,
   commit: sha,
 };
+
+const t3Changes = [
+  {
+    id,
+    project: tag("New", { id, title: "Orchard", folder: { path, repository: true } }),
+    title: null,
+    icon: tag("Lucide", { name: "apple", color: "green" }),
+    folders: [{ path: worktree, repository: false }],
+    restore: false,
+    archive: [secondId],
+  },
+  {
+    id: secondId,
+    project: tag("Existing", { id: secondId, folder: path }),
+    title: "Orchard",
+    icon: tag("Picture", { png: "iVBORw0KGgo=" }),
+    folders: [],
+    restore: true,
+    archive: [],
+  },
+  {
+    id,
+    project: tag("Existing", { id, folder: path }),
+    title: null,
+    icon: null,
+    folders: [],
+    restore: false,
+    archive: [secondId],
+  },
+];
 
 const stream = [
   tag("Configure", { ...configuration, archiveFolder: null }),
@@ -254,6 +293,7 @@ const stream = [
     savesSessionTitles: true,
     recordsCodingAgents: true,
     watchingContainers: true,
+    postQuantumFingerprint: "AB:CD:EF",
   }),
   tag("Refresh"),
   tag("SetMenuBar", { visible: false }),
@@ -408,10 +448,9 @@ const stream = [
   ].map((request) => tag("Transfer", { requestId, request })),
   ...[
     tag("Folders", {}),
-    ...tiers
-      .values()
-      .filter((t) => t !== "management")
-      .map((tier) => tag("Permission", { tier, allow: true })),
+    ...["repositories", "t3-projects", ...tiers.filter((t) => t !== "management")].map((tier) =>
+      tag("Permission", { tier, allow: true }),
+    ),
     tag("Exclude", { path }),
     tag("Include", { path }),
     tag("RemoveTransferFolder", { path, receive: false }),
@@ -419,10 +458,20 @@ const stream = [
     tag("AgentSettings", { requestId, revision: "one", actor: "admin", operation }),
   ),
   tag("CreateFolder", { requestId, path }),
+  ...[
+    tag("Read", { folders: [path] }),
+    ...t3Changes.map((change) => tag("Change", { changes: [change] })),
+    tag("Change", { changes: t3Changes }),
+  ].map((request) => tag("T3Projects", { requestId, request })),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
   tag("Inspect", { requestId, path, worktree: null, sharedArchive: true }),
+  tag("MeasurePackageCaches", { requestId }),
+  tag("StopMeasuringPackageCaches", { requestId }),
+  ...["pnpm", "go"].map((tool) =>
+    tag("CleanPackageCache", { requestId, tool, stamp: "a".repeat(64) }),
+  ),
   tag("MeasureDiskUse", { requestId }),
   tag("MeasureDiskUse", { requestId, repositoriesOnly: true }),
   tag("StopMeasuringDiskUse"),
@@ -675,6 +724,7 @@ const results = [
   tag("Deleted"),
   tag("Restored", { path, branch: null }),
   tag("Restored", { path: null, branch }),
+  tag("ArchiveDeleted", { alreadyGone: false }),
   tag("Purged"),
 ];
 
@@ -870,6 +920,7 @@ export const wireMessages = {
   Connect,
   Report,
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
+  BeginArchiveDeletion: rpc([{ runId }], [true, false]),
   RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
   ReportAgentSettings: rpc([
@@ -905,11 +956,80 @@ export const wireMessages = {
       outcome,
     })),
   ),
+  ReportT3Projects: rpc(
+    [
+      tag("Projects", {
+        projects: [
+          {
+            icon: tag("Lucide", { name: "apple", color: "green" }),
+            ownSettings: {
+              scripts: ["Prune"],
+              defaultModel: true,
+              newThreads: false,
+              others: 1,
+            },
+          },
+          { icon: tag("Picture", { hash: "a".repeat(64) }), ownSettings: null },
+          { icon: tag("Other", { description: "/fixture/icon.png" }), ownSettings: null },
+          { icon: null, ownSettings: null },
+          {
+            folder: { path, requestedPath: null },
+            addedFolders: [{ path: worktree, requestedPath: worktree }],
+            archived: true,
+            unfinished: false,
+            icon: null,
+            ownSettings: null,
+          },
+        ].map((project) => ({
+          id,
+          title: "Orchard",
+          folder: { path, requestedPath: path },
+          addedFolders: [{ path: worktree, requestedPath: null }],
+          archived: false,
+          unfinished: true,
+          ...project,
+        })),
+      }),
+      tag("Changed", {
+        results: [
+          {
+            id,
+            problem: null,
+            leftovers: ["Archived", "Unfinished", "ProjectChanged", "Refused"].map((outcome) => ({
+              id: secondId,
+              outcome,
+            })),
+          },
+          ...[
+            tag("ProjectChanged"),
+            tag("FolderUnavailable", { path }),
+            tag("InvalidPicture"),
+            tag("PictureNotSaved"),
+            tag("Refused", { detail: message }),
+            tag("Refused", { detail: null }),
+          ].map((problem) => ({ id, problem, leftovers: [] })),
+        ],
+        stopped: null,
+      }),
+      ...[
+        "NotAllowed",
+        "NotInstalled",
+        "NotRunning",
+        "NoLocalAddress",
+        "Unrecognised",
+        "TooLarge",
+        "TooSlow",
+        "Failed",
+      ].flatMap((reason) => [
+        tag("Changed", { results: [], stopped: reason }),
+        tag("Unavailable", { reason }),
+      ]),
+    ].map((reply) => ({ requestId, reply })),
+  ),
   ReportUsage: rpc([
     {
       readyToMeasureDisk: true,
       usage: {
-        runningCodingAgents: 2,
         cpuUsedShare: 0.375,
         disks: [
           {
@@ -1067,6 +1187,53 @@ export const wireMessages = {
       },
     },
     { usage: { cpuUsedShare: null, memoryUsedBytes: null } },
+  ]),
+  ReportPackageCaches: rpc([
+    {
+      requestId: "fixture",
+      result: {
+        _tag: "Measured",
+        caches: [
+          {
+            tool: "pnpm",
+            version: "12.30.1",
+            path: "/fixture/store/v11",
+            otherPaths: ["/fixture/cache/pnpm", "/fixture/pnpm/package-manager-store"],
+            bytes: 8192,
+            stamp: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+          {
+            tool: "go",
+            version: "go1.26.8",
+            path: "/fixture/go-build",
+            otherPaths: [],
+            bytes: 8192,
+            stamp: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+        ],
+      },
+    },
+    {
+      requestId: "fixture",
+      result: {
+        _tag: "Measured",
+        caches: [
+          {
+            tool: "pnpm",
+            version: "12.29.0",
+            path: "/fixture/store/v11",
+            otherPaths: ["/fixture/cache/pnpm", "/fixture/pnpm/package-manager-store"],
+            bytes: 8192,
+            stamp: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            blocked:
+              "Run pnpm install in /fixture/plum to register it with this store, then scan again.",
+          },
+        ],
+      },
+    },
+    { requestId: "fixture", result: { _tag: "Cleaned" } },
+    { requestId: "fixture", result: { _tag: "Skipped", message: "Busy" } },
+    { requestId: "fixture", result: { _tag: "Failed", message: "Failed" } },
   ]),
   ReportDiskUse: rpc([
     { requestId, result: tag("Measured", { use: diskUse }) },
@@ -1343,7 +1510,11 @@ export const wireMessages = {
     ],
   ),
   Heartbeat: rpc([null]),
-  TargetVersion: rpc([null], [{ version }]),
+  TargetVersion: rpc(
+    [null],
+    [{ version }],
+    [tag("Unauthorised"), tag("AgentReleasePending", { message })],
+  ),
   ReportUpdateFailure: rpc([
     { version, message },
     { version, message, rolledBack: true },

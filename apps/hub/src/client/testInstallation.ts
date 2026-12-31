@@ -29,6 +29,7 @@ import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
+import { AgentRoutes } from "../agents/agentServer.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { Alerts } from "../alerts/alerts.ts";
@@ -56,9 +57,10 @@ import { StoredServices } from "../hubServices.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { BrowserPairingRoutes } from "../pairing/browserPairingRoutes.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { configuredStore } from "../projects/projectStore.ts";
+import { configuredStore, ProjectStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
@@ -120,9 +122,10 @@ function* serveInstallation(
   );
 
   const context = yield* Layer.build(
-    HttpRouter.serve(Layer.mergeAll(ClientServer, DashboardSocket, AuthRoutes), {
-      disableLogger: true,
-    }).pipe(
+    HttpRouter.serve(
+      Layer.mergeAll(ClientServer, DashboardSocket, AuthRoutes, BrowserPairingRoutes),
+      { disableLogger: true },
+    ).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
       Layer.provideMerge(database),
@@ -316,8 +319,22 @@ function* serveInstallation(
     return yield* alerts.current({ role: "admin", signedIn: true });
   }, Effect.provideContext(context));
 
+  const serveAgents = Layer.build(
+    Layer.fresh(
+      HttpRouter.serve(AgentRoutes, { disableLogger: true }).pipe(
+        Layer.provideMerge(NodeHttpServer.layerTest),
+      ),
+    ),
+  ).pipe(
+    Effect.map((server) =>
+      HttpServer.formatAddress(Context.get(server, HttpServer.HttpServer).address),
+    ),
+    Effect.provideContext(Context.omit(HttpServer.HttpServer)(context)),
+  );
+
   return {
     url,
+    serveAgents,
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
@@ -336,6 +353,7 @@ function* serveInstallation(
     readActivity,
     auth: Context.get(context, AuthSettingsStore),
     feed: Context.get(context, FleetFeed),
+    projectStore: Context.get(context, ProjectStore),
     signIn,
     users,
     sessions,
@@ -371,21 +389,28 @@ export const openInstallation = installationWithStore(configuredStore, "none");
 export const machineInstallation = Effect.fnUntraced(function* (store: typeof configuredStore) {
   const hub = yield* installationWithStore(store);
   const { machines, checkouts } = hub;
-  const machineId = MachineId.make(randomUUID());
-  const { token, tokenHash } = issueAgentToken();
   const now = yield* DateTime.now;
   const [machine] = demoMachines;
   assert(machine);
-  yield* machines.create({
-    owner: null,
-    purpose: null,
-    features: { repositories: true, sessions: true },
-    id: machineId,
-    tokenHash,
-    info: machineInfo(machine, now, "1.0.0"),
-    pairedAt: now,
-    discoveryRoots: [],
+
+  const addMachine = Effect.gen(function* () {
+    const id = MachineId.make(randomUUID());
+    const { token, tokenHash } = issueAgentToken();
+    yield* machines.create({
+      owner: null,
+      purpose: null,
+      features: { repositories: true, sessions: true },
+      id,
+      tokenHash,
+      info: machineInfo(machine, now, "1.0.0"),
+      pairedAt: now,
+      discoveryRoots: [],
+    });
+
+    return { machineId: id, token };
   });
+
+  const { machineId, token } = yield* addMachine;
 
   const scan = (
     repository: string,
@@ -418,7 +443,9 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
     ...hub,
     scan,
     now,
+    addMachine,
     machineId,
+    token,
     asMachine: { headers: { authorization: `Bearer ${token}` } },
   };
 });

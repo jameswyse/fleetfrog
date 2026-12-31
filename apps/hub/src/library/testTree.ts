@@ -102,7 +102,7 @@ export const upgradedLibrary = <E>(earlier: Effect.Effect<void, E, SqlClient.Sql
     Layer.mock(ProjectStore, { available: Effect.void, removing: new Map() }),
   ).pipe(
     Layer.provideMerge(
-      upgradedTestDatabase("0174_libraryTree", seed.pipe(Effect.andThen(earlier))),
+      upgradedTestDatabase("0183_libraryTree", seed.pipe(Effect.andThen(earlier))),
     ),
   );
 

@@ -12,11 +12,12 @@ use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
 use super::supervisor;
 use crate::cancel::Cancel;
+use crate::config::load_agent_config;
+use crate::frog::LONG_WITHOUT_HUB;
+use crate::installed_app;
 use crate::log;
 use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert, MenuBarReset};
 use crate::time::Utc;
-
-pub const LONG_WITHOUT_HUB: Duration = Duration::from_secs(3 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Work {
@@ -46,6 +47,7 @@ pub struct State {
     pub alerts: Option<Vec<MenuBarAlert>>,
     pub resets: Option<Vec<MenuBarReset>>,
     pub hub_address: String,
+    pub trying_app_update: bool,
     last_heard: Option<Utc>,
     unreachable_since: Option<Instant>,
     work: Vec<(u64, Work)>,
@@ -68,7 +70,8 @@ impl State {
             management: crate::management::enabled(),
             icon: self.settings.icon,
             hub: self.hub(),
-            activity: describe_work(&self.work),
+            activity: describe_work(&self.work)
+                .or_else(|| self.trying_app_update.then(|| "Finishing an update".into())),
             machine: self.machine.clone(),
             limits: self.limits.clone(),
             refreshing: self.hub() == HubState::Connected
@@ -111,6 +114,27 @@ impl State {
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
             agent_process: std::process::id(),
+        }
+    }
+
+    pub fn without_agent() -> Snapshot {
+        let state = Self {
+            settings: settings::load(),
+            machine: Machine {
+                name: crate::machine::hostname(),
+                ..Machine::default()
+            },
+            hub_address: load_agent_config()
+                .ok()
+                .flatten()
+                .map(|config| config.agent_url)
+                .unwrap_or_default(),
+            ..Self::default()
+        };
+
+        Snapshot {
+            hub: HubState::NotRunning,
+            ..state.snapshot()
         }
     }
 
@@ -195,6 +219,9 @@ impl MenuBar {
         menu_bar.update(|state| {
             state.settings = settings::load();
             state.hub_address = hub_address.into();
+            state.trying_app_update = installed
+                .as_deref()
+                .is_some_and(|program| installed_app::around(program).is_some());
         });
 
         let supervisor = tokio::spawn(supervisor::supervise(
@@ -342,6 +369,11 @@ impl MenuBar {
         self.apply(settings::load());
     }
 
+    pub fn reload_changed_settings(&self) {
+        self.reload_settings();
+        self.0.outdated.notify_one();
+    }
+
     fn change_settings(&self, change: impl FnOnce(&mut Settings)) {
         match settings::change(change) {
             Ok(settings) => self.apply(settings),
@@ -464,7 +496,9 @@ fn checkout(request: &ActionRequest) -> Option<&str> {
         | ActionRequest::ClearRebuildable { path, .. }
         | ActionRequest::Trash { path, .. }
         | ActionRequest::Delete { path, .. } => Some(path),
-        ActionRequest::Restore { .. } | ActionRequest::Purge { .. } => None,
+        ActionRequest::DeleteArchive { .. }
+        | ActionRequest::Restore { .. }
+        | ActionRequest::Purge { .. } => None,
     }
 }
 

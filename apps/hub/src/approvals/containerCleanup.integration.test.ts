@@ -54,7 +54,7 @@ test(
       assert.equal((yield* access(2, true)).outcome, "Success");
       assert.match(yield* Effect.flip(ask()), {
         _tag: "InvalidAction",
-        reason: /Allow container clean-up/,
+        reason: /Turn on “Clean up containers”/,
       });
     }),
   ),

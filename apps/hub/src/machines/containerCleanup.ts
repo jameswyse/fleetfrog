@@ -4,6 +4,7 @@ import { DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import {
   cleanupCandidates,
   cleanupMachineName,
@@ -54,7 +55,7 @@ export const makeContainerCleanup = Effect.fnUntraced(function* (
     }
 
     if (!reportsContainers(caps) || !caps.allowedTiers.includes("container-cleanup")) {
-      return { problem: "Allow container clean-up on the machine first." };
+      return { problem: `Turn on ${quotedPermission("container-cleanup")} on the machine first.` };
     }
 
     const [snapshot] = yield* readContainers(sql, [id]);

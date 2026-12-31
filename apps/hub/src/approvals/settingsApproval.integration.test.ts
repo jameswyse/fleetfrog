@@ -186,7 +186,13 @@ test(
         },
       });
 
-      yield* hub.sql`update machines set has_repositories=true, custom_name=null`;
+      yield* hub.sql`update machines set has_repositories=true, allows_repositories=false`;
+      yield* hub.feed.invalidate;
+      assert.match(waiting(yield* page.show(requestId)), {
+        findings: { now: [], held: [], soon: [], later: 0, repositoriesOff: ["workshop"] },
+      });
+
+      yield* hub.sql`update machines set allows_repositories=true, custom_name=null`;
       yield* hub.feed.invalidate;
       assert.equal(waiting(yield* page.show(requestId)).revision, ready.revision);
 

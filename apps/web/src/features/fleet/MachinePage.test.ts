@@ -14,6 +14,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { FleetPage } from "./FleetPage.ts";
 import { MachinePage } from "./MachinePage.ts";
 import {
+  at,
   machine,
   offline,
   statsOnly,
@@ -31,6 +32,69 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const settings = (machineId: MachineId) =>
   AppRoute.Machine({ params: { machineId }, search: { tab: "settings" } });
+
+for (const { management, offers } of [
+  { management: true, offers: "a button to turn it on" },
+  { management: false, offers: "the command to run there" },
+]) {
+  test(
+    `a machine that turned Repositories off itself shows ${offers}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          rescanning: false,
+          removing: null,
+        });
+
+        assert.equal(
+          play.root.query(HtmlLocator.role("switch", { name: "Repositories" })),
+          undefined,
+        );
+        assert.equal(
+          play.root.query(HtmlLocator.role("button", { name: /^Turn on “Show repos” on/ })) !==
+            undefined,
+          management,
+        );
+        assert.equal(
+          play.root.query(Locator.text("fleetfrog agent allow repositories")) !== undefined,
+          !management,
+        );
+      }).pipe(
+        Effect.provide([
+          unconfirmedHub(
+            Stream.make(
+              live({
+                ...fleet,
+                machines: [
+                  {
+                    ...machine,
+                    features: { ...machine.features, repositories: false },
+                    allowsRepositories: false,
+                    connection: {
+                      _tag: "Online",
+                      since: at,
+                      capabilities: {
+                        allowedTiers: management ? ["management"] : [],
+                        permissions: { repositories: false },
+                        policyReadable: true,
+                        updatesItself: true,
+                        settings: { revision: "current", hasSend: false, hasReceive: false },
+                      },
+                    },
+                  },
+                ],
+              }),
+            ),
+            Stream.never,
+          ),
+          TestHost.layer(),
+        ]),
+      ),
+    ),
+  );
+}
 
 test(
   "enabling repositories keeps the link draft available while working copies load",
@@ -329,7 +393,9 @@ test(
         play.root.query(HtmlLocator.role("textbox", { name: "Archive folder" })),
         undefined,
       );
-      assert(play.root.query(Locator.text("Agent updates allowed", { exact: true })));
+      assert(
+        play.root.query(Locator.text("Allowed: Let the hub update FleetFrog", { exact: true })),
+      );
     }).pipe(
       Effect.provide(
         unconfirmedHub(
@@ -351,6 +417,49 @@ test(
           Stream.never,
         ),
       ),
+    ),
+  ),
+);
+
+test(
+  "a machine that lets FleetFrog sync projects to T3 Code says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: settings(machine.id),
+        owner: null,
+        rescanning: false,
+        removing: null,
+      });
+
+      assert(play.root.query(Locator.text("Allowed: Sync projects to T3 Code")));
+    }).pipe(
+      Effect.provide([
+        unconfirmedHub(
+          Stream.make(
+            live({
+              ...fleet,
+              machines: [
+                {
+                  ...machine,
+                  connection: {
+                    _tag: "Online",
+                    since: at,
+                    capabilities: {
+                      allowedTiers: [],
+                      permissions: { "t3-projects": true },
+                      policyReadable: true,
+                      updatesItself: false,
+                    },
+                  },
+                },
+              ],
+            }),
+          ),
+          Stream.never,
+        ),
+        TestHost.layer(),
+      ]),
     ),
   ),
 );
@@ -668,7 +777,7 @@ test(
 );
 
 test(
-  "Overview counts a pool once and shows zero running processes even without session collection",
+  "Overview counts a pool once and ignores legacy process counts",
   testEffect(() =>
     Effect.gen(function* () {
       const pool = {
@@ -710,7 +819,7 @@ test(
       }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [server] })))));
 
       assert(play.root.query(Locator.text("500 GB", { exact: true })));
-      yield* play.expect(Locator.text("Running processes")).toExist();
+      assert.equal(play.root.query(Locator.text("Running processes")), undefined);
     }),
   ),
 );
@@ -724,14 +833,6 @@ test(
 
       const reporting = {
         ...machine,
-        usage: {
-          cpuUsedShare: null,
-          memoryUsedBytes: null,
-          disks: [],
-          loadAverage: [0, 0, 0] as const,
-          sampledAt: machine.pairedAt,
-          runningCodingAgents: 0,
-        },
         codingAgents: HistoryTool.literals.map((tool) =>
           tool === "kimi-code"
             ? CodingAgentProgram.cases.Installed.make({ tool, version: null })
@@ -759,16 +860,9 @@ test(
         yield* play.expect(Locator.text("Waiting for the FleetFrog agent’s first check")).toExist();
         assert.equal(play.root.query(Locator.text("Not installed")), undefined);
 
-        assert.equal(play.root.query(Locator.text("Running processes")), undefined);
         yield* SubscriptionRef.set(state, live({ ...fleet, machines: [reporting] }));
-        yield* play.expect(Locator.text("Running processes")).toExist();
         yield* play.expect(Locator.text("Installed, version unknown")).toExist();
         yield* play.expect(Locator.text("Claude, Codex, OpenCode")).toExist();
-        yield* SubscriptionRef.set(
-          state,
-          live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),
-        );
-        yield* play.expect(Locator.text("Running processes")).toBeAbsent();
 
         const quiet = {
           ...machine,

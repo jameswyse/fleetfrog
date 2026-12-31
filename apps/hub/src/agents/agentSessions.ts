@@ -30,6 +30,7 @@ import { reportsContainers } from "../machines/containers.ts";
 import { LiveUsage, liveUsageSeconds } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
+import { AgentCertificate } from "../pairing/agentCertificate.ts";
 import { outliveFailures, repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
@@ -123,6 +124,7 @@ export class AgentSessions extends Context.Service<
       const polling = yield* PollingStore;
       const presence = yield* DashboardPresence;
       const liveUsage = yield* LiveUsage;
+      const { tls } = yield* AgentCertificate;
       const sessions = yield* SubscriptionRef.make<ReadonlyMap<MachineId, Session>>(new Map());
       const online = SubscriptionRef.get(sessions);
 
@@ -156,6 +158,7 @@ export class AgentSessions extends Context.Service<
           readsT3Threads: true,
           savesSessionTitles: true,
           recordsCodingAgents: true,
+          ...(tls && { postQuantumFingerprint: tls.mlDsa.fingerprint }),
         });
       });
 
@@ -355,10 +358,15 @@ export class AgentSessions extends Context.Service<
                   new Map(current).set(machineId, {
                     ...session,
                     capabilities: {
-                      ...Struct.omit(session.capabilities, ["menuBarVisible", "settings"]),
+                      ...Struct.omit(session.capabilities, [
+                        "menuBarVisible",
+                        "settings",
+                        "permissions",
+                      ]),
                       ...Struct.pick(capabilities, [
                         "settings",
                         "allowedTiers",
+                        "permissions",
                         "policyReadable",
                         "menuBarVisible",
                       ]),
@@ -374,6 +382,10 @@ export class AgentSessions extends Context.Service<
           if (
             session === undefined ||
             (expectedSince !== undefined && session.since !== expectedSince) ||
+            ((command._tag === "MeasurePackageCaches" ||
+              command._tag === "StopMeasuringPackageCaches" ||
+              command._tag === "CleanPackageCache") &&
+              session.capabilities.cleansPackageCaches !== true) ||
             (command._tag === "RunCleanup" &&
               (session.capabilities.checksCleanup !== true ||
                 ((command.request._tag === "ClearRebuildable" ||

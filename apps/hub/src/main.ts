@@ -18,6 +18,7 @@ import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { finishUpgradeCopy } from "./installation/upgrade.ts";
+import { keepSendingNotifications } from "./mobile/notifications/sendNotifications.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 import { keepReadingSandboxes } from "./sandboxes/keepReadingSandboxes.ts";
 import { keepReadingTailscale } from "./tailscale/keepReadingTailscale.ts";
@@ -49,6 +50,7 @@ const Servers = Layer.mergeAll(
   ReadConnections,
   DoChores,
   WatchForAlerts,
+  Layer.effectDiscard(Effect.forkScoped(keepSendingNotifications)),
 ).pipe(Layer.provide(Layer.effectDiscard(announceAccess)));
 
 const PairedHub = Layer.effectDiscard(Effect.forkScoped(finishUpgradeCopy)).pipe(

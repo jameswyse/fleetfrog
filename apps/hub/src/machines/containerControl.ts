@@ -4,6 +4,7 @@ import { Config, Context, DateTime, Effect, Layer, PubSub, Redacted } from "effe
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
 import {
   affected,
   protectedContainers,
@@ -116,7 +117,7 @@ export class ContainerControls extends Context.Service<
         }
 
         if (!reportsContainers(caps) || !caps.allowedTiers.includes("container-control")) {
-          return refused("Allow container control on the machine first.");
+          return refused(`Turn on ${quotedPermission("container-control")} on the machine first.`);
         }
 
         const [snapshot] = yield* readContainers(sql, [id]);

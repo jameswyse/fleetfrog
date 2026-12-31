@@ -34,50 +34,66 @@ struct Hub: Codable, Identifiable, Hashable {
 
     func read<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
         let data = try await request(path)
-        return try JSONDecoder().decode(T.self, from: data)
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch is DecodingError { throw HubError.reply }
+    }
+
+    func readLive(_ receive: @MainActor (LiveBatch) -> Void) async throws {
+        let (bytes, response) = try await Self.liveSession.bytes(for: authenticated("/live"))
+        defer { bytes.task.cancel() }
+        try check(response, path: "/live")
+        let decoder = JSONDecoder()
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            if !line.isEmpty {
+                let batch = try decoder.decode(LiveBatch.self, from: Data(line.utf8))
+                await receive(batch)
+            }
+        }
+    }
+
+    private func authenticated(_ path: String) throws -> URLRequest {
+        var request = URLRequest(url: try url("/mobile/v1" + path), timeoutInterval: 20)
+        if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        return request
     }
 
     func request(_ path: String, body: [String: String]? = nil) async throws -> Data {
-        var request = URLRequest(url: try url("/mobile/v1" + path), timeoutInterval: 20)
-        if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        var request = try authenticated(path)
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
         let (data, response) = try await Self.session.data(for: request)
+        try check(response, path: path)
+        return data
+    }
+
+    private func check(_ response: URLResponse, path: String) throws {
         guard let http = response as? HTTPURLResponse else { throw HubError.connection }
         if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") && !path.contains("/machines/") { throw HubError.version }
         if http.statusCode == 404 { throw HubError.missing }
         if http.statusCode == 401 { throw HubError.expired }
         guard (200...299).contains(http.statusCode) else { throw HubError.connection }
-        return data
     }
 
-    private static let session: URLSession = {
+    private static let session = makeSession(streaming: false)
+    private static let liveSession = makeSession(streaming: true)
+
+    private static func makeSession(streaming: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
+        if !streaming { config.timeoutIntervalForResource = 20 }
         config.urlCache = nil
         return URLSession(configuration: config, delegate: DirectRequests(), delegateQueue: nil)
-    }()
+    }
 }
 
 private final class DirectRequests: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }
-}
-
-enum HubError: String, LocalizedError {
-    case address = "Enter your hub's HTTPS address without a path."
-    case missing = "This item is no longer available."
-    case connection = "Can't reach the hub. Check the address and your network, then try again."
-    case version = "This hub doesn't offer mobile access. Check the address or update the hub."
-    case expired = "Your sign-in has ended. Sign in again."
-    case signIn = "Couldn't verify the sign-in. Start again from this device."
-    case storage = "Couldn't open the Keychain. Unlock your device and try again."
-
-    var errorDescription: String? { rawValue }
 }
 
 enum HubKeychain {
@@ -112,8 +128,13 @@ enum HubKeychain {
     }
 }
 
+struct MobileVersion: Decodable {
+    let version: Int
+    let features: [String]?
+}
+
 struct SignIn {
-    private struct Version: Decodable { let version: Int }
+
     private struct Access: Decodable { let token: String }
 
     private let hub: Hub
@@ -133,7 +154,7 @@ struct SignIn {
 
     func start() async throws -> URL {
         let data = try await hub.request("")
-        guard (try? JSONDecoder().decode(Version.self, from: data))?.version == 1
+        guard (try? JSONDecoder().decode(MobileVersion.self, from: data))?.version == 1
         else { throw HubError.version }
         let challenge = Self.encode(SHA256.hash(data: Data(verifier.utf8)))
         return try hub.url("/mobile/connect?challenge=\(challenge)&state=\(state)")

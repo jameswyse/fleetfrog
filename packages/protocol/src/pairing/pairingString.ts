@@ -4,6 +4,7 @@ export const PairingInvite = Schema.Struct({
   agentUrl: Schema.String,
   code: Schema.String,
   certificateFingerprint: Schema.NullOr(Schema.String),
+  postQuantumFingerprint: Schema.optionalKey(Schema.String),
 });
 export type PairingInvite = typeof PairingInvite.Type;
 

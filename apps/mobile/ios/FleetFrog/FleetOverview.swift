@@ -9,43 +9,52 @@ struct PondPosition: PreferenceKey {
 
 struct FleetOverview: View {
     let fleet: Fleet
-    let unavailable: Bool
+    let stats, canPause: Bool
+    let paused: Bool
+    let togglePause: () -> Void
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 0) {
-                Text(fleet.online).font(.title3.bold()).foregroundStyle(Color.reeds)
-                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(fleet.online).font(.headline).foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Color.clear.aspectRatio(320.0 / 136, contentMode: .fit)
-                    .frame(maxWidth: 270)
-                    .anchorPreference(key: PondPosition.self, value: .bounds) { $0 }
-                    .padding(.trailing, -20)
+                if stats && canPause {
+                    Button(paused ? "Resume live" : "Pause live", systemImage: paused ? "play.fill" : "pause.fill", action: togglePause)
+                        .buttonStyle(.borderless).font(.subheadline).frame(minHeight: 44)
+                }
             }
-            .frame(minHeight: 68)
-            if let stats = fleet.stats {
-                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .top))
-                layout {
-                    figure("Cores", "cpu", stats.cpuCores, stats.machines)
-                    figure("Memory", "memorychip", stats.memoryBytes, stats.machines, base: 1024)
-                    figure("Disk", "internaldrive", stats.diskBytes, stats.machines, base: 1000)
+            .background(alignment: .topTrailing) {
+                Color.clear.frame(width: 144, height: 60)
+                    .anchorPreference(key: PondPosition.self, value: .bounds) { $0 }
+                    .offset(y: -105)
+            }
+            if stats, let stats = fleet.stats {
+                VStack(alignment: .leading, spacing: 8) {
+                    let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .top))
+                    layout {
+                        figure("Cores", stats.cpuCores, stats.machines)
+                        figure("Memory", stats.memoryBytes, stats.machines, base: 1024)
+                        figure("Disk", stats.diskBytes, stats.machines, base: 1000)
+                    }
+                    if stats.machines != fleet.machines.count {
+                        Text(stats.machines == 1 ? "Totals for 1 machine" : "Totals for \(stats.machines) machines").font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-                if stats.machines != fleet.machines.count {
-                    Text(stats.machines == 1 ? "Totals for 1 machine" : "Totals for \(stats.machines) machines").font(.footnote).foregroundStyle(.secondary)
-                }
+                .padding(16)
+                .background(Color.card, in: .rect(cornerRadius: 20))
             }
         }
-        .padding(.bottom, 4)
     }
 
-    private func figure(_ label: String, _ symbol: String, _ reading: Fleet.Capacity, _ count: Int, base: Double? = nil) -> some View {
+    private func figure(_ label: String, _ reading: Fleet.Capacity, _ count: Int, base: Double? = nil) -> some View {
         let display = capacity(reading.total, base)
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) { Image(systemName: symbol).accessibilityHidden(true); Text(label) }
+            Text(label)
                 .font(.subheadline).foregroundStyle(Color.ink.opacity(0.82))
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(display.0).font(.title.bold()).contentTransition(.numericText())
+                Text(display.0).font(.title2.bold()).contentTransition(.numericText())
                 Text(display.1).font(.subheadline.weight(.medium))
             }
             .lineLimit(1).minimumScaleFactor(0.75)
@@ -77,57 +86,90 @@ struct SelectionBackground: View {
     var body: some View {
         Color.card.overlay {
             if selected {
-                RoundedRectangle(cornerRadius: 14).fill(Color.pond(0xe4effc, 0x1b2a3d)).padding(3)
+                RoundedRectangle(cornerRadius: 14).fill(Color.pond(0xdaf2d8, 0x264831)).padding(3)
             }
         }
     }
 }
 
+struct MachineMeters {
+    let cpu, ram, disk: Double?
+
+    init(_ machine: Fleet.Machine, reading: MachineSample?) {
+        if let reading {
+            cpu = reading.cpu
+            ram = reading.memory
+        } else {
+            cpu = machine.cpu
+            ram = machine.memory.flatMap { total in total > 0 ? machine.usedMemory.map { $0 / total } : nil }
+        }
+        disk = machine.disks.first.flatMap { $0.totalBytes > 0 ? $0.share : nil }
+    }
+}
+
 struct FleetRow: View {
     let machine: Fleet.Machine
+    let stats: Bool
+    let meters: MachineMeters?
     let zoom: Namespace.ID
     let hidden: Bool
-    let wide: Bool
-    @Environment(\.dynamicTypeSize) private var size
-    private var largeText: Bool { size > .large }
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        HStack(spacing: 12) {
-            MachinePicture(machine: machine)
-                .frame(width: 46, height: 42)
-                .matchedTransitionSource(id: machine.id, in: zoom)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(machine.name).font(.body.weight(.medium))
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: wide ? 8 : 11) { metrics }.fixedSize()
-                    VStack(alignment: .leading, spacing: 3) { metrics }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                MachinePicture(machine: machine)
+                    .frame(width: 46, height: 42)
+                    .matchedTransitionSource(id: machine.id, in: zoom)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(machine.name).font(.headline)
+                    if let processor = machine.processor { Text(processor).font(.footnote).foregroundStyle(.secondary) }
+                    if machine.outdated { Text("Update available").font(.footnote).foregroundStyle(Color.warning) }
                 }
-                .foregroundStyle(Color.pond(0x525d5a, 0xb5bfbc)).font(.caption)
+                Spacer(minLength: 0)
+                Text(machine.online ? "Online" : "Offline").font(.footnote)
+                    .foregroundStyle(machine.online ? Color.group("green") : Color.warning)
             }
-            .opacity(hidden ? 0 : 1)
-            .animation(reduce || hidden ? nil : .easeIn(duration: 0.14).delay(0.26), value: hidden)
-            Spacer(minLength: 0)
-            if !wide { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary) }
+            if stats && machine.online, let meters {
+                ResourceMeters(cpu: meters.cpu, ram: meters.ram, disk: meters.disk)
+            }
         }
-        .padding(.vertical, 3)
+        .opacity(hidden ? 0 : 1)
+        .animation(reduce || hidden ? nil : .easeIn(duration: 0.14).delay(0.26), value: hidden)
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
+}
 
-    @ViewBuilder private var metrics: some View {
-        if machine.online {
-            if machine.outdated { Text("Update available").foregroundStyle(Color.warning) }
-            if let cpu = machine.cpu { metric("CPU", cpu) }
-            if let used = machine.usedMemory, let total = machine.memory, total > 0 { metric("RAM", used / total) }
-            if let disk = machine.disks.first {
-                if disk.share >= 0.9 { metric("Disk", disk.share).foregroundStyle(Color.warning) }
-                else { metric("Disk", disk.share) }
-            }
-        } else { Text("Offline").foregroundStyle(Color.warning) }
+struct ResourceMeters: View {
+    let cpu, ram, disk: Double?
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        layout {
+            if let cpu { metric("CPU", cpu) }
+            if let ram { metric("RAM", ram) }
+            if let disk { metric("Disk", disk) }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func metric(_ label: String, _ share: Double) -> some View {
-        Text(label + " " + share.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().frame(width: wide && !largeText ? 60 : nil, alignment: .leading)
+        VStack(spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack { Text(label); Spacer(minLength: 3); percentage(share) }
+                VStack { Text(label); percentage(share) }
+            }.font(.caption)
+            ProgressView(value: min(1, max(0, share)))
+                .tint(share >= 0.9 ? Color.warning : Color.pond(0x2a985c, 0x85d693))
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func percentage(_ share: Double) -> some View {
+        Text(share.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().bold()
     }
 }

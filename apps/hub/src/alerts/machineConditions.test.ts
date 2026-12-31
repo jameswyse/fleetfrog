@@ -187,6 +187,13 @@ test("a failed agent update alerts once nothing will retry it, and until the age
     )[0]?.state;
 
   assert.equal(state({ update: failed }), "holds");
+  assert.equal(state({ update: failed, waitingForRelease: true }), "unknown");
+  assert.equal(
+    state({ update: { ...failed, rolledBack: true }, waitingForRelease: true }),
+    "unknown",
+  );
+  assert.equal(state({ update: { ...failed, failures: 0 } }), "unknown");
+  assert.equal(state({ update: { ...failed, failures: 0, rolledBack: true } }), "holds");
   assert.equal(state({ update: failed }, true), "unknown");
   assert.equal(state({ update: { ...failed, failures: 3 } }, true), "holds");
   assert.equal(state({ update: { ...failed, rolledBack: true } }, true), "holds");

@@ -20,6 +20,7 @@ export const fleetCommands = [
   "unarchive",
   "share-archive",
   "restore-archive",
+  "delete-archive",
   "trash",
   "delete-copy",
   "delete-branches",

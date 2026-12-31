@@ -21,16 +21,25 @@ import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import {
   MobileFleetV1,
+  MobileLiveV1,
+  MobileSandboxesV1,
   MobileReadingsV1,
   MobileUsageV1,
+  MobileUsagePeriodV1,
+  MobileLimitsV1,
   MobileSessionsV1,
   MobileConversationV1,
   MobileProjectsV1,
+  MobileProblemPageV1,
+  MobileProjectOverviewV1,
+  MobileRepositoriesV1,
   MobileProblemsV1,
   MobilePullRequestsV1,
 } from "@fleetfrog/protocol/dashboard/mobileV1";
+import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -42,9 +51,11 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { wrappedForDeepSeek } from "../history/apps/testT3Prompts.ts";
 import { StoredServices } from "../hubServices.ts";
+import { disconnectDevice } from "../mobile/connectedDevices.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { mobileSessionHash } from "../mobile/mobileSessions.ts";
+import { PhonePush } from "../mobile/notifications/applePush.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -111,8 +122,15 @@ const demoTest = <A, E>(
     demo.contextEffect.pipe(Effect.flatMap((context) => run().pipe(Effect.provide(context)))),
   );
 
+const decodeUsage = Schema.decodeUnknownSync(MobileUsageV1);
+const decodePeriod = Schema.decodeUnknownSync(MobileUsagePeriodV1);
 const decodeAccess = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }));
 
+const decodeFeatures = Schema.decodeUnknownSync(
+  Schema.Struct({ features: Schema.Array(Schema.String) }),
+);
+
+const decodeLive = Schema.decodeUnknownSync(Schema.fromJsonString(MobileLiveV1));
 const decodeSnapshot = Schema.decodeUnknownSync(MobileFleetV1);
 
 const openDashboard = Effect.gen(function* () {
@@ -302,6 +320,15 @@ describe("DemoFleet", () => {
           ) as prompts(ordinal,body)
           where owner=${owner} and title like 'Update the webhook guide%'`;
 
+        const cutoff = DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: 30 }));
+        const collector = randomUUID();
+        yield* sql`insert into claude_collection(owner,machine,observed_at)
+          values (${owner},${collector},${DateTime.formatIso(now)})`;
+        yield* sql`update history_sessions set claude_collector=${collector}
+          where owner=${owner} and session=(
+            select session from history_usage where owner=${owner} order by start limit 1
+          )`;
+
         yield* sql`insert into users(id,email,display_name,role,created_at)
           values (${other},'mobile@lilypad.example','Sam','user',${DateTime.formatIso(now)})`;
         yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
@@ -310,6 +337,13 @@ describe("DemoFleet", () => {
           const request = (path: string, options: RequestInit = {}) =>
             fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" });
 
+          const discovery = await fetch(`${url}/mobile/v1`, { signal });
+          const features = decodeFeatures(await discovery.json()).features;
+          assert(features.includes("liveReadings"));
+          assert(features.includes("sandboxes"));
+          assert(!features.includes("notifications"));
+
+          assert.equal((await request("notifications")).status, 404);
           const verifier = randomBytes(32).toString("base64url");
           const challenge = createHash("sha256").update(verifier).digest("base64url");
           const state = randomBytes(32).toString("base64url");
@@ -351,7 +385,9 @@ describe("DemoFleet", () => {
             [200, 400],
           );
 
-          const access = decodeAccess(await replies.find((r) => r.ok)?.json());
+          const tokenBody = await replies.find((r) => r.ok)?.json();
+          const access = decodeAccess(tokenBody);
+          assert.deepEqual(tokenBody, { token: access.token });
 
           const headers = { authorization: "Bearer " + access.token };
           assert.equal((await request("fleet")).status, 401);
@@ -363,6 +399,14 @@ describe("DemoFleet", () => {
           const fleet = await request("fleet", { headers });
           assert.equal(fleet.status, 200);
           assert.equal(fleet.headers.get("cache-control"), "no-store");
+
+          const expiresAt = fleet.headers.get("fleetfrog-expires-at");
+          assert(expiresAt);
+          assert.match(expiresAt, /T23:59:59.999Z$/u);
+          assert.equal((await request("sign-in")).status, 401);
+          const signIn = await request("sign-in", { headers });
+          assert.equal(signIn.headers.get("cache-control"), "no-store");
+          assert.deepEqual(await signIn.json(), { accountId: owner, expiresAt });
 
           const snapshot = decodeSnapshot(await fleet.json());
 
@@ -388,20 +432,155 @@ describe("DemoFleet", () => {
           assert(laptop !== undefined);
           const history = await read(`machines/${laptop.id}/day`, MobileReadingsV1);
           assert.greaterThan(history.readings.length, 0);
+          const sample = history.readings[0];
+          assert(sample);
+          assert.deepEqual(Object.keys(sample).toSorted(), [
+            "at",
+            "cpu",
+            "gpu",
+            "memory",
+            "temperature",
+          ]);
+          const detailed = await read(`machines/${laptop.id}/day?network=1`, MobileReadingsV1);
+          assert(
+            detailed.readings.some(
+              (reading) =>
+                reading.receivedBytesPerSecond !== undefined &&
+                reading.sentBytesPerSecond !== undefined,
+            ),
+          );
           assert.equal(laptop.repoProblems, laptop.repositories.length);
           assert.greaterThan(laptop.repositories.length, 0);
           assert.equal((await request(`machines/${laptop.id}/year`, { headers })).status, 404);
           const usage = await read("usage", MobileUsageV1);
           assert.greaterThan(usage.daily.length, 0);
           assert.greaterThan(usage.tokens, 0);
-          const local = await read("usage?timeZone=Australia%2FBrisbane", MobileUsageV1);
+          const brisbane = await request("usage?timeZone=Australia%2FBrisbane", { headers });
+          const raw = await brisbane.json();
+          const local = decodeUsage(raw);
+
+          assert.deepEqual(raw, local);
           assert.greaterThan(local.tokens, 0);
           assert(local.daily.every(({ day }) => day <= local.through));
           assert(local.previous.tokens >= 0);
+          assert.deepEqual(Object.keys(local).toSorted(), [
+            "agents",
+            "cost",
+            "daily",
+            "plans",
+            "previous",
+            "sessions",
+            "through",
+            "tokens",
+            "uncounted",
+            "unpriced",
+          ]);
+
+          assert.deepEqual(Object.keys(local.agents[0] ?? {}).toSorted(), [
+            "cost",
+            "sessions",
+            "tokens",
+            "tool",
+            "unpriced",
+          ]);
+          assert.deepEqual(Object.keys(local.daily[0] ?? {}).toSorted(), [
+            "cost",
+            "day",
+            "tokens",
+            "tool",
+            "unpriced",
+          ]);
+          assert.deepEqual(Object.keys(local.previous).toSorted(), ["cost", "tokens", "unpriced"]);
+          assert.deepEqual(Object.keys(local.plans[0] ?? {}).toSorted(), [
+            "account",
+            "plan",
+            "readAt",
+            "tool",
+            "windows",
+          ]);
+          assert.deepEqual(Object.keys(local.plans[0]?.windows[0] ?? {}).toSorted(), [
+            "minutes",
+            "name",
+            "remaining",
+            "resetsAt",
+          ]);
+
+          const period = "usage/period?timeZone=Australia%2FBrisbane";
+          const dates = `&from=${addDays(local.through, -6)}&to=${local.through}`;
+
+          for (const by of ["agent", "project", "model"]) {
+            const report = await read(period + dates + "&by=" + by, MobileUsagePeriodV1);
+            assert.equal(report.tokens, local.tokens);
+            assert.equal(report.cost, local.cost);
+            assert.equal(report.unpriced, local.unpriced);
+            assert.equal(report.previous.tokens, local.previous.tokens);
+            assert.equal(report.previous.from, addDays(local.through, -13));
+            assert.equal(report.previous.to, addDays(local.through, -7));
+            assert.equal(
+              report.groups.reduce((sum, item) => sum + item.tokens, 0),
+              report.tokens,
+            );
+            assert.equal(
+              report.series.reduce((sum, item) => sum + item.tokens, 0),
+              report.tokens,
+            );
+            assert(report.groups.some((item) => item.label));
+          }
+
+          const comparison = await request(
+            `usage/period?timeZone=UTC&by=agent&from=${cutoff}&to=${cutoff}`,
+            { headers },
+          );
+
+          const periodResponse = await comparison.json();
+          const totals = decodePeriod(periodResponse);
+
+          assert.deepEqual(periodResponse, totals);
+          assert.match(totals, {
+            uncounted: local.uncounted,
+            claudeUsageMayBeIncompleteBefore: null,
+            previous: { claudeUsageMayBeIncompleteBefore: cutoff },
+          });
+          assert.equal(Object.hasOwn(totals.previous, "uncounted"), false);
+
+          const single = await read(
+            "usage/period?timeZone=GMT%2B05%3A30&by=model&from=2024-03-01&to=2024-03-01",
+            MobileUsagePeriodV1,
+          );
+
+          assert.equal(single.previous.from, "2024-02-29");
+          assert.equal(single.previous.to, "2024-02-29");
+
+          for (const query of [
+            dates,
+            dates + "&by=branch",
+            "&by=model&from=2026-02-29&to=2026-03-01",
+            "&by=project&from=2026-04-02&to=2026-04-01",
+          ]) {
+            assert.equal((await request(period + query, { headers })).status, 404);
+          }
+
           const older = await read("usage?timeZone=Asia%2FCalcutta", MobileUsageV1);
           const kolkata = await read("usage?timeZone=Asia%2FKolkata", MobileUsageV1);
           assert.deepEqual(older.daily, kolkata.daily);
           assert.equal((await request("usage?timeZone=Unknown", { headers })).status, 404);
+          const limits = await read("limits", MobileLimitsV1);
+          const again = await read("limits", MobileLimitsV1);
+          const codex = limits.plans.find(({ tool }) => tool === "codex");
+          const weekly = codex?.windows.find(({ name }) => name === null);
+
+          assert.equal(codex?.provider, "Codex");
+          assert(weekly?.startsAt && weekly.resetsAt);
+          assert.equal(weekly.remaining, 24);
+          assert.equal(Date.parse(weekly.resetsAt) - Date.parse(weekly.startsAt), 7 * 86_400_000);
+          assert(weekly.pace?.runsOutAt);
+          assert.lessThan(Date.parse(weekly.pace.runsOutAt), Date.parse(weekly.resetsAt));
+          assert.deepEqual(
+            limits.plans.map(({ id }) => id),
+            again.plans.map(({ id }) => id),
+          );
+          assert.equal(new Set(limits.plans.map(({ id }) => id)).size, limits.plans.length);
+
           const recent = await read("sessions", MobileSessionsV1);
           const [first] = recent.sessions;
           assert(first !== undefined);
@@ -427,9 +606,100 @@ describe("DemoFleet", () => {
 
           assert.equal((await request("projects/" + randomUUID(), { headers })).status, 404);
           const otherAccount = { headers: { authorization: "Bearer " + secret } };
+          const otherLimits = await request("limits", otherAccount);
+          assert.deepEqual(await otherLimits.json(), { plans: [] });
+          const otherUsage = await request(period + dates + "&by=project", otherAccount);
+          assert.match(await otherUsage.json(), { groups: [], series: [], tokens: 0 });
           assert.equal((await request("sessions/" + first.id + "/0", otherAccount)).status, 404);
           assert.equal((await request("projects/" + project.id, otherAccount)).status, 404);
+          const base = "projects/" + project.id;
+          const overview = await read(base + "/overview", MobileProjectOverviewV1);
+          assert.equal(overview.counts.repositories, project.repositories);
+          assert.equal(overview.counts.openProblems, project.problems);
+          assert.deepEqual(
+            overview.openProblem,
+            details.problems[0] ? { ...details.problems[0], status: "open" } : null,
+          );
+          const all = await read(base + "/problems", MobileProblemPageV1);
+          assert.equal(all.total, overview.counts.problems);
+          const opened = await read(base + "/problems?status=open", MobileProblemPageV1);
+          assert.equal(opened.total, project.problems);
+          assert.deepEqual(opened.rows[0] ?? null, overview.openProblem);
+          assert(opened.rows.every(({ status }) => status === "open"));
+          const fixes = await read(base + "/workarounds", MobileProblemPageV1);
+          assert.equal(fixes.total, overview.counts.workarounds);
+          assert(fixes.rows.every(({ workaround }) => workaround !== null));
+          const end = await read(base + "/problems?page=100", MobileProblemPageV1);
+          assert.deepEqual(end, { total: all.total, rows: [] });
+          const repos = await read(base + "/repos", MobileRepositoriesV1);
+          assert.equal(repos.total, project.repositories);
+          const copies = await read(`machines/${laptop.id}/repos`, MobileRepositoriesV1);
+          assert.greaterThan(copies.total, 0);
+          assert(
+            copies.rows.every((row) =>
+              row.copies.every(({ machineId }) => machineId === laptop.id),
+            ),
+          );
+          const scoped = await read(base + "/pull-requests", MobilePullRequestsV1);
+          assert.equal(overview.counts.pullRequests, scoped.partial ? null : scoped.total);
+          assert(
+            scoped.rows.every((row) =>
+              repos.rows.some(({ repository }) => row.repository === repository),
+            ),
+          );
+          assert.equal((await request(base + "/problems?status=invalid", { headers })).status, 404);
+          assert.equal((await request(base + "/repos?page=-1", { headers })).status, 404);
+
+          for (const path of ["overview", "repos", "problems", "workarounds", "pull-requests"]) {
+            assert.equal((await request(base + "/" + path, otherAccount)).status, 404);
+          }
+
           const pulls = await read("pull-requests", MobilePullRequestsV1);
+          assert(
+            pulls.rows.every((row) => row.repository === undefined && row.openedAt === undefined),
+          );
+          const oldRow = pulls.rows.find((row) => row.copies.length > 0);
+          assert(oldRow);
+          assert.deepEqual(
+            Object.keys(oldRow)
+              .filter((key) => key !== "actions")
+              .toSorted(),
+            [
+              "additions",
+              "author",
+              "branch",
+              "checks",
+              "copies",
+              "deletions",
+              "draft",
+              "label",
+              "number",
+              "section",
+              "stale",
+              "status",
+              "title",
+              "updatedAt",
+              "url",
+            ],
+          );
+          assert.deepEqual(Object.keys(oldRow.copies[0] ?? {}).toSorted(), [
+            "machine",
+            "session",
+            "state",
+          ]);
+          const extended = await read("pull-requests?filter=all", MobilePullRequestsV1);
+          assert.equal(extended.total, pulls.total);
+          assert(
+            extended.rows.every(
+              (row) => row.repository && row.readAt && row.openedAt !== undefined,
+            ),
+          );
+          const review = await read("pull-requests?filter=review", MobilePullRequestsV1);
+          assert.greaterThan(review.total, 0);
+          assert(review.rows.every(({ section }) => section === "review"));
+          const searched = await read("pull-requests?q=unmatched-zz-lilypad", MobilePullRequestsV1);
+          assert.equal(searched.total, 0);
+          assert.equal((await request("pull-requests?filter=invalid", { headers })).status, 404);
           const sections = pulls.rows.map((row) => row.section);
           assert.deepEqual(
             sections.filter((section, index) => section !== sections[index - 1]),
@@ -478,10 +748,306 @@ describe("DemoFleet", () => {
           );
           assert.equal((await read("pull-requests?page=1", MobilePullRequestsV1)).rows.length, 0);
           assert.equal((await request("pull-requests?page=-1", { headers })).status, 404);
+          assert.equal((await request("live")).status, 401);
+          assert.equal((await request("sandboxes", otherAccount)).status, 404);
+          const sandboxes = await read("sandboxes", MobileSandboxesV1);
+          assert.deepEqual(sandboxes, { count: 0, providers: [] });
+          const live = await request("live", { headers });
+          assert.equal(live.status, 200);
+          assert.equal(live.headers.get("fleetfrog-expires-at"), expiresAt);
+          assert(live.headers.get("content-type")?.includes("application/x-ndjson"));
+          assert(live.body);
+          const stream = live.body.pipeThrough(new TextDecoderStream()).getReader();
+          let pending = "";
+          let received = false;
+
+          while (!received) {
+            const part = await stream.read();
+            assert(!part.done);
+            const lines = (pending + part.value).split("\n");
+            pending = lines.pop() ?? "";
+
+            for (const line of lines) {
+              const batch = decodeLive(line);
+              assert(
+                batch.changed.every(({ machineId }) =>
+                  snapshot.machines.some(({ id }) => id === machineId),
+                ),
+              );
+              received ||= batch.changed.some(({ cpu, stopped }) => !stopped && cpu !== null);
+            }
+          }
+
           assert.equal((await request("logout", { method: "POST", headers })).status, 204);
+          await stream.closed;
           assert.equal((await request("fleet", { headers })).status, 401);
         });
       }),
+    ),
+  );
+
+  test(
+    "only an explicit device disconnect tells the app to remove saved files",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const id = randomUUID();
+        const secret = randomBytes(32).toString("base64url");
+        const hash = mobileSessionHash(url, secret);
+        const now = yield* DateTime.now;
+
+        const request = (path: string) =>
+          Effect.promise((signal) =>
+            fetch(url + "/mobile/v1/" + path, {
+              signal,
+              headers: { authorization: "Bearer " + secret },
+            }),
+          );
+
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at,device_id,device_label)
+          values (${hash},${owner},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { days: 1 }))},${id},'Phone')`;
+        yield* disconnectDevice(owner, id);
+
+        for (const path of ["fleet", "sign-in"]) {
+          const response = yield* request(path);
+          assert.equal(response.status, 401);
+          assert.equal(response.headers.get("fleetfrog-sign-in"), "disconnected");
+          assert.equal(response.headers.get("cache-control"), "no-store");
+          assert.equal(yield* Effect.promise(() => response.text()), "");
+        }
+
+        yield* sql`update disconnected_devices set expires_at='2000-01-01T00:00:00.000Z' where token_hash=${hash}`;
+
+        const expired = yield* request("sign-in");
+        assert.equal(expired.status, 401);
+        assert.equal(expired.headers.get("fleetfrog-sign-in"), null);
+      }),
+    ),
+  );
+
+  test(
+    "only a separately authorised phone can subscribe and replace its notification choices",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { userId: owner } = yield* DemoVisitor;
+        const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
+        const sql = yield* SqlClient.SqlClient;
+        const other = UserId.make(randomUUID());
+        const secret = randomBytes(32).toString("base64url");
+        const now = yield* DateTime.now;
+        yield* sql`insert into users(id,email,display_name,role,created_at)
+          values (${other},'other@example.test','Other','user',${DateTime.formatIso(now)})`;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
+          values (${mobileSessionHash(url, secret)},${other},gen_random_uuid(),'Phone',${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { hours: 1 }))}, true)`;
+
+        const phone = yield* Effect.promise(async (signal) => {
+          const request = (path: string, options: RequestInit = {}) =>
+            fetch(url + "/mobile/v1" + path, { ...options, signal, redirect: "manual" });
+
+          assert.match(await (await fetch(url + "/auth/session", { signal })).json(), {
+            mobileNotifications: true,
+          });
+          const features = decodeFeatures(await (await request("")).json()).features;
+          assert(features.includes("notifications"));
+          assert(features.includes("liveReadings"));
+          assert(features.includes("usagePeriods"));
+          assert(features.includes("projectPages"));
+          assert(features.includes("pullRequestDetails"));
+          assert.equal((await request("/notifications")).status, 401);
+          assert.equal((await request("/notifications", { method: "POST" })).status, 401);
+
+          const connect = async (allow: boolean) => {
+            const verifier = randomBytes(32).toString("base64url");
+            const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+            const answer = await request("/authorize", {
+              method: "POST",
+              headers: { origin: url },
+              body: new URLSearchParams({
+                owner,
+                challenge,
+                scope: "mobile-read",
+                state: verifier,
+                ...(allow && { notifications: "1" }),
+              }),
+            });
+
+            const code = new URL(answer.headers.get("location") ?? "").searchParams.get("code");
+
+            const token = await request("/token", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ code, verifier }),
+            });
+
+            const headers = {
+              authorization: "Bearer " + decodeAccess(await token.json()).token,
+              "content-type": "application/json",
+            };
+
+            return {
+              read: () => request("/notifications", { headers }),
+              save: (data: unknown) =>
+                request("/notifications", { headers, method: "POST", body: JSON.stringify(data) }),
+              logout: () => request("/logout", { headers, method: "POST" }),
+            };
+          };
+
+          const old = await connect(false);
+          const enabled = await connect(true);
+
+          const options = {
+            approvals: true,
+            resets: false,
+            route: randomUUID(),
+            token: "aa".repeat(32),
+            environment: "production",
+            timeZone: "Australia/Brisbane",
+          };
+
+          assert.equal((await old.save(options)).status, 403);
+
+          for (const change of [
+            { token: "not hex" },
+            { route: "bad" },
+            { timeZone: "No/Place" },
+            { environment: "other" },
+          ]) {
+            assert.equal((await enabled.save({ ...options, ...change })).status, 400);
+          }
+
+          const checkRenewal = (response: Response) =>
+            assert.match(response.headers.get("fleetfrog-expires-at") ?? "", /T23:59:59.999Z$/u);
+
+          const saved = await enabled.save(options);
+          assert.equal(saved.status, 204);
+          checkRenewal(saved);
+          const subscription = await enabled.read();
+          checkRenewal(subscription);
+          assert.deepEqual(await subscription.json(), {
+            allowed: true,
+            approvals: true,
+            resets: false,
+          });
+          assert.deepEqual(await (await old.read()).json(), {
+            allowed: false,
+            approvals: false,
+            resets: false,
+          });
+          assert.equal(
+            (await enabled.save({ ...options, token: "cc".repeat(32), resets: true })).status,
+            204,
+          );
+          assert.deepEqual(await (await enabled.read()).json(), {
+            allowed: true,
+            approvals: true,
+            resets: true,
+          });
+          const replacement = await connect(true);
+          const samePhone = { ...options, token: "cc".repeat(32), route: randomUUID() };
+          assert.equal(
+            (await replacement.save({ ...samePhone, environment: "sandbox" })).status,
+            204,
+          );
+          assert.match(await (await enabled.read()).json(), { approvals: true, resets: true });
+          assert.equal((await replacement.save(samePhone)).status, 204);
+          assert.match(await (await enabled.read()).json(), { approvals: false, resets: false });
+          assert.match(await (await replacement.read()).json(), { approvals: true, resets: false });
+          const disabled = await replacement.save({ approvals: false, resets: false });
+          assert.equal(disabled.status, 204);
+          checkRenewal(disabled);
+          assert.match(await (await replacement.read()).json(), {
+            approvals: false,
+            resets: false,
+          });
+          assert.equal((await replacement.save({ ...samePhone, resets: true })).status, 204);
+
+          const switched = await request("/notifications", {
+            method: "POST",
+            headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+            body: JSON.stringify({ ...samePhone, route: randomUUID() }),
+          });
+
+          assert.equal(switched.status, 204);
+          checkRenewal(switched);
+          assert.match(await (await replacement.read()).json(), {
+            approvals: false,
+            resets: false,
+          });
+          await replacement.logout();
+          assert.deepEqual(await (await enabled.read()).json(), {
+            allowed: true,
+            approvals: false,
+            resets: false,
+          });
+          await enabled.logout();
+          const signedOut = await enabled.save(options);
+          assert.equal(signedOut.status, 401);
+          assert.equal(signedOut.headers.get("fleetfrog-sign-in"), null);
+          await old.logout();
+
+          return samePhone;
+        });
+
+        assert.deepEqual(
+          yield* sql`select user_id from dashboard_sessions join mobile_notifications using(device_id) where destination is not null`,
+          [{ user_id: other }],
+        );
+
+        const deviceId = randomUUID();
+        const reconnect = randomBytes(32).toString("base64url");
+        const history = { day: DateTime.formatIsoDate(now), count: 3, covered: [randomUUID()] };
+        const sent = JSON.stringify({ approvals: history, resets: history });
+        yield* sql`update mobile_notifications set sent=${sent}`;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
+          select ${mobileSessionHash(url, reconnect)},user_id,${deviceId},device_label,created_at,expires_at,true
+          from dashboard_sessions where token_hash=${mobileSessionHash(url, secret)}`;
+
+        const response = yield* Effect.promise((signal) =>
+          fetch(url + "/mobile/v1/notifications", {
+            signal,
+            method: "POST",
+            headers: { authorization: "Bearer " + reconnect, "content-type": "application/json" },
+            body: JSON.stringify({ ...phone, route: randomUUID() }),
+          }),
+        );
+
+        assert.equal(response.status, 204);
+        assert.deepEqual(yield* sql`select sent from mobile_notifications`, [{ sent }]);
+        yield* disconnectDevice(other, deviceId);
+
+        for (const method of ["GET", "POST"]) {
+          const ended = yield* Effect.promise((signal) =>
+            fetch(url + "/mobile/v1/notifications", {
+              signal,
+              method,
+              headers: { authorization: "Bearer " + reconnect },
+            }),
+          );
+
+          assert.equal(ended.status, 401);
+          assert.equal(ended.headers.get("fleetfrog-sign-in"), "disconnected");
+          assert.equal(ended.headers.get("cache-control"), "no-store");
+          assert.equal(yield* Effect.promise(() => ended.text()), "");
+        }
+      }).pipe(
+        Effect.provide(
+          HttpRouter.serve(Layer.merge(AuthRoutes, MobileRoutes), { disableLogger: true }).pipe(
+            Layer.provideMerge(NodeHttpServer.layerTest),
+            Layer.provide(
+              Layer.succeed(PhonePush)({ send: () => Effect.succeed("accepted" as const) }),
+            ),
+            Layer.provide(VisitorSignedIn),
+            Layer.provideMerge(DemoVisitor.layer),
+            Layer.provide(StoredServices),
+            Layer.provide(configuredStore),
+            Layer.provideMerge(TestDatabase),
+            Layer.provide(config),
+          ),
+        ),
+      ),
     ),
   );
 

@@ -6,6 +6,7 @@ import { ProjectHandlers } from "../client/projectHandlers.ts";
 import { GithubHandlers } from "../github/githubHandlers.ts";
 import { LibrarySettingsHandlers } from "../library/librarySettingsHandlers.ts";
 import { SandboxHandlers } from "../sandboxes/sandboxHandlers.ts";
+import { T3ProjectHandlers } from "../t3Projects/t3ProjectHandlers.ts";
 import { TailscaleHandlers } from "../tailscale/tailscaleHandlers.ts";
 import { AccountHandlers } from "./accountHandlers.ts";
 import { ActivityHandlers } from "./activityHandlers.ts";
@@ -26,4 +27,5 @@ export const DashboardHandlers = Layer.mergeAll(
   TailscaleHandlers,
   ProjectHandlers,
   ApprovalHandlers,
+  T3ProjectHandlers,
 );

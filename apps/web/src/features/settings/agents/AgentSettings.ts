@@ -23,16 +23,19 @@ import { supportsAnyPermission, supportsPermission } from "@fleetfrog/protocol/d
 import {
   AgentFolders,
   AgentPermission,
+  allowsPermission,
   AgentSetting,
   consequences,
   permissionNames,
+  quotedPermission,
   settingProblem,
 } from "@fleetfrog/protocol/domain/agentSettings";
-import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { agentUpdateAvailable } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { permissionTarget } from "./EnablePermission.ts";
+import { focusReview } from "./focusReview.ts";
 
 const Target = Schema.Struct({
   machineId: MachineId,
@@ -108,6 +111,20 @@ function allowed(machine: Machine) {
     : connection.capabilities.policyReadable
       ? connection.capabilities.allowedTiers
       : undefined;
+}
+
+function isAllowed(machine: Machine, permission: AgentPermission) {
+  const tiers = allowed(machine);
+
+  if (permission === "repositories") {
+    return tiers && machine.allowsRepositories !== false;
+  }
+
+  if (permission === "t3-projects") {
+    return capabilities(machine) ? machine.allowsT3Projects === true : machine.allowsT3Projects;
+  }
+
+  return tiers?.includes(permission);
 }
 
 const transfer = (tier: AgentPermission) => tier === "send" || tier === "receive";
@@ -215,22 +232,21 @@ function state(machine: Machine, hubVersion: string) {
   }
 
   if (!caps.settings) {
-    return agentBehindHub(machine, hubVersion) ? "Update available" : "Update required";
+    return agentUpdateAvailable(machine, hubVersion) ? "Update available" : "Update required";
   }
 
   if (!caps.allowedTiers.includes("management")) {
     return "Not managed from here";
   }
 
-  return agentBehindHub(machine, hubVersion) ? "Update available" : "";
+  return agentUpdateAvailable(machine, hubVersion) ? "Update available" : "";
 }
 
 function identity(h: H, machine: Machine, hubVersion: string, key: string, summary = false) {
   const { connection } = machine;
-  const tiers = allowed(machine);
 
   const names = AgentPermission.literals.flatMap((t) =>
-    tiers?.includes(t) ? [permissionNames[t]] : [],
+    isAllowed(machine, t) ? [permissionNames[t]] : [],
   );
 
   const note = state(machine, hubVersion);
@@ -269,7 +285,7 @@ function identity(h: H, machine: Machine, hubVersion: string, key: string, summa
           h.span
             .class("block text-[0.8125rem] text-ink-muted")
             .children(
-              !tiers
+              !allowed(machine)
                 ? "Permissions unknown"
                 : names.length
                   ? h.span.children(h.strong.class("text-ink").children("On  "), names.join(" · "))
@@ -293,7 +309,7 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
   }
 
   const tiers = allowed(machine);
-  const on = Boolean(tiers?.includes(tier));
+  const on = isAllowed(machine, tier);
   const pending = h.isRunning(Save);
   const op = permission(tier, !on);
   const blocked = reason(machine, op);
@@ -312,13 +328,13 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
 
   const name = permissionNames[tier] + " on " + machineLabel(machine);
   const off = locked ? "Off · Set on the machine" : "Off";
-  const status = !tiers ? "Unknown" : on ? "On" : off;
+  const status = on === undefined ? "Unknown" : on ? "On" : off;
   const symbol = on ? Check : locked ? LockKeyhole : Minus;
-  const cell = tiers ? Icon(h, symbol, on ? "size-5" : "size-4") : "?";
+  const cell = on !== undefined ? Icon(h, symbol, on ? "size-5" : "size-4") : "?";
 
   if (!admin || !capabilities(machine)?.settings || !tiers?.includes("management")) {
     if (detail) {
-      return h.span.class("font-medium").children(on ? "On" : tiers ? "Off" : "Unknown");
+      return h.span.class("font-medium").children(on ? "On" : on === false ? "Off" : "Unknown");
     }
 
     return h.span
@@ -347,14 +363,19 @@ function toggle(h: H, machine: Machine, tier: AgentPermission, admin: boolean, d
     .children(detail ? (blocked ? status : verb(!on)) : cell);
 }
 
+function turnOffWarning(tier: AgentPermission) {
+  if (transfer(tier)) {
+    return "Transfers stop at the next file. Completed files and the folder list stay in place.";
+  }
+
+  return tier === "repositories"
+    ? "Its repos leave the dashboard, including any in the Trash, until you turn this on again. Work already running may finish."
+    : "The agent will refuse new requests. Work already running may finish.";
+}
+
 function warning(op: AgentSetting) {
   return AgentSetting.match(op, {
-    Permission: ({ allow, tier }) =>
-      allow
-        ? consequences[tier]
-        : transfer(tier)
-          ? "Transfers stop at the next file. Completed files and the folder list stay in place."
-          : "The agent will refuse new requests. Work already running may finish.",
+    Permission: ({ allow, tier }) => (allow ? consequences[tier] : turnOffWarning(tier)),
     Include: () => "Past and future sessions from this folder can be sent to the hub.",
     Exclude: () =>
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
@@ -362,43 +383,6 @@ function warning(op: AgentSetting) {
       "Files stay in place. Removing the last folder turns this permission off.",
   });
 }
-
-const focusReview = Mount.make("AgentPermissionReview", {}, (panel: HTMLElement) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const original = document.activeElement;
-
-      const reveal = () => {
-        if (panel.isConnected && panel.offsetWidth) {
-          panel.scrollIntoView({ block: "nearest", inline: "nearest" });
-        }
-      };
-
-      const observer = new ResizeObserver(reveal);
-      observer.observe(panel);
-
-      const frame = requestAnimationFrame(() => {
-        panel.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-        reveal();
-      });
-
-      return () => {
-        observer.disconnect();
-        cancelAnimationFrame(frame);
-        requestAnimationFrame(() => {
-          if (
-            document.activeElement === document.body &&
-            original instanceof HTMLElement &&
-            original.isConnected
-          ) {
-            original.focus({ preventScroll: true });
-          }
-        });
-      };
-    }),
-    (close) => Effect.sync(close),
-  ).pipe(Effect.as(Component.noop)),
-);
 
 function confirmation(h: H, model: Model, machine: Machine) {
   const review = model.review;
@@ -419,7 +403,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
 
   const title =
     op._tag === "Permission"
-      ? verb(op.allow) + " " + permissionNames[op.tier]
+      ? verb(op.allow) + " " + quotedPermission(op.tier)
       : {
           Exclude: "Exclude folder",
           Include: "Remove exclusion",
@@ -448,22 +432,25 @@ function confirmation(h: H, model: Model, machine: Machine) {
 }
 
 const headings = {
+  repositories: "Show",
   git: "Git",
-  cleanup: "Clean-up",
+  cleanup: "Clean up",
   update: "Updates",
   sessions: "Sessions",
-  containers: "Inventory",
+  containers: "Show",
   "container-control": "Control",
-  "container-cleanup": "Clean-up",
+  "container-cleanup": "Clean up",
   send: "Send",
   receive: "Receive",
+  "t3-projects": "Projects",
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
-  ["Repos", 2],
+  ["Repos and package caches", 3],
   ["Agent", 2],
   ["Containers", 3],
   ["Files", 2],
+  ["T3 Code", 1],
 ] as const;
 
 const searchRef = Html.ref("Search agents", "input");
@@ -595,7 +582,7 @@ function list(h: H, model: Model, fleet: Fleet, admin: boolean) {
                         .children(
                           admin
                             ? h.button
-                                .attr("aria-label", "Change " + permissionNames[tier])
+                                .attr("aria-label", "Change " + quotedPermission(tier))
                                 .class(
                                   "w-full px-1 pb-1 min-h-9 text-accent-text hover:underline focus-visible:-outline-offset-2",
                                 )
@@ -778,7 +765,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 h.p
                   .class("text-ink-muted")
                   .children(
-                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see this machine's excluded and shared folders.",
+                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.",
                   ),
               ),
           !permitted && h.p.children("This agent has no permissions to change."),
@@ -816,7 +803,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 return null;
               }
 
-              const blocked = reason(m, permission(tier, !allowed(m)?.includes(tier)));
+              const blocked = reason(m, permission(tier, !isAllowed(m, tier)));
 
               const reviewing =
                 model.review?.operation._tag === "Permission" &&
@@ -856,7 +843,7 @@ function eligible(m: Machine, tier: AgentPermission, allow: boolean) {
     return caps.policyReadable ? "Update required" : "Check policy";
   }
 
-  if (caps.allowedTiers.includes(tier) === allow) {
+  if (allowsPermission(caps, tier) === allow) {
     return allow ? "Already on" : "Already off";
   }
 

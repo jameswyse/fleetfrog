@@ -10,6 +10,7 @@ import {
   checkOrchard,
   createSetUpCode,
   machineConnects,
+  mlDsaFingerprint,
   pairMachine,
   plantOrchard,
   recoverOwner,
@@ -71,7 +72,7 @@ const orchard = await step(
   () => plantOrchard(hub),
 );
 
-await using _machine = await pairMachine(hub, orchard, directory);
+await using machine = await pairMachine(hub, orchard, directory);
 await step("A machine paired and connected", () => machineConnects(hub, orchard));
 
 for (const [service, revision] of [
@@ -256,6 +257,26 @@ const signedInAgain = await step("A second installation restored the backup", as
 
   return signedIn;
 });
+
+await step(
+  "A machine reconnected to a restored hub that made a new ML-DSA certificate, then used it",
+  async () => {
+    const earlier = mlDsaFingerprint(restored);
+    const before = machine.p256Connections();
+
+    restored.compose(["stop", "hub"]);
+    restored.compose(["run", "--rm", "hub", "sh", "-c", "rm /data/agent-tls/ml-dsa-65-*"]);
+    await restored.start();
+    await machineConnects(restored, signedInAgain);
+    assert.notEqual(mlDsaFingerprint(restored), earlier);
+    await machine.learns(mlDsaFingerprint(restored));
+    const used = machine.p256Connections();
+    assert(used > before);
+
+    await machine.reconnect();
+    assert.equal(machine.p256Connections(), used);
+  },
+);
 
 await step("A restore replaced nothing until it was told to", async () => {
   const refusal = () => refusalOf(restored, restore.join(" "), backup);

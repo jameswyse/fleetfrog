@@ -8,6 +8,7 @@ import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLab
 import { plural } from "#/ui/plural.ts";
 import { ProjectLabel, projectIcon } from "#/ui/ProjectLabel.ts";
 
+import { savedCopy } from "../archive/savedCopy.ts";
 import { cleanupDetails, cleanupSize } from "../containers/cleanupDetails.ts";
 import { serviceDetails } from "../containers/ServiceUpdate.ts";
 import { howItIsLost, whatGoes, whatStays, type Phase } from "./approvalCopy.ts";
@@ -255,6 +256,23 @@ function details<M>(
       return copyLoss(h, findings, revision);
     case "RemoveWorktree":
       return worktreeLoss(h, findings, revision);
+    case "DeleteArchive":
+      return [
+        h.ul
+          .class("divide-y divide-line")
+          .children(
+            findings.items.map((item) =>
+              h.li
+                .key(item.id)
+                .class("space-y-1 py-3 wrap-anywhere")
+                .children(
+                  h.p.class("font-medium").children(item.source),
+                  h.p.class(code).children(item.path),
+                  savedCopy(h, item),
+                ),
+            ),
+          ),
+      ];
     case "EmptyTrash":
       return trashLoss(h, findings, revision, phase);
     case "EmptyTrashAutomatically":
@@ -398,6 +416,10 @@ export function whereItIs<M>(
         formatBytes(findings.items.reduce((total, item) => total + item.bytes, 0)),
       ],
     ];
+  }
+
+  if (findings._tag === "DeleteArchive") {
+    return [];
   }
 
   if (findings._tag === "EmptyTrash") {

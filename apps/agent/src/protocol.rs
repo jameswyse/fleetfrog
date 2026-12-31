@@ -9,6 +9,7 @@ use crate::time::Utc;
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Tier {
+    Repositories,
     Git,
     Cleanup,
     Update,
@@ -21,10 +22,13 @@ pub enum Tier {
     Send,
     Receive,
     Management,
+    #[serde(rename = "t3-projects")]
+    T3Projects,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 10] = [
+    pub const ALL: [Tier; 12] = [
+        Tier::Repositories,
         Tier::Git,
         Tier::Cleanup,
         Tier::Update,
@@ -35,10 +39,12 @@ impl Tier {
         Tier::Send,
         Tier::Receive,
         Tier::Management,
+        Tier::T3Projects,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Tier::Repositories => "repositories",
             Tier::Git => "git",
             Tier::Cleanup => "cleanup",
             Tier::Update => "update",
@@ -49,31 +55,64 @@ impl Tier {
             Tier::Send => "send",
             Tier::Receive => "receive",
             Tier::Management => "management",
+            Tier::T3Projects => "t3-projects",
         }
     }
 
-    pub fn subject(self, present: bool) -> &'static str {
-        match (self, present) {
-            (Tier::Git, true) => "Git actions are",
-            (Tier::Git, false) => "Git actions were",
-            (Tier::Cleanup, true) => "Cleanup actions are",
-            (Tier::Cleanup, false) => "Cleanup actions were",
-            (Tier::Update, true) => "Agent updates are",
-            (Tier::Update, false) => "Agent updates were",
-            (Tier::Sessions, true) => "Session collection is",
-            (Tier::Sessions, false) => "Session collection was",
-            (Tier::ContainerCleanup, true) => "Container clean-up is",
-            (Tier::ContainerCleanup, false) => "Container clean-up was",
-            (Tier::ContainerControl, true) => "Container control is",
-            (Tier::ContainerControl, false) => "Container control was",
-            (Tier::Containers, true) => "Container collection is",
-            (Tier::Containers, false) => "Container collection was",
-            (Tier::Send, true) => "Sending files is",
-            (Tier::Send, false) => "Sending files was",
-            (Tier::Management, true) => "Dashboard management is",
-            (Tier::Management, false) => "Dashboard management was",
-            (Tier::Receive, true) => "Receiving files is",
-            (Tier::Receive, false) => "Receiving files was",
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Repositories => "Show repos",
+            Tier::Git => "Perform Git actions",
+            Tier::Cleanup => "Clean up repos and package caches",
+            Tier::Update => "Let the hub update FleetFrog",
+            Tier::Sessions => "Share AI coding sessions",
+            Tier::Containers => "Show containers",
+            Tier::ContainerControl => "Control containers",
+            Tier::ContainerCleanup => "Clean up containers",
+            Tier::Send => "Send files",
+            Tier::Receive => "Receive files",
+            Tier::Management => "Manage permissions from the dashboard",
+            Tier::T3Projects => "Sync projects to T3 Code",
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Tier::Repositories => {
+                "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
+            }
+            Tier::Git => {
+                "Fetch, pull, clone, switch branches and stash changes. These actions can change working files."
+            }
+            Tier::Cleanup => {
+                "Archive repos, delete repos, branches, stashes and worktrees, discard changes and clear build files and package caches when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees, build files and caches don't."
+            }
+            Tier::Update => {
+                "The hub can install signed updates and restart the agent. It does this by itself only if automatic updates are on."
+            }
+            Tier::Sessions => {
+                "Send past and future sessions from enabled coding agents and their plan limits to the hub."
+            }
+            Tier::Containers => {
+                "Report container names, images, ports and status to the hub. If you've already allowed controlling or cleaning up containers, that works again too."
+            }
+            Tier::ContainerControl => {
+                "Read logs, start, stop or restart containers and replace services. Replacing a container can permanently delete files stored inside it."
+            }
+            Tier::ContainerCleanup => {
+                "Delete stopped containers and unused images, networks and volumes when you or an agent asks. They don't go to the Trash, so a deleted volume's data is gone for good."
+            }
+            Tier::Send => "Send files from the folders you choose to your other linked machines.",
+            Tier::Receive => {
+                "Let your other linked machines write or replace files in the folders you choose."
+            }
+            Tier::Management => {
+                "Hub admins can change these permissions, including allowing repo and container clean-up. They can also see and change excluded and shared folders."
+            }
+            Tier::T3Projects => {
+                "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them."
+            }
         }
     }
 
@@ -82,13 +121,14 @@ impl Tier {
     /// machines as they were.
     pub fn allowed_by_default(self) -> bool {
         match self {
-            Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
+            Tier::Repositories | Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
             Tier::Containers
             | Tier::ContainerControl
             | Tier::ContainerCleanup
             | Tier::Send
             | Tier::Receive
-            | Tier::Management => false,
+            | Tier::Management
+            | Tier::T3Projects => false,
         }
     }
 
@@ -169,6 +209,9 @@ pub enum ActionRequest {
         path: String,
         fingerprint: String,
     },
+    DeleteArchive {
+        record: Box<crate::actions::shared::Record>,
+    },
     RestoreArchive {
         path: String,
         record: Box<crate::actions::shared::Record>,
@@ -221,6 +264,9 @@ impl ActionRequest {
     /// trash ids that are UUIDs, since an id names a folder in the trash.
     pub fn is_valid(&self) -> bool {
         match self {
+            ActionRequest::DeleteArchive { record } => {
+                crate::config::is_uuid(&record.id) && crate::config::is_uuid(&record.share)
+            }
             ActionRequest::DeleteBranches { branches, .. } => !branches.is_empty(),
             ActionRequest::DropStashes { stashes, .. } => !stashes.is_empty(),
             ActionRequest::Restore {
@@ -350,6 +396,9 @@ pub enum ActionResult {
         path: Option<String>,
         branch: Option<String>,
     },
+    ArchiveDeleted {
+        already_gone: bool,
+    },
     Purged,
 }
 
@@ -395,11 +444,21 @@ pub enum ActionUpdate {
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct ReportedPermissions {
+    pub repositories: bool,
+    #[serde(rename = "t3-projects")]
+    pub t3_projects: bool,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<crate::management::Status>,
     pub history_tools: Vec<HistoryTool>,
     pub allowed_tiers: Vec<Tier>,
+    pub permissions: ReportedPermissions,
     pub policy_readable: bool,
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
     pub updates_itself: bool,
@@ -419,9 +478,13 @@ pub struct AgentCapabilities {
     pub fast_forwards_branches: bool,
     pub checks_cleanup: bool,
     pub clears_rebuildable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cleans_package_caches: bool,
     pub sends_project_files: bool,
     #[serde(default)]
     pub shared_archive: bool,
+    #[serde(default)]
+    pub deletes_archives: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar_visible: Option<bool>,
 }
@@ -1022,6 +1085,8 @@ pub struct Configuration {
     pub records_coding_agents: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watching_containers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1106,6 +1171,17 @@ pub enum HubCommand {
     CancelContainerLogs {
         request_id: String,
     },
+    MeasurePackageCaches {
+        request_id: String,
+    },
+    StopMeasuringPackageCaches {
+        request_id: String,
+    },
+    CleanPackageCache {
+        request_id: String,
+        tool: crate::disk_use::package_caches::Tool,
+        stamp: String,
+    },
     CleanContainers {
         request_id: String,
         items: Vec<crate::containers::cleanup::Item>,
@@ -1121,6 +1197,10 @@ pub enum HubCommand {
     CreateFolder {
         request_id: String,
         path: String,
+    },
+    T3Projects {
+        request_id: String,
+        request: crate::t3_code::projects::Request,
     },
     Inspect {
         request_id: String,
@@ -1174,6 +1254,50 @@ pub enum ScanReport {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn permissions_have_the_names_and_explanations_the_dashboard_shows() {
+        let dashboard = include_str!("../../../packages/protocol/src/domain/agentSettings.ts");
+        let consequences = dashboard
+            .split_once("consequences = {")
+            .and_then(|(_, rest)| rest.split_once("} satisfies"))
+            .unwrap()
+            .0;
+        let consequences = consequences
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let names = dashboard
+            .split_once("permissionNames = {")
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .unwrap()
+            .0;
+
+        for tier in Tier::ALL {
+            if tier != Tier::Management {
+                let named = format!(": \"{}\",", tier.name());
+                let line = names.lines().find(|line| line.ends_with(&named)).unwrap();
+
+                assert_eq!(
+                    line.trim()
+                        .trim_end_matches(named.as_str())
+                        .trim_matches('"'),
+                    tier.as_str()
+                );
+
+                let explained = [
+                    format!("{}: \"{}\",", tier.as_str(), tier.explanation()),
+                    format!("\"{}\": \"{}\",", tier.as_str(), tier.explanation()),
+                ];
+
+                assert!(
+                    explained.iter().any(|line| consequences.contains(line)),
+                    "{}",
+                    tier.as_str()
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_wait_no_hub_should_ask_for_neither_spins_nor_overflows() {
@@ -1620,6 +1744,9 @@ pub enum AgentRequest {
     Advertise {
         capabilities: AgentCapabilities,
     },
+    BeginArchiveDeletion {
+        run_id: String,
+    },
     RegisterArchive {
         run_id: String,
         record: Box<crate::actions::shared::Record>,
@@ -1636,6 +1763,10 @@ pub enum AgentRequest {
         request_id: String,
         outcome: FolderOutcome,
     },
+    ReportT3Projects {
+        request_id: String,
+        reply: crate::t3_code::projects::Reply,
+    },
     ReportContainerLogs {
         request_id: String,
         page: crate::containers::logs::Page,
@@ -1650,6 +1781,10 @@ pub enum AgentRequest {
     ReportInspection {
         request_id: String,
         result: InspectionResult,
+    },
+    ReportPackageCaches {
+        request_id: String,
+        result: crate::disk_use::package_caches::Outcome,
     },
     ReportDiskUse {
         request_id: String,
@@ -1684,13 +1819,6 @@ pub enum AgentRequest {
     },
     HistoryBatch(HistoryBatch),
     HistoryActivity(HistoryActivity),
-    TargetVersion(()),
-    ReportUpdateFailure {
-        version: String,
-        message: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        rolled_back: Option<bool>,
-    },
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -1766,7 +1894,7 @@ impl Request for AgentRequest {
             AgentRequest::ReportAction {
                 update: ActionUpdate::Finished { .. },
                 ..
-            } | AgentRequest::ReportUpdateFailure { .. }
+            }
         )
     }
 }

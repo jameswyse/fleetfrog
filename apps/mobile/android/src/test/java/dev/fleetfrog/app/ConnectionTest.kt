@@ -30,6 +30,8 @@ class ConnectionTest {
 
     @Test fun incompletePullRequestsRemainVisible() {
         assertEquals("Some pull requests may be missing.", pullNotice(true, false))
+        assertEquals("Couldn't check all pull requests.", pullNotice(true, true))
         assertNull(pullNotice(false, false))
+        assertNull(pullNotice(false, true))
     }
 }

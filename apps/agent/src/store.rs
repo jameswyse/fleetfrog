@@ -77,21 +77,29 @@ pub fn archived_placement(location: &CheckoutLocation) -> Placement {
     }
 }
 
-/// Where this machine keeps trashed checkouts: application data in the home directory, which is
-/// normally on the same disk as the repositories, so moving a checkout there is a rename.
-pub fn default_trash_directory() -> String {
+pub fn data_directory() -> String {
     if cfg!(target_os = "macos") {
-        paths::join(
-            &paths::home(),
-            "Library/Application Support/FleetFrog/Trash",
-        )
+        paths::join(&paths::home(), "Library/Application Support/FleetFrog")
     } else {
         paths::join(
             &paths::env("XDG_DATA_HOME")
                 .unwrap_or_else(|| paths::join(&paths::home(), ".local/share")),
-            "fleetfrog/trash",
+            "fleetfrog",
         )
     }
+}
+
+/// Where this machine keeps trashed checkouts: application data in the home directory, which is
+/// normally on the same disk as the repositories, so moving a checkout there is a rename.
+pub fn default_trash_directory() -> String {
+    paths::join(
+        &data_directory(),
+        if cfg!(target_os = "macos") {
+            "Trash"
+        } else {
+            "trash"
+        },
+    )
 }
 
 /// The folder holding one trashed checkout: its record, the checkout itself, and any linked

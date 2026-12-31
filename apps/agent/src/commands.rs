@@ -5,27 +5,50 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::browser_approval::open_browser;
 #[cfg(target_os = "macos")]
 use crate::menu_bar;
+use crate::pairing::PairingInvite;
+use crate::pairing::browser::{ADD_MACHINE, ApprovalError, Hub};
 use crate::protocol::Tier;
 use crate::{
-    cancel, client, config, connection, instance, log, management, pairing, paths, policy,
-    private_folders, report_failure, runtime, service, transfer, update, usage_error, version,
+    cancel, client, config, connection, installed_app, instance, log, management, pairing, paths,
+    policy, private_folders, report_failure, runtime, service, transfer, update, usage_error,
+    version,
 };
 
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
+            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
+            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects or management.")
         }),
     }
 }
 
+enum Pairing {
+    Invite(PairingInvite),
+    Approval(Hub),
+}
+
+async fn approve_in_browser(hub: Hub) -> Result<PairingInvite, ApprovalError> {
+    let request = hub.request_approval().await?;
+
+    if !open_browser(request.link()) {
+        return Err(ApprovalError::NoBrowser);
+    }
+
+    eprintln!(
+        "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}\nNo browser here? {ADD_MACHINE}",
+        request.link()
+    );
+    request.wait().await
+}
+
 fn pair(arguments: &[String], json: bool) -> ExitCode {
-    let mut pairing_string = None;
+    let mut target = None;
     let mut insecure = false;
     let mut allow = Vec::new();
     let mut rest = arguments.iter();
@@ -46,23 +69,30 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             flag if flag.starts_with('-') => {
                 return usage_error("Unknown option.");
             }
-            value if pairing_string.is_none() => pairing_string = Some(value.to_string()),
+            value if target.is_none() => target = Some(value.to_string()),
             _ => return usage_error("Unexpected argument."),
         }
     }
 
-    let Some(pairing_string) = pairing_string else {
-        return usage_error(
-            "Missing the pairing string shown when pairing a machine in the dashboard.",
-        );
+    let Some(target) = target else {
+        return usage_error("Missing the hub's address, or a pairing string from the dashboard.");
     };
-
-    let Some(invite) = pairing::decode_pairing_string(&pairing_string) else {
-        return report_failure(
-            "That is not a FleetFrog pairing string. Copy the command again from the dashboard.",
-        );
+    let runtime = runtime();
+    let pairing = if target.contains("://") {
+        match runtime.block_on(Hub::check(&target, insecure)) {
+            Ok(hub) => Pairing::Approval(hub),
+            Err(error) => return report_failure(&error.describe(&target)),
+        }
+    } else {
+        match pairing::decode_pairing_string(&target) {
+            Some(invite) => Pairing::Invite(invite),
+            None => {
+                return report_failure(
+                    "That is not a FleetFrog pairing string. Copy the command again from the dashboard, or give the hub's address, such as https://hub.example.com.",
+                );
+            }
+        }
     };
-    let agent_url = invite.agent_url.clone();
 
     if management::enabled() {
         eprintln!(
@@ -81,7 +111,15 @@ fn pair(arguments: &[String], json: bool) -> ExitCode {
             allow.push(Tier::Management);
         }
     }
-    match runtime().block_on(policy::pair_and_allow(invite, insecure, &allow)) {
+    let invite = match pairing {
+        Pairing::Invite(invite) => invite,
+        Pairing::Approval(hub) => match runtime.block_on(approve_in_browser(hub)) {
+            Ok(invite) => invite,
+            Err(error) => return report_failure(&error.describe(&target)),
+        },
+    };
+    let agent_url = invite.agent_url.clone();
+    match runtime.block_on(policy::pair_and_allow(invite, insecure, &allow)) {
         Ok(machine_id) => {
             if json {
                 return client::output_line(json!({"machineId":machine_id,"paired":true}));
@@ -122,6 +160,11 @@ fn run() -> ExitCode {
         log::warning("Could not read the pending agent update", error);
         update::Recovery::default()
     }));
+    let installed = recovery
+        .installed
+        .clone()
+        .or_else(|| service::agent_executable().ok())
+        .unwrap_or_default();
     let runtime = runtime();
     transfer::recover();
     let stopped = runtime.block_on(async {
@@ -147,7 +190,15 @@ fn run() -> ExitCode {
                 stopping.cancel();
             })
         };
-        let stopped = connection::run_agent(stopping, recovery.clone()).await;
+        let mut running = std::pin::pin!(connection::run_agent(stopping.clone(), recovery.clone()));
+        let stopped = tokio::select! {
+            stopped = &mut running => Some(stopped),
+            () = installed_app::removed(&installed) => {
+                stopping.cancel();
+                running.await;
+                None
+            }
+        };
 
         signals.abort();
         stopped
@@ -156,10 +207,14 @@ fn run() -> ExitCode {
     transfer::shutdown();
     runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
 
+    let Some(stopped) = stopped else {
+        return stop_without_app(&installed);
+    };
+
     match stopped {
         connection::AgentStopped::NotPaired => {
             eprintln!(
-                "This machine is not paired yet. Run `fleetfrog agent pair <pairing-string>` first."
+                "This machine is not paired yet. Run `fleetfrog agent pair <hub-address>` first."
             );
             ExitCode::SUCCESS
         }
@@ -175,14 +230,14 @@ fn run() -> ExitCode {
         )),
         connection::AgentStopped::Stopped => ExitCode::from(130),
         connection::AgentStopped::PairingChanged => match recovery.running_executable() {
-            Ok(path) => restart(&path),
+            Ok(path) => restart(&path, &installed),
             Err(error) => report_failure(&format!("Could not restart the agent: {error}")),
         },
-        connection::AgentStopped::Updated { executable } => restart(&executable),
+        connection::AgentStopped::Updated { executable } => restart(&executable, &installed),
     }
 }
 
-fn restart(executable: &Path) -> ExitCode {
+fn restart(executable: &Path, installed: &Path) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
     log::info("Restarting the agent");
@@ -192,7 +247,21 @@ fn restart(executable: &Path) -> ExitCode {
         .exec();
 
     log::error("Could not restart the agent", error);
+
+    if let Some(app) = installed_app::around(installed)
+        && runtime().block_on(installed_app::stays_missing(app))
+    {
+        return stop_without_app(installed);
+    }
+
     ExitCode::FAILURE
+}
+
+fn stop_without_app(installed: &Path) -> ExitCode {
+    log::info("The app was removed, so the agent won't start again");
+    update::discard_removed_app(installed);
+    service::forget_removed_app(installed);
+    ExitCode::SUCCESS
 }
 
 fn print_private_folders() {
@@ -288,7 +357,7 @@ fn list_not_updated(error: config::ConfigUnavailable) -> ExitCode {
     failed
 }
 
-pub fn full_path(folder: &str) -> Result<String, ExitCode> {
+fn full_path(folder: &str) -> Result<String, ExitCode> {
     if folder.is_empty() || folder.starts_with('-') {
         return Err(usage_error(&format!(
             "Expected a folder, not \"{folder}\"."
@@ -437,6 +506,15 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
                     "The hub can turn this back on. To stop it, run `fleetfrog agent deny management`."
                 );
             }
+            if allow
+                && (change.replaced_damaged || matches!(tier, Tier::Git | Tier::Cleanup))
+                && policy::load_policy().is_ok_and(|policy| !policy.allows(Tier::Repositories))
+            {
+                eprintln!(
+                    "“{}” is off on this machine. To turn it on, run `fleetfrog agent allow repositories`.",
+                    Tier::Repositories.name()
+                );
+            }
             if json {
                 return client::output_line(
                     json!({"tier":tier.as_str(),"allowed":allow,"changed":change.changed,"replacedDamagedPolicy":change.replaced_damaged}),
@@ -451,11 +529,11 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
 
             if change.changed {
                 println!(
-                    "{} now {verb} on this machine. The hub sees the change within 15 seconds.",
-                    tier.subject(true)
+                    "“{}” is now {verb} on this machine. The hub sees the change within 15 seconds.",
+                    tier.name()
                 );
             } else {
-                println!("{} already {verb} on this machine.", tier.subject(false));
+                println!("“{}” was already {verb} on this machine.", tier.name());
             }
 
             if allow && tier == Tier::Sessions {
@@ -465,6 +543,137 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
+    use transfer::access::{self, Group, Joined};
+
+    match arguments {
+        [only] if only == "--code" => return show_linking_code(json),
+        [only] if only == "--unlink" => return unlink_machine(json),
+        _ => {}
+    }
+
+    let result = if arguments.is_empty() {
+        access::configured().map(|settings| (settings, None))
+    } else {
+        let mut folders = Vec::new();
+        let mut join = false;
+        let mut new = false;
+        let mut arguments = arguments.iter().peekable();
+        while let Some(argument) = arguments.next() {
+            match argument.as_str() {
+                "--join" => join = true,
+                "--new" => new = true,
+                "--send" | "--receive" => {
+                    let tier = if argument == "--send" {
+                        Tier::Send
+                    } else {
+                        Tier::Receive
+                    };
+                    let folder =
+                        if let Some(path) = arguments.next_if(|value| !value.starts_with('-')) {
+                            match full_path(path) {
+                                Ok(path) => path,
+                                Err(code) => return code,
+                            }
+                        } else if tier == Tier::Receive {
+                            match access::default_inbox() {
+                                Ok(path) => path,
+                                Err(error) => return report_failure(&error),
+                            }
+                        } else {
+                            return report_failure("Give a folder after --send.");
+                        };
+                    folders.push((tier, folder));
+                }
+                _ => {
+                    return report_failure(
+                        "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]], or --code or --unlink alone.",
+                    );
+                }
+            }
+        }
+        let group = match (join, new) {
+            (true, true) => return report_failure("Choose either --join or --new."),
+            (true, false) => match access::paired_machine()
+                .and_then(|_| read_transfer_code().map_err(|error| error.to_string()))
+            {
+                Ok(code) => Group::Join(code),
+                Err(error) => return report_failure(&error),
+            },
+            (false, true) => Group::New,
+            (false, false) => Group::Current,
+        };
+        access::set_up(group, &folders)
+            .map(|Joined { settings, new_code }| (Some(settings), new_code))
+    };
+    let (settings, code) = match result {
+        Ok(result) => result,
+        Err(error) => return report_failure(&error),
+    };
+    let paths = |tier| {
+        settings
+            .iter()
+            .flat_map(|settings| settings.roots(tier))
+            .map(|root| root.path.as_str())
+            .collect::<Vec<_>>()
+    };
+    let (send, receive) = (paths(Tier::Send), paths(Tier::Receive));
+    if json {
+        return client::output_line(json!({"code":code,"send":send,"receive":receive}));
+    }
+    if let Some(code) = code {
+        println!(
+            "{}\nTo show it again, run fleetfrog agent files --code.",
+            linking_steps(&code)
+        );
+    }
+    for (direction, paths) in [("send", send), ("receive", receive)] {
+        for path in paths {
+            println!("{direction}  {path}");
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn linking_steps(code: &str) -> String {
+    format!(
+        "Linking code\n{code}\nKeep this private. On each other machine, update FleetFrog, then run fleetfrog agent files --join and enter this code."
+    )
+}
+
+fn show_linking_code(json: bool) -> ExitCode {
+    match transfer::access::linking_code() {
+        Err(error) => report_failure(&error),
+        Ok(code) if json => client::output_line(json!({"code":code})),
+        Ok(code) => {
+            println!("{}", linking_steps(&code));
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn unlink_machine(json: bool) -> ExitCode {
+    match transfer::access::unlink() {
+        Err(error) => report_failure(&error),
+        Ok(()) if json => client::output_line(json!({"unlinked":true})),
+        Ok(()) => {
+            println!(
+                "This machine is unlinked, and its transfer folders are no longer shared. Your other machines stay linked to each other, and their code still works."
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn read_transfer_code() -> std::io::Result<String> {
+    if std::io::stdin().is_terminal() {
+        return rpassword::prompt_password("Linking code: ");
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line.trim().to_owned())
 }
 
 #[cfg(target_os = "macos")]
@@ -692,7 +901,18 @@ fn checked_version(mode: update::Check) -> ExitCode {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn report_written(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => report_failure(&message),
+    }
+}
+
 pub fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    menu_bar::take_instance_from_bundle();
+
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = arguments
         .split(|arg| arg == "--")
@@ -702,7 +922,7 @@ pub fn main() -> ExitCode {
     let json = option.is_some();
     #[cfg(target_os = "macos")]
     if arguments.is_empty() && menu_bar::is_application() {
-        return menu_bar::open_notification();
+        return menu_bar::open();
     }
     if arguments.is_empty()
         || options
@@ -737,10 +957,11 @@ pub fn main() -> ExitCode {
         }
         #[cfg(target_os = "macos")]
         "write-unsigned-app" if !json && rest.len() == 1 => {
-            match menu_bar::write_unsigned(std::path::Path::new(&rest[0])) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(message) => report_failure(&message),
-            }
+            report_written(menu_bar::write_unsigned_app(Path::new(&rest[0])))
+        }
+        #[cfg(target_os = "macos")]
+        "write-unsigned-menu-bar-app" if !json && rest.len() == 1 => {
+            report_written(menu_bar::write_unsigned_menu_bar(Path::new(&rest[0])))
         }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
@@ -763,23 +984,7 @@ pub fn main() -> ExitCode {
             match rest.first().map(String::as_str) {
                 Some("run") if !json && args.is_empty() => run(),
                 Some("pair") => pair(args, structured),
-                Some("files") => match transfer::access::setup(args) {
-                    Err(e) => report_failure(&e),
-                    Ok(answer) if structured => client::output_line(answer),
-                    Ok(answer) => {
-                        if let Some(code) = answer["code"].as_str() {
-                            println!(
-                                "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
-                            );
-                        }
-                        for key in ["send", "receive"] {
-                            for path in answer[key].as_array().into_iter().flatten() {
-                                println!("{key}  {}", path.as_str().unwrap_or_default());
-                            }
-                        }
-                        ExitCode::SUCCESS
-                    }
-                },
+                Some("files") => transfer_files(args, structured),
                 Some("allow" | "deny") => set_tier(args, rest[0] == "allow", structured),
                 #[cfg(target_os = "macos")]
                 Some("menu-bar") => show_menu_bar(args, structured),

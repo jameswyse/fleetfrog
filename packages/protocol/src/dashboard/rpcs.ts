@@ -78,12 +78,14 @@ import {
   UserId,
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryStorageUsage, LibraryUsage } from "../library/libraryItem.ts";
+import { MachineApproval, PairingRequest } from "../pairing/browserPairing.ts";
 import { PairingDetails, NewMachineSettings } from "./adminSettings.ts";
 import { ApprovalRpcs } from "./approvals.ts";
 import { ChangeTopic } from "./changeTopic.ts";
 import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
 import { GridSession, LocalWorkPage, LocalWorkQuery } from "./localWork.ts";
 import { PullRequestQuery, PullRequestPage } from "./pullRequests.ts";
+import { T3ProjectRpcs } from "./t3ProjectUpdate.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
   defaultValue: () => "admin",
@@ -217,6 +219,11 @@ export class TailscaleServeUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("TailscaleServeUnavailable", { message: Schema.String }) {}
 
+export class MachineAlreadyApproved extends Schema.TaggedError<
+  MachineAlreadyApproved,
+  { readonly brand: unique symbol }
+>()("MachineAlreadyApproved", {}) {}
+
 export class SessionCollectionUnavailable extends Schema.TaggedError<
   SessionCollectionUnavailable,
   { readonly brand: unique symbol }
@@ -238,6 +245,11 @@ export class FeatureUnsupported extends Schema.TaggedError<
   FeatureUnsupported,
   { readonly brand: unique symbol }
 >()("FeatureUnsupported", { feature: MachineFeature }) {}
+
+export class FeatureOffOnMachine extends Schema.TaggedError<
+  FeatureOffOnMachine,
+  { readonly brand: unique symbol }
+>()("FeatureOffOnMachine", { feature: MachineFeature }) {}
 
 export class RepositoryNotFound extends Schema.TaggedError<
   RepositoryNotFound,
@@ -297,6 +309,7 @@ export const PairingOffer = Schema.Struct({
   code: Schema.String,
   endpoint: PairingDetails.fields.endpoint,
   certificateFingerprint: PairingDetails.fields.certificateFingerprint,
+  postQuantumFingerprint: PairingDetails.fields.postQuantumFingerprint,
   expiresAt: PairingDetails.fields.expiresAt,
 });
 export type PairingOffer = typeof PairingOffer.Type;
@@ -419,7 +432,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachineFeature", {
     payload: { machineId: MachineId, feature: MachineFeature, enabled: Schema.Boolean },
-    error: Schema.Union([MachineNotFound, FeatureUnsupported]),
+    error: Schema.Union([MachineNotFound, FeatureUnsupported, FeatureOffOnMachine]),
   }),
   Rpc.make("ManageAgent", {
     payload: { machineId: MachineId, revision: Schema.String, operation: AgentOperation },
@@ -538,6 +551,14 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: PairingOffer,
     error: Schema.Union([TailscaleServeUnavailable, MachineNotFound]),
+  }),
+  Rpc.make("ApproveMachine", {
+    payload: {
+      challenge: PairingRequest.fields.challenge,
+      target: Schema.Union([MachineId, NewMachineSettings]),
+    },
+    success: MachineApproval,
+    error: Schema.Union([TailscaleServeUnavailable, MachineNotFound, MachineAlreadyApproved]),
   }),
 ).middleware(DashboardAuthentication);
 
@@ -812,4 +833,5 @@ export class DashboardRpcs extends FleetRpcs.merge(
   GithubRpcs,
   SandboxRpcs,
   TailscaleRpcs,
+  T3ProjectRpcs,
 ) {}

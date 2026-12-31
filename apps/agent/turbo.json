@@ -21,10 +21,12 @@
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/packages/protocol/package.json",
         "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
+        "$TURBO_ROOT$/packages/protocol/src/domain/agentSettings.ts",
         "$TURBO_ROOT$/packages/protocol/src/domain/history.recorded.json",
         "$TURBO_ROOT$/packages/protocol/src/domain/repositoryIdentity.examples.json",
         "$TURBO_ROOT$/packages/protocol/src/domain/sessionActivity.recorded.json",
-        "$TURBO_ROOT$/scripts/release/install.sh"
+        "$TURBO_ROOT$/scripts/release/install.sh",
+        "$TURBO_ROOT$/scripts/release/make-disk-image.sh"
       ]
     },
     "typecheck": {

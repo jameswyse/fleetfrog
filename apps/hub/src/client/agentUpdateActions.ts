@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import {
   agentBehindHub,
+  agentUpdateAvailable,
   canUpdateAgent,
   replaceByHand,
   replacedByHand,
@@ -37,7 +38,7 @@ function updateState(machine: Machine, hubVersion: string) {
     return { state: "NotBack", version: update.version } as const;
   }
 
-  if (replacedByHand(machine, hubVersion)) {
+  if (machine.waitingForRelease || replacedByHand(machine, hubVersion)) {
     return { state: "OutOfDate" } as const;
   }
 
@@ -57,7 +58,11 @@ const busy =
 
 function updateProblem(machine: Machine, hubVersion: string, runs: number) {
   if (replacedByHand(machine, hubVersion)) {
-    return replaceByHand;
+    return replaceByHand(machine);
+  }
+
+  if (machine.waitingForRelease) {
+    return `The agent for FleetFrog ${hubVersion} isn't available yet. Try again after it's released.`;
   }
 
   if (!agentBehindHub(machine, hubVersion)) {
@@ -87,7 +92,7 @@ function updatePage({ machines, hubVersion }: Fleet, runs: RunCounts, target: st
     (machine) =>
       machine.id === target ||
       (target === "all" &&
-        (agentBehindHub(machine, hubVersion) || machine.update?._tag === "Missing")),
+        (agentUpdateAvailable(machine, hubVersion) || machine.update?._tag === "Missing")),
   );
 
   const entries = selected.map((machine) => {

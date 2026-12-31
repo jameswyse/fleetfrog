@@ -124,6 +124,20 @@ export const ApprovalFindings = Schema.TaggedUnion({
   },
   UpdateService: ServiceChange.fields,
   CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
+  DeleteArchive: {
+    machine: Schema.String,
+    items: Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        path: Schema.String,
+        source: Schema.String,
+        archivedAt: Schema.DateTimeUtc,
+        storedBytes: Count,
+        matchingCopy: Schema.Boolean,
+        checkoutMachines: Schema.Array(Schema.String),
+      }),
+    ),
+  },
   EmptyTrash: {
     items: Schema.Array(TrashedItem),
     alreadyGone: Count,

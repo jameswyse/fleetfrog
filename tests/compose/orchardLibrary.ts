@@ -22,6 +22,7 @@ interface PlantedItem {
   readonly versions: readonly Files[];
   readonly trashedVersions: readonly number[];
   readonly trashed: boolean;
+  readonly leftOutOfLaterSaves?: readonly string[];
 }
 
 export type PlantedLibrary = readonly PlantedItem[];
@@ -77,7 +78,7 @@ const setPageValue = (
     }),
   );
 
-type Planting = Omit<PlantedItem, "item">;
+type Planting = Omit<PlantedItem, "item" | "leftOutOfLaterSaves">;
 
 const unremarkable = {
   folder: null,
@@ -127,7 +128,14 @@ async function plantItem(
     await asOwner(hub, cookie, (client) => client("TrashFromLibrary", { item, version: null }));
   }
 
-  return { item, ...planting };
+  const latest = versions.at(-1) ?? {};
+  const paths = new Set(versions.flatMap(Object.keys));
+
+  return {
+    item,
+    ...planting,
+    leftOutOfLaterSaves: [...paths].filter((path) => !(path in latest)),
+  };
 }
 
 const orchardMap = "Row 3: apples\n";
@@ -275,7 +283,15 @@ async function checkVersion(
 }
 
 async function checkItem(hub: Installation, cookie: string, planted: PlantedItem) {
-  const { item, versions, trashedVersions, pageStorage, trashed, ...details } = planted;
+  const {
+    item,
+    versions,
+    trashedVersions,
+    pageStorage,
+    trashed,
+    leftOutOfLaterSaves: _,
+    ...details
+  } = planted;
 
   const saved = versions.map((files, index) => ({ version: index + 1, files }));
 
@@ -353,9 +369,10 @@ export async function checkLibrary(hub: Installation, cookie: string, planted: P
   assert.deepEqual(
     trash.map(({ title, version }) => `${title} ${version ?? "whole"}`).toSorted(),
     library
-      .flatMap(({ title, trashedVersions, trashed }) => [
+      .flatMap(({ title, trashedVersions, trashed, leftOutOfLaterSaves = [] }) => [
         ...(trashed ? [`${title} whole`] : []),
         ...trashedVersions.map((version) => `${title} ${version}`),
+        ...leftOutOfLaterSaves.map((path) => `${path} whole`),
       ])
       .toSorted(),
     "The Trash isn't as it was",

@@ -13,7 +13,7 @@ const CHUNK: usize = 128 * 1024;
 const WINDOW: u64 = 4 * 1024 * 1024;
 const LOST: &str = "The connection stopped. Review the files to try again.";
 const TRUST: &str =
-    "Couldn't verify the other machine. Check that both machines joined the same transfer group.";
+    "Couldn't verify the other machine. Check that both machines are linked with the same code.";
 const CHANGED: &str = "The files or permissions changed. Review the transfer again.";
 
 enum Failure {
