@@ -214,9 +214,15 @@ test(
     Effect.gen(function* () {
       const { play, sent, answerPlan } = yield* openPage();
       yield* answerPlan(plan);
+      const row = play.expect(button(/^Orchard/));
+      yield* row.toHaveText(/Update on Birch · Archive 1 old project · 1 old project must wait/u);
       yield* play.click(checkbox("Sync Orchard"));
+      yield* row.toHaveText(/Update on Birch · Archive 2 old projects · 1 old project must wait/u);
       yield* play.expect(Locator.text("4 changes on 1 machine")).toExist();
       yield* play.click(checkbox("Sync Orchard"));
+      yield* row.toHaveText(
+        /Not selected: Update on Birch · Archive 2 old projects · 1 old project must wait/u,
+      );
       yield* play.click(checkbox("Sync Woodwork"));
       yield* play.expect(Locator.text("Nothing selected")).toExist();
       yield* play.expect(update).toHaveAttribute("disabled", "");

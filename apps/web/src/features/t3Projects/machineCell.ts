@@ -40,6 +40,11 @@ function describeArchives({ changes }: MachineChanges, chosen: ReadonlySet<Plann
   ].filter((line) => line !== false);
 }
 
+export const crossedOut = <M>(h: Html.H<M>, text: string) => [
+  h.span.class("sr-only").children("Not selected: "),
+  h.span.class("line-through").children(text),
+];
+
 export function machineCell<M>(
   h: Html.H<M>,
   machine: MachineChanges,
@@ -57,13 +62,7 @@ export function machineCell<M>(
 
       return chosen.has(change)
         ? h.span.key("project").class("block").children(text)
-        : h.span
-            .key("project")
-            .class("block text-ink-muted")
-            .children(
-              h.span.class("sr-only").children("Not selected: "),
-              h.span.class("line-through").children(text),
-            );
+        : h.span.key("project").class("block text-ink-muted").children(crossedOut(h, text));
     }),
     ...describeArchives(machine, chosen).map((line) =>
       h.span.key(line).class("block text-ink-muted").children(line),

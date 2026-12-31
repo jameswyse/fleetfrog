@@ -7,7 +7,7 @@ import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { sectionHeading } from "#/ui/sectionBand.ts";
 
 import { chosenOn, isSelectable, needsProjectFirst } from "./chosenT3Changes.ts";
-import { machineCell } from "./machineCell.ts";
+import { crossedOut, machineCell } from "./machineCell.ts";
 import { describeOwnSettings, describeUpdate, summarise } from "./t3ProjectCopy.ts";
 
 import type { Html } from "effect/ui/html";
@@ -238,7 +238,30 @@ export function planRows<M>(h: Html.H<M>, plan: T3ProjectsPlan, options: Options
         const { projectId, name, icon, color, machines } = project;
         const changes = machines.flatMap((machine) => machine.changes);
         const selectable = changes.filter(isSelectable).length;
-        const chosen = machines.flatMap((machine) => chosenOn(machine, flipped)).length;
+
+        const ticked = new Set<PlannedT3Change>(
+          machines.flatMap((machine) => chosenOn(machine, flipped)),
+        );
+
+        const chosen = ticked.size;
+
+        const summaryOf = (matches: (change: PlannedT3Change) => boolean) =>
+          summarise(
+            {
+              ...project,
+              machines: machines.map((machine) => ({
+                ...machine,
+                changes: machine.changes.filter(matches),
+              })),
+            },
+            machineName,
+          );
+
+        const offered = summaryOf(
+          (change) => isSelectable(change) && (chosen === 0 || ticked.has(change)),
+        );
+
+        const blocked = summaryOf((change) => !isSelectable(change));
         const isOpen = open.has(projectId);
         const details = "t3-changes-" + projectId;
 
@@ -275,7 +298,11 @@ export function planRows<M>(h: Html.H<M>, plan: T3ProjectsPlan, options: Options
                         .children(ProjectLabel(h, projectId, { name, icon, group: { color } })),
                       h.span
                         .class("mt-0.5 block text-ink-muted wrap-anywhere", layout.summary)
-                        .children(summarise(project, machineName)),
+                        .children(
+                          offered && chosen === 0 ? crossedOut(h, offered) : offered,
+                          offered && blocked && " · ",
+                          blocked,
+                        ),
                     ),
                   columns.map(({ machineId, label }) => {
                     const machine = machines.find((each) => each.machineId === machineId);
