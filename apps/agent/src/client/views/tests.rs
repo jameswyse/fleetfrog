@@ -971,6 +971,45 @@ fn names_left_out_say_whether_json_has_them() {
 }
 
 #[test]
+fn an_empty_update_list_does_not_claim_every_agent_is_current() {
+    let shown = at(
+        80,
+        "actions-list",
+        &json!({"current": {"hubVersion": "1.2.0", "machines": [], "otherMachines": 1}}),
+        json!({"area": "update-agent", "target": "all"}),
+    );
+    assert_eq!(shown, "No agents to update. The hub is on 1.2.0.\n");
+}
+
+#[test]
+fn a_rescan_is_offered_only_when_the_agent_reports_repos() {
+    let shown = |blocked: Value| {
+        let mut current = json!({"name": "barn", "online": true,
+            "lastDiscoveryAt": null, "lastStatusAt": null});
+        if !blocked.is_null() {
+            current["blocked"] = blocked;
+        }
+        at(
+            80,
+            "actions-list",
+            &json!({"current": current}),
+            json!({"area": "rescan", "target": "barn"}),
+        )
+    };
+    let unsupported = shown(json!("The agent on this machine doesn't report repos."));
+    assert!(
+        unsupported.contains("The agent on this machine doesn't report repos."),
+        "{unsupported}"
+    );
+    assert!(!unsupported.contains("actions run rescan"), "{unsupported}");
+    let from_an_older_hub = shown(Value::Null);
+    assert!(
+        from_an_older_hub.contains("actions run rescan --target barn"),
+        "{from_an_older_hub}"
+    );
+}
+
+#[test]
 fn an_agent_whose_update_failed_is_tried_again_by_name() {
     let answer = json!({"current": {"hubVersion": "1.2.0", "machines": [{"machineId": "m",
         "name": "barn", "agentVersion": "1.1.0", "blocked": null,

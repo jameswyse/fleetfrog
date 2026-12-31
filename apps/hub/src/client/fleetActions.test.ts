@@ -692,12 +692,10 @@ test(
       const { info } = yield* machines.find(machineId);
       yield* machines.recordConnection({ machineId, info: { ...info, supports: [] } });
 
-      assert.match(
-        (yield* grant.client("Actions", { area: "rescan", target: machineId })).current,
-        {
-          blocked: "The agent on this machine doesn't report repos.",
-        },
-      );
+      assert.match(yield* grant.client("Actions", { area: "rescan", target: machineId }), {
+        current: { blocked: "The agent on this machine doesn't report repos." },
+        help: "The agent on this machine doesn't report repos.",
+      });
 
       const refused = yield* Effect.flip(
         grant.client("Act", {
