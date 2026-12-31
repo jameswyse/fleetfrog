@@ -12,6 +12,7 @@ import { Select } from "#/ui/Select.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { maximumBatchRuns } from "@fleetfrog/protocol/domain/activity";
 import { allowsPermission } from "@fleetfrog/protocol/domain/agentSettings";
+import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { CopyScan } from "@fleetfrog/protocol/domain/diskUse";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -422,7 +423,7 @@ export const CleanUpPage = Html.component({
         machine.connection._tag === "Online" &&
         machine.connection.capabilities.cleansPackageCaches &&
         allowsPermission(machine.connection.capabilities, "repositories")
-          ? [{ machine: machine.id, name: machineLabel(machine) }]
+          ? [{ machine: machine.id, name: cleanupMachineName(machine, fleet.machines) }]
           : [],
       );
 

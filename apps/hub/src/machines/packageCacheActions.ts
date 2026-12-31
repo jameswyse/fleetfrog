@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Fiber, Layer, Option, Stream } from "effect";
+import { Clock, Context, Effect, Fiber, Layer, Option, Predicate, Stream } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { allowsPermission, quotedPermission } from "@fleetfrog/protocol/domain/agentSettings";
@@ -17,17 +17,19 @@ import { PackageCacheQueries } from "./packageCaches.ts";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
+const unknown = (message: string) => ({ _tag: "Unknown" as const, message });
 const rescan = "This scan is out of date. Scan the machine again.";
 const failed = (message: string) => PackageCacheResult.cases.Failed.make({ message });
 const skipped = (message: string) => PackageCacheResult.cases.Skipped.make({ message });
 const scanLifetime = 24 * 60 * 60 * 1000;
 const idleLimit = 5 * 60 * 1000;
 
-interface ClientScan {
+interface SharedScan {
   readonly sessionId: string;
   readonly expiresAt: number;
   readonly fiber: Fiber.Fiber<PackageCacheResult>;
-  readonly activity: { deadline: number };
+  retryUntil: number;
+  readonly activity: { deadline: number; dashboards: number };
 }
 
 const makeCacheActions = Effect.gen(function* () {
@@ -36,7 +38,7 @@ const makeCacheActions = Effect.gen(function* () {
   const audit = yield* AuditLog;
   const feed = yield* FleetFeed;
   const scope = yield* Effect.scope;
-  const pending = new Map<MachineId, Map<string, ClientScan>>();
+  const pending = new Map<MachineId, Map<string | symbol, SharedScan>>();
   const scans = new Map<string, { selection: CacheSelection; expiresAt: number }>();
 
   const key = (
@@ -72,11 +74,11 @@ const makeCacheActions = Effect.gen(function* () {
     return { problem: null, session, machineName: cleanupMachineName(machine, machines) };
   });
 
-  const disconnected = (machine: MachineId, sessionId: string, message: string) =>
+  const disconnected = <A>(machine: MachineId, sessionId: string, result: A) =>
     sessions.changes.pipe(
       Stream.filter((online) => online.get(machine)?.sessionId !== sessionId),
       Stream.runHead,
-      Effect.as(failed(message)),
+      Effect.as(result),
     );
 
   const startScan = (machine: MachineId, session: OnlineAgent) =>
@@ -101,8 +103,11 @@ const makeCacheActions = Effect.gen(function* () {
           disconnected(
             machine,
             session.sessionId,
-            "The machine disconnected. Scan it again when it reconnects.",
+            failed("The machine disconnected. Scan it again when it reconnects."),
           ),
+        ),
+        Effect.map(
+          (result) => result ?? failed("The machine didn't respond in time. Check its connection."),
         ),
       );
 
@@ -111,9 +116,9 @@ const makeCacheActions = Effect.gen(function* () {
     session: OnlineAgent,
     owner: UserId,
     result: PackageCacheResult,
-    request?: { client: string; expiresAt: number; isCurrent: () => boolean },
+    request: { client?: string; expiresAt: number; isCurrent: () => boolean },
   ) {
-    const client = request?.client;
+    const client = request.client;
 
     if (result._tag !== "Measured") {
       return result._tag === "Cleaned" ? failed("Scan the machine again.") : result;
@@ -131,7 +136,7 @@ const makeCacheActions = Effect.gen(function* () {
 
     const now = yield* Clock.currentTimeMillis;
 
-    if (request && (!request.isCurrent() || request.expiresAt <= now)) {
+    if (!request.isCurrent() || request.expiresAt <= now) {
       return skipped(rescan);
     }
 
@@ -153,7 +158,7 @@ const makeCacheActions = Effect.gen(function* () {
       if (!cache.blocked) {
         scans.set(key(owner, client, { machine, tool: cache.tool }), {
           selection: { machine, cache, sessionId: session.sessionId },
-          expiresAt: request?.expiresAt ?? now + scanLifetime,
+          expiresAt: request.expiresAt,
         });
       }
     }
@@ -161,35 +166,23 @@ const makeCacheActions = Effect.gen(function* () {
     return result;
   });
 
-  const measure = Effect.fn("PackageCaches.measure")(function* (machine: MachineId, owner: UserId) {
-    const current = yield* load(machine);
-
-    if (current.problem !== null) {
-      return skipped(current.problem);
-    }
-
-    const result = yield* startScan(machine, current.session);
-
-    return yield* remember(machine, current.session, owner, result);
-  });
-
-  const startClientScan = Effect.fnUntraced(function* (
+  const startSharedScan = Effect.fnUntraced(function* (
     machine: MachineId,
     session: OnlineAgent,
-    requests: Map<string, ClientScan>,
+    requests: Map<string | symbol, SharedScan>,
     now: number,
   ) {
-    const activity = { deadline: now + idleLimit };
+    const activity = { deadline: now + idleLimit, dashboards: 0 };
 
     const stopWhenIdle = Effect.gen(function* () {
       for (;;) {
         const remaining = activity.deadline - (yield* Clock.currentTimeMillis);
 
-        if (remaining <= 0) {
+        if (remaining <= 0 && activity.dashboards === 0) {
           break;
         }
 
-        yield* Effect.sleep(remaining);
+        yield* Effect.sleep(remaining > 0 ? remaining : idleLimit);
       }
 
       for (const [id, request] of requests) {
@@ -206,7 +199,86 @@ const makeCacheActions = Effect.gen(function* () {
       Effect.forkIn(scope),
     );
 
-    return { activity, sessionId: session.sessionId, expiresAt: now + scanLifetime, fiber };
+    return {
+      activity,
+      retryUntil: now + idleLimit,
+      sessionId: session.sessionId,
+      expiresAt: now + scanLifetime,
+      fiber,
+    };
+  });
+
+  const joinScan = Effect.fnUntraced(function* (
+    machine: MachineId,
+    session: OnlineAgent,
+    id: string | symbol,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const requests = pending.get(machine) ?? new Map<string | symbol, SharedScan>();
+    pending.set(machine, requests);
+
+    for (const [reader, scan] of requests) {
+      if (
+        scan.sessionId !== session.sessionId ||
+        scan.expiresAt <= now ||
+        (Predicate.isString(reader) && scan.retryUntil <= now)
+      ) {
+        requests.delete(reader);
+      }
+    }
+
+    const active = [...requests.values()].find((scan) => scan.fiber.pollUnsafe() === undefined);
+
+    const request =
+      requests.get(id) ??
+      (active ? { ...active } : yield* startSharedScan(machine, session, requests, now));
+
+    if (Predicate.isSymbol(id)) {
+      request.activity.dashboards++;
+    } else {
+      request.retryUntil = now + idleLimit;
+      request.activity.deadline = request.retryUntil;
+    }
+
+    requests.set(id, request);
+
+    return { request, requests };
+  });
+
+  const measure = Effect.fn("PackageCaches.measure")(function* (machine: MachineId, owner: UserId) {
+    const current = yield* load(machine);
+
+    if (current.problem !== null) {
+      return skipped(current.problem);
+    }
+
+    const id = Symbol();
+
+    return yield* Effect.acquireUseRelease(
+      joinScan(machine, current.session, id),
+      ({ request, requests }) =>
+        Effect.gen(function* () {
+          const result = yield* Fiber.join(request.fiber);
+
+          return yield* remember(machine, current.session, owner, result, {
+            expiresAt: request.expiresAt,
+            isCurrent: () => pending.get(machine) === requests && requests.get(id) === request,
+          });
+        }),
+      ({ request, requests }) =>
+        Effect.gen(function* () {
+          requests.delete(id);
+          request.activity.dashboards--;
+
+          if (
+            request.activity.dashboards === 0 &&
+            (![...requests.values()].some((other) => other.fiber === request.fiber) ||
+              request.activity.deadline <= (yield* Clock.currentTimeMillis))
+          ) {
+            yield* Fiber.interrupt(request.fiber);
+          }
+        }),
+    );
   });
 
   const measureForClient = Effect.fn("PackageCaches.measureForClient")(function* (
@@ -221,26 +293,8 @@ const makeCacheActions = Effect.gen(function* () {
     }
 
     const { session } = current;
-    const now = yield* Clock.currentTimeMillis;
-    const requests = pending.get(machine) ?? new Map<string, ClientScan>();
-    pending.set(machine, requests);
-
-    for (const [id, scan] of requests) {
-      if (scan.sessionId !== session.sessionId || scan.expiresAt <= now) {
-        requests.delete(id);
-      }
-    }
-
     const id = JSON.stringify([owner, client]);
-
-    const request =
-      requests.get(id) ??
-      [...requests.values()].find((scan) => scan.fiber.pollUnsafe() === undefined) ??
-      (yield* startClientScan(machine, session, requests, now));
-
-    request.activity.deadline = now + idleLimit;
-    requests.set(id, request);
-
+    const { request, requests } = yield* joinScan(machine, session, id);
     const result = yield* Fiber.join(request.fiber).pipe(Effect.timeoutOption("3 seconds"));
 
     if (Option.isNone(result)) {
@@ -340,13 +394,15 @@ const makeCacheActions = Effect.gen(function* () {
           disconnected(
             machine,
             current.session.sessionId,
-            "The machine disconnected. Check the cache before trying again.",
+            unknown("The machine disconnected. Check the cache before trying again."),
           ),
         ),
       );
 
     const result =
-      outcome._tag === "Measured" ? failed("Check the audit log before trying again.") : outcome;
+      !outcome || outcome._tag === "Measured"
+        ? unknown("The machine didn't confirm the cleanup. Check the cache before trying again.")
+        : outcome;
 
     yield* audit.record(
       { _tag: "PackageCacheCleanupFinished", ...details, outcome: result._tag },

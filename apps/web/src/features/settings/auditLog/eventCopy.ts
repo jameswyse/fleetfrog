@@ -337,8 +337,16 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       machineName,
     PackageCacheCleanupRequested: ({ machineName, tool }) =>
       `Requested cleanup of the ${cacheName(tool)} on ${machineName}`,
-    PackageCacheCleanupFinished: ({ machineName, tool, outcome }) =>
-      `${cacheName(tool)} cleanup on ${machineName} ${outcome === "Cleaned" ? "finished" : outcome === "Skipped" ? "was skipped" : "failed"}`,
+    PackageCacheCleanupFinished: ({ machineName, tool, outcome }) => {
+      const status = {
+        Cleaned: "finished",
+        Skipped: "was skipped",
+        Failed: "failed",
+        Unknown: "wasn't confirmed",
+      }[outcome];
+
+      return `${cacheName(tool)} cleanup on ${machineName} ${status}`;
+    },
     ContainerCleanupRequested: ({ machineName, targets }) =>
       "Requested deletion of " + targets.join(", ") + " on " + machineName,
     ContainerControlRequested: ({ machineName, action, target }) =>

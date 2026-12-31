@@ -9,6 +9,7 @@ import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   type CacheChoice,
+  CacheCleanupResult,
   PackageCache,
   PackageCacheResult,
   cacheName,
@@ -22,7 +23,7 @@ const Host = Schema.Struct({ machine: MachineId, name: Schema.String });
 const Scan = Schema.Struct({ ...Host.fields, result: Schema.NullOr(PackageCacheResult) });
 const Item = Schema.Struct({ ...Host.fields, cache: PackageCache });
 const Items = Schema.Array(Item);
-const Outcome = Schema.Struct({ item: Item, result: PackageCacheResult });
+const Outcome = Schema.Struct({ item: Item, result: CacheCleanupResult });
 const Results = Schema.Array(Outcome);
 const id = ({ machine, cache }: typeof Item.Type) => machine + "/" + cache.tool;
 
@@ -76,7 +77,7 @@ export class CleanCaches extends Command.Service<CleanCaches>()("web/CleanCaches
                       onSuccess: (result) => ({ item, result }),
                       onFailure: (error) => ({
                         item,
-                        result: PackageCacheResult.cases.Failed.make({ message: error.message }),
+                        result: { _tag: "Unknown" as const, message: error.message },
                       }),
                     }),
                   ),
@@ -124,7 +125,7 @@ function available(scans: readonly (typeof Scan.Type)[], selected: readonly stri
 
 const cacheSize = (bytes: number) => (bytes === 0 ? "0 bytes" : fileSize(bytes));
 
-function cleanupResult(cache: PackageCache, result: PackageCacheResult) {
+function cleanupResult(cache: PackageCache, result: CacheCleanupResult) {
   if (result._tag === "Cleaned") {
     return cache.tool === "go" ? "Build results cleared" : "Unused packages removed";
   }
@@ -133,9 +134,7 @@ function cleanupResult(cache: PackageCache, result: PackageCacheResult) {
     return "Skipped. " + result.message;
   }
 
-  return result._tag === "Measured"
-    ? "Check the cache before trying again."
-    : "Failed. " + result.message;
+  return result._tag === "Unknown" ? result.message : "Failed. " + result.message;
 }
 
 function scanProblem(result: Exclude<PackageCacheResult, { _tag: "Measured" }>) {

@@ -120,7 +120,7 @@ test(
       assert.equal((yield* clean())._tag, "Skipped");
       yield* hub.agents.disconnect(machineId);
       assert.match(yield* Fiber.join(running).pipe(Effect.timeout("5 seconds")), {
-        _tag: "Failed",
+        _tag: "Unknown",
         message: /disconnected/,
       });
     }),
@@ -226,5 +226,24 @@ test(
       assert.deepEqual(yield* list(), result);
       yield* receiptOf(yield* ask());
     }).pipe(Effect.timeout("15 seconds")),
+  ),
+);
+
+test(
+  "a client sees an unknown outcome after the approved command loses its reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, machineId, measure, request, page, next, list } = yield* setup();
+      yield* measure();
+      const { requestId: id } = yield* receiptOf(yield* request());
+      const shown = waiting(yield* page.show(id));
+      const running = yield* page.approve(id, shown.revision).pipe(Effect.forkScoped);
+      yield* next("CleanPackageCache").pipe(Effect.timeout("5 seconds"));
+      yield* hub.agents.disconnect(machineId);
+      yield* Fiber.join(running).pipe(Effect.timeout("5 seconds"));
+      assert.match((yield* list("requests", id)).current, [
+        { requestId: id, state: "Unknown", cache: { result: { _tag: "Unknown" } } },
+      ]);
+    }),
   ),
 );

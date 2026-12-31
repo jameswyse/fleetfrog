@@ -104,7 +104,7 @@ export const HubEvent = Schema.TaggedUnion({
     machineId: MachineId,
     machineName: Schema.String,
     tool: PackageTool,
-    outcome: Schema.Literals(["Cleaned", "Skipped", "Failed"]),
+    outcome: Schema.Literals(["Cleaned", "Skipped", "Failed", "Unknown"]),
   },
   ContainerCleanupRequested: {
     machineId: MachineId,

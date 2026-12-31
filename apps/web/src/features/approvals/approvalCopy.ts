@@ -578,7 +578,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     const report = finished.cache;
     const result = report?.result;
     const subject = `the ${name}${onMachine(finished)}`;
-    const now = result && result._tag !== "Failed" ? result.nowBytes : undefined;
+    const now = result && "nowBytes" in result ? result.nowBytes : undefined;
     const before = report ? `Before ${formatBytes(report.beforeBytes)}` : approved;
 
     return {

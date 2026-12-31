@@ -29,13 +29,17 @@ export const PackageCacheResult = Schema.TaggedUnion({
 });
 export type PackageCacheResult = typeof PackageCacheResult.Type;
 
+export const CacheCleanupResult = Schema.Union([
+  PackageCacheResult.cases.Cleaned,
+  PackageCacheResult.cases.Skipped,
+  PackageCacheResult.cases.Failed,
+  Schema.TaggedStruct("Unknown", { message: text }),
+]);
+export type CacheCleanupResult = typeof CacheCleanupResult.Type;
+
 export const CacheReport = Schema.Struct({
   beforeBytes: Count,
-  result: Schema.Union([
-    PackageCacheResult.cases.Cleaned,
-    PackageCacheResult.cases.Skipped,
-    PackageCacheResult.cases.Failed,
-  ]),
+  result: CacheCleanupResult,
 });
 
 export const CacheChoice = Schema.Struct({

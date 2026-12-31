@@ -46,7 +46,7 @@ import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
 import { DiskReadings, MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PriceChange } from "../domain/modelPrices.ts";
-import { CacheChoice, PackageCacheResult } from "../domain/packageCaches.ts";
+import { CacheChoice, CacheCleanupResult, PackageCacheResult } from "../domain/packageCaches.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
@@ -466,7 +466,7 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machine: MachineId },
     success: PackageCacheResult,
   }),
-  Rpc.make("CleanPackageCache", { payload: CacheChoice.fields, success: PackageCacheResult }),
+  Rpc.make("CleanPackageCache", { payload: CacheChoice.fields, success: CacheCleanupResult }),
   Rpc.make("CleanContainers", { payload: CleanupSelection.fields, success: ContainerOutcome }),
   Rpc.make("ControlContainers", {
     payload: { ...ContainerControl.fields, expected: Schema.Array(ContainerMember) },

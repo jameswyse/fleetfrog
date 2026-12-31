@@ -311,7 +311,7 @@ export const listRequests = Effect.fn("Approvals.list")(function* (
           cleanup?.unknown.length ||
           (request.action === "CleanPackageCache" &&
             request.state === "Failed" &&
-            !request.cache_result)
+            (!request.cache_result || request.cache_result.result._tag === "Unknown"))
             ? "Unknown"
             : cleanup?.deleted.length && cleanup.problem !== null
               ? "Partial"
