@@ -10,6 +10,7 @@ import { FolderRequests } from "./agents/folderRequests.ts";
 import { InspectionRequests } from "./agents/inspectionRequests.ts";
 import { TransferRelay } from "./agents/transferRelay.ts";
 import { Alerts } from "./alerts/alerts.ts";
+import { OpenReviews } from "./approvals/openReviews.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardSessions } from "./auth/dashboardSessions.ts";
 import { LoginThrottle } from "./auth/loginThrottle.ts";
@@ -45,6 +46,7 @@ import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
+import { PhonePush } from "./mobile/notifications/applePush.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
@@ -66,6 +68,8 @@ import { UsageCounter } from "./usage/usageCounter.ts";
 
 const Stores = Layer.mergeAll(
   Alerts.layer,
+  OpenReviews.layer,
+  PhonePush.layer,
   MachineStore.layer,
   MachineGroupStore.layer,
   CheckoutStore.layer,
