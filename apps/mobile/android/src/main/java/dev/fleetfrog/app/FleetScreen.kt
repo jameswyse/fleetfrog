@@ -177,13 +177,12 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
         val heading = when (destination) {
             "alerts" -> "Alerts"
             "requests" -> "Waiting for you"
-            else -> if (showCloud) "Sandbox" else "Machine"
+            else -> null
         }
-        Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
-            Row {
-            TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(),
+        val toolbar: @Composable () -> Unit = {
+            TopAppBar(
                 title = {
-                    if (detail) Text(if (machine != null || sandbox != null) "Fleet" else heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (detail) Text(heading ?: "Fleet", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     else if (searching) TextField(query, { query = it }, singleLine = true, placeholder = { Text(if (showCloud) "Find a sandbox" else "Find a machine") })
                     else Text("Fleet", style = MaterialTheme.typography.headlineMedium)
                 },
@@ -209,10 +208,12 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     }
                 }
             )
-            if (wide) TopAppBar(title = { Text(if (machine == null && sandbox == null && destination == null) "" else heading, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
-            }
+        }
+        val split = wide && fleet != null
+        Scaffold(contentWindowInsets = WindowInsets.statusBars, topBar = {
+            if (!split) toolbar()
         }) { padding ->
-            Column(Modifier.padding(padding)) {
+            Column(Modifier.padding(padding).consumeWindowInsets(padding)) {
                 if (model.busy && fleet == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 model.problem?.let {
                     Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
@@ -226,6 +227,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                 Row(Modifier.fillMaxSize()) {
                     if (!detail) {
                         Column(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth()) {
+                            if (split) toolbar()
                             if (sandboxes != null || updates.sandboxError) {
                                 val labels = listOf("Machines " + fleet.machines.size,
                                     "Sandboxes" + (sandboxes?.count?.takeUnless { updates.sandboxError }?.let { " $it" } ?: ""))
@@ -259,7 +261,10 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                     if (wide) VerticalDivider()
                     if (detail || wide) key(destination, machine?.id, sandbox?.key) {
                         PullToRefreshBox(model.busy, model::reload, Modifier.weight(1f)) {
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (selection == "alerts") 12.dp else 18.dp)) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                                .padding(horizontal = if (destination == "alerts") 12.dp else 18.dp).padding(bottom = 20.dp)) {
+                                if (wide && heading != null) Text(heading, Modifier.padding(vertical = 14.dp).semantics { heading() },
+                                    style = MaterialTheme.typography.headlineSmall)
                                 when (destination) {
                                     "requests" -> fleet.requests.forEach { review ->
                                         ListItem(headlineContent = { Text(review.name) },
@@ -403,7 +408,7 @@ private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates) {
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         MachineIcon(machine, Modifier.size(76.dp, 68.dp))
         Column {
-            Text(machine.name, style = MaterialTheme.typography.headlineSmall)
+            Text(machine.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(listOfNotNull(machine.processor, machine.memory?.let(::memorySize), machine.os).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -433,5 +438,4 @@ private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates) {
         machine.processor?.let { Text(it) }
         Text("Agent " + machine.agent)
     }
-    Spacer(Modifier.height(20.dp).navigationBarsPadding())
 }

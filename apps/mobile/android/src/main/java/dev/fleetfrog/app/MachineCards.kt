@@ -3,6 +3,7 @@ package dev.fleetfrog.app
 import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,7 +23,7 @@ import java.time.Instant
 private fun ResourceCard(name: String, description: String?, state: String, active: Boolean, selected: Boolean,
                          action: Modifier, icon: @Composable () -> Unit, metrics: List<Pair<String, Double?>>) {
     Surface(Modifier.padding(horizontal = 14.dp, vertical = 5.dp).fillMaxWidth(), shape = RoundedCornerShape(18.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+        color = if (selected) sectionColor("green").copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceContainer) {
         Column(action.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 icon()
@@ -31,7 +32,7 @@ private fun ResourceCard(name: String, description: String?, state: String, acti
                     description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Text(state, style = MaterialTheme.typography.labelMedium,
-                    color = if (active) sectionColor("green") else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (active && !selected) sectionColor("green") else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Gauges(metrics)
         }
@@ -79,7 +80,7 @@ fun SandboxList(updates: FleetUpdates, scroll: androidx.compose.foundation.lazy.
     val rows = providers.map { provider ->
         provider to provider.sandboxes.filter { it.name.contains(query, true) || provider.name.contains(query, true) }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 18.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 18.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         if (updates.sandboxError) item {
             Text("Couldn't refresh sandboxes.", Modifier.padding(16.dp))
             TextButton(retry) { Text("Try again") }
@@ -101,7 +102,8 @@ fun SandboxList(updates: FleetUpdates, scroll: androidx.compose.foundation.lazy.
             }
             items(matches, key = { it.key }) { item ->
                 ResourceCard(item.name, item.region ?: item.memory?.let(::memorySize), item.state,
-                    item.awake, selected == item.key, Modifier.clickable { navigate(item.key) },
+                    item.awake, selected == item.key, if (selected == null) Modifier.clickable { navigate(item.key) }
+                    else Modifier.selectable(selected == item.key) { navigate(item.key) },
                     { Image(painterResource(R.drawable.device_sandbox), null, Modifier.size(50.dp, 44.dp)) },
                     item.metrics)
             }
@@ -114,7 +116,7 @@ fun SandboxDetails(item: Sandbox, stale: Boolean) {
     Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Image(painterResource(R.drawable.device_sandbox), null, Modifier.size(72.dp))
         Column {
-            Text(item.name, style = MaterialTheme.typography.headlineSmall)
+            Text(item.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(listOfNotNull(item.provider.name, item.region).joinToString(" · "))
         }
     }

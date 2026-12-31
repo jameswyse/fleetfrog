@@ -93,7 +93,7 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
     val span = when (range) { "Live" -> 60000L; "1 h" -> 3600000L; "24 h" -> 86400000L; else -> 604800000L }
     val gap = when (range) { "Live" -> 20000L; "1 h" -> 150000L; "24 h" -> 1500000L; else -> 9000000L }
     val last = readings.current[machine.id]?.takeUnless { updates.disconnected }
-    val fallback = live && last == null || !live && samples.isEmpty() && !waiting
+    val fallback = if (live) last == null else samples.isEmpty()
     val snapshot = Sample(0, machine.cpu, machine.memoryShare, machine.gpu, machine.temperature, null, null)
     val metrics = listOf(
         Metric("CPU", Sample::cpu), Metric("Memory", Sample::memory),
@@ -106,7 +106,7 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
         ranges.forEachIndexed { index, period ->
             SegmentedButton(range == period, { chosen = period }, icon = {},
                 colors = SegmentedButtonDefaults.colors(activeContainerColor = sectionColor("green").copy(alpha = 0.15f),
-                    activeContentColor = sectionColor("green")),
+                    activeContentColor = MaterialTheme.colorScheme.onSurface),
                 shape = SegmentedButtonDefaults.itemShape(index, ranges.size)) { Text(period) }
         }
     }
@@ -116,9 +116,9 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
             Text(if (history.isEmpty()) "Couldn't load history" else "Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             TextButton({ retry++ }) { Text("Try again") }
         }
+        if (!live && waiting) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (current == null) {
-            if (!live && waiting) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else if (!failed) Text(if (live) "No recent readings" else "No readings in this period", Modifier.padding(16.dp))
+            if (!failed && (live || !waiting)) Text(if (live) "No recent readings" else "No readings in this period", Modifier.padding(16.dp))
             if (live) LiveControl(updates)
             return@Card
         }
@@ -152,7 +152,7 @@ fun Performance(hub: Hub, machine: Machine, updates: FleetUpdates) {
                 val on = metric == current
                 Surface(Modifier.weight(1f).widthIn(min = 124.dp), shape = RoundedCornerShape(12.dp),
                     color = if (on) green.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surface,
-                    contentColor = if (on) green else MaterialTheme.colorScheme.onSurface) {
+                    contentColor = MaterialTheme.colorScheme.onSurface) {
                     Column(Modifier.selectable(on, role = Role.RadioButton) { metricName = metric.name }.padding(12.dp)) {
                         Text(metric.name, style = MaterialTheme.typography.labelMedium)
                         Text(metric.format(number), style = MaterialTheme.typography.titleMedium)
