@@ -161,6 +161,7 @@ function approvalForm(
   const { existing, machine, settings, failure } = model;
   const busy = h.isRunning(ApproveMachine);
   const chosen = fleet.machines.find(({ id }) => id === machine);
+  const turnsOff = windows && (chosen?.features.repositories || chosen?.features.sessions);
 
   const kind = (value: boolean, label: string) =>
     h.label.class("flex min-h-9 items-center gap-2 font-medium").children(
@@ -227,7 +228,7 @@ function approvalForm(
               .attr("id", "existing-machine-effect")
               .class("text-ink-muted")
               .children(
-                `${name} takes over that machine's name, settings and history. If another agent is connected as that machine, it's disconnected.`,
+                `${name} takes over that machine's name, settings and history.${turnsOff ? " Repos and coding sessions turn off." : ""} If another agent is connected as that machine, it's disconnected.`,
               ),
             !windows &&
               chosen !== undefined &&

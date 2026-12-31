@@ -167,7 +167,7 @@ test("any other platform is asked about repos and sessions", () => {
   }
 });
 
-test("reconnecting says sessions will be sent, except from a Windows PC", () => {
+test("reconnecting says sessions will be sent, or that they turn off for a Windows PC", () => {
   const reconnecting = (platform?: string) =>
     formText(
       open(platform === undefined ? {} : { platform })
@@ -177,6 +177,7 @@ test("reconnecting says sessions will be sent, except from a Windows PC", () => 
 
   assert.match(reconnecting(), /past and future coding sessions/);
   assert(!/past and future coding sessions/.test(reconnecting("windows")));
+  assert.match(reconnecting("windows"), /Repos and coding sessions turn off\./);
 });
 
 test("declining tells the machine without a code", () => {
