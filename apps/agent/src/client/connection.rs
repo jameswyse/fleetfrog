@@ -291,6 +291,8 @@ impl Account {
                     | "caches-cleanup"
                     | "containers-update"
                     | "library-save"
+                    | "library-comment"
+                    | "library-organize"
                     | "library-archive"
                     | "library-restore"
                     | "library-trash"

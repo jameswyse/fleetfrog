@@ -9,7 +9,7 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { Unconfirmed } from "./clientFailure.ts";
-import { readProjectLibraries } from "./libraryOperations.ts";
+import { readProjectLibraries } from "./legacyLibrary.ts";
 import { withMainClones } from "./mainClones.ts";
 import { inProject, operation, requestResult, typedOperation } from "./operation.ts";
 import { locateProblems } from "./problemOperations.ts";

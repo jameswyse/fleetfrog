@@ -33,6 +33,7 @@ fn diagnostic(raw: &str, reason: &str, code: u8) -> ExitCode {
         let mut page = Page::new(&screen);
         let message = problem["message"].as_str().unwrap_or(raw);
         page.prose(0, Tone::Bad, message, None);
+        views::library::refusal(&mut page, &problem);
         if let Some(id) = problem["inspectionId"].as_str() {
             page.prose(0, Tone::Plain, &format!("Inspection {id}"), None);
         }
@@ -185,11 +186,10 @@ fn asked(group: &str, rest: &[String]) -> Option<Asked> {
             guessed: false,
         });
     }
-    let command = take(&default)?;
-    if !command.positions.is_empty() {
-        return Some(whole(command, true));
-    }
-    take(&format!("{group}-show")).map(|command| whole(command, true))
+    take(&format!("{group}-show"))
+        .or_else(|| take(&default))
+        .filter(|command| !command.positions.is_empty())
+        .map(|command| whole(command, true))
 }
 
 fn misunderstood(group: &str, message: String) -> String {
@@ -371,7 +371,7 @@ async fn execute(
         }
         _ => {}
     }
-    if input.get("commandId").is_some() {
+    if input.get("commandId").is_some() || name == "library-organize" {
         let mut ids = json!({});
         let mut options = Vec::new();
         for field in &command.fields {
@@ -438,6 +438,15 @@ mod tests {
             ("problems Orchard", "problems-list", &["Orchard"], true),
             ("settings scanning", "settings-list", &["scanning"], true),
             ("machines devbox", "machines-show", &["devbox"], true),
+            ("library", "library-search", &[], false),
+            ("library search Notes", "library-search", &["Notes"], false),
+            ("library Notes", "library-show", &["Notes"], true),
+            (
+                "library b3b89e25-6563-4ac7-89cf-a38bb35401c4 --version 2",
+                "library-show",
+                &["b3b89e25-6563-4ac7-89cf-a38bb35401c4", "--version", "2"],
+                true,
+            ),
         ] {
             let tail = tail.iter().map(|word| word.to_string()).collect();
             assert_eq!(

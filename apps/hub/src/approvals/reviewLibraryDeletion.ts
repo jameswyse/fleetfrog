@@ -106,7 +106,7 @@ export const readDeletableItem = Effect.fnUntraced(function* (
       reason:
         scope === "version"
           ? "Choose an item in your Library. If the whole item is in the Trash, restore it first or use library-item to delete every version."
-          : "Choose an item ID from library-search or library-trashed.",
+          : "Choose an item ID from library-search. For the Trash, set scope to trash.",
     });
   }
 

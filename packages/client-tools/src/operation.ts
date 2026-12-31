@@ -171,7 +171,7 @@ export const readNames = (client: Client, chosen?: string | null) =>
     }),
   );
 
-type NewId = "project" | "commandId" | "linkId" | "save";
+type NewId = "project" | "commandId" | "linkId" | "save" | "change";
 
 type Impact = "read" | "additive" | "destructive";
 

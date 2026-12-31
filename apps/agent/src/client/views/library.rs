@@ -40,16 +40,33 @@ struct Match {
     line: Option<String>,
 }
 
+impl Match {
+    fn show_path(&self, page: &mut Page) {
+        page.prose(
+            2,
+            Tone::Plain,
+            &format!(
+                "Matched version {} · {}",
+                self.version,
+                one_line(&self.path)
+            ),
+            None,
+        );
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Details {
+    #[serde(alias = "id")]
     item: String,
+    #[serde(alias = "name")]
     title: Option<String>,
     kind: Option<String>,
     version: u64,
     latest_version: Option<u64>,
     project_name: Option<String>,
-    folder: Option<String>,
+    folder: Option<Value>,
     saved_at: Option<Utc>,
     link: String,
     #[serde(default)]
@@ -96,7 +113,157 @@ fn place(project: &Option<String>, folder: &Option<String>) -> String {
         .join(" / ")
 }
 
+fn entries(page: &mut Page, items: &[Value]) -> Option<()> {
+    if items.is_empty() {
+        page.title("No matches.");
+    }
+    for item in items {
+        let mut path = item["path"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>();
+        path.push(item["path"].as_str().or_else(|| item["name"].as_str())?);
+        page.title(target(&path.join(" / "), &item["version"]));
+        if let Some(id) = item["id"].as_str() {
+            page.line(2, &[cell(id).quiet()]);
+        }
+        if let Some(files) = item["files"].as_u64() {
+            page.line(2, &[cell(counted(files, "file", "files"))]);
+        }
+        if let Some(readers) = item["newReaders"].as_array() {
+            let count = readers.len() as u64;
+            page.line(
+                2,
+                &[cell(if count == 1 {
+                    "One more client will have access.".to_owned()
+                } else {
+                    format!("{count} more clients will have access.")
+                })],
+            );
+        }
+        if let Some(found) = read::<Match>(&item["match"]) {
+            found.show_path(page);
+        }
+        for value in [&item["description"], &item["match"]["line"]] {
+            if let Some(text) = value.as_str() {
+                page.prose(2, Tone::Plain, text, None);
+            }
+        }
+        if let Some(at) = item["erasedAfter"].as_str() {
+            page.line(2, &[cell(format!("Leaves the Trash after {at}"))]);
+        }
+    }
+    Some(())
+}
+
+fn folder_path(folder: &Value) -> String {
+    folder["path"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+pub fn refusal(page: &mut Page, problem: &Value) {
+    match problem["reason"].as_str() {
+        Some("NeedsPlace") => {
+            for folder in problem["folders"].as_array().into_iter().flatten() {
+                page.title(folder_path(folder));
+                if let Some(text) = folder["description"].as_str() {
+                    page.prose(2, Tone::Plain, text, None);
+                }
+                if let Some(id) = folder["id"].as_str() {
+                    page.hint("Save here with", format!("--in {id}"));
+                } else if let Some(project) = folder["project"].as_str() {
+                    page.hint("Save here with", format!("--project {project}"));
+                }
+            }
+            if let Some(files) = problem["similar"]
+                .as_array()
+                .filter(|items| !items.is_empty())
+            {
+                page.heading("Similar files");
+                entries(page, files);
+            }
+        }
+        Some("OutOfDate") => {
+            if let Some(files) = problem["files"].as_array() {
+                entries(page, files);
+            }
+        }
+        Some("InAnotherProject") => {
+            for item in problem["entries"].as_array().into_iter().flatten() {
+                let to = &item["to"];
+                let steps =
+                    serde_json::json!([{"action":"move","id":item["id"],"in":to["folder"]}]);
+                let name = item["name"].as_str().unwrap_or_default();
+                page.title(format!("{name} → {}", folder_path(to)));
+                page.hint(
+                    "Preview a move for an active item",
+                    format!(
+                        "fleetfrog library organize --preview --steps {}",
+                        shell_word(&steps.to_string())
+                    ),
+                );
+            }
+        }
+        Some("ChangedSince" | "DeletedSince") => {
+            if let Some(items) = problem["entries"].as_array() {
+                entries(page, items);
+            }
+        }
+        Some("NameTaken") => {
+            if let Some(text) = problem["description"].as_str() {
+                page.prose(0, Tone::Plain, text, None);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn author(page: &mut Page, value: &Value) {
+    let by = &value["by"];
+    let source = &by["source"];
+    let reported = &by["reportedOrigin"];
+    let (app, model, status) = if let Some(tool) = source["tool"].as_str() {
+        (tool, source["model"].as_str(), "")
+    } else if let Some(app) = reported["app"].as_str() {
+        (app, reported["model"].as_str(), "Unconfirmed")
+    } else if let Some(client) = by["clientLabel"].as_str() {
+        (client, None, "")
+    } else {
+        return;
+    };
+    page.facts(2, &[app, model.unwrap_or_default(), status], None);
+}
+
 pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if let Some(folders) = answer["folders"].as_array() {
+        if !folders.is_empty() || answer["emptyProjects"].as_array()?.is_empty() {
+            entries(page, folders)?;
+        }
+        for project in answer["emptyProjects"].as_array()? {
+            page.title(project["name"].as_str()?);
+            page.hint(
+                "Empty project. Save here with",
+                format!("--project {}", project["project"].as_str()?),
+            );
+        }
+        return Some(());
+    }
+    if (answer.get("next").is_some() && answer.get("before").is_none()) || input["scope"] == "trash"
+    {
+        entries(page, answer["items"].as_array()?)?;
+        if let Some(next) = answer["next"].as_str() {
+            page.hint("Continue with", format!("--after {}", shell_word(next)));
+        }
+        archived_note(page, answer["archivedMatches"].as_u64().unwrap_or_default());
+        return Some(());
+    }
     let listing: Listing = read(answer)?;
     let Some(first) = listing.items.first() else {
         if input.as_object().is_some_and(|input| !input.is_empty()) {
@@ -105,7 +272,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.title("The Library is empty.");
             page.hint(
                 "Save a file with",
-                "fleetfrog library save <files> --title 'My file'",
+                "fleetfrog library save <files> --project <project> --note 'First version'",
             );
         }
         archived_note(page, listing.archived_matches);
@@ -118,12 +285,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.line(0, &[cell(&item.title).strong()]);
             if let Some(found) = &item.found {
                 if by_file {
-                    page.prose(
-                        2,
-                        Tone::Plain,
-                        &format!("version {} · {}", found.version, one_line(&found.path)),
-                        None,
-                    );
+                    found.show_path(page);
                 }
                 if let Some(line) = &found.line {
                     page.line(2, &[cell(line)]);
@@ -200,13 +362,75 @@ fn archived_note(page: &mut Page, archived: u64) {
                 counted(archived, "archived item", "archived items"),
                 if archived == 1 { "it" } else { "them" }
             ),
-            "--archived",
+            "--scope archive",
         );
     }
 }
 
 pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
+    if let Some(items) = answer["items"].as_array() {
+        page.title(answer["name"].as_str()?);
+        entries(page, items)?;
+        if answer.get("more").is_some() {
+            page.hint(
+                "List the folder with",
+                format!("fleetfrog library search --in {}", answer["id"].as_str()?),
+            );
+        }
+        return Some(());
+    }
+    if let Some(comments) = answer["comments"].as_array() {
+        if comments.is_empty() {
+            page.title("No comments.");
+        }
+        for comment in comments {
+            page.title(target(comment["id"].as_str()?, &comment["version"]));
+            if comment["resolvedAt"].is_string() {
+                page.line(2, &[cell("Resolved").quiet()]);
+            }
+            author(page, comment);
+            page.prose(2, Tone::Plain, comment["text"].as_str()?, None);
+        }
+        return Some(());
+    }
+    if let Some(changes) = answer["changes"].as_array() {
+        if changes.is_empty() {
+            page.title("No changes.");
+        }
+        for change in changes {
+            page.title(target(change["at"].as_str()?, &change["version"]));
+            page.line(2, &[cell(change["change"].as_str()?).quiet()]);
+            author(page, change);
+            if let Some(note) = change["note"].as_str() {
+                page.prose(2, Tone::Plain, note, None);
+            }
+            for entry in change["what"].as_array()? {
+                page.line(
+                    2,
+                    &[cell(entry["did"].as_str()?), cell(entry["name"].as_str()?)],
+                );
+            }
+        }
+        if let Some(next) = answer["next"].as_u64() {
+            page.hint("Continue with", format!("--after {next}"));
+        }
+        return Some(());
+    }
     let item: Details = read(answer)?;
+    let folder = answer["path"]
+        .as_array()
+        .map(|path| {
+            path.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+        .or_else(|| {
+            item.folder
+                .as_ref()
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
     let file = item.file.as_ref().map(|file| file.path.as_str());
     page.title(item.title.as_deref().or(file).unwrap_or("Library item"));
     let current = item
@@ -230,7 +454,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             item.kind.as_deref().unwrap_or_default(),
             &version,
             &saved,
-            &place(&item.project_name, &item.folder),
+            &place(&item.project_name, &folder),
             if item.archived.is_some() {
                 "archived"
             } else {
@@ -248,6 +472,10 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             page.facts(0, &["Archived", &label], None);
         }
     }
+    if let Some(description) = answer["description"].as_str() {
+        page.prose(0, Tone::Plain, description, None);
+    }
+    author(page, answer);
     if let Some(source) = &item.attribution.source {
         page.facts(
             0,
@@ -262,6 +490,11 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.facts(0, &[&item.attribution.label()], None);
     }
     page.link(0, &item.link);
+    match answer.get("startPage") {
+        Some(Value::String(path)) => page.facts(0, &[&format!("Opens {path}")], None),
+        Some(Value::Null) => page.facts(0, &["The start page is unavailable."], None),
+        _ => {}
+    }
     if !item.page_storage.is_empty() {
         page.heading("Saved page values");
         for (key, value) in &item.page_storage {
@@ -344,15 +577,27 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
 }
 
 pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
-    let version = answer["version"].as_u64()?;
-    let title = input["title"].as_str().or(input["item"].as_str());
+    let version = answer["version"].as_u64().unwrap_or(1);
+    let title = answer["name"]
+        .as_str()
+        .or(input["create"].as_str())
+        .or(input["title"].as_str())
+        .or(input["item"].as_str());
     let title = title.map(one_line).unwrap_or("it".into());
-    page.title(if version > 1 {
+    page.title(if input["path"].is_string() {
+        format!("Saved folder version {version}.")
+    } else if version > 1 {
         format!("Saved version {version} of {title}.")
     } else {
         format!("Saved {title} to the Library.")
     });
     page.link(0, answer["link"].as_str()?);
+    if let Some(files) = answer["files"].as_array() {
+        entries(page, files)?;
+    }
+    if let Some(warning) = answer["warning"].as_str() {
+        page.note(warning);
+    }
     if let Some(left) = answer["leftOut"].as_array() {
         page.note(format!(
             "Left out {}, such as links and hidden files:",
@@ -361,6 +606,10 @@ pub fn saved(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         for path in left.iter().filter_map(Value::as_str).take(10) {
             page.line(2, &[cell(path)]);
         }
+    }
+    if let Some(similar) = answer["similar"].as_array() {
+        page.heading("Similar files");
+        entries(page, similar)?;
     }
     if let Some(similar) = answer["similar"]["items"].as_array() {
         page.hint(
@@ -486,7 +735,7 @@ pub fn trashed(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
             &[
                 &bytes(item["size"].as_f64()?),
                 &format!(
-                    "Erased after {}",
+                    "Leaves the Trash after {}",
                     when(page, Some(read(&item["erasedAfter"])?))
                 ),
             ],
@@ -568,5 +817,40 @@ pub fn restored(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.title(format!("Restored {name}."));
     }
     page.link(0, link);
+    Some(())
+}
+
+pub fn display(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    page.title(target(answer["title"].as_str()?, &answer["version"]));
+    page.link(0, answer["link"].as_str()?);
+    Some(())
+}
+
+pub fn comment(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    if answer["applied"] == "ApprovalRequested" {
+        page.title("Waiting for approval. The comment is still there.");
+        page.link(0, answer["result"]["link"].as_str()?);
+        return Some(());
+    }
+    page.title(match answer["action"].as_str()? {
+        "add" => "Added the comment.",
+        "edit" => "Updated the comment.",
+        "resolve" => "Resolved the comment.",
+        "reopen" => "Reopened the comment.",
+        "delete" => "Deleted the comment.",
+        _ => return None,
+    });
+    page.line(2, &[cell(answer["comment"].as_str()?)]);
+    Some(())
+}
+
+pub fn organize(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
+    page.title(if answer["preview"].as_bool()? {
+        "Preview. Nothing changed."
+    } else {
+        "Applied the changes."
+    });
+    page.line(2, &[cell(answer["change"].as_str()?)]);
+    entries(page, answer["results"].as_array()?)?;
     Some(())
 }

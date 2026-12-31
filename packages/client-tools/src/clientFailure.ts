@@ -188,7 +188,8 @@ const messages = {
     "The hub doesn't have enough free space. Tell the owner, because nothing else can be saved until there is.",
   LibraryItemArchived:
     "That item is already archived, with a different reason or replacement. To change them, restore it first.",
-  LibraryItemMissing: "That item isn't in the Library, or this token can't see it.",
+  LibraryItemMissing:
+    "That item is missing or unavailable to this client. Check the ID with library-search.",
   LibraryRefused: "The Library couldn't make this change. Read the item again, then retry.",
   LibraryUnavailable:
     "The hub can't reach the Library's files at the moment. Titles and details still work. Tell the owner if it continues.",
@@ -249,6 +250,55 @@ export const internalError = {
 };
 
 type SpellArgument = (name: string) => string;
+
+function refusalMessage(reason: LibraryRefused["reason"]) {
+  switch (reason._tag) {
+    case "NeedsPlace":
+      return "Nothing was saved. Choose a folder and retry with its id as in, or use project for an empty project. Check similar results with library-show. Update a file with id and version, or a folder kept together with in and version.";
+    case "NameTaken":
+      return reason.folder
+        ? "A folder has this name. Use its id as in, or choose another name."
+        : `A file has this name. Read ${reason.id} at version ${reason.version}. To update it, give id and version instead of a destination. Otherwise choose a different name.`;
+    case "ChangedSince":
+      return "These files or folders changed since that batch. Review their history before organising them again.";
+    case "DeletedSince":
+      return "You can't undo this change because a file, folder or version it affected no longer exists.";
+    case "InAnotherProject":
+      return `Nothing changed. Undo can't move items into another project. Check the destinations and preview only the moves you want in library-organize with id and "in": to.folder. Replace "move" with "restore" for items in the Trash or "unarchive" for archived items. Ask the person first if the preview lists new readers.`;
+    case "OutOfDate":
+      return "Nothing was saved. Read the newer versions listed here, include their changes and retry with a new save ID.";
+    case "NeedsAgreement":
+      return `Ask before you ${reason.to}. Only set agreed if the person agreed.`;
+    case "OneFileOnly":
+      return "That item is one file, so a new version can only have one. Nothing was saved. To keep several files together, save them as a new item.";
+    case "FileNeedsFolder":
+      return "Only folders can go at the top level. Choose a folder for this file.";
+    case "FolderGone":
+      return "The original folder is gone. Choose a destination with in.";
+    case "InsideItself":
+      return "Choose a destination outside the folder you're moving.";
+    case "KeptTogether":
+      return "Folders kept together can't contain another folder kept together. Choose a different destination or change the settings.";
+    case "NotFound":
+      return "Check the ID and location with library-search.";
+    case "NotInThisState":
+      return "This change doesn't apply to that file or folder. Check its current settings, version and location.";
+    case "OnlyVersion":
+      return "That's the only version left. To trash the whole file or folder, leave out version.";
+    case "ProjectFolder":
+      return "A project's folder follows its project. You can't rename, move, archive, trash or keep it together. Choose a subfolder.";
+    case "ReplacementRefused":
+      return "Choose an active replacement or leave out replacement.";
+    case "ValuesFull":
+      return "This page's saved values are full. Remove a key or use a shorter value.";
+
+    default: {
+      const exhaustive: never = reason;
+
+      return exhaustive;
+    }
+  }
+}
 
 function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgument) {
   const reason = error._tag === "Rejected" ? error.rejection : error;
@@ -330,11 +380,32 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     };
   }
 
-  if (reason._tag === "LibraryRefused" && reason.reason._tag === "OneFileOnly") {
+  if (reason._tag === "LibraryRefused") {
+    const { _tag, ...details } = reason.reason;
+    const step = reason.step;
+    const message = refusalMessage(reason.reason);
+
+    if (reason.reason._tag === "NeedsPlace") {
+      return {
+        reason: _tag,
+        message,
+        folders: reason.reason.folders.map(({ id, project, ...folder }) => ({
+          ...folder,
+          ...(id === project ? { project } : { id }),
+        })),
+        similar: reason.reason.similar.map(({ item, title, ...found }) => ({
+          id: item,
+          name: title,
+          ...found,
+        })),
+      };
+    }
+
     return {
-      reason: reason.reason._tag,
-      message:
-        "That item is one file, so a new version can only have one. Nothing was saved. To keep several files together, save them as a new item.",
+      reason: _tag,
+      ...details,
+      ...(step !== undefined && { step }),
+      message: step === undefined ? message : `Step ${step + 1} failed. ${message}`,
     };
   }
 

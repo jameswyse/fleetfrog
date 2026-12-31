@@ -71,7 +71,7 @@ export const readDeletion = Effect.fnUntraced(function* (area: Area, target?: st
   if (area === "library-item" || area === "library-version") {
     if (!target) {
       return yield* new InvalidAction({
-        reason: "Give an item ID from library-search or library-trashed as target.",
+        reason: "Give an item ID from library-search. For the Trash, set scope to trash.",
       });
     }
 

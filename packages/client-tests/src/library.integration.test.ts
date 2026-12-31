@@ -3,13 +3,17 @@ import path from "node:path";
 
 import { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Schema } from "effect";
+import { McpSchema } from "effect/ai";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath, cliProcess, connect, connectToHub, laterHub } from "./testCli.ts";
+
+const cachedTool = (name: string) => new McpSchema.Tool({ name, inputSchema: { type: "object" } });
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 
@@ -86,8 +90,9 @@ const decodeDownloads = Schema.decodeUnknownEffect(
 const decodeLink = Schema.decodeUnknownEffect(Schema.Struct({ link: Schema.String }));
 
 const clients = Effect.gen(function* () {
-  const { signIn, grant, libraryDirectory, sql } = yield* installation;
+  const { signIn, grant, libraryDirectory, sql, url } = yield* installation;
   const cookie = yield* signIn("owner");
+  const dashboard = makeClient({ url, headers: { cookie } });
   const { env, client } = yield* grant(cookie, "edit");
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
@@ -105,7 +110,7 @@ const clients = Effect.gen(function* () {
       { includeStderr: true },
     );
 
-  return { env, client, cli, refusal, fs, folder, libraryDirectory, sql };
+  return { env, client, cli, refusal, fs, folder, libraryDirectory, sql, dashboard };
 });
 
 const lidFolder = Effect.gen(function* () {
@@ -189,13 +194,12 @@ test(
       const tools = yield* mcp.listTools();
 
       const call = (name: string, args: Schema.JsonObject) => {
-        const tool = tools.find((candidate) => candidate.name === name);
-        assert(tool);
+        const tool = tools.find((candidate) => candidate.name === name) ?? cachedTool(name);
 
         return mcp.callTool({ tool, arguments: args });
       };
 
-      assert.match(tools.find((tool) => tool.name === "library-trash")?.annotations, {
+      assert.match(tools.find((tool) => tool.name === "library-organize")?.annotations, {
         destructiveHint: true,
         readOnlyHint: false,
       });
@@ -286,7 +290,7 @@ test(
       const mentioned = yield* save("Shopping", "Seeds\nA liner for the pond\nGravel");
 
       const search = (...more: ReadonlyArray<string>) =>
-        cli("library", "search", "pond liner", "--limit", "1", ...more).pipe(
+        cli("library", "search", "--text", "pond liner", "--limit", "1", ...more).pipe(
           Effect.flatMap(decodeMatches),
         );
 
@@ -332,8 +336,8 @@ test(
 
       const mcp = yield* connect(env);
       const tools = yield* mcp.listTools();
-      const edit = tools.find(({ name }) => name === "library-edit");
-      assert(edit);
+      assert(!tools.some(({ name }) => name === "library-edit"));
+      const edit = cachedTool("library-edit");
 
       const moved = yield* mcp.callTool({
         tool: edit,
@@ -546,7 +550,7 @@ test(
 
       assert.contains(
         yield* refusal("library", "show", item, "--only", "details", "--path", "0.md"),
-        "path or only, not both",
+        "path and offset for contents",
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -588,8 +592,7 @@ test(
         const tools = yield* mcp.listTools();
 
         const call = (name: string, args: Schema.JsonObject) => {
-          const tool = tools.find((candidate) => candidate.name === name);
-          assert(tool);
+          const tool = tools.find((candidate) => candidate.name === name) ?? cachedTool(name);
 
           return mcp.callTool({ tool, arguments: args });
         };
@@ -687,18 +690,13 @@ test(
       const tools = yield* mcp.listTools();
 
       const call = (name: string, args: Schema.JsonObject) => {
-        const tool = tools.find((candidate) => candidate.name === name);
-        assert(tool);
+        const tool = tools.find((candidate) => candidate.name === name) ?? cachedTool(name);
 
         return mcp.callTool({ tool, arguments: args });
       };
 
       for (const name of ["library-archive", "library-restore"]) {
-        assert.match(tools.find((tool) => tool.name === name)?.annotations, {
-          readOnlyHint: false,
-          destructiveHint: false,
-          idempotentHint: true,
-        });
+        assert(!tools.some((tool) => tool.name === name));
       }
 
       yield* call("library-archive", {
@@ -802,6 +800,497 @@ test(
         version: 1,
         pageStorage: [["done", "yes"]],
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+const savedEntry = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.String,
+      version: Schema.Int,
+      receipt: Schema.Struct({ status: Schema.Literal("SavedToLibrary"), save: Schema.String }),
+      files: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    }),
+  ),
+);
+
+test(
+  "the listed Library tools reject mixed calls and help an agent choose a destination or update an existing file",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { env, cli, fs, folder, refusal } = yield* clients;
+
+      const { projectId } = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ projectId: Schema.String })),
+      )(yield* cli("projects", "create", "Heron"));
+
+      const mcp = yield* connectToHub(env);
+      const tools = yield* mcp.listTools();
+      assert.deepEqual(
+        tools
+          .filter(
+            (tool) => tool.name.startsWith("library-") && tool.name !== "library-display-files",
+          )
+          .map((tool) => tool.name)
+          .toSorted(),
+        [
+          "library-comment",
+          "library-display",
+          "library-download",
+          "library-organize",
+          "library-save",
+          "library-search",
+          "library-show",
+          "library-storage",
+        ],
+      );
+
+      const call = (name: string, args: Schema.JsonObject) =>
+        mcp.callTool({ tool: cachedTool(name), arguments: args });
+
+      const file = {
+        path: "Report.md",
+        size: 4,
+        sha256: createHash("sha256").update("Bird").digest("hex"),
+      };
+
+      const request = { save: crypto.randomUUID(), note: "First count", files: [file] };
+
+      for (const [name, input] of [
+        ["library-save", { ...request, title: "Report", project: projectId }],
+        ["library-show", { id: projectId, item: projectId }],
+        ["library-download", { id: projectId, item: projectId }],
+        ["library-display", { id: projectId, item: projectId }],
+        ["library-search", { text: "Bird", query: "Bird" }],
+        ["library-save", { save: request.save, project: projectId, files: [file] }],
+        [
+          "library-organize",
+          {
+            change: crypto.randomUUID(),
+            steps: [{ action: "trash", id: projectId, name: "Ignore" }],
+          },
+        ],
+      ] as const) {
+        const error = yield* call(name, input);
+        assert(error.isError);
+        assert.contains(JSON.stringify(error.content), "Invalid");
+      }
+
+      const missing = yield* call("library-save", request);
+      assert(missing.isError);
+      assert.contains(JSON.stringify(missing.content), "NeedsPlace");
+      assert.contains(JSON.stringify(missing.content), projectId);
+      const report = path.join(folder, file.path);
+      yield* fs.writeFileString(report, "Bird");
+
+      const save = [
+        "library",
+        "save",
+        report,
+        "--project",
+        "Heron",
+        "--note",
+        "First count",
+        "--description",
+        "Weekly count",
+      ];
+
+      const saved = yield* savedEntry(yield* cli(...save));
+      const { id } = saved;
+      assert.equal(saved.version, 1);
+      const taken = yield* refusal(...save);
+      assert.contains(taken, "NameTaken");
+      assert.contains(taken, id);
+      assert.contains(taken, "Weekly count");
+      yield* fs.writeFileString(report, "Two birds");
+
+      const update = [
+        "library",
+        "save",
+        report,
+        "--id",
+        id,
+        "--version",
+        "1",
+        "--note",
+        "Counted again",
+      ];
+
+      assert.match(yield* savedEntry(yield* cli(...update)), { id, version: 2 });
+      assert.contains(yield* refusal(...update), "OutOfDate");
+      assert.contains(yield* cli("library", "show", id, "--version", "1"), "Bird");
+      assert.contains(yield* cli("library", id, "--version", "1"), "Bird");
+      assert.contains(yield* cli("library", "Report.md"), "Two birds");
+      assert.contains(yield* cli("library", "show", id, "--only", "history"), "Counted again");
+      assert.contains(yield* cli("library", "display", id), `/library/${id}`);
+      const copy = path.join(folder, "copy");
+      yield* cli("library", "download", "--item", id, copy);
+      assert.equal(yield* fs.readFileString(path.join(copy, "Report.md")), "Two birds");
+      assert.contains(
+        yield* refusal("library", "search", "--query", "Bird", "--folder", "Notes"),
+        "Invalid",
+      );
+
+      const added = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ comment: Schema.String })),
+      )(yield* cli("library", "comment", id, "add", "--text", "Check Tuesday", "--version", "1"));
+
+      assert.contains(yield* cli("library", "show", id, "--only", "comments"), "Check Tuesday");
+      yield* cli("library", "comment", id, "resolve", "--comment", added.comment);
+      assert.contains(yield* cli("library", "show", id, "--only", "comments"), "resolvedAt");
+      assert.match(JSON.parse(yield* cli("library", "search", "Tuesday")), { items: [{ id }] });
+
+      const other = path.join(folder, "Nests.md");
+      yield* fs.writeFileString(other, "Two nests");
+      yield* cli("library", "save", other, "--project", projectId, "--note", "Count nests");
+      const search = ["library", "search", "--project", projectId, "--limit", "1"];
+
+      const first = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ next: Schema.String })),
+      )(yield* cli(...search));
+
+      assert.match(JSON.parse(yield* cli(...search, "--after", first.next)), {
+        items: [{ id }],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a website keeps omitted paths, checks its starting version and removes only named files",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs, refusal } = yield* clients;
+      const site = path.join(folder, "website");
+      yield* fs.makeDirectory(site);
+      yield* fs.writeFileString(path.join(site, "style.css"), "h1 { color: green }");
+      const index = path.join(site, "index.html");
+      yield* fs.writeFileString(index, "<h1>Garden</h1>");
+      const save = ["library", "save", site, "--create", "Planting", "--note", "Publish site"];
+      assert.contains(yield* refusal(...save), "NeedsAgreement");
+      const { id, files } = yield* savedEntry(yield* cli(...save, "--agreed"));
+      const css = files.find((file) => file.name === "style.css");
+      assert(css);
+      const show = () => cli("library", "show", id, "--only", "details");
+      assert.match(JSON.parse(yield* show()), {
+        version: 1,
+        folder: { keepTogether: true },
+        fileCount: 2,
+      });
+      yield* fs.writeFileString(index, "<h1>Orchard</h1>");
+
+      const update = [
+        "library",
+        "save",
+        index,
+        "--path",
+        "index.html",
+        "--in",
+        id,
+        "--note",
+        "New heading",
+        "--version",
+      ];
+
+      yield* cli(...update, "1");
+      assert.match(JSON.parse(yield* show()), { version: 2, fileCount: 2 });
+      assert.contains(yield* refusal(...update, "1"), "OutOfDate");
+      yield* fs.writeFileString(index, "<h1>Orchard beds</h1>");
+      yield* cli(...update, "2", "--remove", css.id);
+      assert.match(JSON.parse(yield* show()), { version: 3, fileCount: 1 });
+      assert.contains(yield* cli("library", "search", "--scope", "trash"), css.id);
+      assert.contains(
+        yield* cli("library", "show", id, "--version", "1", "--path", "style.css"),
+        "color: green",
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a website update maps one file or directory to its explicit destination",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs, refusal } = yield* clients;
+      const site = path.join(folder, "site");
+      const page = path.join(site, "pages", "index.html");
+      yield* fs.makeDirectory(path.dirname(page), { recursive: true });
+      yield* fs.writeFileString(path.join(site, "index.html"), "Home");
+      yield* fs.writeFileString(page, "Beds");
+
+      const { id } = yield* savedEntry(
+        yield* cli("library", "save", site, "--create", "Tour", "--agreed", "--note", "Publish"),
+      );
+
+      yield* fs.writeFileString(page, "Rose beds");
+
+      const update = (source: string, version: string, destination: string) => [
+        "library",
+        "save",
+        source,
+        "--in",
+        id,
+        "--version",
+        version,
+        "--path",
+        destination,
+        "--note",
+        "Update the tour",
+      ];
+
+      assert.contains(yield* refusal(...update(page, "1", "../index.html")), "relative path");
+      assert.contains(yield* refusal(...update(page, "1", ".")), "including the filename");
+      assert.contains(yield* refusal(...update(page, "1", "pages/")), "including the filename");
+      assert.contains(yield* refusal(...update(page, "1", "index.html"), page), "one file");
+      assert.match(JSON.parse(yield* cli(...update(page, "1", "pages/index.html"))), {
+        files: [{ path: "pages/index.html" }],
+        version: 2,
+      });
+      const read = (file: string) => cli("library", id, "--path", file);
+      assert.contains(yield* read("index.html"), "Home");
+      assert.contains(yield* read("pages/index.html"), "Rose beds");
+      yield* fs.writeFileString(page, "Lily beds");
+      assert.match(JSON.parse(yield* cli(...update(path.dirname(page) + "/", "2", "pages"))), {
+        files: [{ path: "pages/index.html" }],
+        version: 3,
+      });
+      assert.contains(yield* read("index.html"), "Home");
+      assert.contains(yield* read("pages/index.html"), "Lily beds");
+      yield* fs.writeFileString(path.join(site, "index.html"), "Garden");
+      yield* fs.writeFileString(page, "Garden map");
+      assert.match(JSON.parse(yield* cli(...update(site, "3", "."))), {
+        files: [{ path: "index.html" }, { path: "pages/index.html" }],
+        version: 4,
+      });
+      assert.contains(yield* read("index.html"), "Garden");
+      assert.contains(yield* read("pages/index.html"), "Garden map");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a tidy-up previews, applies and undoes a batch by change ID",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, folder, fs } = yield* clients;
+      const file = path.join(folder, "Birds.md");
+      yield* fs.writeFileString(file, "Wrens");
+
+      const { id } = yield* savedEntry(
+        yield* cli(
+          "library",
+          "save",
+          file,
+          "--create",
+          "Counts",
+          "--agreed",
+          "--keep-together",
+          "--note",
+          "Start survey",
+        ),
+      );
+
+      const found = yield* Schema.decodeEffect(
+        Schema.fromJsonString(
+          Schema.Struct({ files: Schema.NonEmptyArray(Schema.Struct({ id: Schema.String })) }),
+        ),
+      )(yield* cli("library", "show", id));
+
+      const child = found.files[0].id;
+
+      const steps = [
+        { action: "rename", id: child, name: "Wrens.md" },
+        { action: "pin", id: child, pinned: true },
+      ];
+
+      const change = crypto.randomUUID();
+
+      const organize = [
+        "library",
+        "organize",
+        "--change",
+        change,
+        "--steps",
+        JSON.stringify(steps),
+      ];
+
+      const show = () => cli("library", "show", child);
+      assert.match(JSON.parse(yield* cli(...organize, "--preview")), { preview: true });
+      assert.match(JSON.parse(yield* show()), { name: "Birds.md", pinned: false });
+      assert.match(JSON.parse(yield* cli(...organize)), { preview: false, change });
+      assert.match(JSON.parse(yield* show()), { name: "Wrens.md", pinned: true });
+      yield* cli("library", "organize", "--undo", change);
+      assert.match(JSON.parse(yield* show()), { name: "Birds.md", pinned: false });
+      assert.contains(
+        yield* refusal("library", "organize", "--steps", JSON.stringify([{ action: "move", id }])),
+        "steps.0.in",
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+const organize = (steps: readonly Schema.JsonObject[]) => [
+  "library",
+  "organize",
+  "--steps",
+  JSON.stringify(steps),
+];
+
+test(
+  "website details and restores use the start page saved with each version",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs, dashboard } = yield* clients;
+      const site = path.join(folder, "garden");
+      yield* fs.makeDirectory(site);
+      yield* fs.writeFileString(path.join(site, "index.html"), "Home");
+      yield* fs.writeFileString(path.join(site, "map.html"), "Map");
+
+      const { id, files } = yield* savedEntry(
+        yield* cli("library", "save", site, "--create", "Garden", "--agreed", "--note", "Publish"),
+      );
+
+      const home = files.find((file) => file.name === "index.html");
+      const map = files.find((file) => file.name === "map.html");
+      assert(home && map);
+      yield* cli(...organize([{ action: "settings", id, opensTo: map.id }]));
+      const show = (...args: string[]) => cli("library", "show", id, "--only", "details", ...args);
+      assert.match(JSON.parse(yield* show()), { version: 2, startPage: "map.html" });
+      assert.match(JSON.parse(yield* show("--version", "1")), {
+        startPage: "index.html",
+        folder: { openingFile: home.id },
+      });
+      yield* cli(...organize([{ action: "restoreVersion", id, version: 1 }]));
+      assert.match(JSON.parse(yield* show()), {
+        version: 3,
+        startPage: "index.html",
+        folder: { opensTo: home.id },
+      });
+      yield* cli(...organize([{ action: "trash", id: map.id }]));
+      const owner = yield* dashboard;
+      yield* owner("EraseFromLibrary", { item: map.id, version: null });
+      const deleted = yield* show("--version", "2");
+      assert.match(JSON.parse(deleted), { startPage: null });
+      assert(!deleted.includes('"openingFile"'));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an earlier document folder keeps its opening file and shows the archive count",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, folder, fs } = yield* clients;
+      const docs = path.join(folder, "docs");
+      yield* fs.makeDirectory(docs);
+      yield* fs.writeFileString(path.join(docs, "notes.md"), "Notes");
+      yield* fs.writeFileString(path.join(docs, "plan.md"), "Plan");
+
+      const { id, files } = yield* savedEntry(
+        yield* cli(
+          "library",
+          "save",
+          docs,
+          "--create",
+          "Plans",
+          "--agreed",
+          "--keep-together",
+          "--opens-to",
+          "plan.md",
+          "--note",
+          "First draft",
+        ),
+      );
+
+      const plan = files.find((file) => file.name === "plan.md");
+      assert(plan);
+      yield* cli(...organize([{ action: "settings", id, opensTo: null }]));
+      const first = yield* cli("library", "show", id, "--only", "details", "--version", "1");
+      assert.match(JSON.parse(first), { folder: { openingFile: plan.id, archived: 0 } });
+      yield* cli(...organize([{ action: "settings", id, opensTo: plan.id }]));
+      const automatic = yield* cli("library", "show", id, "--only", "details", "--version", "2");
+      assert(!automatic.includes('"opensTo"'));
+      assert.contains(automatic, '"openingFile"');
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a refused undo names the destination for a move back into another project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, cli, refusal } = yield* clients;
+      const orchard = crypto.randomUUID();
+      const barn = crypto.randomUUID();
+      const beds = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      const change = crypto.randomUUID();
+
+      yield* client("Create", {
+        projectId: orchard,
+        commandId: crypto.randomUUID(),
+        name: "Orchard",
+      });
+      yield* client("Create", { projectId: barn, commandId: crypto.randomUUID(), name: "Barn" });
+
+      yield* cli(
+        ...organize([
+          { action: "create", id: beds, name: "Beds", project: orchard },
+          { action: "create", id, name: "Seeds", in: beds },
+        ]),
+      );
+      yield* cli(...organize([{ action: "move", id, project: barn }]), "--change", change);
+      const error = yield* refusal("library", "organize", "--undo", change);
+
+      assert.match(JSON.parse(error.trim().split("\n").at(-1) ?? ""), {
+        reason: "InAnotherProject",
+        entries: [
+          {
+            id,
+            name: "Seeds",
+            project: "Orchard",
+            to: { folder: beds, path: ["Orchard", "Beds"] },
+          },
+        ],
+      });
+      assert.contains(error, "new readers");
+      yield* cli(...organize([{ action: "move", id, in: beds }]), "--preview");
+      assert.match(JSON.parse(yield* cli("library", "show", id)), { project: barn });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "Keep together needs agreement on an existing folder and cannot be set on the project folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal } = yield* clients;
+
+      const { projectId } = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ projectId: Schema.String })),
+      )(yield* cli("projects", "create", "Nursery"));
+
+      const id = crypto.randomUUID();
+      const create = { action: "create", id, project: projectId, name: "Plants" };
+      const settings = { action: "settings", id, keepTogether: true };
+
+      yield* cli(...organize([create, settings]), "--preview");
+      yield* cli(...organize([create]));
+      const change = organize([settings]);
+      assert.contains(yield* refusal(...change, "--preview"), "NeedsAgreement");
+
+      const { parent } = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ parent: Schema.String })),
+      )(yield* cli("library", "show", id));
+
+      assert.contains(yield* refusal("library", "show", "--item", parent), "update your client");
+      assert.contains(yield* refusal("library", "display", parent), "ordinary folder");
+      yield* cli(...change, "--agreed");
+      assert.contains(
+        yield* refusal(...organize([{ ...settings, id: parent }]), "--agreed"),
+        "ProjectFolder",
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

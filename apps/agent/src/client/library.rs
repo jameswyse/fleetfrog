@@ -82,14 +82,65 @@ struct Upload {
     hash: String,
 }
 
+fn path_hint(source: &Path) -> String {
+    let name = source.file_name().and_then(|name| name.to_str());
+    let source_name = super::page::shell_word(&source.to_string_lossy());
+    if source.is_dir() {
+        let subfolder = super::page::shell_word(name.unwrap_or("pages"));
+        format!(
+            "Choose where to save the contents of {source_name}. Use --path . for the root of the Library folder or --path {subfolder} for a subfolder."
+        )
+    } else {
+        let name = name.unwrap_or("index.html");
+        let folder = source
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|value| value.to_str())
+            .unwrap_or("pages");
+        let root = super::page::shell_word(name);
+        let nested = super::page::shell_word(&format!("{folder}/{name}"));
+        format!(
+            "Give the full path for {source_name} inside the Library folder, including the filename. Use --path {root} for the root or --path {nested} for a subfolder."
+        )
+    }
+}
+
+pub fn check_save_path(input: &Value, paths: &[String]) -> Result<(), String> {
+    let destination = input["path"].as_str();
+    if !input["in"].is_string() || !input["version"].is_number() {
+        if destination.is_some() {
+            return Err("Use --path only with --in and --version.".into());
+        }
+        return Ok(());
+    }
+    let [source] = paths else {
+        return Err("Give one file or directory per folder update and use --path to choose its destination.".into());
+    };
+    let source = Path::new(source);
+    let Some(name) = destination else {
+        return Err(path_hint(source));
+    };
+    if name == "." || name.ends_with('/') {
+        if !source.is_dir() {
+            return Err(path_hint(source));
+        }
+        if name == "." {
+            return Ok(());
+        }
+    }
+    checked_path(name.strip_suffix('/').unwrap_or(name))?;
+    Ok(())
+}
+
 fn gather(
-    base: &Path,
     path: &Path,
+    destination: Option<&Path>,
     files: &mut BTreeMap<String, PathBuf>,
     left: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     let metadata = path.symlink_metadata().map_err(|_| UNREADABLE)?;
     if metadata.is_dir() {
+        let folder = destination.unwrap_or(Path::new(""));
         for entry in fs::read_dir(path).map_err(|_| UNREADABLE)? {
             let entry = entry.map_err(|_| UNREADABLE)?;
             let kind = entry.file_type().map_err(|_| UNREADABLE)?;
@@ -98,13 +149,17 @@ fn gather(
             {
                 left.push(entry.path());
             } else {
-                gather(base, &entry.path(), files, left)?;
+                gather(
+                    &entry.path(),
+                    Some(&folder.join(entry.file_name())),
+                    files,
+                    left,
+                )?;
             }
         }
     } else {
-        let key = path
-            .strip_prefix(base)
-            .ok()
+        let key = destination
+            .or_else(|| path.file_name().map(Path::new))
             .and_then(Path::to_str)
             .ok_or(UNREADABLE)?;
         checked_path(key)?;
@@ -197,6 +252,24 @@ async fn upload_file(url: &Url, file: &Upload, receipt: &Value) -> Result<(), St
         if reply.status == 503 {
             return Err(unexpected());
         }
+        if reply.status == 409
+            && let Some(progress) = progress.as_ref()
+            && progress["_tag"] == "LibraryRefused"
+            && let Some(reason) = progress["reason"]["_tag"].as_str()
+        {
+            let mut problem = progress["reason"].clone();
+            problem["reason"] = json!(reason);
+            problem["message"] = json!(match reason {
+                "NameTaken" => format!(
+                    "Another file or folder took this name during upload. Check {} before saving again.",
+                    problem["id"].as_str().unwrap_or("the destination")
+                ),
+                "OutOfDate" => "A newer version arrived during upload. Read it before saving again.".to_owned(),
+                "NeedsAgreement" => "The folder settings changed during upload. Ask before turning on Keep together.".to_owned(),
+                _ => format!("The Library changed during upload ({reason}). Check the destination before saving again."),
+            });
+            return Err(problem.to_string());
+        }
         if !(200..300).contains(&reply.status) {
             return Err(format!(
                 "The hub refused a file (HTTP {}). Retry with the same --save ID.",
@@ -248,16 +321,15 @@ impl Account {
             }
             input["expectedVersion"] = json!(current);
         }
+        let target = input.as_object_mut().and_then(|args| args.remove("path"));
+        let destination = target
+            .as_ref()
+            .and_then(Value::as_str)
+            .map(|name| Path::new(if name == "." { "" } else { name }));
         let mut files = BTreeMap::new();
         let mut left = Vec::new();
         for source in paths {
-            let path = Path::new(&source);
-            let base = if path.is_dir() {
-                path
-            } else {
-                path.parent().ok_or(UNREADABLE)?
-            };
-            gather(base, path, &mut files, &mut left)?;
+            gather(Path::new(&source), destination, &mut files, &mut left)?;
         }
         if files.is_empty() {
             return Err("No files to save.".into());
@@ -306,11 +378,7 @@ impl Account {
         if !uploads.is_empty() {
             let receipt = &answer["receipt"];
             if !super::retry::for_person() {
-                let _ = writeln!(
-                    io::stderr(),
-                    "{}",
-                    json!({"save":receipt["save"],"item":receipt["item"],"status":"SavingToLibrary"})
-                );
+                let _ = writeln!(io::stderr(), "{}", receipt);
             }
             for upload in uploads {
                 let url = address(&self.hub, upload, "/library-uploads/")?;
@@ -320,18 +388,31 @@ impl Account {
                 upload_file(&url, file, receipt).await?;
             }
             let saved = self.call("library-save", input).await?;
-            for key in ["receipt", "version", "link"] {
-                answer[key] = saved[key].clone();
+            if saved["receipt"]["item"].is_null() {
+                let similar = answer.get_mut("similar").map(Value::take);
+                answer = saved;
+                if let Some(similar) = similar {
+                    answer["similar"] = similar;
+                }
+            } else {
+                for key in ["receipt", "version", "link"] {
+                    answer[key] = saved[key].clone();
+                }
             }
         }
         if answer["receipt"]["status"] != "SavedToLibrary" {
             return Err("Save incomplete. Retry with the same --save ID.".into());
         }
-        let mut output =
-            json!({"receipt":answer["receipt"],"link":answer["link"],"version":answer["version"]});
-        for key in ["folders", "similar"] {
-            if let Some(value) = answer.get(key) {
-                output[key] = value.clone();
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("uploads");
+            fields.remove("expiresAt");
+        }
+        let mut output = answer;
+        if destination.is_some()
+            && let Some(saved) = output["files"].as_array_mut()
+        {
+            for (file, path) in saved.iter_mut().zip(files.keys()) {
+                file["path"] = json!(path);
             }
         }
         if let Some(similar) = output.get_mut("similar").and_then(Value::as_object_mut) {
@@ -344,7 +425,12 @@ impl Account {
     }
 
     pub async fn download(&self, input: Value, folder: Option<&String>) -> Result<Value, String> {
-        let item = input["item"]
+        let key = if input.get("id").is_some() {
+            "id"
+        } else {
+            "item"
+        };
+        let item = input[key]
             .as_str()
             .filter(|s| crate::config::is_uuid(s))
             .ok_or(INVALID)?;
@@ -381,7 +467,9 @@ impl Account {
                     }
                     files.push(name);
                 }
-                Err(Errno::NOENT) if entry["missing"] == true => missing.push(name),
+                Err(Errno::NOENT) if entry["missing"] == true || entry["deleted"] == true => {
+                    missing.push(name)
+                }
                 Err(Errno::NOENT) => waiting.push((name, entry)),
                 _ => return Err(CONFLICT.into()),
             }
@@ -414,7 +502,8 @@ impl Account {
                 status => return Err(format!("Download failed (HTTP {status}).")),
             }
         }
-        let mut output = json!({"item":result["item"],"title":result["title"],"version":result["version"],"link":result["link"],"folder":root,"files":files});
+        let title = if key == "id" { "name" } else { "title" };
+        let mut output = json!({(key):result[key],(title):result[title],"version":result["version"],"link":result["link"],"folder":root,"files":files});
         if let Some(archived) = result.get("archived") {
             output["archived"] = archived.clone();
         }

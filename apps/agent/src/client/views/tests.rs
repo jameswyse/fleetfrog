@@ -705,6 +705,21 @@ fn a_file_search_opens_the_matched_version_and_path() {
 }
 
 #[test]
+fn a_library_file_search_inside_a_folder_shows_the_matching_version_and_path() {
+    let answer = json!({"items": [{
+        "id": "site", "name": "Tour", "version": 2,
+        "match": {"version": 1, "path": "pages/index.html", "line": null}
+    }], "next": null});
+    let shown = at(
+        80,
+        "library-search",
+        &answer,
+        json!({"in": "garden", "sha256": "checksum"}),
+    );
+    assert!(shown.contains("version 1 · pages/index.html"), "{shown}");
+}
+
+#[test]
 fn an_empty_machine_scope_points_to_the_machine_with_unfinished_work() {
     let answer = json!({"repositories": [], "clean": 0, "unfinishedElsewhere": ["potting-shed"]});
     for command in ["repos-list", "repos-show", "repos-local"] {
@@ -2859,10 +2874,33 @@ fn pull_requests_wrap_reviewers_and_keep_the_sort_value_at_eighty_columns() {
 }
 
 #[test]
+fn library_details_show_the_start_page_for_the_requested_version() {
+    let mut details = json!({"id":"site","name":"Garden","version":1,"latestVersion":2,
+        "link":"https://example.test/library/site","startPage":"pages/map.html"});
+    let show = |value: &Value| {
+        at(
+            80,
+            "library-show",
+            value,
+            json!({"version":1,"only":"details"}),
+        )
+    };
+    let shown = show(&details);
+    assert!(shown.contains("Opens pages/map.html"), "{shown}");
+    details["startPage"] = Value::Null;
+    let missing = show(&details);
+    assert!(
+        missing.contains("The start page is unavailable."),
+        "{missing}"
+    );
+    assert!(!missing.contains("Opens "), "{missing}");
+}
+
+#[test]
 fn library_trash_shows_which_version_to_restore_and_when_it_expires() {
     let listing = json!({"items":[{"item":"item-id","title":"Notes","version":2,"size":84,"erasedAfter":"2026-06-10T01:00:00Z"}]});
     let shown = at(60, "library-trashed", &listing, json!({}));
-    for label in ["Notes", "item-id", "version 2", "Erased after"] {
+    for label in ["Notes", "item-id", "version 2", "Leaves the Trash after"] {
         assert!(shown.contains(label), "{shown}");
     }
     let receipt = at(
@@ -3068,4 +3106,74 @@ fn shows_docker_image_usage_separately_from_individual_sizes() {
     assert!(shown.contains("120 MB across all images"), "{shown}");
     assert!(shown.contains("80 MB"));
     assert!(shown.contains("reserved"));
+}
+
+#[test]
+fn library_undo_offers_a_preview_for_the_suggested_destination() {
+    let screen = plain(100);
+    let mut page = Page::new(&screen);
+    library::refusal(
+        &mut page,
+        &json!({"reason":"InAnotherProject", "entries":[{
+            "id":"file-1","name":"Beds.md","project":"Orchard",
+            "to":{"folder":"folder-2","path":["Orchard","Planting"]}
+        }]}),
+    );
+    let shown = page.finish();
+    assert!(shown.contains("Beds.md → Orchard / Planting"), "{shown}");
+    assert!(
+        shown.contains("Preview a move for an active item"),
+        "{shown}"
+    );
+    assert!(shown.contains("organize --preview --steps"), "{shown}");
+    assert!(shown.contains(r#""id":"file-1""#), "{shown}");
+    assert!(shown.contains(r#""in":"folder-2""#), "{shown}");
+}
+
+#[test]
+fn library_undo_names_every_affected_item_even_after_an_id_is_gone() {
+    for reason in ["DeletedSince", "ChangedSince"] {
+        let screen = plain(80);
+        let mut page = Page::new(&screen);
+        library::refusal(
+            &mut page,
+            &json!({"reason":reason, "entries":[
+                {"id":null,"name":"Seed catalogue"},
+                {"id":"file-2","name":"Planting dates.md"}
+            ]}),
+        );
+        let shown = page.finish();
+        assert!(shown.contains("Seed catalogue"), "{shown}");
+        assert!(shown.contains("Planting dates.md"), "{shown}");
+        assert!(shown.contains("file-2"), "{shown}");
+    }
+}
+
+#[test]
+fn library_preview_shows_the_folder_and_access_without_printing_client_ids() {
+    let answer = json!({
+        "change":"move-1","preview":true,
+        "results":[{"id":"f","name":"Notes","path":["Garden"],"files":2,
+                    "newReaders":[{"client":"private-id","label":null}]}]
+    });
+    let shown = at(80, "library-organize", &answer, json!({}));
+    for text in [
+        "Nothing changed",
+        "Garden / Notes",
+        "2 files",
+        "One more client",
+    ] {
+        assert!(shown.contains(text), "{shown}");
+    }
+    assert!(!shown.contains("private-id"));
+}
+
+#[test]
+fn library_comments_distinguish_reported_authors_from_session_evidence() {
+    let answer = json!({"comments":[{"id":"note","text":"Check the gate",
+        "by":{"reportedOrigin":{"app":"Garden","model":"Finch"}}}]});
+    let shown = at(80, "library-show", &answer, json!({"only":"comments"}));
+    for text in ["Check the gate", "Garden", "Finch", "Unconfirmed"] {
+        assert!(shown.contains(text), "{shown}");
+    }
 }
