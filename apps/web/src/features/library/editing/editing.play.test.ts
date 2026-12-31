@@ -520,6 +520,38 @@ test(
 );
 
 test(
+  "an older draft without a version on a changed standalone file offers a choice before saving",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* rememberDrafts;
+      const file = { ...savedFile("report.md", 6, "3"), id: item };
+      keepDraft(newDraftKey({ owner: "tester", item, path: file.path }), {
+        text: "My draft",
+        form: { marked: false, newline: "\n" },
+        sha256: "0".repeat(64),
+      });
+
+      const { play, hub } = yield* openPage(latest, {
+        items: [
+          savedItem(1, { title: "Pump report", kind: "document", versions: 2, files: [file] }),
+        ],
+        text: "Latest",
+      });
+
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("My draft");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(hub.texts.get(newestAddress(3)), undefined);
+      yield* play.expect(choice("Version 2")).toExist();
+      yield* keepMine(play);
+      assert.equal(hub.texts.get(newestAddress(3)), "My draft");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an unavailable starting version requires a choice between the whole draft and the latest text",
   testEffect(() =>
     Effect.gen(function* () {

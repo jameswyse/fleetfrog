@@ -18,14 +18,14 @@ export const matchingDraft = Effect.fnUntraced(function* (
     return draft;
   }
 
+  if (place.fileId === place.item) {
+    return draft;
+  }
+
   const { version } = draft;
 
   if (version === undefined) {
     return draft.sha256 === sha256 ? draft : null;
-  }
-
-  if (place.fileId === place.item) {
-    return draft;
   }
 
   const original = yield* api
