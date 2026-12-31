@@ -247,6 +247,8 @@ test(
                   "fleetfrog-macos-aarch64",
                   "fleetfrog-linux-aarch64",
                   "fleetfrog-linux-x86_64",
+                  "fleetfrog-windows-aarch64.exe",
+                  "fleetfrog-windows-x86_64.exe",
                 ].map((name) => ({ name, state: "uploaded", size: 1 })),
               })
             : new Response(null, { status: 404 }),

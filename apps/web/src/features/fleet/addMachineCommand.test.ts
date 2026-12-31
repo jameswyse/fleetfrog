@@ -34,10 +34,10 @@ test("a failed download stops the command without running a partial installer", 
   assert.equal(result.stdout, "");
 });
 
-test("a Windows machine pairs again with the program already on it", () => {
+test("a Windows PC downloads the hub's own release for its processor, then installs it", () => {
   assert.equal(
     addMachineCommand("1.2.3", "ffp1_code", "windows"),
-    ".\\fleetfrog.exe agent install ffp1_code",
+    "cd ~; curl.exe -fLo fleetfrog.exe https://github.com/jameswyse/fleetfrog/releases/download/v1.2.3/fleetfrog-windows-$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {'aarch64'} else {'x86_64'}).exe; if ($?) { .\\fleetfrog.exe agent install ffp1_code } else { 'Could not download the Windows agent for FleetFrog 1.2.3. If the error is 404, that version has no Windows agent. Update your hub, then create a new code.' }",
   );
 });
 
@@ -46,6 +46,10 @@ test("adding a machine never puts a pre-v1 or malformed version into a shell com
     assert.equal(
       addMachineCommand(version, "ffp1_code", null),
       "fleetfrog agent pair ffp1_code && fleetfrog agent install",
+    );
+    assert.equal(
+      addMachineCommand(version, "ffp1_code", "windows"),
+      ".\\fleetfrog.exe agent install ffp1_code",
     );
   }
 });

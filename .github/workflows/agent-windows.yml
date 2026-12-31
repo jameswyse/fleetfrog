@@ -53,13 +53,14 @@ jobs:
         run: cargo clippy --locked --bins --profile test -- --deny warnings
       - if: ${{ !cancelled() }}
         run: cargo test --locked --bins
-      - run: FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9) cargo build --release --locked --bins
+      - run: |
+          export FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9) FLEETFROG_RELEASE=1
+          cargo build --release --locked --bin fleetfrog-tray
+          FLEETFROG_TRAY=target/release/fleetfrog-tray.exe cargo build --release --locked --bin fleetfrog
       - run: target/release/fleetfrog.exe --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fleetfrog-windows-${{ matrix.architecture }}
-          path: |
-            apps/agent/target/release/fleetfrog.exe
-            apps/agent/target/release/fleetfrog-tray.exe
+          path: apps/agent/target/release/fleetfrog.exe
           if-no-files-found: error
           retention-days: 14

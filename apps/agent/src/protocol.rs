@@ -1726,13 +1726,6 @@ pub enum AgentRequest {
     },
     HistoryBatch(HistoryBatch),
     HistoryActivity(HistoryActivity),
-    TargetVersion(()),
-    ReportUpdateFailure {
-        version: String,
-        message: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        rolled_back: Option<bool>,
-    },
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -1808,7 +1801,7 @@ impl Request for AgentRequest {
             AgentRequest::ReportAction {
                 update: ActionUpdate::Finished { .. },
                 ..
-            } | AgentRequest::ReportUpdateFailure { .. }
+            }
         )
     }
 }

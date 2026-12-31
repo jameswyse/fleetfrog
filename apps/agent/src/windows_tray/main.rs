@@ -20,6 +20,8 @@ cfg_select! {
         #[path = "../windows_service/status.rs"]
         mod status;
         mod tray;
+        #[path = "../windows_clock.rs"]
+        mod windows_clock;
         #[path = "../windows_text.rs"]
         mod windows_text;
 

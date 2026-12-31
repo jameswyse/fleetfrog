@@ -10,7 +10,14 @@ import { machineInfo } from "../demo/demoWorld.ts";
 import { hubVersion } from "../hubBuild.ts";
 import { waitingForRelease, watchAgentRelease } from "./agentRelease.ts";
 
-const binaries = ["fleetfrog-linux-x86_64", "fleetfrog-linux-aarch64", "fleetfrog-macos-aarch64"];
+const binaries = [
+  "fleetfrog-linux-x86_64",
+  "fleetfrog-linux-aarch64",
+  "fleetfrog-macos-aarch64",
+  "fleetfrog-windows-x86_64.exe",
+  "fleetfrog-windows-aarch64.exe",
+];
+
 const checksums = ["SHA256SUMS", "SHA256SUMS.sig"];
 
 const published = (names: string[]) =>
@@ -30,6 +37,11 @@ test(
       const linux = (architecture: string) =>
         machineInfo({ ...spec, platform: "linux", architecture }, DateTime.makeUnsafe(0), "1.0.0");
 
+      const windows = (architecture: string) => ({
+        ...linux(architecture),
+        platform: "windows" as const,
+      });
+
       const intel = linux("x64");
       const arm = linux("arm64");
       const mac = machineInfo(spec, DateTime.makeUnsafe(0), "1.5.0");
@@ -48,6 +60,13 @@ test(
       assert.equal(waitingForRelease(partial, arm), true);
       assert.equal(waitingForRelease(partial, mac), true);
       assert.equal(waitingForRelease(partial, { ...intel, system: null }), true);
+
+      files = [...checksums, "fleetfrog-linux-x86_64", "fleetfrog-windows-x86_64.exe"];
+      yield* TestClock.adjust("2 minutes");
+      const withWindows = yield* SubscriptionRef.get(release);
+      assert.equal(waitingForRelease(partial, windows("x64")), true);
+      assert.equal(waitingForRelease(withWindows, windows("x64")), false);
+      assert.equal(waitingForRelease(withWindows, windows("arm64")), true);
 
       files = [...checksums, ...binaries, "SHA256SUMS.ml-dsa-87.sig"];
       yield* TestClock.adjust("2 minutes");
