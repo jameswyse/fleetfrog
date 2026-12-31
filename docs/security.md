@@ -14,7 +14,7 @@ Agents from before version 2 check a P-256 certificate instead, until you update
 
 ## Releases
 
-Every release is signed, and the agent checks the signature before it installs an update. The install script checks it too. [Releasing](development/releasing.md) explains which signatures a release has.
+Every release from version 2 has two signatures, one Ed25519 and one ML-DSA-87. From version 2, the agent needs both before it installs an update. The install script checks only the Ed25519 one, because few computers have a tool that can check ML-DSA. [Releasing](development/releasing.md#the-signing-keys) explains how to check a release yourself.
 
 ## What the hub stores
 
