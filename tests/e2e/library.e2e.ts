@@ -174,7 +174,7 @@ testOwner(
     const replacement = dialog.getByRole("combobox", { name: "Replaced by (optional)" });
     await replacement.fill("notes");
     await dialog.getByRole("option", { name: /^Pump notes/ }).click();
-    await expect(replacement).toHaveValue("Pump notes");
+    await expect(replacement).toHaveValue("Pump notes.md");
     await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("The lid lifts off.");
     await dialog.getByRole("button", { name: "Archive item", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -186,7 +186,7 @@ testOwner(
     await screen.getByRole("searchbox").fill("lid");
     await button(screen, "Show 1 archived item").click();
     await screen.getByRole("link", { name: /^Pump plan/ }).click();
-    await link(screen, "Pump notes").click();
+    await link(screen, "Pump notes.md").click();
     await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
 
     await browser.back();
@@ -394,6 +394,8 @@ testOwner(
         await browser.goto(chat.url);
         const shown = browser.frameLocator("iframe[title='Library item']");
         const next = shown.getByRole("button", { name: "Next file" });
+        await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
+        await shown.getByRole("button", { name: "Previous file" }).click();
         await expect(shown.getByRole("img", { name: "Pump report, 30 × 20 × 0" })).toBeVisible();
         await shown.getByRole("link", { name: "Open in FleetFrog" }).click();
         await expect(screen.getByLabel("Opened link")).toContainText(
@@ -1561,7 +1563,7 @@ testOwner(
         </script>`,
     });
     await button(screen, "Enable scripts").click();
-    const frame = "iframe[title='Pump checks: Pump checks.html']";
+    const frame = "iframe[title='Pump checks.html: Pump checks.html']";
     const checklist = browser.frameLocator(frame);
     await expect(checklist.getByRole("status")).toHaveText("Ready");
 

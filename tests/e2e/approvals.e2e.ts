@@ -633,7 +633,7 @@ testOwner(
       await dialog.getByRole("textbox", { name: "Name" }).fill("Script check");
       await dialog.getByRole("button", { name: "Upload files", exact: true }).click();
       await button(screen, "Enable scripts").click();
-      const frame = browser.frameLocator("iframe[title='Script check: Script check.html']");
+      const frame = browser.frameLocator("iframe[title='Script check.html: Script check.html']");
       await expect(frame.getByRole("heading")).toHaveText("On");
 
       const { revision } = Schema.decodeUnknownSync(Page)(
