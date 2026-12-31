@@ -19,6 +19,7 @@ const TRIANGLE: &str = "M8.7 1.6C9.5 0.2 11.5 0.2 12.3 1.6L20.6 15.9C21.4 17.3 2
 const EXCLAMATION: &str = "M10.5 6L10.5 11.6M10.5 15.2L10.5 15.3";
 const ALERT_YELLOW: u32 = 0xffd21f;
 
+pub const TOOL_MARK: NSSize = NSSize::new(16.0, 16.0);
 pub const ICON_SIZE: NSSize = NSSize::new(22.0, 20.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -232,6 +233,14 @@ fn arc(start: f64, end: f64) -> Retained<NSBezierPath> {
         end,
     );
     arc
+}
+
+pub fn tool_mark(tool: &'static str) -> Retained<NSImage> {
+    image(TOOL_MARK, move |_| {
+        let dark = is_dark(&NSAppearance::currentDrawingAppearance());
+
+        draw_tool_mark(tool, NSPoint::ZERO, TOOL_MARK.width, &brand(tool, dark));
+    })
 }
 
 pub fn draw_bar(area: NSRect, color: &NSColor) {

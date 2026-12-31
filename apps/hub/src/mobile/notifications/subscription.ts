@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 
 import { JsonColumn } from "../../persistence/database.ts";
 import { httpStorage } from "../../persistence/storageFailure.ts";
-import { mobileAccount, signedInHeaders } from "../mobileSessions.ts";
+import { mobileAccount, mobileUnauthorized, signedInHeaders } from "../mobileSessions.ts";
 import { mobileZone } from "../mobileWork.ts";
 import { Destination, PhonePush } from "./applePush.ts";
 
@@ -46,7 +46,7 @@ export const subscription = Effect.gen(function* () {
   const account = yield* mobileAccount;
 
   if (!account) {
-    return empty(401);
+    return yield* mobileUnauthorized;
   }
 
   const sql = yield* SqlClient.SqlClient;
@@ -60,7 +60,7 @@ export const subscription = Effect.gen(function* () {
   );
 
   if (!device) {
-    return empty(401);
+    return yield* mobileUnauthorized;
   }
 
   const headers = signedInHeaders(account.expiresAt);
@@ -105,7 +105,7 @@ export const subscription = Effect.gen(function* () {
           revision=gen_random_uuid() returning device_id`;
 
       if (!saved.length) {
-        return empty(401);
+        return yield* mobileUnauthorized;
       }
 
       yield* sql`with previous as (

@@ -31,6 +31,8 @@ cfg_select! {
     unix => {
         mod actions;
         #[cfg(target_os = "macos")]
+        mod app_settings;
+        #[cfg(target_os = "macos")]
         mod apple_sensors;
         mod audit;
         mod browser_approval;
