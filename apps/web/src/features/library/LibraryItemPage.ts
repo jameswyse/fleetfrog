@@ -55,8 +55,8 @@ import { addressIn } from "./preview/fileVersions.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
 import { ReadingPosition, readPosition } from "./preview/readingPosition.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
-import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
 import { DeleteItem } from "./trash/DeleteItem.ts";
+import { RestoreItem } from "./trash/RestoreItem.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { View } from "effect/ui";
@@ -81,7 +81,8 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
   Deleted: { target: LibraryTarget },
   RequestedRestore: { target: LibraryTarget },
-  Restored: { outcome: ChangeOutcome },
+  Restored: {},
+  ClosedRestore: { problem: Schema.NullOr(Schema.String) },
   Archived: {},
   RequestedUnarchive: {},
   Unarchived: { outcome: ArchiveOutcome },
@@ -169,7 +170,15 @@ function step(
 function trashNotice(
   h: Html.H<Message>,
   target: LibraryTarget,
-  { justDeleted, problem }: { readonly justDeleted: boolean; readonly problem: string | null },
+  {
+    justDeleted,
+    problem,
+    restoring,
+  }: {
+    readonly justDeleted: boolean;
+    readonly problem: string | null;
+    readonly restoring: boolean;
+  },
 ) {
   return h.div
     .key("trashed")
@@ -193,7 +202,7 @@ function trashNotice(
           ],
         ),
       Button(h, {
-        disabled: h.isRunning(ChangeItem),
+        disabled: restoring,
         focusableWhenDisabled: true,
         onPress: Message.RequestedRestore({ target }),
       }).children(justDeleted ? "Undo" : "Restore"),
@@ -213,6 +222,7 @@ export const LibraryItemPage = Html.component({
   model: Schema.Struct({
     opened: Schema.Boolean,
     deleted: Schema.NullOr(LibraryTarget),
+    restoring: Schema.NullOr(LibraryTarget),
     problem: Schema.NullOr(Schema.String),
     adding: Schema.NullOr(Saving.cases.Version),
     unfolded: Schema.Array(Schema.Int),
@@ -268,14 +278,22 @@ export const LibraryItemPage = Html.component({
     init: () => ({
       opened: false,
       deleted: null,
+      restoring: null,
       problem: null,
       adding: null,
       unfolded: [],
       position: atStart,
       editing: null,
     }),
-    onPropsChange: ({ route }, previous) =>
-      route.params.item === previous.route.params.item ? undefined : Message.LeftItem(),
+    onPropsChange: ({ route }, previous) => {
+      if (route.params.item !== previous.route.params.item) {
+        return Message.LeftItem();
+      }
+
+      return AppRoute.printPath(route) === AppRoute.printPath(previous.route)
+        ? undefined
+        : Message.ClosedRestore({ problem: null });
+    },
     update: {
       Opened: ($) => {
         const { editing } = $.model;
@@ -316,18 +334,9 @@ export const LibraryItemPage = Html.component({
           ? change.run(Router.replace(AppRoute, latestOf(route)).pipe(Command.asNoop))
           : change;
       },
-      RequestedRestore: ($, { target }) =>
-        $.evolve({ problem: null }).run(
-          Command.map(
-            ChangeItem.make({ owner: $.props.owner, change: "RestoreToLibrary", target }),
-            (outcome) => Message.Restored({ outcome }),
-          ),
-        ),
-      Restored: ($, { outcome }) =>
-        ChangeOutcome.match(outcome, {
-          Changed: () => $.evolve({ deleted: null }).run(focusHeading),
-          Refused: ({ message }) => $.evolve({ problem: message }),
-        }),
+      RequestedRestore: ($, { target }) => $.evolve({ restoring: target, problem: null }),
+      Restored: ($) => $.evolve({ restoring: null, deleted: null }).run(focusHeading),
+      ClosedRestore: ($, { problem }) => $.evolve({ restoring: null, problem }),
       Archived: ($) => $.evolve({ problem: null }).run(focusHeading),
       RequestedUnarchive: ($) => {
         const { owner, route } = $.props;
@@ -354,7 +363,8 @@ export const LibraryItemPage = Html.component({
         }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
-      LeftItem: ($) => $.evolve({ adding: null, unfolded: [], position: atStart, editing: null }),
+      LeftItem: ($) =>
+        $.evolve({ restoring: null, adding: null, unfolded: [], position: atStart, editing: null }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -369,7 +379,10 @@ export const LibraryItemPage = Html.component({
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h, { opened, deleted, problem, adding, unfolded, editing, position: reading }) => {
+    view: (
+      h,
+      { opened, deleted, restoring, problem, adding, unfolded, editing, position: reading },
+    ) => {
       const { owner, route, overview } = h.props;
       const { project } = route.search;
       const search = openedFrom(project);
@@ -609,7 +622,12 @@ export const LibraryItemPage = Html.component({
                 .class("space-y-3 lg:col-span-2")
                 .children(
                   unavailable !== null && unavailableNotice(h, unavailable),
-                  trashed !== null && trashNotice(h, trashed, { justDeleted: !inTrash, problem }),
+                  trashed !== null &&
+                    trashNotice(h, trashed, {
+                      justDeleted: !inTrash,
+                      problem,
+                      restoring: restoring !== null,
+                    }),
                   archived !== undefined &&
                     archiveNotice(h, {
                       archived,
@@ -766,6 +784,24 @@ export const LibraryItemPage = Html.component({
                     ),
                 ),
           ),
+        restoring &&
+          restoring.item === item.item &&
+          RestoreItem(h, {
+            key: "restore",
+            props: {
+              owner,
+              target: restoring,
+              name:
+                restoring.version === null
+                  ? item.title
+                  : `version ${restoring.version} of ${item.title}`,
+            },
+            onEmit: {
+              Restored: () => Message.Restored(),
+              Cancelled: () => Message.ClosedRestore({ problem: null }),
+              Failed: (refusal) => Message.ClosedRestore({ problem: refusal.problem }),
+            },
+          }),
         adding !== null &&
           AddItem(h, {
             key: "add-version",
@@ -786,7 +822,6 @@ export const LibraryItemPage = Html.component({
       ReadItem.layer,
       ReadNeighbours.layer,
       ReadStatus.layer,
-      ChangeItem.layer,
       ChangeArchive.layer,
       SaveItemPicture.layer,
     ]),

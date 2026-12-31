@@ -539,6 +539,48 @@ test(
 );
 
 test(
+  "the Library trash asks before sharing a restored version and otherwise restores it in one click",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      const first = { item: itemId(1), version: 2 };
+      const second = { item: itemId(1), version: 3 };
+
+      yield* Ref.set(library.trashed, [first, second]);
+      const { context } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(library.ownerLayer);
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(router),
+        Effect.provide(Context.merge(context, owner)),
+      );
+
+      const settle = TestHost.settle.pipe(Effect.provide(context));
+
+      yield* settle;
+      yield* play.click(button("Restore version 2 of Connector lid"));
+      yield* settle;
+      assert.deepEqual(yield* Ref.get(library.trashed), [second]);
+      yield* play.expect(dialog).toBeAbsent();
+      yield* Ref.set(library.versionReader, { client: itemId(14), label: "Orchard team" });
+      const restore = button("Restore version 3 of Connector lid");
+      yield* play.click(restore);
+      yield* settle;
+      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.click(Locator.inside(dialog, button("Cancel")));
+      assert.deepEqual(yield* Ref.get(library.trashed), [second]);
+      yield* play.click(restore);
+      yield* settle;
+      yield* play.click(button("Restore and share"));
+      yield* settle;
+      assert.deepEqual(yield* Ref.get(library.trashed), []);
+      assert.deepEqual(library.edits, ["Restore", "Restore"]);
+      yield* play.expect(restore).toBeAbsent();
+    }),
+  ),
+);
+
+test(
   "an admin who can't reach the fleet still gets their Library's trash",
   testEffect(() =>
     Effect.gen(function* () {

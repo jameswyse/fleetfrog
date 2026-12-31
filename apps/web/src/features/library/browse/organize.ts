@@ -182,6 +182,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
           action.steps.some(
             (step) =>
               step._tag === "Move" ||
+              (step._tag === "Restore" && step.version !== undefined) ||
               ((step._tag === "Restore" || step._tag === "Unarchive") && step.to),
           )
         ) {

@@ -2109,6 +2109,54 @@ test(
   ),
 );
 
+test(
+  "restoring a version from its page checks access again before sharing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit } = yield* openPage(latest(2));
+      const target = { item: itemId(1), version: 3 };
+
+      yield* Ref.set(hub.trashed, [target]);
+      yield* Ref.set(hub.versionReader, { client: itemId(14), label: "Orchard team" });
+      yield* visit(AppRoute.LibraryVersion.href({ params: target }));
+      yield* play.click(button("Restore"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* Ref.set(hub.versionReader, { client: itemId(15), label: "Workshop team" });
+      yield* play.click(button("Restore and share"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Workshop team will gain access.")).toExist();
+      assert.deepEqual(yield* Ref.get(hub.trashed), [target]);
+      yield* play.click(button("Restore and share"));
+      yield* TestHost.settle;
+      assert.deepEqual(yield* Ref.get(hub.trashed), []);
+      assert.deepEqual(hub.edits, ["Restore"]);
+      yield* play.expect(button("Move version 3 to the trash")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "leaving a trashed version dismisses its restore confirmation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit } = yield* openPage(latest(2));
+      const target = { item: itemId(1), version: 3 };
+
+      yield* Ref.set(hub.trashed, [target]);
+      yield* Ref.set(hub.versionReader, { client: itemId(14), label: "Orchard team" });
+      yield* visit(AppRoute.LibraryVersion.href({ params: target }));
+      yield* play.click(button("Restore"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Restore and share")).toExist();
+      yield* visit(AppRoute.print(latest(1)));
+      yield* play.expect(button("Restore and share")).toBeAbsent();
+      assert.deepEqual(yield* Ref.get(hub.trashed), [target]);
+      assert.deepEqual(hub.edits, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const replacementBox = HtmlLocator.role("combobox", { name: "Replaced by (optional)" });
 
 test(

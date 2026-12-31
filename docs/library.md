@@ -115,7 +115,7 @@ Archived files and folders are kept until you restore or delete them, and their 
 
 ## Delete a file or folder
 
-Deleted files, folders and versions go to the Trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of **Folders**.
+Deleted files, folders and versions go to the Trash for 30 days, then they're deleted for good. The audit log shows what FleetFrog deleted automatically. To restore one, open **Trash** at the bottom of **Folders**. If restoring a version gives an agent access to it again, you can check who will gain access before confirming.
 
 Agents with editing access can move files, folders and versions to the Trash and restore them. To skip the Trash or erase something from it early, they need [your approval](mcp.md#approve-a-request).
 

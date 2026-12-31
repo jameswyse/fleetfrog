@@ -22,25 +22,25 @@ import {
   type LibraryTrash as TrashedItems,
 } from "@fleetfrog/protocol/library/libraryItem";
 
-import { Organize, Change, RestoreTarget } from "../library/browse/organize.ts";
-import { RestoreLocation } from "../library/browse/RestoreLocation.ts";
 import { describeFailure } from "../library/libraryFailure.ts";
 import { ReadTrash, refreshTrash } from "../library/libraryQueries.ts";
 import { kinds } from "../library/libraryTypes.ts";
-import { ChangeItem, ChangeOutcome, ItemChange } from "../library/trash/ChangeItem.ts";
+import { ChangeItem, ChangeOutcome } from "../library/trash/ChangeItem.ts";
+import { RestoreItem } from "../library/trash/RestoreItem.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { emptyTrash, LoadingTrash, trashList, trashSection } from "./trashSection.ts";
 
 type Trashed = (typeof TrashedItems.Type)[number];
 
-const Erasure = Schema.Struct({ target: LibraryTarget, name: Schema.String });
+const Selection = Schema.Struct({ target: LibraryTarget, name: Schema.String });
 
 const Message = UiSchema.TaggedEnum({
-  Requested: { change: ItemChange, target: LibraryTarget, name: Schema.String },
-  AskedToErase: Erasure.fields,
-  RestoreEntry: Erasure.fields,
-  Elsewhere: { target: RestoreTarget },
+  Erase: Selection.fields,
+  AskedToErase: Selection.fields,
+  RestoreEntry: Selection.fields,
+  Restored: { name: Schema.String },
+  RestoreFailed: { problem: Schema.String },
   Cancelled: {},
   Finished: { name: Schema.String, outcome: ChangeOutcome },
   Retried: {},
@@ -97,10 +97,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
         Button(h, {
           disabled: busy,
           focusableWhenDisabled: true,
-          onPress:
-            version === null
-              ? Message.RestoreEntry({ target, name })
-              : Message.Requested({ change: "RestoreToLibrary", target, name }),
+          onPress: Message.RestoreEntry({ target, name }),
         })
           .attr("aria-label", `Restore ${name}`)
           .children("Restore"),
@@ -121,7 +118,7 @@ const trashChange = notice("library-trash");
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
   props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
-  model: Schema.Struct({ erasing: Schema.NullOr(Erasure), restore: Schema.NullOr(RestoreTarget) }),
+  model: Schema.Struct({ erasing: Schema.NullOr(Selection), restore: Schema.NullOr(Selection) }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { trash: { query: ReadTrash, args: ({ props }) => ({ owner: props.owner }) } },
@@ -129,51 +126,27 @@ export const LibraryTrash = Html.component({
   .make({
     init: () => ({ erasing: null, restore: null }),
     update: {
-      Elsewhere: ($, { target }) => $.evolve({ restore: target }),
-      RestoreEntry: ($, { target, name }) =>
+      RestoreEntry: ($, restore) => $.evolve({ restore }).send(ToastProvider, trashChange.cleared),
+      Restored: ($, { name }) =>
+        $.evolve({ restore: null })
+          .send(ToastProvider, trashChange.confirmed("Restored " + name))
+          .run(HtmlCommand.focus(heading, () => Component.noop)),
+      RestoreFailed: ($, { problem }) =>
+        $.evolve({ restore: null }).send(ToastProvider, trashChange.failed(problem)),
+      Erase: ($, { target, name }) =>
         $.send(ToastProvider, trashChange.cleared).run(
           Command.map(
-            Organize.make({
-              owner: $.props.owner,
-              action: Change.Apply({ steps: [{ _tag: "Restore", id: target.item }] }),
-            }),
-            (outcome) => {
-              if (outcome._tag === "Failed" && outcome.restore) {
-                return Message.Elsewhere({ target: outcome.restore });
-              }
-
-              return Message.Finished({
-                name,
-                outcome:
-                  outcome._tag === "Changed"
-                    ? ChangeOutcome.Changed({ target, change: "RestoreToLibrary" })
-                    : ChangeOutcome.Refused({
-                        message: outcome._tag === "Failed" ? outcome.problem : outcome.message,
-                      }),
-              });
-            },
-          ),
-        ),
-      Requested: ($, { change, target, name }) =>
-        $.send(ToastProvider, trashChange.cleared).run(
-          Command.map(ChangeItem.make({ owner: $.props.owner, change, target }), (outcome) =>
-            Message.Finished({ name, outcome }),
+            ChangeItem.make({ owner: $.props.owner, change: "EraseFromLibrary", target }),
+            (outcome) => Message.Finished({ name, outcome }),
           ),
         ),
       AskedToErase: ($, erasing) => $.evolve({ erasing }).send(ToastProvider, trashChange.cleared),
       Cancelled: ($) => $.evolve({ erasing: null, restore: null }),
       Finished: ($, { name, outcome }) =>
         ChangeOutcome.match(outcome, {
-          Changed: ({ change }) =>
+          Changed: () =>
             $.evolve({ erasing: null })
-              .send(
-                ToastProvider,
-                trashChange.confirmed(
-                  change === "RestoreToLibrary"
-                    ? `Restored ${name}`
-                    : `Permanently deleted ${name}`,
-                ),
-              )
+              .send(ToastProvider, trashChange.confirmed(`Permanently deleted ${name}`))
               .run(HtmlCommand.focus(heading, () => Component.noop)),
           Refused: ({ message }) =>
             $.evolve({ erasing: null }).send(ToastProvider, trashChange.failed(message)),
@@ -184,7 +157,7 @@ export const LibraryTrash = Html.component({
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
       const failure = failureOf(trash);
-      const busy = h.isRunning(ChangeItem) || h.isRunning(Organize);
+      const busy = h.isRunning(ChangeItem) || restore !== null;
 
       if (h.props.holdsPage && failure === undefined && entries === null) {
         return LoadingTrash(h, { key: "loading", props: { reason: "Hub" } });
@@ -222,10 +195,14 @@ export const LibraryTrash = Html.component({
                   .class(trashList)
                   .children(entries.map((entry) => trashedRow(h, entry, busy)))),
           restore &&
-            RestoreLocation(h, {
+            RestoreItem(h, {
               key: "restore",
-              props: { owner: h.props.owner, target: restore },
-              onEmit: () => Message.Cancelled(),
+              props: { owner: h.props.owner, ...restore },
+              onEmit: {
+                Restored: () => Message.Restored({ name: restore.name }),
+                Cancelled: () => Message.Cancelled(),
+                Failed: ({ problem }) => Message.RestoreFailed({ problem }),
+              },
             }),
           erasing !== null &&
             Dialog(h, {
@@ -250,7 +227,7 @@ export const LibraryTrash = Html.component({
                       tone: "danger",
                       disabled: busy,
                       focusableWhenDisabled: true,
-                      onPress: Message.Requested({ change: "EraseFromLibrary", ...erasing }),
+                      onPress: Message.Erase(erasing),
                     }).children("Delete permanently"),
                   ),
                 ),
@@ -260,4 +237,4 @@ export const LibraryTrash = Html.component({
       });
     },
   })
-  .pipe(Component.provide([ReadTrash.layer, ChangeItem.layer, Organize.layer]));
+  .pipe(Component.provide([ReadTrash.layer, ChangeItem.layer]));

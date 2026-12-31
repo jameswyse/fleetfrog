@@ -326,6 +326,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const requests: Array<LibraryRead["Items"]> = [];
   const undoRefusal = yield* Ref.make<LibraryRefusal | null>(null);
   const undoPreviews: boolean[] = [];
+  const versionReader = yield* Ref.make<{ client: string; label: string } | null>(null);
   const interruptedMove = yield* Ref.make(false);
   const moved: string[] = [];
   const parents = new Map<string, string>();
@@ -638,10 +639,6 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
     TrashFromLibrary: (target) =>
       answering.await.pipe(Effect.andThen(Ref.update(trashed, (targets) => [...targets, target]))),
-    RestoreToLibrary: ({ item, version }) =>
-      Ref.update(trashed, (targets) =>
-        targets.filter((target) => target.item !== item || target.version !== version),
-      ),
   });
 
   const receive = Effect.fnUntraced(function* (address: string, file: File) {
@@ -762,6 +759,18 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
           if (step._tag !== "Restore") {
             return yield* Effect.die(new Error("Expected a restore"));
+          }
+
+          const reader = yield* Ref.get(versionReader);
+
+          if (step.version !== undefined && reader) {
+            results.push({
+              id: step.id,
+              name: "Connector lid",
+              files: 2,
+              path: ["Orchard"],
+              newReaders: [reader],
+            });
           }
 
           if (!preview) {
@@ -955,6 +964,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     folderReads,
     undoRefusal,
     undoPreviews,
+    versionReader,
     interruptedMove,
     moved,
     edits,
