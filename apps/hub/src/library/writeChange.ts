@@ -153,7 +153,7 @@ const writeItems = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const created = changed.filter((difference) => difference.created);
-  const kept = changed.filter((difference) => !difference.created && !difference.removed);
+  const kept = changed.filter((difference) => !difference.removed);
   const freed = changed.flatMap(({ created: isNew, id }) => (isNew ? [] : [id]));
 
   if (freed.length > 0) {
@@ -162,10 +162,8 @@ const writeItems = Effect.fnUntraced(function* (
   }
 
   if (created.length > 0) {
-    yield* sql`insert into library_items(id,owner,parent_id,project_id,is_folder,name,name_key,
-        description,pinned,keep_together,opens_to)
-      select id,${owner},parent,project,is_folder,name,name_key,description,pinned,keep_together,
-        opens_to
+    yield* sql`insert into library_items(id,owner,parent_id,project_id,is_folder,name,name_key)
+      select id,${owner},parent,project,is_folder,name,case when name is not null then id::text end
       from jsonb_to_recordset(${JSON.stringify(created.map(rowOf))}::jsonb) r${rowType(sql)}`;
   }
 

@@ -135,6 +135,43 @@ test(
 );
 
 test(
+  "a batch can make a folder, fill it and then put it in the Trash or the Archive",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { files } = yield* save({ "a.md": "A" }, { into: { project: orchard } });
+      const [a] = files;
+      assert(a);
+      const [trashed, archived, kept] = [randomUUID(), randomUUID(), randomUUID()];
+      const named = { _tag: "CreateFolder", name: "Plans", in: null } as const;
+
+      yield* organize(
+        { ...named, id: trashed },
+        { _tag: "Move", id: a.id, to: { folder: trashed } },
+        { _tag: "Trash", id: trashed },
+        { ...named, id: archived },
+        { _tag: "Archive", id: archived, reason: "Finished" },
+        { ...named, id: kept },
+        { _tag: "Pin", id: kept, pinned: true },
+      );
+
+      assert.deepEqual(yield* readTree, ["Plans/", "Project/"]);
+      assert.deepEqual(
+        yield* sql`select i.id,i.trashed_at is not null as trashed,i.pinned,a.reason
+          from library_items i left join library_archives a on a.item_id=i.id
+          where i.id=any(${[trashed, archived, kept]}::uuid[])
+          order by array_position(${[trashed, archived, kept]}::uuid[],i.id)`,
+        [
+          { id: trashed, trashed: true, pinned: false, reason: null },
+          { id: archived, trashed: false, pinned: false, reason: "Finished" },
+          { id: kept, trashed: false, pinned: true, reason: null },
+        ],
+      );
+    }),
+  ),
+);
+
+test(
   "agents need the person's agreement for top-level folders and for keeping a folder together",
   inLibrary(
     Effect.gen(function* () {
