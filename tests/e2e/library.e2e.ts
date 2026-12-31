@@ -436,14 +436,19 @@ testOwner(
       await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
       await expect.poll(chatHeight).toBe(480);
 
-      await browser.route(viewer, (route) => route.abort());
+      let viewerRequests = 0;
+      await browser.route(viewer, (route) => {
+        viewerRequests += 1;
+
+        return viewerRequests <= 2 ? route.abort() : route.continue();
+      });
       await browser.goto(severalChat.url);
       await expect(again).toBeVisible();
       await browser.setNetwork("offline");
-      await browser.unroute(viewer);
       await browser.setNetwork("online");
       const nextFile = shown.getByRole("button", { name: "Next file" });
       await expect(shown.getByText("The spare pump.")).toBeVisible();
+      await browser.unroute(viewer);
       assert.equal(await chatHeight(), 420);
       await nextFile.click();
       await expect.poll(chatHeight).toBe(480);

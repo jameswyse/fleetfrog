@@ -32,33 +32,62 @@ const script = `
       const loading = document.querySelector(".loading");
       const notice = document.querySelector(".notice");
       const button = document.querySelector("button");
-      const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
       let attempts = 0;
-      let opened = false;
+      let state = "waiting";
+      let delays = [];
+      let retryTimer;
 
-      const open = async () => {
-        attempts += 1;
-        const attempt = attempts;
-        const arrived = import(viewer + "?attempt=" + attempt).then(() => (opened = true), () => {});
-        await Promise.race([arrived, wait(8000)]);
-        if (opened || attempt !== attempts) return;
+      const stopRetries = () => {
+        clearTimeout(retryTimer);
+        delays = [];
+      };
 
+      const showNotice = () => {
+        if (state === "opened") return;
         loading.hidden = true;
         notice.hidden = false;
-        button.textContent = "Try again";
+      };
+
+      const open = async () => {
+        if (state !== "ready") return;
+        clearTimeout(retryTimer);
+        state = "opening";
+        attempts += 1;
+        const url = viewer + "?attempt=" + attempts;
+        try {
+          await import(url);
+          state = "opened";
+        } catch {
+          state = "ready";
+          showNotice();
+          const delay = delays.shift();
+          if (delay === undefined) return;
+          if (performance.getEntriesByName(url).some((entry) => entry.responseStatus >= 400)) return;
+          retryTimer = setTimeout(openAgain, delay);
+        }
       };
 
       const openAgain = () => {
-        if (!opened && document.visibilityState === "visible") open();
+        if (document.visibilityState === "visible") open();
       };
 
       button.addEventListener("click", () => {
+        stopRetries();
         button.textContent = "Trying…";
         location.reload();
       });
-      addEventListener("online", openAgain);
+      addEventListener("offline", stopRetries);
+      addEventListener("online", () => {
+        stopRetries();
+        delays = [1000, 3000, 10000];
+        openAgain();
+      });
       document.addEventListener("visibilitychange", openAgain);
-      addEventListener("load", () => open());
+      addEventListener("load", () => {
+        state = "ready";
+        setTimeout(showNotice, 8000);
+        open();
+      });
     `;
 
 const scriptHash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
