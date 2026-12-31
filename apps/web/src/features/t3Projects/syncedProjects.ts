@@ -20,7 +20,7 @@ export function syncedProjects<M>(
         .children(
           h.span
             .class("block font-semibold")
-            .children(ProjectLabel(h, projectId, { name, icon, group: { color } })),
+            .children(ProjectLabel(h, projectId, { name, icon, group: { color }, wraps: true })),
           h.ul.class("space-y-2").children(
             changed.map(({ machineId, changes }) =>
               h.li.key(machineId).children(

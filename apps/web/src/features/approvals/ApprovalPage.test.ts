@@ -955,6 +955,7 @@ test("a sync to T3 Code lists every change, and says what is left when it doesn'
 
   assert(scene.query(button("Approve and sync")));
   assert(!scene.query(dangerButton("Approve and sync")));
+  assert(!scene.query(Locator.className("truncate")), "a long project name shows in full");
 
   const answered = { ...approved, ...about, batchId: null };
   const active = show(scene, Approval.cases.Running.make(answered));
