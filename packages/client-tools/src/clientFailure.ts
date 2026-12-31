@@ -261,6 +261,8 @@ function refusalMessage(reason: LibraryRefused["reason"]) {
         : `A file has this name. Read ${reason.id} at version ${reason.version}. To update it, give id and version instead of a destination. Otherwise choose a different name.`;
     case "ChangedSince":
       return "These files or folders changed since that batch. Review their history before organising them again.";
+    case "DeletedSince":
+      return "You can't undo this change because a file, folder or version it affected no longer exists.";
     case "OutOfDate":
       return "Nothing was saved. Read the newer versions listed here, include their changes and retry with a new save ID.";
     case "NeedsAgreement":
