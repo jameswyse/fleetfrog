@@ -8,6 +8,7 @@ import {
   SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
+  MobileSignInV1,
   MobileFleetV1,
   MobileReadingsV1,
   MobileUsageV1,
@@ -26,7 +27,12 @@ import { httpStorage } from "../persistence/storageFailure.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
 import { projectProblems, repositories } from "./mobileProjects.ts";
-import { connectMobile, exchangeMobileCode, mobileAccount } from "./mobileSessions.ts";
+import {
+  connectMobile,
+  exchangeMobileCode,
+  mobileAccount,
+  requestedMobileHash,
+} from "./mobileSessions.ts";
 import {
   overview,
   usage,
@@ -40,6 +46,8 @@ import {
 import type { Schema } from "effect";
 
 const headers = { "cache-control": "no-store" };
+
+const signedInHeaders = (expiresAt: string) => ({ ...headers, "fleetfrog-expires-at": expiresAt });
 
 function read<A, E, R>(
   schema: Schema.ConstraintCodec<A, unknown, unknown>,
@@ -69,7 +77,9 @@ function read<A, E, R>(
       return HttpServerResponse.empty({ status: 404, headers });
     }
 
-    return yield* encode(data, { headers });
+    return yield* encode(data, {
+      headers: signedInHeaders(account.expiresAt),
+    });
   }).pipe(
     httpStorage,
     Effect.catchIf(
@@ -85,11 +95,26 @@ function read<A, E, R>(
 
 const fleet = read(MobileFleetV1, CurrentCaller.use(mobileFleet));
 
-const signOut = Effect.gen(function* () {
+const encodeSignIn = HttpServerResponse.schemaJson(MobileSignInV1);
+
+const signIn = Effect.gen(function* () {
   const account = yield* mobileAccount;
 
-  if (account) {
-    yield* DashboardSessions.use((store) => store.end(account.hash));
+  if (!account) {
+    return HttpServerResponse.empty({ status: 401, headers });
+  }
+
+  return yield* encodeSignIn(
+    { accountId: account.owner, expiresAt: account.expiresAt },
+    { headers: signedInHeaders(account.expiresAt) },
+  );
+}).pipe(httpStorage);
+
+const signOut = Effect.gen(function* () {
+  const hash = yield* requestedMobileHash;
+
+  if (hash) {
+    yield* DashboardSessions.use((store) => store.end(hash));
   }
 
   return HttpServerResponse.empty({ status: 204, headers });
@@ -114,6 +139,7 @@ export const MobileRoutes = Layer.mergeAll(
             "pullRequests",
             "pullRequestDetails",
             "projectPages",
+            "signIn",
           ],
         },
         { headers },
@@ -123,6 +149,7 @@ export const MobileRoutes = Layer.mergeAll(
   HttpRouter.add("POST", "/mobile/v1/authorize", connectMobile),
   HttpRouter.add("POST", "/mobile/v1/token", exchangeMobileCode),
   HttpRouter.add("POST", "/mobile/v1/logout", signOut),
+  HttpRouter.add("GET", "/mobile/v1/sign-in", signIn),
   HttpRouter.add("GET", "/mobile/v1/fleet", fleet),
   HttpRouter.add("GET", "/mobile/v1/machines/:machineId/:range", read(MobileReadingsV1, readings)),
   Layer.unwrap(

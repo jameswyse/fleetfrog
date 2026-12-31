@@ -12,11 +12,10 @@ use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
 use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
 use super::supervisor;
 use crate::cancel::Cancel;
+use crate::frog::LONG_WITHOUT_HUB;
 use crate::log;
 use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert, MenuBarReset};
 use crate::time::Utc;
-
-pub const LONG_WITHOUT_HUB: Duration = Duration::from_secs(3 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Work {
