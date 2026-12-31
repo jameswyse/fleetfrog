@@ -58,7 +58,7 @@ const busy =
 
 function updateProblem(machine: Machine, hubVersion: string, runs: number) {
   if (replacedByHand(machine, hubVersion)) {
-    return replaceByHand;
+    return replaceByHand(machine);
   }
 
   if (machine.waitingForRelease) {

@@ -22,11 +22,11 @@ The [release workflow](../../.github/workflows/release.yml) runs on every push t
 
 Merging it releases the version. The workflow then:
 
-1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, and for macOS on Apple silicon. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself.
+1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, for macOS on Apple silicon, and for Windows on x86-64 and ARM. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself. The **Windows agent** workflow sets it too, so a PC with one of its builds moves to the next release.
 2. [Signs and notarises](#signing-the-mac-agent) the Mac agent and `FleetFrog.app`.
 3. Builds the hub image for `linux/amd64` and `linux/arm64`.
 4. Once every build passes and the Mac files are signed, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
-5. Signs `SHA256SUMS` with the [release keys](#the-signing-keys), then creates the GitHub release and its version tag, such as `v1.0.0`, with the three FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
+5. Signs `SHA256SUMS` with the [release keys](#the-signing-keys), then creates the GitHub release and its version tag, such as `v1.0.0`, with the five FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
 6. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 7. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 

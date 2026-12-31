@@ -209,9 +209,9 @@ test("changing a new machine's settings asks for a new code, and pairing again o
         },
       }),
     );
-  assert(scene.query(Locator.tag("code")));
+  assert(scene.all(Locator.tag("code")).length > 0);
   scene.change(no, { checked: true });
-  assert.equal(scene.query(Locator.tag("code")), undefined);
+  assert.deepEqual(scene.all(Locator.tag("code")), []);
   assert.match(
     Locator.textOf(scene.get(HtmlLocator.role("status"))),
     /the last command still adds the machine with the old ones/,
@@ -227,30 +227,43 @@ test("changing a new machine's settings asks for a new code, and pairing again o
   assert.equal(again.query(yes), undefined);
 });
 
-test("pairing a Windows machine again gives a command for the program already on it", () => {
-  const scene = HtmlScene.start(PairMachine, {
+const offer = {
+  pairingString: Redacted.make("ffp1_code"),
+  expiresAt: DateTime.makeUnsafe("2026-09-01T00:10:00Z"),
+  tailnet: false,
+  loopback: false,
+};
+
+const windowsPcPairingAgain = (hubVersion: string) =>
+  HtmlScene.start(PairMachine, {
     route: AppRoute.Pair({ search: { machine: statsOnly.id } }),
   })
-    .loaded("fleet", live({ ...fleet, machines: [statsOnly] }))
+    .loaded("fleet", live({ ...fleet, hubVersion, machines: [statsOnly] }))
     .loaded("now", DateTime.toEpochMillis(DateTime.makeUnsafe("2026-09-01T00:00:00Z")))
     .submit(Locator.tag("form"))
-    .resolve(
-      CreateOffer,
-      PairMessage.CreatedCode({
-        offer: {
-          pairingString: Redacted.make("ffp1_code"),
-          expiresAt: DateTime.makeUnsafe("2026-09-01T00:10:00Z"),
-          tailnet: false,
-          loopback: false,
-        },
-      }),
-    );
+    .resolve(CreateOffer, PairMessage.CreatedCode({ offer }));
 
-  assert.equal(
-    Locator.textOf(scene.get(Locator.tag("code"))),
-    ".\\fleetfrog.exe agent install ffp1_code",
-  );
-  assert(scene.query(HtmlLocator.role("link", { name: /Download the Windows agent/ })));
+test("a new machine gets a command for Linux and Macs, and one for Windows", () => {
+  const scene = HtmlScene.start(PairMachine, props)
+    .loaded("fleet", live(fleet))
+    .loaded("now", DateTime.toEpochMillis(DateTime.makeUnsafe("2026-09-01T00:00:00Z")))
+    .change(yes, { checked: true })
+    .submit(Locator.tag("form"))
+    .resolve(CreateOffer, PairMessage.CreatedCode({ offer }));
+
+  const [unix, windows, ...others] = scene
+    .all(Locator.tag("code"))
+    .map((command) => Locator.textOf(command));
+
+  assert.match(unix ?? "", /install\.sh/);
+  assert.match(windows ?? "", /fleetfrog-windows-/);
+  assert.deepEqual(others, []);
+});
+
+test("pairing a Windows PC again downloads the release and says what to do next", () => {
+  const scene = windowsPcPairingAgain(fleet.hubVersion);
+
+  assert.match(Locator.textOf(scene.get(Locator.tag("code"))), /^cd ~; curl\.exe .*ffp1_code/);
 
   scene
     .loaded(

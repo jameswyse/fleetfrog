@@ -8,6 +8,8 @@ import type { MachineInfo } from "@fleetfrog/protocol/domain/machine";
 const linuxArm = "fleetfrog-linux-aarch64";
 const linuxIntel = "fleetfrog-linux-x86_64";
 const mac = "fleetfrog-macos-aarch64";
+const windowsArm = "fleetfrog-windows-aarch64.exe";
+const windowsIntel = "fleetfrog-windows-x86_64.exe";
 
 const Release = Schema.Struct({
   tag_name: Schema.String,
@@ -17,7 +19,7 @@ const Release = Schema.Struct({
   ),
 });
 
-const binaries = [linuxArm, linuxIntel, mac];
+const binaries = [linuxArm, linuxIntel, mac, windowsArm, windowsIntel];
 
 export function missingDownload(version: string, message: string) {
   return (
@@ -59,15 +61,18 @@ export function waitingForRelease(release: AgentRelease, info: MachineInfo) {
     return !release.has(mac);
   }
 
+  const [arm, intel] =
+    info.platform === "windows" ? [windowsArm, windowsIntel] : [linuxArm, linuxIntel];
+
   switch (info.system?.architecture ?? "") {
     case "arm64":
     case "aarch64":
-      return !release.has(linuxArm);
+      return !release.has(arm);
     case "x64":
     case "x86_64":
-      return !release.has(linuxIntel);
+      return !release.has(intel);
     default:
-      return !release.has(linuxArm) || !release.has(linuxIntel);
+      return !release.has(arm) || !release.has(intel);
   }
 }
 
