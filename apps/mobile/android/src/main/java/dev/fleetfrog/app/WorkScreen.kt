@@ -470,7 +470,7 @@ private fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refres
                 }
                 if (previous != null) {
                     when {
-                        loading -> LinearProgressIndicator()
+                        loading -> LoadingBar()
                         problem != null && earlier -> Retry(problem.orEmpty()) { request++ }
                         else -> TextButton({ earlier = true; request++ }) { Text("Read earlier") }
                     }
@@ -487,7 +487,7 @@ private fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refres
             }
             item {
                 when {
-                    loading && previous == null -> LinearProgressIndicator()
+                    loading && previous == null -> LoadingBar()
                     problem != null && !earlier -> Retry(problem.orEmpty()) { request++ }
                     next != null -> TextButton({ earlier = false; request++ }, enabled = !loading) { Text("Read more") }
                     messages.isEmpty() -> Note("No messages")
@@ -582,7 +582,7 @@ private fun Problems(hub: Hub, project: Project) {
         item {
             when {
                 problem != null -> Retry(problem.orEmpty()) { request++ }
-                issues == null && loading -> LinearProgressIndicator()
+                issues == null && loading -> LoadingBar()
                 issues == null -> Retry("Loading stopped.") { request++ }
                 issues.isNullOrEmpty() -> Note("No open problems")
                 else -> SectionTitle("Open problems")

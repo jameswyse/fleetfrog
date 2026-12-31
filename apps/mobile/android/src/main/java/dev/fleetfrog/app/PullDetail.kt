@@ -15,6 +15,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -53,10 +54,10 @@ private fun Checks(result: String?) {
 private fun PullState(entry: Pull) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(entry.state, color = pullColor(entry), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            entry.additions?.let { Text("+" + it, color = sectionColor("green")) }
-            entry.deletions?.let { Text("−" + it, color = sectionColor("red")) }
+        Text(entry.state, Modifier.alignByBaseline(), color = pullColor(entry), style = MaterialTheme.typography.labelLarge)
+        Row(Modifier.alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            entry.additions?.let { Text("+" + it, style = MaterialTheme.typography.labelLarge, color = sectionColor("green")) }
+            entry.deletions?.let { Text("−" + it, style = MaterialTheme.typography.labelLarge, color = sectionColor("red")) }
         }
     }
 }
@@ -82,10 +83,18 @@ fun PullCard(entry: Pull, selected: Boolean, target: Modifier) {
 }
 
 @Composable
-private fun PullSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun PullSection(title: String, url: String? = null, open: (Uri) -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    val shape = RoundedCornerShape(18.dp)
+    val link = if (url == null) Modifier else Modifier.clip(shape).clickable(
+        role = Role.Button, onClickLabel = "Open " + title.lowercase() + " on GitHub"
+    ) { open(Uri.parse(url)) }
+    Surface(Modifier.fillMaxWidth().then(link), shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            if (url != null) Icon(painterResource(R.drawable.open_in_browser), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 
@@ -106,14 +115,12 @@ fun PullDetail(entry: Pull, open: (Uri) -> Unit, onScroll: (Boolean) -> Unit, re
         if (dates.isNotEmpty()) Text(dates.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
         PullState(entry)
         if (entry.stale) Text(entry.readAt?.let { "Last checked " + age(it) } ?: "Reading out of date", color = sectionColor("amber"))
-        val merge = listOfNotNull(entry.merge, entry.decision).distinct().filter { it != entry.state }
-        if (merge.isNotEmpty()) PullSection("Merge status") { merge.forEach { Text(it) } }
-        if (entry.checks != null || entry.actions != null) PullSection("Checks") {
-            Checks(entry.checks)
-            Checks(entry.actions)
+        entry.mergeStatus?.let { PullSection("Merge status", open = open) { Text(it) } }
+        if (entry.checkResults.isNotEmpty()) PullSection("Checks", entry.checksUrl, open) {
+            entry.checkResults.forEach { Checks(it) }
         }
         val team = entry.reviewers
-        if (team != null || entry.comments != null) PullSection("Reviews") {
+        if (team != null || entry.comments != null) PullSection("Reviews", entry.url, open) {
             if (team != null) {
                 for (person in team.changes) Text(person + " requested changes")
                 for (person in team.approved) Text(person + " approved")
@@ -142,6 +149,6 @@ fun PullDetail(entry: Pull, open: (Uri) -> Unit, onScroll: (Boolean) -> Unit, re
                 }
             }
         }
-        entry.url?.let { url -> Button({ open(url) }, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 340.dp).fillMaxWidth().heightIn(min = 50.dp)) { Text("Open on GitHub") } }
+        entry.url?.let { url -> Button({ open(Uri.parse(url)) }, Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp).widthIn(max = 340.dp).fillMaxWidth().heightIn(min = 50.dp)) { Text("Open on GitHub") } }
     }
 }

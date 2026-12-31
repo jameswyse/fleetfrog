@@ -1,6 +1,5 @@
 package dev.fleetfrog.app
 
-import android.net.Uri
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
@@ -160,21 +159,8 @@ class Pull(json: JSONObject) : Entry {
     val readAt = instant(json.text("readAt"))
     val comments = json.number("comments")?.toInt()
     val reviewers = json.optJSONObject("reviewers")?.let(::Reviewers)
-    val decision = when (json.text("reviewDecision")) {
-        "APPROVED" -> "Approved"
-        "CHANGES_REQUESTED" -> "Changes requested"
-        "REVIEW_REQUIRED" -> "Review required"
-        else -> null
-    }
-    val merge = when (json.text("mergeStateStatus")) {
-        "BEHIND" -> "Behind the base branch"
-        "BLOCKED" -> "Merge blocked"
-        "DIRTY" -> "Merge conflicts"
-        "DRAFT" -> "Draft"
-        "UNSTABLE" -> "Some checks haven't passed"
-        "HAS_HOOKS" -> "Merge hooks required"
-        else -> null
-    }
+    private val decision = json.text("reviewDecision")
+    private val merge = json.text("mergeStateStatus")
     val additions = json.number("additions")?.toInt()
     val deletions = json.number("deletions")?.toInt()
     val updated = instant(json.text("updatedAt"))
@@ -209,8 +195,40 @@ class Pull(json: JSONObject) : Entry {
         status == "your-review" || section == "review" -> "Review requested"
         else -> "Open"
     }
-    private val link = json.text("url")?.takeIf { it.startsWith("https://github.com/") }
-    val url get() = link?.let(Uri::parse)
+    val mergeStatus = buildList {
+        if (state == "Draft" || merge == "DRAFT") add("Still a draft")
+        val blocked = merge == "BLOCKED" || status == "blocked"
+        val waiting = blocked || merge == "UNSTABLE"
+        when (summaryCheck) {
+            "FAILURE", "ERROR" -> add("Checks failed")
+            "failed" -> add("Actions failed")
+            "EXPECTED" -> if (waiting) add("Checks pending")
+            "PENDING" -> if (waiting) add("Checks running")
+            "running" -> if (waiting) add("Actions running")
+        }
+        if (merge == "DIRTY" || status == "conflicts") add("Merge conflicts")
+        if (merge == "BEHIND" || status == "behind") add("Branch behind base")
+        if (merge == "HAS_HOOKS") add("Merge hooks required")
+        if (decision == "CHANGES_REQUESTED" || status == "changes-requested") {
+            val changes = reviewers?.changes.orEmpty()
+            if (changes.isEmpty()) add("Changes requested")
+            else changes.forEach { add("$it requested changes") }
+        }
+        if (decision == "REVIEW_REQUIRED" || status == "awaiting-review") add("Review required")
+        if (isEmpty() && merge == "UNSTABLE") add("Some checks haven't passed")
+        if (isEmpty() && blocked) add("Merge blocked on GitHub")
+    }.takeIf { it.isNotEmpty() }?.joinToString(". ", postfix = ".")
+
+    val checkResults = listOfNotNull(checks, actions?.takeUnless {
+        when (checks) {
+            "SUCCESS" -> it == "passed"
+            "FAILURE", "ERROR" -> it == "failed"
+            "PENDING", "EXPECTED" -> it == "running"
+            else -> false
+        }
+    })
+    val url = json.text("url")?.takeIf { it.startsWith("https://github.com/") }
+    val checksUrl = url?.substringBefore('#')?.substringBefore('?')?.trimEnd('/')?.plus("/checks")
 }
 
 class WorkPage(json: JSONObject, screen: Screen) {
