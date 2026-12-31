@@ -158,12 +158,12 @@ export const readHistory = Effect.fn("Library.history")(function* ({
         select 1 from library_change_steps own left join library_items i on i.id=own.item_id
         where own.change_id=c.id and (own.item_id is null and own.before->>'removed' is null
           or (own.after->>'pinned')::boolean<>i.pinned
-          or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`)}))
+          or exists (${laterSteps(sql, sequence, sql`own.item_id,(own.before->>'removed')::uuid`, "standing")}))
       ) and not exists (
         select 1 from library_versions own where own.change_id=c.id and (
-          exists (${laterSteps(sql, sequence, sql`own.item_id`)})
+          exists (${laterSteps(sql, sequence, sql`own.item_id`, "standing")})
           or own.path is not null
-            and exists (${laterVersions(sql, sequence, sql`own.item_id`)}))
+            and exists (${laterVersions(sql, sequence, sql`own.item_id`, "standing")}))
       ) as "canUndo",
       coalesce((select json_agg(json_build_object('id',s.id,'name',s.title,'isFirst',v.number=1)
           order by s.title)
