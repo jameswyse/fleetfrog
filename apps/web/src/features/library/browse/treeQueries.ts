@@ -1,4 +1,4 @@
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -16,6 +16,7 @@ import {
 
 import { SearchText } from "../../sessions/sessionQueries.ts";
 import { folderDraft } from "../editing/drafts.ts";
+import { describeFailure } from "../libraryFailure.ts";
 
 const ownerFields = { owner: Schema.String };
 
@@ -52,6 +53,8 @@ export class Folders extends Query.Service<Folders>()("Library/folders", {
 
 export class FolderPage extends Query.Service<FolderPage>()("Library/folder", {
   ...live,
+  staleTime: "1 minute",
+  idleTimeToLive: "2 minutes",
   args: { ...ownerFields, ...LibraryTreeRead.Folder.fields },
   success: LibraryFolderPage,
 }) {
@@ -60,6 +63,28 @@ export class FolderPage extends Query.Service<FolderPage>()("Library/folder", {
       OwnerClient.use((api) => api.request(owner, (rpc) => rpc("LibraryFolder", input))),
     ),
   );
+}
+
+export class PrepareFolder extends Command.Service<PrepareFolder>()("Library/prepareFolder", {
+  args: { ...FolderPage.args.fields, preview: Schema.Boolean },
+  success: Schema.NullOr(Schema.String),
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Effect.context<FolderPage>(),
+      (context) =>
+        ({ preview, ...args }) =>
+          (preview
+            ? FolderPage.prefetch(args).pipe(Effect.as(null))
+            : FolderPage.get(args).pipe(
+                Effect.match({
+                  onSuccess: () => null,
+                  onFailure: (error) => describeFailure(error, "open this folder"),
+                }),
+              )
+          ).pipe(Effect.provide(context)),
+    ),
+  ).pipe(Layer.provide(FolderPage.layer));
 }
 
 export class Found extends Query.Service<Found>()("Library/search", {

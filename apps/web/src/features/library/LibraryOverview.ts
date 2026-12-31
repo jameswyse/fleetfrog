@@ -48,7 +48,15 @@ import { FolderHeader } from "./browse/FolderHeader.ts";
 import { Destination, folderAt, keptAncestor } from "./browse/location.ts";
 import { RestoreTarget, Change, Organize, Outcome, Confirmation } from "./browse/organize.ts";
 import { RestoreLocation } from "./browse/RestoreLocation.ts";
-import { Authors, OpenEntry, FolderPage, Folders, Found, Recent } from "./browse/treeQueries.ts";
+import {
+  PrepareFolder,
+  Authors,
+  OpenEntry,
+  FolderPage,
+  Folders,
+  Found,
+  Recent,
+} from "./browse/treeQueries.ts";
 import { copyItemLink, announceResult, ItemResult } from "./itemRequests.ts";
 import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
 import { typedArgs } from "./libraryListing.ts";
@@ -506,6 +514,8 @@ export const LibraryOverview = Html.component({
           ? Scope.Root({ projects: search.browse === "projects" })
           : Scope.Recent();
 
+      const tree = !filtered && base._tag !== "Recent";
+
       const scope =
         filtered && day
           ? Scope.Search({
@@ -585,8 +595,11 @@ export const LibraryOverview = Html.component({
               view: saved,
               ...(phone && { phoneDetails: details }),
               defaultView: defaultLibraryView,
-              columns,
-              columnTitle: "List columns",
+              columns: tree
+                ? columns.map((c) => (c.column === "version" ? { ...c, label: "Details" } : c))
+                : columns,
+              offers: (column) => !tree || column === "version" || column === "saved",
+              columnTitle: tree ? "Folder list columns" : "List columns",
 
               layout:
                 showLayout &&
@@ -598,10 +611,11 @@ export const LibraryOverview = Html.component({
                   onChange: (layout) => edit(withLayout(editing, layout)),
                 }),
               order: [
-                !filtered &&
+                tree &&
                   sortControl(h, {
                     sorts,
-                    sort: editing.sort,
+                    sort:
+                      editing.sort.by === "files" ? { ...editing.sort, by: "saved" } : editing.sort,
                     startsAscending: "title",
                     onChange: (sort) => edit({ ...editing, sort: sort ?? defaultLibraryView.sort }),
                   }),
@@ -698,7 +712,7 @@ export const LibraryOverview = Html.component({
           }),
         !h.props.preview &&
           Collection(h, {
-            key: JSON.stringify([base, view.sort]),
+            key: JSON.stringify(base),
             props: {
               owner,
               scope,
@@ -713,6 +727,7 @@ export const LibraryOverview = Html.component({
             },
             onEmit: {
               Toggled: ({ id }) => Message.Toggled({ id }),
+              Sorted: ({ sort }) => changeView({ ...saved, sort }),
               Archived: () => Message.Filtered({ patch: { archived: true } }),
               Cleared: () => Message.ShowedAll(),
               Requested: ({ request }) => Message.Requested({ request }),
@@ -762,6 +777,7 @@ export const LibraryOverview = Html.component({
       ReadStatus.layer,
       Recent.layer,
       FolderPage.layer,
+      PrepareFolder.layer,
       Folders.layer,
       Found.layer,
     ]),

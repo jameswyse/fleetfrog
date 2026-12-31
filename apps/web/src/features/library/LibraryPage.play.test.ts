@@ -120,9 +120,16 @@ test(
         },
       });
 
-      const { play, follow } = yield* openPage(AppRoute.Library({ search: {} }), {
+      const { play, follow, preferences } = yield* openPage(AppRoute.Library({ search: {} }), {
         items: [item, appOnly, missing],
       });
+
+      assert(!Locator.textOf(play.root.get(link("Valve sizes"))).includes("Workshop PC"));
+      yield* SubscriptionRef.update(preferences.state, (saved) => ({
+        ...saved,
+        library: { ...saved.library, hiddenColumns: ["size"] as const },
+      }));
+      yield* TestHost.settle;
 
       yield* play.expect(link("Valve notes")).toHaveText(/Executor/u);
       yield* play.expect(link("Valve sizes")).toHaveText(/Workshop PC/u);
@@ -269,6 +276,76 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a slow folder stays closed until its files are ready, and a failed open can be retried",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library({ search: { browse: "folders" } }));
+      const folder = button("Orchard");
+      yield* play.click(button("Show empty projects"));
+      yield* hub.answering.close;
+      yield* play.click(folder);
+      yield* TestHost.settle;
+      yield* play.expect(folder).toHaveAttribute("aria-busy", "true");
+      assert.equal(play.root.get(folder).attrs?.["aria-expanded"], "false");
+      yield* Ref.set(hub.interrupted, true);
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      assert.equal(play.root.get(folder).attrs?.["aria-expanded"], "false");
+      yield* Ref.set(hub.interrupted, false);
+      yield* play.click(folder);
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.click(folder);
+      yield* hub.answering.close;
+      yield* play.click(folder);
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "changing the folder sort keeps the first page visible without reusing a filename as a date cursor",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, preferences } = yield* openPage(
+        AppRoute.Library({ search: { browse: "folders" } }),
+        { pageSize: 1 },
+      );
+
+      const orderBy = (by: "title" | "saved") =>
+        SubscriptionRef.update(preferences.state, (saved) => ({
+          ...saved,
+          library: { ...saved.library, sort: { by, descending: false } },
+        }));
+
+      yield* orderBy("title");
+      yield* TestHost.settle;
+      yield* play.click(button("Show empty projects"));
+      yield* play.click(button("Orchard"));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toExist();
+      yield* hub.answering.close;
+      yield* orderBy("saved");
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toExist();
+      assert.deepEqual(
+        hub.folderReads.filter((r) => r.in).map((r) => [r.sort.by, r.after?.key]),
+        [
+          ["name", undefined],
+          ["name", "Connector lid"],
+          ["changed", undefined],
+        ],
+      );
+      yield* hub.answering.open;
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "Previous and Next step through what you searched and filtered in a project, and Back returns to it",
   testEffect(() =>

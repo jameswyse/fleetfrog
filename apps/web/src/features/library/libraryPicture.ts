@@ -98,7 +98,7 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several")
 
   return h.svg
     .attrs({ viewBox: "0 0 180 108", preserveAspectRatio: "xMidYMin slice", "aria-hidden": "true" })
-    .class("size-full")
+    .class("size-full bg-[#f4f6f4]")
     .children(
       pages === "several" &&
         [

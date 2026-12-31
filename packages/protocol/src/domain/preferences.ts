@@ -146,7 +146,7 @@ export const defaultLibraryView: LibraryView = {
   sections: "folder",
   sidebar: false,
   compact: true,
-  hiddenColumns: ["size"],
+  hiddenColumns: ["size", "machine", "files"],
   columnOrder: [],
 };
 

@@ -30,7 +30,7 @@ import {
 } from "../sessions/testSessions.ts";
 import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpload.ts";
 
-import type { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
+import type { LibraryEntry, LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
@@ -319,6 +319,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   pageSize: number = 100,
 ) {
   const requests: Array<LibraryRead["Items"]> = [];
+  const folderReads: Array<LibraryTreeRead["Folder"]> = [];
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
@@ -744,19 +745,42 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           entries: [testEntry(row)] as const,
         }));
       }),
-    LibraryFolder: ({ in: place, archived }) =>
+    LibraryFolder: (input) =>
       Effect.gen(function* () {
+        const { in: place, archived, sort, after } = input;
+        folderReads.push(input);
+
         if (!place) {
           return { folder: null, entries: [], archived: 0, next: null };
         }
 
+        yield* answering.await;
+
+        if (yield* Ref.get(interrupted)) {
+          return yield* new StorageUnavailable();
+        }
+
+        const by = ({ name: "title", size: "size", changed: "saved" } as const)[sort.by];
+
         const rows = yield* matching({
-          sort: newest,
+          sort: { by, descending: sort.descending },
           ...(archived && { archived }),
           ...("project" in place && { projects: [place.project] }),
         });
 
-        return { folder: null, entries: rows.map(testEntry), archived: 0, next: null };
+        const start = after ? rows.findIndex((row) => row.item === after.id) + 1 : 0;
+        const page = rows.slice(start, start + pageSize);
+        const last = page.at(-1);
+
+        return {
+          folder: null,
+          entries: page.map(testEntry),
+          archived: 0,
+          next:
+            last && start + pageSize < rows.length
+              ? { id: last.item, rank: 0, key: order[by](last) }
+              : null,
+        };
       }),
     SearchLibrary: (input) =>
       Effect.gen(function* () {
@@ -825,6 +849,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     trashed,
     archives,
     listed: requests,
+    folderReads,
     items,
     unavailable,
     interrupted,

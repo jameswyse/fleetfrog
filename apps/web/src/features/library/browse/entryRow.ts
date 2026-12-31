@@ -1,4 +1,4 @@
-import { Ellipsis, Folder, FolderOpen, Layers, Pin } from "lucide";
+import { Ellipsis, Folder, FolderOpen, Layers, Pin, LoaderCircle } from "lucide";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
@@ -72,6 +72,9 @@ export function entryRow<M>(
   entry: Entry,
   options: {
     view: LibraryView;
+    level?: number;
+    loading?: boolean;
+    warm?: M | null;
     places: SessionPlaces;
     project: string | null;
     area: MenuArea<M>;
@@ -90,6 +93,10 @@ export function entryRow<M>(
   const data = contents?.saved.by;
   const grid = view.layout === "grid";
   const compact = !grid && view.compact;
+  const tree = !grid && !paths;
+  const tile = grid && !paths && folder && !folder.keepTogether;
+  const inline = tree || compact;
+  const size = grid ? (tile ? "size-6" : "size-7") : compact ? "size-5" : "size-6";
   const key = session ? "session-" + entry.id : entry.id;
 
   const label =
@@ -97,9 +104,13 @@ export function entryRow<M>(
     (paths && entry.opens ? entry.opens.name : options.fullName ? entry.name : nameOf(entry));
 
   const at = instant(recent?.at ?? archived?.at ?? entry.changedAt);
-  const time = at && RelativeTime(h, { key: "time-" + key, props: { at } });
+
+  const time = (prefix: string) =>
+    at && RelativeTime(h, { key: prefix + key, props: { at, format: "short" } });
+
   const isProject = projectFolder(entry);
-  const icon = projectOf(places, entry.project).icon;
+  const { icon, group } = projectOf(places, entry.project);
+  const color = group?.color ?? "blue";
 
   const location =
     path.slice(0, entry.opens && paths ? -1 : undefined).join(" / ") ||
@@ -114,80 +125,101 @@ export function entryRow<M>(
 
   const count = folder?.files;
 
+  const amount =
+    entry.id === "projects" ? plural(count ?? 0, "project") : plural(count ?? 0, "file");
+
+  const summary = folder ? amount : activity(entry);
+
+  const subtitle =
+    folder?.keepTogether && match?.path
+      ? match.path
+      : grid && !(paths && location)
+        ? summary
+        : location;
+
+  const caption = h.span
+    .class(grid ? "mt-1 flex text-[0.8125rem]" : "flex text-xs leading-4 @3xl:hidden")
+    .children(
+      h.span.class("truncate").children(subtitle),
+      recent &&
+        at &&
+        h.span
+          .class("relative shrink-0 whitespace-pre", !grid && "@xl:hidden")
+          .children(subtitle && " · ", time("subtitle-")),
+    );
+
+  const picked = (id: string, className: string) =>
+    h.span
+      .attr("data-color", color)
+      .class("group-mark inline-flex shrink-0 align-text-bottom")
+      .children(PickedIcon(h, { key: id, icon, fallback: "project", className }));
+
   const cells = {
-    project: location && [
-      entry.project &&
-        PickedIcon(h, {
-          key: "project-" + key,
-          icon,
-          fallback: "project",
-          className: "size-4 me-2 inline-block align-text-bottom",
-        }),
-      location,
-    ],
-    version: activity(entry, recent),
+    project: location && [entry.project && picked("project-" + key, "size-4 me-2"), location],
+    version: tree ? summary : activity(entry, recent),
     machine: data?.source
       ? places.machines.get(data.source.machine)
       : data?.reportedOrigin
         ? reportedMachine(data.reportedOrigin, places.machines)
         : null,
-    files:
-      entry.id === "projects"
-        ? plural(count ?? 0, "project")
-        : count
-          ? plural(count, "file")
-          : null,
+    files: folder ? amount : null,
     size: contents && formatBytes(contents.size),
-    saved: time,
+    saved: time("time-"),
   };
 
-  const folderIcon =
-    isProject && !open
-      ? PickedIcon(h, {
-          key: "icon-" + key,
-          icon,
-          fallback: "project",
-          className: grid ? "size-9" : "size-5",
-        })
-      : Icon(h, open ? FolderOpen : Folder, grid ? "size-10" : "size-5");
-
-  const picture =
+  const filePicture =
     contents?.lead && (!folder || folder.keepTogether)
       ? libraryPicture(
           h,
           { ...contents, lead: contents.lead, filesMissing: contents.missing, item: entry.id },
-          { available: true, iconClass: grid ? "size-9" : "size-5" },
+          { available: true, iconClass: size },
         )
-      : folderIcon;
+      : null;
 
-  const narrow = "basis-24 shrink-0 @5xl:block";
+  const picture =
+    isProject && icon
+      ? picked("icon-" + key, size)
+      : (filePicture ?? Icon(h, open ? FolderOpen : Folder, size));
+
+  const treeSize = compact ? "size-5 rounded-sm" : "size-6 rounded";
+  const rowSize = compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md";
+  const gridSize = tile ? "size-6" : "aspect-[5/3] w-full border-b border-line bg-canvas";
 
   const widths = {
-    project: paths ? "basis-1/5 @3xl:block" : "",
-    version: "basis-44 shrink-0 @2xl:block",
-    saved: "basis-28 shrink-0 @xl:block",
-    size: narrow,
-    files: narrow,
-    machine: narrow,
+    project: paths ? "basis-[21cqw] @min-[96rem]:basis-[22cqw] @3xl:block" : "",
+    version: tree ? "basis-[24cqw] shrink-0 @2xl:block" : "basis-[17cqw] @2xl:block",
+    saved: "basis-[12cqw] shrink-0 @xl:min-w-20 @xl:block",
+    size: "basis-20 @5xl:block",
+    files: "basis-20 @5xl:block",
+    machine: "basis-24 @5xl:block",
   };
 
   const destination =
     !folder || entry.id === "projects" ? undefined : virtual ? "project/" + entry.id : entry.id;
 
-  const title = h.span
-    .class("flex min-w-0 items-center gap-1.5")
-    .children(
+  const menu = (!virtual || entry.id === "projects") && !session;
+
+  const badge = [
+    pinned && Icon(h, Pin, "size-3.5 shrink-0"),
+    folder?.keepTogether && Icon(h, Layers, "size-3.5 shrink-0"),
+  ];
+
+  const title = h.span.class("flex min-w-0 items-center gap-1.5").children(
+    h.span
+      .attrs({ dir: "auto", title: entry.name })
+      .class(
+        "font-semibold text-ink leading-[1.375]",
+        grid ? "line-clamp-2 wrap-anywhere" : "truncate",
+        inline && detail && "@2xl:shrink-0 @2xl:max-w-[76%]",
+      )
+      .children(label),
+    (!grid || tile) && badge,
+    inline &&
+      detail &&
       h.span
-        .attrs({ dir: "auto", title: entry.name })
-        .class("truncate font-semibold text-ink")
-        .children(label),
-      pinned && Icon(h, Pin, "size-3.5 shrink-0"),
-      folder?.keepTogether && Icon(h, Layers, "size-3.5 shrink-0"),
-      compact &&
-        !paths &&
-        detail &&
-        h.span.class("hidden min-w-0 truncate text-[0.8125rem] @2xl:inline").children(detail),
-    );
+        .class("ms-1 hidden min-w-0 truncate text-[0.8125rem] font-normal @2xl:inline")
+        .children(detail),
+  );
 
   const control =
     toggle === null
@@ -196,48 +228,78 @@ export function entryRow<M>(
           .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
           .on("click", toggle);
 
-  const menu = !virtual && !session;
+  const warm = options.warm;
 
-  const row = control
-    .attrs({ draggable: "false", "aria-label": label, "aria-describedby": "about-" + key })
+  const row = (
+    warm ? control.on("pointerenter", warm).on("focus", warm).on("pointerdown", warm) : control
+  )
+    .attrs({
+      draggable: "false",
+      "aria-label": label,
+      "aria-describedby": "about-" + key,
+      "aria-busy": options.loading ? "true" : undefined,
+    })
     .class(
       "flex min-w-0 flex-1 items-center text-start text-ink-muted focus-visible:-outline-offset-2",
       grid
-        ? "flex-col gap-2 p-2"
-        : compact
-          ? "min-h-11 gap-2 px-2 text-sm sm:px-4"
-          : "min-h-17 gap-3 px-3 sm:px-5",
+        ? tile
+          ? "h-19 gap-2 ps-2 text-sm"
+          : "flex-col text-[0.9375rem]"
+        : tree
+          ? "library-tree-row gap-2.5"
+          : "gap-3 ps-3 md:gap-3.5 md:ps-6",
+      !grid &&
+        (compact
+          ? tree
+            ? "h-9 text-sm"
+            : "h-11 text-[0.9375rem]"
+          : tree
+            ? "h-12 text-[0.9375rem]"
+            : "h-17 max-md:text-[0.9375rem]"),
     )
     .children(
       h.span
         .class(
           pictureFrame,
-          "shrink-0 text-accent-text",
-          grid
-            ? "aspect-[5/3] w-full rounded-md bg-canvas"
-            : compact
-              ? "h-7 w-11 rounded"
-              : "h-11.5 w-19 rounded-md max-sm:w-14",
-          contents?.lead && "bg-canvas ring-1 ring-line ring-inset",
+          "relative shrink-0 text-accent-text [&>img]:object-cover [&>img]:drop-shadow-none",
+          grid ? gridSize : tree ? treeSize : rowSize,
+          !grid && !tree && "bg-canvas border border-line",
+          tree && filePicture && "border border-line bg-canvas",
           session && "shadow-[2px_-2px_0_var(--color-line)]",
         )
-        .children(picture),
+        .children(
+          picture,
+          options.loading &&
+            h.span
+              .class("library-wait absolute inset-0 grid place-items-center bg-surface")
+              .children(Icon(h, LoaderCircle, "size-4 motion-safe:animate-spin")),
+        ),
+      grid &&
+        !tile &&
+        (folder?.keepTogether || pinned) &&
+        h.span
+          .class("absolute start-2 top-2 flex gap-1 rounded bg-surface p-1.5 shadow-sm")
+          .children(badge),
       h.span
-        .class("min-w-0", grid ? "w-full px-1 pb-1 pe-8" : "flex-1")
+        .class(
+          "min-w-0",
+          grid && !tile ? "h-22 w-full px-3.5 py-3" : "flex-1",
+          !grid && paths && "@2xl:min-w-[26cqw]",
+        )
         .children(
           title,
-          paths && (location || match?.path)
-            ? h.span
-                .class("block truncate text-xs leading-4", !grid && "@3xl:hidden")
-                .children([location, match?.path].filter(Boolean).join(" / "))
-            : !compact &&
+          grid
+            ? caption
+            : paths && [
                 detail &&
-                h.span.class("block truncate text-[0.8125rem]").children(detail),
-          paths &&
-            (location || match?.path) &&
-            detail &&
-            !grid &&
-            h.span.class("hidden truncate text-xs leading-4 @3xl:block").children(detail),
+                  !compact &&
+                  h.span
+                    .class("hidden truncate text-[0.8125rem] leading-[1.375] @3xl:block")
+                    .children(detail),
+                (!compact || (folder?.keepTogether && match?.path)) &&
+                  (subtitle || recent) &&
+                  caption,
+              ],
         ),
       h.span
         .attr("id", "about-" + key)
@@ -245,28 +307,33 @@ export function entryRow<M>(
         .children(
           pinned && h.span.class("sr-only").children("Pinned"),
           folder?.keepTogether && h.span.class("sr-only").children("Kept together"),
-          shownColumns(columns, view).map(({ column }) =>
-            h.span
-              .key(column)
-              .class("hidden min-w-0 truncate text-[0.8125rem]", widths[column])
-              .children(cells[column]),
-          ),
+          shownColumns(columns, view)
+            .filter(({ column }) => !tree || column === "version" || column === "saved")
+            .map(({ column }) =>
+              h.span
+                .key(column)
+                .class("hidden min-w-0 truncate text-[0.8125rem]", widths[column])
+                .children(cells[column]),
+            ),
         ),
     );
 
   const wrapper = menu ? area(entry.id) : h.div;
+  const rowMenuSize = tree && compact ? "h-9 w-11" : "size-11";
 
   return wrapper
     .key(key)
     .attrs({
       "data-entry": entry.id,
       "data-folder": entry.id === "projects" ? "" : destination,
-      draggable: menu && !isProject && !archived ? "true" : undefined,
+      draggable: menu && !virtual && !isProject && !archived ? "true" : undefined,
     })
     .class(
       "relative flex min-w-0 items-center hover:bg-surface-raised data-drop:bg-accent-soft",
-      grid ? "rounded-lg border border-line bg-surface" : !menu ? "pe-11" : "",
+      grid && "overflow-hidden rounded-xl border border-line bg-surface",
+      !menu && (!grid || tile) && "pe-11",
     )
+    .style({ "--level": String(Math.min(options.level ?? 0, 8)) })
     .children(
       row,
       menu &&
@@ -278,8 +345,12 @@ export function entryRow<M>(
             "data-entry-actions": "",
           })
           .class(
-            "grid size-11 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover hover:text-ink",
-            grid && "absolute end-0 bottom-0",
+            "grid shrink-0 place-items-center rounded-md text-ink-muted hover:bg-fill-hover hover:text-ink",
+            grid && !tile
+              ? "absolute end-1.5 top-1.5 size-8 border border-line bg-surface"
+              : tile
+                ? "size-9"
+                : rowMenuSize,
           )
           .children(Icon(h, Ellipsis)),
     );
