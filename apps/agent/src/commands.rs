@@ -20,10 +20,10 @@ use crate::{
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
+            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
+            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive or management.")
         }),
     }
 }
@@ -504,6 +504,15 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             if !allow && management::enabled() {
                 eprintln!(
                     "The hub can turn this back on. To stop it, run `fleetfrog agent deny management`."
+                );
+            }
+            if allow
+                && (change.replaced_damaged || matches!(tier, Tier::Git | Tier::Cleanup))
+                && policy::load_policy().is_ok_and(|policy| !policy.allows(Tier::Repositories))
+            {
+                eprintln!(
+                    "“{}” is off on this machine. To turn it on, run `fleetfrog agent allow repositories`.",
+                    Tier::Repositories.name()
                 );
             }
             if json {

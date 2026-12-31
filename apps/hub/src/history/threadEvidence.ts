@@ -158,10 +158,10 @@ export const updateThreads = Effect.fnUntraced(function* (
     ), related as materialized (
       select e.*
       from history_thread_evidence e
-      where e.owner=${owner} and e.message in (
+      where e.owner=${owner} and e.message=any(array(
         select message from wanted
         union (${relatedMessages(sql, owner, sql`select message from wanted`)})
-      )
+      ))
     ), pairs as materialized (
       select s.message as sent,r.message as opening,octet_length(s.body)<=octet_length(r.body) as complete
       from history_thread_messages r

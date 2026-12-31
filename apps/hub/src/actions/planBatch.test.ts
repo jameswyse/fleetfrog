@@ -682,7 +682,7 @@ describe("planBatch", () => {
   );
 
   test(
-    "trash on a machine whose repositories are off can be deleted but not restored",
+    "trash can be deleted while the hub has repositories off, but not while the machine does",
     testEffect(() =>
       Effect.gen(function* () {
         const id = TrashId.make("11111111-1111-4111-8111-111111111111");
@@ -714,8 +714,17 @@ describe("planBatch", () => {
           ],
         };
 
-        const outcomeOf = (request: TargetedRun["request"]) =>
-          planBatch({ _tag: "Targeted", runs: [{ machineId: cleaner.id, request }] }, fleet).pipe(
+        const turnedOffOnMachine: Fleet = {
+          ...fleet,
+          machines: fleet.machines.map((shown) => ({
+            ...shown,
+            allowsRepositories: false,
+            trash: [],
+          })),
+        };
+
+        const outcomeOf = (request: TargetedRun["request"], shown = fleet) =>
+          planBatch({ _tag: "Targeted", runs: [{ machineId: cleaner.id, request }] }, shown).pipe(
             Effect.map(({ runs }) => runs.map(({ outcome }) => outcomeName(outcome))),
           );
 
@@ -725,6 +734,10 @@ describe("planBatch", () => {
         assert.deepEqual(yield* outcomeOf({ _tag: "Purge", target: { _tag: "Checkout", id } }), [
           null,
         ]);
+        assert.deepEqual(
+          yield* outcomeOf({ _tag: "Purge", target: { _tag: "Checkout", id } }, turnedOffOnMachine),
+          ["RepositoriesOff"],
+        );
       }),
     ),
   );

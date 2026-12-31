@@ -75,6 +75,13 @@ A machine's **Overview** lists its coding agents and their versions, and which s
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
 
+You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, including emptying the Trash. Work already running may finish. To bring them back, allow them again:
+
+```sh
+fleetfrog agent deny repositories
+fleetfrog agent allow repositories
+```
+
 ### See FleetFrog in a Mac's menu bar
 
 A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
@@ -224,10 +231,11 @@ You decide what the hub can ask each computer's agent to do. The three container
 
 | Permission                                | In commands         | What it allows                                                                                                                                                                     |
 | ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Show repos**                            | `repositories`      | Report Git repos and their status. `git` and `cleanup` need it.                                                                                                                    |
 | **Perform Git actions**                   | `git`               | Fetch, pull, clone, switch branches and stash changes                                                                                                                              |
 | **Clean up repos**                        | `cleanup`           | Archive repos, delete repos, branches, stashes and worktrees, clear build files, discard changes and empty the Trash. Removing a worktree or clearing build files skips the Trash. |
 | **Let the hub update FleetFrog**          | `update`            | Install signed updates and restart the agent                                                                                                                                       |
-| **Share AI coding sessions**              | `sessions`          | Send coding agent sessions, their T3 Code titles and [plan limits](limits.md) to the hub                                                                                           |
+| **Share AI coding sessions**              | `sessions`          | Send coding agent sessions, their T3 Code titles, tool versions and [plan limits](limits.md) to the hub                                                                            |
 | **Show containers**                       | `containers`        | Report container names, images, ports and status                                                                                                                                   |
 | **Control containers**                    | `container-control` | Read logs, start, stop or restart containers and replace services. Requires `containers`.                                                                                          |
 | **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                              |
