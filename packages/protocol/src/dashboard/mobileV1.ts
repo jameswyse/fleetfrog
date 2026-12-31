@@ -7,6 +7,11 @@ const number = Schema.NullOr(Schema.Finite);
 
 const capacity = Schema.Struct({ machines: Schema.Int, total: number });
 
+export const MobileSignInV1 = Schema.Struct({
+  accountId: Schema.String,
+  expiresAt: Schema.String,
+});
+
 export const MobileFleetV1 = Schema.Struct({
   groups: Schema.Array(
     Schema.Struct({ id: Schema.String, name: Schema.String, color: text, icon: text }),
