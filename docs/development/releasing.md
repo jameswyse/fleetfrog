@@ -62,23 +62,28 @@ Both secrets hold a private key file's contents. They belong to the `release` en
 
 The Ed25519 public key is in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEYS` in [`signature.rs`](../../apps/agent/src/update/signature.rs). The ML-DSA-87 public key is [`release-key.ml-dsa-87.pem`](../../apps/agent/src/update/release-key.ml-dsa-87.pem), which the agent includes when it's built. The workflow checks each new signature against these copies, so a wrong or missing secret stops the GitHub release and leaves the moving image tags unchanged.
 
-To check a release by hand, download `SHA256SUMS` and its signatures, then run the commands below. The ML-DSA-87 check needs OpenSSL 3.5 or later.
+To check a release by hand, download `SHA256SUMS`, `SHA256SUMS.sig` and the file you want to check, such as `fleetfrog-linux-x86_64`, into one folder. Then run:
 
 ```sh
 echo 'releases@fleetfrog.dev ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse' > allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I releases@fleetfrog.dev -n fleetfrog-release -s SHA256SUMS.sig < SHA256SUMS
-openssl pkeyutl -verify -rawin -pubin -inkey release-key.ml-dsa-87.pem -in SHA256SUMS -sigfile SHA256SUMS.ml-dsa-87.sig
 sha256sum --check --ignore-missing SHA256SUMS
+```
+
+If the release has `SHA256SUMS.ml-dsa-87.sig`, download that too, with the public key from this repository. Check it with OpenSSL 3.5 or later:
+
+```sh
+openssl pkeyutl -verify -rawin -pubin -inkey release-key.ml-dsa-87.pem -in SHA256SUMS -sigfile SHA256SUMS.ml-dsa-87.sig
 ```
 
 ### Create the ML-DSA-87 key
 
 While `release-key.ml-dsa-87.pem` is empty, releases have only the Ed25519 signature and agents need only that one. To start using ML-DSA-87, run these from the repository with OpenSSL 3.5 or later:
 
-1. Create the private key and save its public half.
+1. Create the private key and save its public half. The first command stops if the key already exists.
 
    ```sh
-   (umask 077 && openssl genpkey -algorithm ML-DSA-87 -provparam ml-dsa.output_formats=seed-only -out ~/.config/fleetfrog-release/ml-dsa-87.pem)
+   (umask 077 && set -C && mkdir -p ~/.config/fleetfrog-release && openssl genpkey -algorithm ML-DSA-87 -provparam ml-dsa.output_formats=seed-only > ~/.config/fleetfrog-release/ml-dsa-87.pem)
    openssl pkey -in ~/.config/fleetfrog-release/ml-dsa-87.pem -pubout -out apps/agent/src/update/release-key.ml-dsa-87.pem
    ```
 
@@ -109,8 +114,8 @@ While `release-key.ml-dsa-87.pem` is empty, releases have only the Ed25519 signa
 
 An agent trusts only the keys it was built with, and it can skip versions when it updates. So to replace a key, publish signatures from both the old and the new key:
 
-1. Create the new key, with its own secret and its own signature file, such as `SHA256SUMS.ml-dsa-87-2.sig`.
-2. Build agents that check the new file. Keep publishing the old one, so agents that only know the old key can still update.
+1. Create the new key under a new name, with its own secret and its own signature file, such as `SHA256SUMS.ml-dsa-87-2.sig`.
+2. Have the workflow sign and check both files, and build agents that check only the new one. Agents that only know the old key can then still update. For Ed25519, change `install.sh` to download the new file and carry the new key in the same pull request. A test checks that it and the agent have the same key.
 3. Stop publishing the old file once you no longer need to update those agents. Anyone still running one has to run the install script again.
 
 If a private key leaks, replace it straight away. Installed agents trust it until they update.
