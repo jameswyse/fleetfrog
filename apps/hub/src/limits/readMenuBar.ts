@@ -63,7 +63,7 @@ export const readMenuBar = Effect.fnUntraced(
     const now = DateTime.toEpochMillis(at);
     const asked = refresh ? yield* askForLimits(owner, online) : [];
     const accounts = yield* readMenuAccounts(owner, online, at);
-    const resets = yield* readLatestResets(owner, at, accounts);
+    const resets = (yield* readLatestResets(owner, at, accounts)).map(Struct.omit(["expiresAt"]));
 
     const limits = accounts.map(
       ({ tool, plan, readAt, windows, check }): MenuBarReading["limits"][number] => ({

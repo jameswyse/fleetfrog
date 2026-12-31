@@ -9,6 +9,7 @@ import { withDashboard } from "../../tools/e2e/dashboard.ts";
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
 import {
+  actionConfirmation,
   actionResult,
   auditDetails,
   fleetSnapshot,
@@ -126,7 +127,7 @@ test("[deterministic] Clone shows distinct folder paths at 320 px", async ({
     await app.open("/repos/grid");
     await screen.getByRole("button", { name: "Actions for dirty-project", exact: true }).click();
     await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
-    const dialog = screen.getByRole("dialog", { name: "Clone dirty-project", exact: true });
+    const dialog = await actionConfirmation(screen, "Clone dirty-project");
 
     await dialog.getByRole("checkbox", { name: "E2E clone machine" }).press("Space");
     await dialog.getByRole("combobox", { name: "Repository folder" }).selectOption(folder);
@@ -156,7 +157,7 @@ test("[deterministic] clone validates destination and creates a real checkout on
   await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Actions for clone-project", exact: true }).click();
   await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
-  const dialog = screen.getByRole("dialog", { name: "Clone clone-project", exact: true });
+  const dialog = await actionConfirmation(screen, "Clone clone-project");
   await dialog.getByRole("button", { name: /Clone/, exact: false }).click();
   await expect(dialog).toContainText("Choose at least one machine");
   await dialog.getByRole("checkbox", { name: "E2E clone machine" }).press("Space");
@@ -198,8 +199,7 @@ test("[deterministic] repository bulk pull lists eligible and skipped checkouts"
   await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Actions for bulk-project", exact: true }).click();
   await screen.getByRole("button", { name: "Pull on every machine", exact: true }).click();
-  const dialog = screen.getByRole("dialog");
-  await expect(dialog).toContainText("Pull 1 checkout on 1 machine?");
+  const dialog = await actionConfirmation(screen, "Pull 1 checkout on 1 machine?");
   await dialog.getByRole("button", { name: /Pull/, exact: false }).click();
   await expect(dialog).toBeHidden();
   await expect
@@ -217,17 +217,19 @@ test("[deterministic] fleet and machine pull previews leave dirty checkouts alon
   await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Fleet actions", exact: true }).click();
   await screen.getByRole("button", { name: "Pull every checkout", exact: true }).click();
-  await expect(screen.getByRole("dialog")).toContainText("dirty-project");
-  await expect(screen.getByRole("dialog")).toContainText(/changes|uncommitted/);
-  await screen.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  const fleet = await actionConfirmation(screen, /^Pull \d+ checkouts? on /);
+  await expect(fleet).toContainText("dirty-project");
+  await expect(fleet).toContainText(/changes|uncommitted/);
+  await fleet.getByRole("button", { name: "Cancel", exact: true }).click();
   await screen
     .getByRole("columnheader")
     .filter({ hasText: "E2E machine" })
     .getByRole("button")
     .click();
   await screen.getByRole("button", { name: "Pull every checkout", exact: true }).click();
-  await expect(screen.getByRole("dialog")).toContainText("E2E machine");
-  await screen.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+  const machine = await actionConfirmation(screen, /^Pull \d+ checkouts? on /);
+  await expect(machine).toContainText("E2E machine");
+  await machine.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(readFileSync(path.join(fixtures.dirty, "README.md"), "utf8")).toBe(
     "Uncommitted fixture changes\n",
   );
@@ -313,7 +315,7 @@ test("[deterministic] clone without a supported remote reports failure and creat
   await app.open("/repos/grid");
   await screen.getByRole("button", { name: "Actions for dirty-project", exact: true }).click();
   await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
-  const dialog = screen.getByRole("dialog", { name: "Clone dirty-project", exact: true });
+  const dialog = await actionConfirmation(screen, "Clone dirty-project");
   await dialog.getByRole("checkbox", { name: "E2E clone machine", exact: true }).press("Space");
   await dialog.getByRole("button", { name: /^Clone/ }).click();
   await expect(dialog.getByRole("status")).toContainText("nothing to clone from");

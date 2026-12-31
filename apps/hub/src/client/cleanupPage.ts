@@ -31,6 +31,10 @@ export function machineProblem(machine: Machine, action: ActionKind = "Trash") {
     return null;
   }
 
+  if (blocker._tag === "Failed") {
+    return blocker.message;
+  }
+
   if (blocker._tag === "Skipped" && blocker.reason._tag === "RepositoriesOff") {
     return turnOnRepositories(machine);
   }

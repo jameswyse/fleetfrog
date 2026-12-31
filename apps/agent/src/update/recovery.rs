@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{DOWNLOAD_PREFIX, Download};
+use super::{Download, Staged};
 use crate::audit::{self, AuditEntry};
 use crate::config;
-use crate::files::replace_private;
+use crate::files::{create_private_folder, replace_private};
 use crate::hub::rpc::HubClient;
+use crate::installed_app;
 use crate::protocol::AgentRequest;
 use crate::version::AGENT_VERSION;
 use crate::{log, service, sha256_hex};
@@ -48,6 +49,18 @@ fn rollback_message() -> String {
 }
 
 impl Trial {
+    fn new(downloaded: &Download, executable: &Path, version: &str) -> io::Result<Self> {
+        Ok(Trial {
+            executable: executable.into(),
+            inode: executable.metadata()?.ino(),
+            previous: AGENT_VERSION.into(),
+            version: version.into(),
+            suffix: downloaded.suffix.clone(),
+            checksum: downloaded.checksum.clone(),
+            started: false,
+        })
+    }
+
     fn load() -> io::Result<Option<Self>> {
         match fs::read(record()) {
             Ok(data) => Ok(Some(serde_json::from_slice(&data)?)),
@@ -61,38 +74,41 @@ impl Trial {
         directory.sync_all()
     }
 
-    fn download(&self) -> io::Result<PathBuf> {
+    fn staged(&self) -> io::Result<Staged> {
         if self.suffix.len() != 16 || !self.suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(self
-            .executable
-            .with_file_name(format!("{DOWNLOAD_PREFIX}{}", self.suffix)))
+        Ok(Staged::new(&self.executable, &self.suffix))
     }
 
-    fn verify(&self) -> io::Result<PathBuf> {
-        let path = self.download()?;
-        if !path.symlink_metadata()?.is_file()
-            || sha256_hex(&fs::read(&path)?) != self.checksum
+    fn verify(&self) -> io::Result<Staged> {
+        let staged = self.staged()?;
+        if !staged.program.symlink_metadata()?.is_file()
+            || sha256_hex(&fs::read(&staged.program)?) != self.checksum
             || self.executable.symlink_metadata()?.ino() != self.inode
+            || staged
+                .app
+                .as_deref()
+                .is_some_and(|app| !installed_app::is_sealed(app))
         {
             return Err(io::Error::other("The agent changed during the update."));
         }
-        Ok(path)
+        Ok(staged)
     }
 
-    fn promote(&self) -> io::Result<()> {
-        let download = self.verify()?;
-        fs::rename(download, &self.executable)?;
-        File::open(self.executable.parent().unwrap())?.sync_all()
-    }
-
-    fn commit(&self) -> io::Result<()> {
-        self.promote()?;
+    fn replace(&self) -> io::Result<()> {
+        let staged = self.verify()?;
+        staged.promote()?;
         audit::write(AuditEntry::AgentUpdated {
             previous_version: self.previous.clone(),
             version: self.version.clone(),
         });
+        staged.discard();
+        Ok(())
+    }
+
+    fn commit(&self) -> io::Result<()> {
+        self.replace()?;
         let _ = fs::remove_file(record());
         Ok(())
     }
@@ -109,15 +125,17 @@ pub(super) fn pending(executable: &Path, version: &str) -> Result<bool, String> 
         && previous.verify().is_ok())
 }
 
-pub(super) fn stage(
-    mut downloaded: Download,
-    executable: &Path,
-    version: &str,
-    checksum: String,
-) -> Result<(), String> {
-    let directory = lock().map_err(|_| "An agent update is already in progress.")?;
-    let failed = |error| format!("Could not prepare the agent update: {error}.");
-    if let Some(previous) = Trial::load().map_err(failed)?
+fn not_prepared(error: io::Error) -> String {
+    format!("Could not prepare the agent update: {error}.")
+}
+
+pub(super) fn begin(executable: &Path) -> Result<File, String> {
+    create_private_folder(&config::config_directory()).map_err(not_prepared)?;
+    let directory = lock().map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => "An agent update is already in progress.".into(),
+        _ => not_prepared(error),
+    })?;
+    if let Some(previous) = Trial::load().map_err(not_prepared)?
         && previous.previous == AGENT_VERSION
         && previous.executable == executable
         && !previous.started
@@ -125,18 +143,54 @@ pub(super) fn stage(
     {
         return Err("Restart the agent to finish its pending update.".into());
     }
-    let trial = Trial {
-        executable: executable.into(),
-        inode: executable.metadata().map_err(failed)?.ino(),
-        previous: AGENT_VERSION.into(),
-        version: version.into(),
-        suffix: downloaded.suffix.clone(),
-        checksum,
-        started: false,
-    };
-    trial.save(&directory).map_err(failed)?;
+    Ok(directory)
+}
+
+pub(super) fn stage(
+    mut downloaded: Download,
+    executable: &Path,
+    version: &str,
+    directory: &File,
+) -> Result<(), String> {
+    Trial::new(&downloaded, executable, version)
+        .and_then(|trial| trial.save(directory))
+        .map_err(not_prepared)?;
     downloaded.retained = true;
     Ok(())
+}
+
+pub(super) fn install(
+    downloaded: &Download,
+    executable: &Path,
+    version: &str,
+) -> Result<(), String> {
+    Trial::new(downloaded, executable, version)
+        .and_then(|trial| trial.replace())
+        .map_err(|error| {
+            format!(
+                "Could not replace the agent at {}: {error}.",
+                downloaded.staged.installed.display()
+            )
+        })
+}
+
+fn discard_unfinished_app(executable: &Path) {
+    if installed_app::around(executable).is_some()
+        && let Ok(_directory) = lock()
+        && matches!(Trial::load(), Ok(None))
+    {
+        Staged::new(executable, "").discard();
+    }
+}
+
+pub fn discard_removed_app(executable: &Path) {
+    Staged::new(executable, "").discard();
+
+    if let Ok(Some(trial)) = Trial::load()
+        && trial.executable == executable
+    {
+        let _ = fs::remove_file(record());
+    }
 }
 
 #[derive(Default)]
@@ -149,6 +203,9 @@ pub struct Recovery {
 impl Recovery {
     pub fn start() -> io::Result<Self> {
         if !Path::new(&record()).try_exists()? {
+            if let Ok(executable) = service::agent_executable() {
+                discard_unfinished_app(&executable);
+            }
             return Ok(Self::default());
         }
         let directory = lock()?;
@@ -156,14 +213,20 @@ impl Recovery {
             return Ok(Self::default());
         };
         let executable = service::agent_executable().map_err(io::Error::other)?;
-        if trial.version == AGENT_VERSION && executable == trial.download()? && trial.started {
+        if trial.version == AGENT_VERSION && executable == trial.staged()?.program && trial.started
+        {
             return Ok(Self {
                 installed: Some(trial.executable.clone()),
                 testing: Mutex::new(Some((trial, directory))),
                 ..Self::default()
             });
         }
-        if executable != trial.executable || trial.previous != AGENT_VERSION {
+        if executable != trial.executable {
+            return Ok(Self::default());
+        }
+        if trial.previous != AGENT_VERSION {
+            trial.staged()?.discard();
+            fs::remove_file(record())?;
             return Ok(Self::default());
         }
         if !trial.started
@@ -175,14 +238,14 @@ impl Recovery {
             trial.started = true;
             trial.save(&directory)?;
             match trial.verify() {
-                Ok(download) => {
-                    let error = Command::new(download).args(["agent", "run"]).exec();
+                Ok(staged) => {
+                    let error = Command::new(staged.program).args(["agent", "run"]).exec();
                     log::error("Could not start the new agent", error);
                 }
                 Err(error) => log::warning("Could not verify the new agent", error),
             }
         }
-        let _ = fs::remove_file(trial.download()?);
+        trial.staged()?.discard();
         log::warning_only(&rollback_message());
         Ok(Self {
             failed: Mutex::new(Some((trial.version, trial.suffix))),
@@ -218,7 +281,7 @@ impl Recovery {
 
     pub fn running_executable(&self) -> io::Result<PathBuf> {
         if let Some((trial, _)) = self.testing.lock().unwrap().as_ref() {
-            return trial.download();
+            return Ok(trial.staged()?.program);
         }
         self.installed
             .clone()
@@ -237,7 +300,12 @@ impl Recovery {
             && let Some((trial, _directory)) = self.testing.lock().unwrap().take()
         {
             match trial.commit() {
-                Ok(()) => log::info("Installed the updated agent"),
+                Ok(()) => {
+                    log::info("Installed the updated agent");
+                    if installed_app::around(&trial.executable).is_some() {
+                        return self.installed.clone();
+                    }
+                }
                 Err(error) => {
                     log::error("Could not finish the agent update", error);
                     return self.installed.clone();
@@ -253,10 +321,10 @@ mod tests {
     use super::*;
     use crate::test_support::Sandbox;
 
-    fn trial(home: &Sandbox) -> Trial {
+    async fn trial(home: &Sandbox) -> Trial {
         let executable = PathBuf::from(home.path("fleetfrog"));
         fs::write(&executable, "working").unwrap();
-        let mut download = Download::write(executable.parent().unwrap(), b"replacement").unwrap();
+        let mut download = Download::save(&executable, b"replacement").await.unwrap();
         download.retained = true;
         Trial {
             inode: executable.metadata().unwrap().ino(),
@@ -264,20 +332,20 @@ mod tests {
             previous: "1.0.0".into(),
             version: "2.0.0".into(),
             suffix: download.suffix.clone(),
-            checksum: sha256_hex(b"replacement"),
+            checksum: download.checksum.clone(),
             started: true,
         }
     }
 
-    #[test]
-    fn a_trial_needs_two_minutes_on_a_configured_connection() {
+    #[tokio::test]
+    async fn a_trial_needs_two_minutes_on_a_configured_connection() {
         if std::env::var_os("FLEETFROG_TEST_TRIAL").is_none() {
             let home = Sandbox::new();
             let status = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", std::thread::current().name().unwrap()])
                 .env_clear()
                 .env("HOME", home.path(""))
-                .env("FLEETFROG_CONFIG_DIR", home.path(""))
+                .env("FLEETFROG_CONFIG_DIR", home.path("new/config"))
                 .env("FLEETFROG_INSTANCE", "dev")
                 .env("FLEETFROG_TEST_TRIAL", "1")
                 .status()
@@ -290,11 +358,18 @@ mod tests {
         let directory = PathBuf::from(home.path(""));
         let executable = directory.join("fleetfrog");
         fs::write(&executable, "working").unwrap();
-        let download = Download::write(&directory, b"new").unwrap();
-        stage(download, &executable, "99.0.0", sha256_hex(b"new")).unwrap();
+        let updating = begin(&executable).unwrap();
+        assert_eq!(
+            begin(&executable).unwrap_err(),
+            "An agent update is already in progress."
+        );
+        let download = Download::save(&executable, b"new").await.unwrap();
+        stage(download, &executable, "99.0.0", &updating).unwrap();
+        drop(updating);
+        assert!(begin(&executable).is_err());
         assert!(pending(&executable, "99.0.0").unwrap());
         let trial = Trial::load().unwrap().unwrap();
-        let staged = trial.download().unwrap();
+        let staged = trial.staged().unwrap().program;
         assert!(!trial.started);
         let recovery = Recovery {
             installed: Some(executable.clone()),
@@ -315,7 +390,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_stalled_heartbeat_cannot_prevent_rollback_or_promote_late() {
         let home = Sandbox::new();
-        let trial = trial(&home);
+        let trial = trial(&home).await;
         let executable = trial.executable.clone();
         let recovery = Recovery {
             installed: Some(executable.clone()),
@@ -329,24 +404,35 @@ mod tests {
         assert_eq!(fs::read(executable).unwrap(), b"working");
     }
 
-    #[test]
-    fn only_a_verified_replacement_can_take_the_service_path() {
+    #[tokio::test]
+    async fn only_a_verified_replacement_can_take_the_service_path() {
         let home = Sandbox::new();
-        let trial = trial(&home);
-        let path = trial.download().unwrap();
+        let trial = trial(&home).await;
+        let path = trial.staged().unwrap().program;
         fs::write(&path, "partial").unwrap();
-        assert!(trial.promote().is_err());
+        assert!(trial.verify().is_err());
         assert_eq!(fs::read(&trial.executable).unwrap(), b"working");
         fs::write(&path, "replacement").unwrap();
-        trial.promote().unwrap();
+        trial.verify().unwrap().promote().unwrap();
         assert_eq!(fs::read(&trial.executable).unwrap(), b"replacement");
         assert!(!path.exists());
     }
 
-    #[test]
-    fn finishing_an_update_leaves_a_later_installation_alone() {
+    #[tokio::test]
+    async fn installing_without_a_trial_refuses_a_changed_download() {
         let home = Sandbox::new();
-        let trial = trial(&home);
+        let executable = PathBuf::from(home.path("fleetfrog"));
+        fs::write(&executable, "working").unwrap();
+        let download = Download::save(&executable, b"replacement").await.unwrap();
+        fs::write(&download.staged.program, "changed").unwrap();
+        assert!(install(&download, &executable, "2.0.0").is_err());
+        assert_eq!(fs::read(&executable).unwrap(), b"working");
+    }
+
+    #[tokio::test]
+    async fn finishing_an_update_leaves_a_later_installation_alone() {
+        let home = Sandbox::new();
+        let trial = trial(&home).await;
         fs::write(home.path("other"), "later").unwrap();
         fs::rename(home.path("other"), &trial.executable).unwrap();
         let executable = trial.executable.clone();
@@ -357,5 +443,131 @@ mod tests {
         };
         assert_eq!(recovery.heartbeat(Some(STEADY)), Some(executable.clone()));
         assert_eq!(fs::read(&executable).unwrap(), b"later");
+    }
+
+    #[cfg(target_os = "macos")]
+    fn signed_app(app: &Path, version: &str) -> PathBuf {
+        let program = installed_app::program_in(app);
+        let properties = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>net.fleetfrog.test</string><key>CFBundleExecutable</key><string>FleetFrog</string><key>CFBundleVersion</key><string>{version}</string></dict></plist>"#
+        );
+
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(app.join("Contents/Info.plist"), properties).unwrap();
+        fs::copy("/usr/bin/true", &program).unwrap();
+
+        let signed = Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(app)
+            .output()
+            .unwrap();
+
+        assert!(signed.status.success(), "{signed:?}");
+        program
+    }
+
+    #[cfg(target_os = "macos")]
+    fn packed_app(home: &Sandbox, version: &str) -> Vec<u8> {
+        let (app, archive) = (home.path("new/FleetFrog.app"), home.path("new/archive.zip"));
+
+        signed_app(Path::new(&app), version);
+
+        let packed = Command::new("/usr/bin/ditto")
+            .args(["-c", "-k", "--keepParent", &app, &archive])
+            .status()
+            .unwrap();
+
+        assert!(packed.success());
+        fs::read(archive).unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn an_app_changes_places_whole_and_leaves_nothing_behind() {
+        let home = Sandbox::new();
+        let executable = signed_app(Path::new(&home.path("FleetFrog.app")), "1");
+        let version =
+            || fs::read_to_string(home.path("FleetFrog.app/Contents/Info.plist")).unwrap();
+        let mut download = Download::save(&executable, &packed_app(&home, "2"))
+            .await
+            .unwrap();
+        download.retained = true;
+        let trial = Trial {
+            inode: executable.metadata().unwrap().ino(),
+            executable: executable.clone(),
+            previous: "1.0.0".into(),
+            version: "2.0.0".into(),
+            suffix: download.suffix.clone(),
+            checksum: download.checksum.clone(),
+            started: true,
+        };
+        let staged = trial.verify().unwrap();
+        let properties = staged.app.as_ref().unwrap().join("Contents/Info.plist");
+        let released = fs::read_to_string(&properties).unwrap();
+
+        fs::write(&properties, released.replace("net.fleetfrog.test", "other")).unwrap();
+        assert!(trial.verify().is_err());
+        assert!(install(&download, &executable, "2.0.0").is_err());
+        fs::write(&properties, &released).unwrap();
+        assert!(version().contains("<string>1</string>"));
+
+        let recovery = Recovery {
+            installed: Some(executable.clone()),
+            testing: Mutex::new(Some((trial, File::open(home.path("")).unwrap()))),
+            ..Recovery::default()
+        };
+        assert_eq!(recovery.running_executable().unwrap(), staged.program);
+        assert_eq!(recovery.heartbeat(Some(STEADY)), Some(executable.clone()));
+        assert_eq!(version(), released);
+        assert!(!staged.place.exists());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn an_interrupted_app_download_is_cleared_without_touching_a_pending_update() {
+        if std::env::var_os("FLEETFROG_TEST_TRIAL").is_none() {
+            let home = Sandbox::new();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env_clear()
+                .env("HOME", home.path(""))
+                .env("FLEETFROG_CONFIG_DIR", home.path(""))
+                .env("FLEETFROG_INSTANCE", "dev")
+                .env("FLEETFROG_TEST_TRIAL", "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+
+        let home = Sandbox::new();
+        let executable = signed_app(Path::new(&home.path("FleetFrog.app")), "1");
+        let archive = packed_app(&home, "2");
+        let interrupted = || async {
+            let mut download = Download::save(&executable, &archive).await.unwrap();
+            download.retained = true;
+            download.staged.place.clone()
+        };
+
+        let place = interrupted().await;
+        assert!(place.exists());
+        discard_unfinished_app(&executable);
+        assert!(!place.exists());
+
+        interrupted().await;
+        let updating = begin(&executable).unwrap();
+        discard_unfinished_app(&executable);
+        assert!(place.exists());
+
+        let download = Download::save(&executable, &archive).await.unwrap();
+        stage(download, &executable, "99.0.0", &updating).unwrap();
+        drop(updating);
+        discard_unfinished_app(&executable);
+        assert!(pending(&executable, "99.0.0").unwrap());
+
+        discard_removed_app(&executable);
+        assert!(!place.exists());
+        assert!(Trial::load().unwrap().is_none());
+        assert!(executable.exists());
     }
 }

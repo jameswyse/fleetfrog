@@ -12,8 +12,9 @@ use crate::pairing::PairingInvite;
 use crate::pairing::browser::{ADD_MACHINE, ApprovalError, Hub};
 use crate::protocol::Tier;
 use crate::{
-    cancel, client, config, connection, instance, log, management, pairing, paths, policy,
-    private_folders, report_failure, runtime, service, transfer, update, usage_error, version,
+    cancel, client, config, connection, installed_app, instance, log, management, pairing, paths,
+    policy, private_folders, report_failure, runtime, service, transfer, update, usage_error,
+    version,
 };
 
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
@@ -159,6 +160,11 @@ fn run() -> ExitCode {
         log::warning("Could not read the pending agent update", error);
         update::Recovery::default()
     }));
+    let installed = recovery
+        .installed
+        .clone()
+        .or_else(|| service::agent_executable().ok())
+        .unwrap_or_default();
     let runtime = runtime();
     transfer::recover();
     let stopped = runtime.block_on(async {
@@ -184,7 +190,15 @@ fn run() -> ExitCode {
                 stopping.cancel();
             })
         };
-        let stopped = connection::run_agent(stopping, recovery.clone()).await;
+        let mut running = std::pin::pin!(connection::run_agent(stopping.clone(), recovery.clone()));
+        let stopped = tokio::select! {
+            stopped = &mut running => Some(stopped),
+            () = installed_app::removed(&installed) => {
+                stopping.cancel();
+                running.await;
+                None
+            }
+        };
 
         signals.abort();
         stopped
@@ -192,6 +206,10 @@ fn run() -> ExitCode {
 
     transfer::shutdown();
     runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
+
+    let Some(stopped) = stopped else {
+        return stop_without_app(&installed);
+    };
 
     match stopped {
         connection::AgentStopped::NotPaired => {
@@ -212,14 +230,14 @@ fn run() -> ExitCode {
         )),
         connection::AgentStopped::Stopped => ExitCode::from(130),
         connection::AgentStopped::PairingChanged => match recovery.running_executable() {
-            Ok(path) => restart(&path),
+            Ok(path) => restart(&path, &installed),
             Err(error) => report_failure(&format!("Could not restart the agent: {error}")),
         },
-        connection::AgentStopped::Updated { executable } => restart(&executable),
+        connection::AgentStopped::Updated { executable } => restart(&executable, &installed),
     }
 }
 
-fn restart(executable: &Path) -> ExitCode {
+fn restart(executable: &Path, installed: &Path) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
     log::info("Restarting the agent");
@@ -229,7 +247,21 @@ fn restart(executable: &Path) -> ExitCode {
         .exec();
 
     log::error("Could not restart the agent", error);
+
+    if let Some(app) = installed_app::around(installed)
+        && runtime().block_on(installed_app::stays_missing(app))
+    {
+        return stop_without_app(installed);
+    }
+
     ExitCode::FAILURE
+}
+
+fn stop_without_app(installed: &Path) -> ExitCode {
+    log::info("The app was removed, so the agent won't start again");
+    update::discard_removed_app(installed);
+    service::forget_removed_app(installed);
+    ExitCode::SUCCESS
 }
 
 fn print_private_folders() {
@@ -516,6 +548,12 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
 fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
     use transfer::access::{self, Group, Joined};
 
+    match arguments {
+        [only] if only == "--code" => return show_linking_code(json),
+        [only] if only == "--unlink" => return unlink_machine(json),
+        _ => {}
+    }
+
     let result = if arguments.is_empty() {
         access::configured().map(|settings| (settings, None))
     } else {
@@ -551,7 +589,7 @@ fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
                 }
                 _ => {
                     return report_failure(
-                        "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]].",
+                        "Use fleetfrog agent files [--join | --new] [--send folder] [--receive [folder]], or --code or --unlink alone.",
                     );
                 }
             }
@@ -587,7 +625,8 @@ fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
     }
     if let Some(code) = code {
         println!(
-            "Transfer group code\n{code}\nKeep this private. On each other machine, run fleetfrog agent files --join and enter this code."
+            "{}\nTo show it again, run fleetfrog agent files --code.",
+            linking_steps(&code)
         );
     }
     for (direction, paths) in [("send", send), ("receive", receive)] {
@@ -598,9 +637,39 @@ fn transfer_files(arguments: &[String], json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn linking_steps(code: &str) -> String {
+    format!(
+        "Linking code\n{code}\nKeep this private. On each other machine, update FleetFrog, then run fleetfrog agent files --join and enter this code."
+    )
+}
+
+fn show_linking_code(json: bool) -> ExitCode {
+    match transfer::access::linking_code() {
+        Err(error) => report_failure(&error),
+        Ok(code) if json => client::output_line(json!({"code":code})),
+        Ok(code) => {
+            println!("{}", linking_steps(&code));
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn unlink_machine(json: bool) -> ExitCode {
+    match transfer::access::unlink() {
+        Err(error) => report_failure(&error),
+        Ok(()) if json => client::output_line(json!({"unlinked":true})),
+        Ok(()) => {
+            println!(
+                "This machine is unlinked, and its transfer folders are no longer shared. Your other machines stay linked to each other, and their code still works."
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn read_transfer_code() -> std::io::Result<String> {
     if std::io::stdin().is_terminal() {
-        return rpassword::prompt_password("Transfer group code: ");
+        return rpassword::prompt_password("Linking code: ");
     }
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;
@@ -832,6 +901,14 @@ fn checked_version(mode: update::Check) -> ExitCode {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn report_written(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => report_failure(&message),
+    }
+}
+
 pub fn main() -> ExitCode {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = arguments
@@ -877,10 +954,11 @@ pub fn main() -> ExitCode {
         }
         #[cfg(target_os = "macos")]
         "write-unsigned-app" if !json && rest.len() == 1 => {
-            match menu_bar::write_unsigned(std::path::Path::new(&rest[0])) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(message) => report_failure(&message),
-            }
+            report_written(menu_bar::write_unsigned_app(Path::new(&rest[0])))
+        }
+        #[cfg(target_os = "macos")]
+        "write-unsigned-menu-bar-app" if !json && rest.len() == 1 => {
+            report_written(menu_bar::write_unsigned_menu_bar(Path::new(&rest[0])))
         }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"
