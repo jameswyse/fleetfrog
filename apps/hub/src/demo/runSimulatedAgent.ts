@@ -65,6 +65,7 @@ const capabilities: AgentCapabilities = {
   checksCleanup: true,
   clearsRebuildable: true,
   sharedArchive: true,
+  deletesArchives: true,
   checksGitState: true,
   checksDiscard: true,
   fastForwardsBranches: true,
@@ -198,6 +199,23 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       yield* Effect.sleep(pause);
 
       const plan = planAction({ world, machine, request, now: yield* DateTime.now });
+
+      if (
+        request._tag === "DeleteArchive" &&
+        !(yield* send(client.BeginArchiveDeletion({ runId })))
+      ) {
+        yield* update(
+          runId,
+          ActionUpdate.cases.Finished.make({
+            outcome: ActionOutcome.cases.Failed.make({
+              message: "Refresh the shared archive and try again.",
+            }),
+            output: [],
+          }),
+        );
+
+        return;
+      }
 
       if (plan.outcome._tag === "Succeeded" && plan.outcome.result._tag === "SharedArchived") {
         const confirmed = yield* send(
