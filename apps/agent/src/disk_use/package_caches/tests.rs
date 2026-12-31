@@ -293,7 +293,7 @@ fn a_symlinked_git_marker_blocks_pruning_without_following_the_link() {
     let cache = &program.others[0];
     fs::create_dir_all(cache).unwrap();
     let reviewed = folders::measure(&program, &stop).unwrap();
-    let repo = cache.join("v12/metadata/plum");
+    let repo = cache.join("v12/metadata/https%3A+registry.example");
     fs::create_dir_all(&repo).unwrap();
     let git = PathBuf::from(home.path("gitdata"));
     fs::create_dir(&git).unwrap();
@@ -462,4 +462,99 @@ async fn revoking_cleanup_after_review_prevents_dispatch() {
     })
     .await;
     assert!(matches!(result, Outcome::Skipped { message } if message == "Show repos"));
+}
+
+#[test]
+fn pnpm_metadata_rejects_a_checkout_with_a_linked_head_and_a_bare_repository() {
+    for bare in [false, true] {
+        let home = Sandbox::new();
+        let program = fixture(&home, Tool::Pnpm);
+        let stop = Cancel::new();
+        let cache = &program.others[0];
+        fs::create_dir_all(cache).unwrap();
+        let reviewed = folders::measure(&program, &stop).unwrap();
+        let repo = cache.join("v12/metadata/https%3A+registry.example");
+        if bare {
+            fs::create_dir_all(repo.join("objects")).unwrap();
+            fs::create_dir_all(repo.join("refs")).unwrap();
+            fs::create_dir_all(repo.join("hooks")).unwrap();
+            fs::write(repo.join("HEAD"), "ref: refs/heads/main").unwrap();
+            fs::write(repo.join("hooks/pre-commit"), "keep").unwrap();
+        } else {
+            fs::create_dir_all(repo.join(".git/refs/heads")).unwrap();
+            symlink("refs/heads/unborn", repo.join(".git/HEAD")).unwrap();
+            fs::write(repo.join("plum.jsonl"), "keep").unwrap();
+        }
+        assert!(folders::ready(&program, &reviewed.stamp, &stop));
+        let reason = folders::check_contents(&program, &stop).unwrap_err();
+        assert!(reason.contains(repo.to_str().unwrap()), "{reason}");
+        let measured = folders::measure(&program, &stop).unwrap();
+        assert!(measured.blocked.unwrap().contains(repo.to_str().unwrap()));
+    }
+}
+
+#[test]
+fn pnpm_metadata_protects_files_outside_the_registry_layout() {
+    for name in [
+        "v12/metadata/work/report.jsonl",
+        "v12/metadata/https%3A+registry.example/my notes.jsonl",
+        "v12/metadata/https%3A+registry.example/plum.jsonl_tmp_draft",
+        "metadata/registry.npmjs.org/plum.json_tmp_42_notes",
+        "metadata-not-mine/notes",
+        "metadata-v1.3/registry/draft",
+        "v11/metadata-full/registry/todo",
+        "v12/metadata/https%3A+registry.example/@fruit/notes",
+        "v12/metadata/private.jsonl",
+        "v12/metadata-private/descriptor/metadata/https%3A+registry.example/.env",
+        "v12/metadata-pnpr-records/https%3A+registry.example/plum/notes.json",
+        "v45/metadata/new/file.jsonl",
+    ] {
+        let home = Sandbox::new();
+        let program = fixture(&home, Tool::Pnpm);
+        let stop = Cancel::new();
+        let path = program.others[0].join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "keep").unwrap();
+        let reason = folders::check_contents(&program, &stop).unwrap_err();
+        assert!(reason.contains("metadata"), "{reason}");
+        assert!(folders::measure(&program, &stop).unwrap().blocked.is_some());
+    }
+}
+
+#[test]
+fn pnpm_metadata_accepts_registry_mirrors_and_keeps_other_cache_layouts_out_of_scope() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let stop = Cancel::new();
+    for name in [
+        "metadata/registry.npmjs.org/plum.json",
+        "metadata-full/registry.npmjs.org/@fruit/plum.json",
+        "metadata-v1.1/registry.npmjs.org/plum.json",
+        "metadata-v1.2/registry.npmjs.org/plum.json",
+        "metadata-v1.3/registry.npmjs.org/plum.json_tmp_42",
+        "v12/metadata/https%3A+registry.example/plum.jsonl_tmp_42_0",
+        "v12/metadata/https%3A+registry.example/plum_tmp_a.jsonl",
+        "metadata-v1.3/registry/plum.json",
+        "metadata-full-v1.3/registry/@fruit/plum.json",
+        "metadata-ff-v1.3/registry/plum.json",
+        "v11/metadata-full/registry/plum.jsonl",
+        "v12/metadata/https%3A+registry.npmjs.org/is-number.jsonl",
+        "v12/metadata/https%3A+registry.npmjs.org/@types/ms.jsonl",
+        "v12/metadata-full-filtered/https%3A+registry.example/plum.jsonl",
+        "v12/metadata-full/http%3A+localhost+9001%2Fteam/plum.jsonl",
+        "v12/metadata/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/plum.jsonl",
+        "v12/metadata-pnpr/https%3A+registry.example/plum.jsonl",
+        "v12/metadata-private/descriptor/metadata/https%3A+registry.example/plum.jsonl",
+        "v12/metadata-pnpr-records/https%3A+registry.example/@fruit/plum/1.0.0+r42.gated.json",
+        "v12/metadata-pnpr-records/https%3A+registry.example/plum/1.0.0+r1.json",
+        "v12/metadata/https%3A+registry.example/plum.jsonl.42.7.tmp",
+        "v12/other/metadata/notes",
+        "version/metadata/notes",
+    ] {
+        let path = program.others[0].join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "example").unwrap();
+    }
+    folders::check_contents(&program, &stop).unwrap();
+    assert!(folders::measure(&program, &stop).unwrap().blocked.is_none());
 }

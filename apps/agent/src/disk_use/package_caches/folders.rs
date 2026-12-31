@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use super::{Cache, Tool, programs::Program};
+use super::{Cache, Tool, metadata, programs::Program};
 use crate::cancel::Cancel;
 use crate::disk_use::listing::{Entry, Folder};
 
@@ -48,17 +48,26 @@ fn artifact(bucket: &str, name: &str) -> bool {
 
 fn walk(
     root: &Path,
-    tool: Tool,
+    program: &Program,
     stop: &Cancel,
     blocked: &mut Option<String>,
     mut count: impl FnMut(u64, Option<u64>),
 ) -> Option<()> {
+    let tool = program.tool;
     let info = root.symlink_metadata().ok()?;
     let mut pending = vec![root.to_owned()];
     while let Some(current) = pending.pop() {
         let folder = Folder::open(&current).ok()?;
         if folder.device != info.dev() || stop.is_cancelled() {
             return None;
+        }
+        let layout = program
+            .others
+            .first()
+            .and_then(|cache| metadata::layout(cache, &current));
+        if matches!(layout, Some(metadata::Layout::Unknown)) {
+            blocked.get_or_insert_with(|| metadata::move_files(&current));
+            return Some(());
         }
         let top = current == root;
         let executable = tool == Tool::Go && !top && current.parent() != Some(root);
@@ -75,7 +84,18 @@ fn walk(
         let mut valid = true;
         folder
             .list(|entry| {
-                if let Entry::Folder(name) | Entry::File { name, .. } = &entry
+                if let Some(layout) = layout {
+                    if let Entry::File { name, .. } = &entry
+                        && (!layout.accepts(name)
+                            || !current
+                                .join(name)
+                                .symlink_metadata()
+                                .is_ok_and(|info| info.is_file()))
+                    {
+                        blocked.get_or_insert_with(|| metadata::move_files(&current));
+                        return ControlFlow::Break(());
+                    }
+                } else if let Entry::Folder(name) | Entry::File { name, .. } = &entry
                     && name == ".git"
                 {
                     if tool == Tool::Go {
@@ -223,24 +243,26 @@ fn move_checkout(path: &Path) -> String {
 fn has_git_marker(folder: &Path) -> std::io::Result<bool> {
     let marker = folder.join(".git");
     match marker.symlink_metadata() {
-        Ok(info) if info.is_dir() => marker.join("HEAD").try_exists(),
+        Ok(info) if info.is_dir() => match marker.join("HEAD").symlink_metadata() {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        },
         Ok(info) => Ok(info.is_file() || info.is_symlink()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
 }
 
-fn pnpm_checkout(
+fn store_checkout(
     store: &Path,
-    others: &[PathBuf],
+    managers: &Path,
     stop: &Cancel,
 ) -> std::io::Result<Option<PathBuf>> {
-    let files = [store.join("files"), others[1].join("v11/files")];
+    let files = [store.join("files"), managers.join("v11/files")];
     let mut pending = vec![store.to_owned()];
-    for path in others {
-        if path.try_exists()? {
-            pending.push(path.to_owned());
-        }
+    if managers.try_exists()? {
+        pending.push(managers.to_owned());
     }
     while let Some(folder) = pending.pop() {
         let buckets = files.contains(&folder);
@@ -267,13 +289,23 @@ fn pnpm_checkout(
 
 pub(super) fn check_contents(program: &Program, stop: &Cancel) -> Result<(), String> {
     match program.tool {
-        Tool::Go => walk(&program.root, Tool::Go, stop, &mut None, |_, _| {})
+        Tool::Go => walk(&program.root, program, stop, &mut None, |_, _| {})
             .ok_or_else(|| super::CHANGED.into()),
-        Tool::Pnpm => match pnpm_checkout(&program.root, &program.others, stop) {
-            Ok(None) => Ok(()),
-            Ok(Some(repo)) => Err(move_checkout(&repo)),
-            Err(_) => Err(super::CHANGED.into()),
-        },
+        Tool::Pnpm => {
+            let cache = &program.others[0];
+            if cache.try_exists().map_err(|_| super::CHANGED)? {
+                let mut blocked = None;
+                walk(cache, program, stop, &mut blocked, |_, _| {}).ok_or(super::CHANGED)?;
+                if let Some(reason) = blocked {
+                    return Err(reason);
+                }
+            }
+            match store_checkout(&program.root, &program.others[1], stop) {
+                Ok(None) => Ok(()),
+                Ok(Some(repo)) => Err(move_checkout(&repo)),
+                Err(_) => Err(super::CHANGED.into()),
+            }
+        }
     }
 }
 
@@ -294,7 +326,7 @@ pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
     let mut seen = HashSet::new();
     walk(
         &program.root,
-        program.tool,
+        program,
         stop,
         &mut blocked,
         |size, shared| {
@@ -305,7 +337,7 @@ pub(super) fn measure(program: &Program, stop: &Cancel) -> Option<Cache> {
     )?;
     for path in &program.others {
         if path.try_exists().ok()? {
-            walk(path, program.tool, stop, &mut blocked, |_, _| {})?;
+            walk(path, program, stop, &mut blocked, |_, _| {})?;
         }
     }
     if before != stamp(program)? {

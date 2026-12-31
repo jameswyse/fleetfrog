@@ -1,4 +1,5 @@
 mod folders;
+mod metadata;
 mod programs;
 mod projects;
 
