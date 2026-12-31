@@ -24,19 +24,24 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class HubProblem(message: String, val expired: Boolean = false) : IOException(message)
+class HubProblem(message: String, val expired: Boolean = false, val missing: Boolean = false) : IOException(message)
 
 class Hub(val origin: String, private val token: String) {
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
+    private fun connection(path: String) = (URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
+        useCaches = false
+        connectTimeout = 15000
+        readTimeout = 20000
+        if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")
+    }
+
+    fun liveReadings() = connection("/live").batches()
+
     suspend fun request(path: String, body: JSONObject? = null): JSONObject {
-        val connection = URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection
+        val connection = connection(path)
         return connection.exchange {
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.connectTimeout = 15000
-            connection.readTimeout = 20000
-            if (token.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true
@@ -48,7 +53,7 @@ class Hub(val origin: String, private val token: String) {
                 204 -> JSONObject()
                 401 -> throw HubProblem("Your sign-in has ended.", expired = true)
                 404 -> throw HubProblem(if (path.startsWith("/sessions/") || path.startsWith("/projects/"))
-                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.")
+                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true)
                 else -> throw HubProblem("Check the hub address and try again.")
             }
         }

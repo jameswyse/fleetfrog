@@ -13,8 +13,8 @@ const AGENT: &[(&str, &str, &str)] = &[
     ),
     (
         "files",
-        "[--join | --new] [--send folder] [--receive [folder]]",
-        "Set up encrypted file transfers or show the folders allowed here",
+        "[--join | --new] [--send folder] [--receive [folder]] | --code | --unlink",
+        "Link this machine for encrypted file transfers or show the folders allowed here",
     ),
     ("run", "", "Run the agent in this terminal"),
     ("install", "", "Start the agent whenever you log in"),
