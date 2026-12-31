@@ -1,9 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
-unsigned=$1
-signed=$2
+files=$1
+unsigned=$2
+signed=$3
 agent=fleetfrog-macos-aarch64
+scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 keychain="$HOME/Library/Keychains/fleetfrog-release-$$.keychain-db"
 keychains=()
@@ -88,28 +90,52 @@ notarise() {
   fi
 }
 
-sign "$work/build/$agent" fleetfrog
-sign "$work/build/menu-bar/FleetFrog.app" net.fleetfrog.menu-bar
-sign "$work/build/FleetFrog.app" net.fleetfrog.app
-run ditto -c -k "$work/build" "$work/submission.zip"
-notarise "$work/submission.zip"
+staple_app() {
+  run xcrun stapler staple "$1"
+  run spctl --assess --type execute "$1"
+}
 
-for app in "$work/build/menu-bar/FleetFrog.app" "$work/build/FleetFrog.app"; do
-  run xcrun stapler staple "$app"
-  run spctl --assess --type execute "$app"
-done
+sign_agent() {
+  local app="$work/build/FleetFrog.app"
 
-mkdir "$work/image"
-run ditto "$work/build/FleetFrog.app" "$work/image/FleetFrog.app"
-ln -s /Applications "$work/image/Applications"
-run hdiutil create -volname FleetFrog -srcfolder "$work/image" -fs HFS+ -format UDZO "$work/FleetFrog.dmg"
-sign "$work/FleetFrog.dmg" net.fleetfrog.disk-image
-notarise "$work/FleetFrog.dmg"
-run xcrun stapler staple "$work/FleetFrog.dmg"
-run spctl --assess --type open --context context:primary-signature "$work/FleetFrog.dmg"
+  sign "$work/build/$agent" fleetfrog
+  sign "$app" net.fleetfrog.menu-bar
+  run ditto -c -k "$work/build" "$work/submission.zip"
+  notarise "$work/submission.zip"
+  staple_app "$app"
+
+  mv "$work/build/$agent" "$signed/"
+  run ditto -c -k --keepParent "$app" "$signed/$agent-app.zip"
+}
+
+sign_app() {
+  local app="$work/build/FleetFrog.app" image="$work/FleetFrog.dmg"
+
+  sign "$app" net.fleetfrog.app
+  run ditto -c -k --keepParent "$app" "$work/submission.zip"
+  notarise "$work/submission.zip"
+  staple_app "$app"
+
+  run "$scripts/make-disk-image.sh" "$app" "$image"
+  sign "$image" net.fleetfrog.disk-image
+  notarise "$image"
+  run xcrun stapler staple "$image"
+  run spctl --assess --type open --context context:primary-signature "$image"
+
+  run ditto -c -k --keepParent "$app" "$signed/FleetFrog.zip"
+  mv "$image" "$signed/"
+}
 
 mkdir -p "$signed"
-mv "$work/build/$agent" "$work/FleetFrog.dmg" "$signed/"
-run ditto -c -k --keepParent "$work/build/menu-bar/FleetFrog.app" "$signed/$agent-app.zip"
-run ditto -c -k --keepParent "$work/build/FleetFrog.app" "$signed/FleetFrog.zip"
-echo "Signed and notarised $agent, FleetFrog.app and FleetFrog.dmg."
+
+case $files in
+  agent) sign_agent ;;
+  app) sign_app ;;
+  *)
+    echo "::error::Choose which files to sign: agent or app." >&2
+    exit 1
+    ;;
+esac
+
+echo "Signed and notarised:"
+ls "$signed"

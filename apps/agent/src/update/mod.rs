@@ -11,7 +11,7 @@ pub mod changelog;
 mod recovery;
 mod signature;
 
-pub use recovery::Recovery;
+pub use recovery::{Recovery, discard_removed_app};
 
 use std::cmp::Ordering;
 use std::io::Write;
@@ -235,7 +235,8 @@ impl Staged {
     fn new(executable: &Path, suffix: &str) -> Staged {
         let app = installed_app::around(executable);
         let installed = app.unwrap_or(executable);
-        let place = installed.with_file_name(format!("{DOWNLOAD_PREFIX}{suffix}"));
+        let name = app.map_or_else(|| suffix.into(), name_for_app);
+        let place = installed.with_file_name(format!("{DOWNLOAD_PREFIX}{name}"));
         let app = app.map(|_| place.join(APP));
 
         Staged {
@@ -283,9 +284,16 @@ impl Staged {
     }
 }
 
+fn name_for_app(app: &Path) -> String {
+    let owner = format!("{}\n{}", config::config_directory(), app.display());
+
+    crate::sha256_hex(owner.as_bytes())[..16].into()
+}
+
 struct Download {
     staged: Staged,
     suffix: String,
+    checksum: String,
     retained: bool,
 }
 
@@ -293,6 +301,10 @@ impl Download {
     async fn save(executable: &Path, contents: &[u8]) -> Result<Download, String> {
         let suffix = crate::random_suffix();
         let staged = Staged::new(executable, &suffix);
+
+        if staged.app.is_some() {
+            staged.discard();
+        }
 
         staged.create(contents).map_err(|error| {
             let place = staged.place.display();
@@ -306,14 +318,18 @@ impl Download {
             }
         })?;
 
-        let download = Download {
+        let mut download = Download {
             staged,
             suffix,
+            checksum: crate::sha256_hex(contents),
             retained: false,
         };
 
         if download.staged.app.is_some() {
             unpack(contents, &download.staged.place).await?;
+            download.checksum = std::fs::read(&download.staged.program)
+                .map(|program| crate::sha256_hex(&program))
+                .map_err(|error| format!("The downloaded app has no program: {error}."))?;
         }
 
         Ok(download)
@@ -393,6 +409,10 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
     if matches!(source, Source::Agent(_)) && recovery::pending(&executable, version)? {
         return Ok(executable);
     }
+    let updating = match source {
+        Source::Client if asset != APP_ARCHIVE => None,
+        _ => Some(recovery::begin(&executable)?),
+    };
     let contents = released_file(version, asset).await?;
     let downloaded = Download::save(&executable, &contents).await?;
     let reported = run_tool(
@@ -410,8 +430,8 @@ pub async fn install(version: &str, source: Source) -> Result<PathBuf, String> {
         ));
     }
 
-    if !matches!(source, Source::Client) {
-        recovery::stage(downloaded, &executable, version)?;
+    if let (Source::Agent(_), Some(updating)) = (source, updating) {
+        recovery::stage(downloaded, &executable, version, &updating)?;
         return Ok(executable);
     }
 

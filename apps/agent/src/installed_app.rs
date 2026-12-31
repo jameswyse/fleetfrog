@@ -26,20 +26,32 @@ pub fn program_in(app: &Path) -> PathBuf {
     app.join(PROGRAM)
 }
 
+pub async fn stays_missing(app: &Path) -> bool {
+    for _ in 0..MISSING_CHECKS {
+        tokio::time::sleep(CHECK_EVERY).await;
+
+        if !matches!(app.try_exists(), Ok(false)) {
+            return false;
+        }
+    }
+
+    true
+}
+
 pub async fn removed(program: &Path) {
     let Some(app) = around(program) else {
         return std::future::pending().await;
     };
-    let mut missing = 0;
 
-    while missing < MISSING_CHECKS {
-        tokio::time::sleep(CHECK_EVERY).await;
+    while !stays_missing(app).await {}
+}
 
-        missing = match app.try_exists() {
-            Ok(false) => missing + 1,
-            _ => 0,
-        };
-    }
+pub fn is_sealed(app: &Path) -> bool {
+    std::process::Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict"])
+        .arg(app)
+        .output()
+        .is_ok_and(|checked| checked.status.success())
 }
 
 #[cfg(target_os = "macos")]

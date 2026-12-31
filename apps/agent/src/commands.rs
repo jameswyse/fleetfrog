@@ -171,9 +171,7 @@ fn run() -> ExitCode {
     runtime.shutdown_timeout(LONGEST_WAIT_FOR_LAST_READS);
 
     let Some(stopped) = stopped else {
-        log::info("The app was removed, so the agent won't start again");
-        service::forget_removed_app(&installed);
-        return ExitCode::SUCCESS;
+        return stop_without_app(&installed);
     };
 
     match stopped {
@@ -195,14 +193,14 @@ fn run() -> ExitCode {
         )),
         connection::AgentStopped::Stopped => ExitCode::from(130),
         connection::AgentStopped::PairingChanged => match recovery.running_executable() {
-            Ok(path) => restart(&path),
+            Ok(path) => restart(&path, &installed),
             Err(error) => report_failure(&format!("Could not restart the agent: {error}")),
         },
-        connection::AgentStopped::Updated { executable } => restart(&executable),
+        connection::AgentStopped::Updated { executable } => restart(&executable, &installed),
     }
 }
 
-fn restart(executable: &Path) -> ExitCode {
+fn restart(executable: &Path, installed: &Path) -> ExitCode {
     use std::os::unix::process::CommandExt;
 
     log::info("Restarting the agent");
@@ -212,7 +210,21 @@ fn restart(executable: &Path) -> ExitCode {
         .exec();
 
     log::error("Could not restart the agent", error);
+
+    if let Some(app) = installed_app::around(installed)
+        && runtime().block_on(installed_app::stays_missing(app))
+    {
+        return stop_without_app(installed);
+    }
+
     ExitCode::FAILURE
+}
+
+fn stop_without_app(installed: &Path) -> ExitCode {
+    log::info("The app was removed, so the agent won't start again");
+    update::discard_removed_app(installed);
+    service::forget_removed_app(installed);
+    ExitCode::SUCCESS
 }
 
 fn print_private_folders() {
