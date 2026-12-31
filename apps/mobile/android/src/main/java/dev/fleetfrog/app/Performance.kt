@@ -54,7 +54,8 @@ fun Performance(hub: Hub, machine: Machine) {
         if (index != null && index >= 0 && index != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         selected = index
     }
-    LaunchedEffect(machine.id, range, lifecycle) {
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(machine, range, lifecycle, retry) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         while (true) {
             try {
@@ -79,7 +80,10 @@ fun Performance(hub: Hub, machine: Machine) {
                     shape = SegmentedButtonDefaults.itemShape(index, ranges.size)) { Text(period) }
             }
         }
-        if (failed) Text(if (history.isEmpty()) "Couldn't load history" else "Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        if (failed) {
+            Text(if (history.isEmpty()) "Couldn't load history" else "Showing earlier readings", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            TextButton({ retry++ }) { Text("Try again") }
+        }
         val span = when (range) { "Hour" -> 3600000L; "Day" -> 86400000L; else -> 604800000L }
         val memory = machine.memory?.takeIf { it > 0 }?.let { machine.usedMemory?.div(it) }
         val gap = when (range) { "Hour" -> 150000L; "Day" -> 1500000L; else -> 9000000L }

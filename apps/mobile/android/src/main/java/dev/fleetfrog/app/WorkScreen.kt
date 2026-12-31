@@ -1,9 +1,7 @@
 package dev.fleetfrog.app
 
 import android.net.Uri
-import android.content.Intent
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Alignment
@@ -46,15 +44,6 @@ import java.text.NumberFormat
 import java.time.Instant
 
 fun columnWidth(width: Dp) = if (width >= 760.dp) (width / 2 - 40.dp).coerceIn(320.dp, 392.dp) else width / 2
-
-@Composable
-fun ShareButton(text: String, description: String) {
-    val context = LocalContext.current
-    IconButton({
-        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-        context.startActivity(Intent.createChooser(share, null))
-    }) { Icon(Icons.Default.Share, description) }
-}
 
 @Composable
 fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
@@ -112,7 +101,11 @@ private fun Retry(problem: String, retry: () -> Unit) {
     }
 }
 
-private fun failure(error: Exception) = (error as? HubProblem)?.message ?: "Can't reach the hub. Check your connection."
+private fun failure(error: Exception) = when (error) {
+    is HubProblem -> error.message.orEmpty()
+    is org.json.JSONException, is IllegalArgumentException -> "Couldn't read the hub's reply."
+    else -> "Can't reach the hub. Check your connection."
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,12 +119,14 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     var page by rememberSaveable { mutableIntStateOf(0) }
     var refresh by rememberSaveable { mutableIntStateOf(0) }
     var timer by remember { mutableIntStateOf(0) }
+    var lastTimer by remember { mutableIntStateOf(0) }
     var result by remember(page) { mutableStateOf<WorkPage?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     var opened by rememberSaveable { mutableIntStateOf(0) }
+    var lastRefresh by rememberSaveable { mutableIntStateOf(0) }
     var refreshedDetail by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(page, refresh, widgetRefresh, lifecycle, timer) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
@@ -140,7 +135,10 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
             model.usageReading = null
             opened = widgetRefresh
         }
-        loading = result == null || refresh != refreshedDetail
+        val polling = timer != lastTimer
+        lastTimer = timer
+        loading = result == null || refresh != lastRefresh
+        lastRefresh = refresh
         if (loading) problem = null
         try {
             val path = screen.path + when (screen) {
@@ -155,7 +153,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                 if (totals?.current?.dollars == null) cost = false
                 model.saveLimits(hub, data)
             }
-            refreshedDetail = refresh
+            if (!polling || model.usageReading == null) refreshedDetail++
             if (screen == Screen.Usage && selection != null && data.rows.none { it.id == selection }) model.usageReading = null
             if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
@@ -225,15 +223,13 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                     if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; search = "" }) {
                         if (finding) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
-                    if (detail && shown is Session) ShareButton(shown.title, "Share title")
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = { menu = false; refresh++ })
                     }
                 })
             if (wide && shown != null) {
-                TopAppBar(navigationIcon = { if (nested != null) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title) } }, title = { DetailHeading(shown, shown is Session || scrolled) },
-                    actions = { if (shown is Session) ShareButton(shown.title, "Share title") })
+                TopAppBar(navigationIcon = { if (nested != null) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title) } }, title = { DetailHeading(shown, shown is Session || scrolled) })
             }
             }
         }) { padding ->
@@ -290,8 +286,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                                 leadingContent = when (entry) {
                                     is Plan -> { { AgentMark(entry.tool) } }
                                     is Session -> { { AgentMark(entry.tool) } }
-                                    is Project -> { { Icon(painterResource(mark(entry.icon)), null, Modifier.size(25.dp),
-                                        tint = sectionColor(data.groups.firstOrNull { it.id == entry.group }?.color)) } }
+                                    is Project -> { { ProjectGlyph(entry.icon, sectionColor(data.groups.firstOrNull { it.id == entry.group }?.color)) } }
                                     is Pull -> { { Icon(painterResource(R.drawable.mark_git_pull_request), null, Modifier.size(24.dp), tint = pullColor(entry)) } }
                                     else -> null
                                 },
@@ -314,7 +309,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                                             Text(if (item.amount.sessions == 1) "1 session" else item.amount.sessions.toString() + " sessions")
                                         }
                                     }
-                                    key(refreshedDetail) { AgentSessions(hub, item) { session -> model.usageReading = Reading(session) } }
+                                    AgentSessions(hub, item, refreshedDetail) { session -> model.usageReading = Reading(session) }
                                 }
                                 is Project -> Problems(hub, item)
                                 is Pull -> PullDetail(item, open, { scrolled = it }) { model.pullReading = Reading(it) }
@@ -333,7 +328,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
 private fun DetailHeading(entry: Entry?, scrolled: Boolean) {
     if (entry == null || !scrolled && (entry is Session || entry is Pull)) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (entry is Project) Icon(painterResource(mark(entry.icon)), null, Modifier.size(25.dp), tint = sectionColor(null))
+        if (entry is Project) ProjectGlyph(entry.icon, sectionColor(null))
         Text(if (entry is Pull) entry.id else entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -548,17 +543,23 @@ private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wi
 }
 
 @Composable
-private fun AgentSessions(hub: Hub, agent: Agent, select: (Session) -> Unit) {
-    val sessions by produceState<List<Session>>(emptyList(), hub, agent.id) {
+private fun AgentSessions(hub: Hub, agent: Agent, refresh: Int, select: (Session) -> Unit) {
+    var sessions by remember(hub, agent.id) { mutableStateOf(emptyList<Session>()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hub, agent.id, refresh, retry) {
+        problem = null
         try {
             val filter = agent.amount.tool?.let { "?tool=" + Uri.encode(it) }.orEmpty()
-            value = hub.request("/sessions" + filter).items("sessions", ::Session).filter { it.tool == agent.amount.tool }
+            sessions = hub.request("/sessions" + filter).items("sessions", ::Session).filter { it.tool == agent.amount.tool }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
-            value = emptyList()
+        } catch (error: Exception) {
+            if ((error as? HubProblem)?.expired == true) sessions = emptyList()
+            problem = failure(error)
         }
     }
+    problem?.let { Retry(it) { retry++ } }
     if (sessions.isNotEmpty()) {
         SectionTitle("Recent sessions")
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
@@ -581,24 +582,35 @@ private fun Problems(hub: Hub, project: Project) {
     var more by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var request by remember { mutableIntStateOf(0) }
+    var loading by remember(project, request) { mutableStateOf(true) }
     LaunchedEffect(project, request) {
         problem = null
         try {
             val page = hub.request("/projects/" + project.id)
-            issues = page.items("problems", ::Problem)
-            links = if (page.has("links")) page.items("links", ::ProjectLink) else emptyList()
+            val items = page.items("problems", ::Problem)
+            val resources = if (page.has("links")) page.items("links", ::ProjectLink) else emptyList()
             more = page.getInt("more")
+            issues = items
+            links = resources
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            if ((error as? HubProblem)?.expired == true) {
+                issues = null
+                links = emptyList()
+                more = 0
+            }
             problem = failure(error)
+        } finally {
+            loading = false
         }
     }
     LazyColumn(Modifier.widthIn(max = 680.dp).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         item {
             when {
                 problem != null -> Retry(problem.orEmpty()) { request++ }
-                issues == null -> LinearProgressIndicator()
+                issues == null && loading -> LinearProgressIndicator()
+                issues == null -> Retry("Loading stopped.") { request++ }
                 issues.isNullOrEmpty() -> Note("No open problems")
                 else -> SectionTitle("Open problems")
             }

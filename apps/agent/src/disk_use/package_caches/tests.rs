@@ -234,6 +234,7 @@ async fn prune_after_an_install_while_pnpm_exec_node_is_running() {
         &cache.stamp,
         &stop,
         "/usr/bin/pnpm exec node server.js",
+        || None,
     )
     .await;
     assert!(matches!(result, Outcome::Cleaned), "{result:?}");
@@ -339,4 +340,49 @@ fn partial_git_metadata_in_a_published_crate_does_not_block_cleanup() {
     fs::write(marker.join("refs/heads/docs"), "partial").unwrap();
     assert!(folders::measure(&program, &stop).unwrap().blocked.is_none());
     folders::check_contents(&program, &stop).unwrap();
+}
+
+#[test]
+fn package_caches_require_both_show_repos_and_cleanup() {
+    let missing = |allowed_tiers| missing_permission(&AgentPolicy { allowed_tiers });
+    assert_eq!(missing(vec![Tier::Cleanup]), Some(Tier::Repositories));
+    assert_eq!(missing(vec![Tier::Repositories]), Some(Tier::Cleanup));
+    assert_eq!(missing(vec![]), Some(Tier::Repositories));
+    assert_eq!(missing(vec![Tier::Repositories, Tier::Cleanup]), None);
+}
+
+#[tokio::test]
+async fn revoking_access_discards_scan_results_and_stops_further_measurement() {
+    use std::cell::Cell;
+    for last in [Tool::Pnpm, Tool::Go] {
+        let home = Sandbox::new();
+        let revoked = Cell::new(false);
+        let result = measure_both(
+            || revoked.get().then(|| skipped("Show repos")),
+            |tool| {
+                std::future::ready({
+                    assert!(!revoked.get());
+                    let cache = folders::measure(&fixture(&home, tool), &Cancel::new()).unwrap();
+                    revoked.set(tool == last);
+                    Some(cache)
+                })
+            },
+        )
+        .await;
+        assert!(matches!(result, Outcome::Skipped { message } if message == "Show repos"));
+        assert!(revoked.get());
+    }
+}
+
+#[tokio::test]
+async fn revoking_cleanup_after_review_prevents_dispatch() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let stop = Cancel::new();
+    let cache = folders::measure(&program, &stop).unwrap();
+    let result = run_if_ready(program, &cache.stamp, &stop, "/usr/bin/sleep 10", || {
+        Some(skipped("Show repos"))
+    })
+    .await;
+    assert!(matches!(result, Outcome::Skipped { message } if message == "Show repos"));
 }

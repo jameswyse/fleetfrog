@@ -162,7 +162,10 @@ async fn inspect(store: &Path, scanner: &Scanner, stop: &Cancel) -> io::Result<O
         return Ok(None);
     }
     scanner.discovered().await;
-    let (checkouts, unavailable) = scanner.package_cache_checkouts().await;
+    let (checkouts, unavailable) = scanner
+        .package_cache_checkouts()
+        .await
+        .map_err(io::Error::other)?;
     let mut roots = HashSet::new();
     for checkout in checkouts {
         let Ok(projects) = candidates(&checkout).await else {
@@ -353,16 +356,19 @@ mod tests {
             "{outcome:?}"
         );
         let (go, pnpm, stop) = (&go, &pnpm, &stop);
-        let result = exclusive(measure_both(|tool| async move {
-            if tool == Tool::Go {
-                return folders::measure(go, stop);
-            }
-            let mut cache = folders::measure(pnpm, stop)?;
-            cache.blocked = read_projects(&pnpm.root, stop, |_, _| panic!("still overdue"))
-                .await
-                .unwrap();
-            Some(cache)
-        }))
+        let result = exclusive(measure_both(
+            || None,
+            |tool| async move {
+                if tool == Tool::Go {
+                    return folders::measure(go, stop);
+                }
+                let mut cache = folders::measure(pnpm, stop)?;
+                cache.blocked = read_projects(&pnpm.root, stop, |_, _| panic!("still overdue"))
+                    .await
+                    .unwrap();
+                Some(cache)
+            },
+        ))
         .await;
         release.send(()).unwrap();
         silent_drives::until_answering(&[pnpm.root.display().to_string()]).await;

@@ -796,7 +796,7 @@ test("emptying the Trash automatically lists what goes first and says it keeps g
     "8 MB, workshop, trashed",
     "Waiting for their machine",
     "shed is offline. Its copies can't go until it reconnects.",
-    "barn has Repositories off. Its copies can't go until that's turned on.",
+    "barn has Repositories off, so any copies in its Trash stay until that's turned on.",
     "Each copy goes with the branches and stashes inside it.",
     "This setting has changed since",
     "Copies stay until someone empties the Trash",

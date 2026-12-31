@@ -34,7 +34,8 @@ struct Hub: Codable, Identifiable, Hashable {
 
     func read<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
         let data = try await request(path)
-        return try JSONDecoder().decode(T.self, from: data)
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch is DecodingError { throw HubError.reply }
     }
 
     func request(_ path: String, body: [String: String]? = nil) async throws -> Data {
@@ -57,6 +58,7 @@ struct Hub: Codable, Identifiable, Hashable {
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
+        config.timeoutIntervalForResource = 20
         config.urlCache = nil
         return URLSession(configuration: config, delegate: DirectRequests(), delegateQueue: nil)
     }()
@@ -66,18 +68,6 @@ private final class DirectRequests: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }
-}
-
-enum HubError: String, LocalizedError {
-    case address = "Enter your hub's HTTPS address without a path."
-    case missing = "This item is no longer available."
-    case connection = "Can't reach the hub. Check the address and your network, then try again."
-    case version = "This hub doesn't offer mobile access. Check the address or update the hub."
-    case expired = "Your sign-in has ended. Sign in again."
-    case signIn = "Couldn't verify the sign-in. Start again from this device."
-    case storage = "Couldn't open the Keychain. Unlock your device and try again."
-
-    var errorDescription: String? { rawValue }
 }
 
 enum HubKeychain {

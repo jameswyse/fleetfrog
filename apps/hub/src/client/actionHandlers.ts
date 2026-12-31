@@ -9,6 +9,7 @@ import {
   InvalidAction,
 } from "@fleetfrog/protocol/dashboard/clientActions";
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
@@ -72,6 +73,7 @@ import {
   settingsPage,
   type Area,
 } from "./settingActions.ts";
+import { repositoriesOffOnMachine } from "./turnOnRepositories.ts";
 
 import type { OwnerEvent, SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
@@ -310,6 +312,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           const current = machineSettings(found);
           const caps = (yield* sessions.online).get(found.id)?.capabilities;
+          const tiers = caps?.allowedTiers ?? found.lastPermissions ?? null;
           const menuBar = caps?.menuBarVisible;
 
           const revision = caps?.allowedTiers.includes("management")
@@ -344,7 +347,12 @@ export const ActionHandlers = ActionRpcs.toLayer(
               agent: {
                 online: Boolean(caps),
                 version: found.info.agentVersion,
-                allowed: caps?.allowedTiers ?? found.lastPermissions ?? null,
+                allowed: tiers && [
+                  ...(found.allowsRepositories && supports(found, "repositories")
+                    ? ["repositories"]
+                    : []),
+                  ...tiers,
+                ],
                 revision: revision ?? null,
                 ...(caps?.settings && !revision && { optIn: "fleetfrog agent allow management" }),
                 ...folders,
@@ -1222,6 +1230,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 MachineGroupChanged: () => Effect.fail(changed()),
                 InvalidArchiveFolder: ({ reason }) => Effect.fail(invalid(reason)),
                 FeatureUnsupported: () => Effect.fail(invalid(reportsNoRepositories)),
+                FeatureOffOnMachine: () => Effect.fail(invalid(repositoriesOffOnMachine)),
                 MachineGroupNameTaken: () =>
                   Effect.fail(invalid("Choose a different name for this machine group.")),
                 InvalidImage: () =>

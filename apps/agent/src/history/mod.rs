@@ -971,6 +971,7 @@ impl Collector {
 
         if origin.repository.is_none()
             && let Some(folder) = &origin.folder
+            && load_policy().is_ok_and(|policy| policy.allows(Tier::Repositories))
         {
             origin.repository = self.repositories.identify(folder).await;
         }
