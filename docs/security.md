@@ -8,7 +8,7 @@ This page lists what FleetFrog encrypts, signs and stores, and what depends on s
 
 Agents from before version 2 check a P-256 certificate instead, until you update them. Newer agents keep it as a fallback, so going back to an older version or restoring an older backup doesn't disconnect them. When an agent uses the fallback, it says so in its log.
 
-**Between two machines.** [Sending files](fleet.md#who-can-read-the-files) has its own encryption that the hub can't read. It uses X25519 and ML-KEM-768 too. The machines check each other with Ed25519 certificates.
+**Between two machines.** [Sending files](fleet.md#who-can-read-the-files) has its own encryption that the hub can't read. It uses X25519 and ML-KEM-768 too. The machines check each other with ML-DSA-65 certificates, or Ed25519 ones if you linked them with a code from version 1.6 or earlier.
 
 **Between your browser and the hub.** The dashboard uses plain HTTP until you [set up HTTPS](hosting.md#serve-it-over-https). Until then, anyone who can watch your network can read it and use your session.
 
