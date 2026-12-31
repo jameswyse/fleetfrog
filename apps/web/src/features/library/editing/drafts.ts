@@ -29,6 +29,11 @@ const encode = Schema.encodeSync(json);
 const startOf = ({ owner, item, path, fileId }: TextPlace) =>
   `fleetfrog.draft.${JSON.stringify([owner, item, fileId ? { fileId } : path])}.`;
 
+export const needsFileCheck = (place: TextPlace, entry: typeof DraftEntry.Type) =>
+  place.fileId !== undefined &&
+  place.fileId !== place.item &&
+  !entry.key.startsWith(startOf(place));
+
 const startsOf = (place: TextPlace) => {
   const { owner, item, path } = place;
 

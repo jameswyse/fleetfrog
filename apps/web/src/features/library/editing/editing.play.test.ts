@@ -419,7 +419,96 @@ test(
 );
 
 test(
-  "an unavailable starting version falls back to saving the whole draft",
+  "saving a renamed draft combines it with edits made since the draft started",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* rememberDrafts;
+      const id = itemId(7);
+      const original = { ...savedFile("report.md"), id };
+      const renamed = { ...savedFile("planting.md", 16, "3"), id };
+      const draft = newDraftKey({ owner: "tester", item, path: "report.md", fileId: id });
+      keepDraft(draft, {
+        text: "First\nTwo\nThree",
+        form: { marked: false, newline: "\n" },
+        sha256: original.sha256,
+        version: 2,
+      });
+
+      const { play, hub } = yield* openPage(latest, {
+        items: [withVersion({ ...report, files: [original] }, [renamed])],
+        text: (path) => (path === newestAddress(2) ? "One\nTwo\nThree" : "One\nSecond\nThree"),
+      });
+
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(hub.texts.get(`/library-files/${item}/4/planting.md`), "First\nSecond\nThree");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a replacement at an old draft's path cannot inherit the original file's text",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const kept = yield* rememberDrafts;
+      const original = { ...savedFile("report.md"), id: itemId(7) };
+      const replacement = { ...savedFile("report.md", 5, "3"), id: itemId(8) };
+      const draft = newDraftKey({ owner: "tester", item, path: "report.md" });
+      keepDraft(draft, {
+        text: "Private notes",
+        form: { marked: false, newline: "\n" },
+        sha256: original.sha256,
+        version: 2,
+      });
+      const before = [...kept];
+
+      const { play } = yield* openPage(latest, {
+        items: [
+          withVersion({ ...report, files: [original] }, [
+            replacement,
+            { ...original, path: "planting.md" },
+          ]),
+        ],
+        text: "Notes",
+      });
+
+      yield* play.click(button(/^(?:Edit|Continue editing)$/));
+      yield* TestHost.settle;
+      assert.deepEqual([...kept], before);
+      yield* play.expect(editor).toHaveValue("Notes");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an older draft still resumes when its original file is at the same path",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* rememberDrafts;
+      const original = { ...savedFile("report.md"), id: itemId(7) };
+      keepDraft(newDraftKey({ owner: "tester", item, path: "report.md" }), {
+        text: "Private notes",
+        form: { marked: false, newline: "\n" },
+        sha256: original.sha256,
+        version: 2,
+      });
+
+      const { play } = yield* openPage(latest, {
+        items: [withVersion({ ...report, files: [original] }, [original, savedFile("chart.png")])],
+        text: "Notes",
+      });
+
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      assert.equal(HtmlLocator.value(play.root.get(editor)), "Private notes");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an unavailable starting version requires a choice between the whole draft and the latest text",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, kept, visit, newest } = yield* openReport("Latest\n");
@@ -435,15 +524,11 @@ test(
       yield* visit(AppRoute.print(latest));
       yield* play.click(button("Continue editing"));
       yield* TestHost.settle;
-      yield* play
-        .expect(
-          Locator.text(
-            "Version 2 was saved while you were editing. Saving adds yours as the newest version.",
-          ),
-        )
-        .toExist();
       yield* play.click(button("Save"));
       yield* TestHost.settle;
+      assert.equal(newest(3), undefined);
+      yield* play.expect(choice("Version 2")).toExist();
+      yield* keepMine(play);
       assert.equal(newest(3), "My draft\n");
       assert.equal(kept.size, 0);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -1033,7 +1118,7 @@ for (const action of [
         const { play, kept, visit, newest, hub } = yield* openReport("Original\n");
         const key = newDraftKey({ owner: "tester", item, path: "report.md" });
         const form = { marked: false, newline: "\n" };
-        keepDraft(key, { text: "My draft\n", form, sha256: "0" });
+        keepDraft(key, { text: "My draft\n", form, sha256: "0".repeat(64) });
         yield* visit("/library");
         yield* visit(AppRoute.print(latest));
         const write = kept.set.bind(kept);
@@ -1064,7 +1149,7 @@ for (const action of [
 
         if (action === "discard after another tab edits") {
           kept.set = write;
-          keepDraft(key, { text: "Other changes\n", form, sha256: "0" });
+          keepDraft(key, { text: "Other changes\n", form, sha256: "0".repeat(64) });
         }
 
         if (action === "save") {

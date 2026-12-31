@@ -6,7 +6,8 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { chosenText, combine, MergeFailed, Review } from "./draftMerge.ts";
-import { DraftKeys, dropDraft, findDraft, keepDraft, newDraftKey, TextForm } from "./drafts.ts";
+import { DraftKeys, dropDraft, keepDraft, newDraftKey, TextForm } from "./drafts.ts";
+import { matchingDraft } from "./KeptDraft.ts";
 import { readWholeText, TextNotEditable } from "./readWholeText.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
 import { readForm, writeForm } from "./textForm.ts";
@@ -29,7 +30,7 @@ const startingText = Effect.fnUntraced(
   function* (
     api: OwnerClient["Service"],
     http: HttpClient.HttpClient,
-    { owner, item, path }: TextPlace,
+    { owner, item, path, fileId }: TextPlace,
     version: number,
     sha256: string,
   ) {
@@ -37,13 +38,17 @@ const startingText = Effect.fnUntraced(
       client("LibraryItem", { item, version }),
     );
 
-    const file = shown.files.find((entry) => entry.path === path);
+    const file = shown.files.find((entry) => (fileId ? entry.id === fileId : entry.path === path));
 
     if (!file || file.sha256 !== sha256) {
       return null;
     }
 
-    const source = yield* readWholeText(http, libraryFileAddress(item, version, path), file.size);
+    const source = yield* readWholeText(
+      http,
+      libraryFileAddress(item, version, file.path),
+      file.size,
+    );
 
     return readForm(source).text;
   },
@@ -77,17 +82,15 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             }
 
             const { sha256 } = latest;
+            const found = leaving === null ? yield* matchingDraft(api, place) : null;
 
             const saved = yield* readWholeText(http, latest.address, latest.size).pipe(
               Effect.map(readForm),
               Effect.catchTag("TextNotEditable", (refusal) =>
-                leaving === null && findDraft(place) !== null
-                  ? Effect.succeed(null)
-                  : Effect.fail(refusal),
+                found !== null ? Effect.succeed(null) : Effect.fail(refusal),
               ),
             );
 
-            const found = leaving === null ? findDraft(place) : null;
             const draftKey = newDraftKey(place, found?.entry);
 
             if (found !== null && found.text !== saved?.text) {
@@ -219,7 +222,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
                   return resolved ?? (yield* new NeedsReview({ review }));
                 }
 
-                if (latest.sha256 === sha256 || base.text === null || separate) {
+                if (latest.sha256 === sha256 || separate) {
                   return whole;
                 }
 
@@ -231,7 +234,10 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
                   return null;
                 }
 
-                const parts = yield* combine({ base: base.text, draft: text, latest: saved });
+                const parts =
+                  base.text === null
+                    ? [{ line: 1, original: "", draft: whole, latest: saved }]
+                    : yield* combine({ base: base.text, draft: text, latest: saved });
 
                 const merged = {
                   version: latest.version,
