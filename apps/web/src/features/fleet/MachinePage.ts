@@ -212,7 +212,7 @@ export const MachinePage = Html.component({
                         ? "fleetfrog agent files --join --receive --send <folder>"
                         : "fleetfrog agent files [--join] --receive --send <folder>",
                     ),
-                  " With --join, paste your group code when prompted.",
+                  " With --join, paste your linking code when prompted.",
                 ),
               }),
             actions !== null &&
