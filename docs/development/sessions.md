@@ -26,6 +26,8 @@ A machine can report its status or stop collecting while an upload waits for tho
 
 The owner lock protects decisions that can affect several sessions. Two machines can try to claim the same session before it has a row. Deleting or replacing a session can change its copies, project, usage and the threads linked to other sessions. A title or activity update can tell the hub to read a session again while it is working out those links. The hub makes these changes one at a time for each owner.
 
+The timeline and prompt totals read a [repeatable read snapshot](../../apps/hub/src/history/historyHandlers.ts). They can read the last committed recording while an upload changes it. The hub still locks the client's grant when it checks access. Reads that can see a different version of the recording on each query also [lock the session](../../apps/hub/src/history/openSession.ts) so the events match the session the hub checked.
+
 ## Replacing a transcript
 
 The hub saves a transcript sent again in `history_replacements` and its tables, where nothing reads it. An interrupted upload continues there. Once every event has arrived, the [transcript replacer](../../apps/hub/src/history/replacements/transcriptReplacer.ts) swaps it in with one transaction, which also marks the session's title and copies to be worked out again, and asks the agent for its activity again. Until that arrives, the activity the hub has moves with the events it describes. If the new transcript doesn't have those events at their new places, the hub stops using that activity. The hub makes one swap at a time. The upload waits up to 15 seconds for its swap, which carries on after that. A replacement that gets nothing for a day is removed.

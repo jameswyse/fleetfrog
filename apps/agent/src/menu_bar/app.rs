@@ -1,9 +1,10 @@
 use std::cell::{Cell, OnceCell, RefCell};
-use std::io::{BufRead, Write};
-use std::os::fd::AsRawFd;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use block2::{DynBlock, RcBlock};
 use dispatch2::DispatchQueue;
@@ -23,17 +24,20 @@ use objc2_user_notifications::{
     UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
+use super::agent_socket;
 use super::application;
 use super::drawing::{Mood, Text, alert_mark};
 use super::frog_item::Icon;
 use super::limits_footer::LimitsFooter;
 use super::local_time::describe_locally;
 use super::menu_bar_items::{MenuBarItems, MenuBarMenus};
-use super::messages::{Alert, Event, HubState, LIMIT_TOOLS, Snapshot};
+use super::messages::{Alert, Build, Event, HubState, LIMIT_TOOLS, Snapshot};
 use super::notifications::{self, MOST_SHOWN_SEPARATELY, Notifications};
 use super::rows::{self, RowView};
 use super::settings_window::{Actions, SettingsWindow};
+use super::supervisor;
 use super::wording::{self, Row};
+use crate::installed_app;
 use crate::time::Utc;
 
 const ALERT_TEXT_WIDTH: f64 = 256.0;
@@ -54,8 +58,12 @@ fn mark_as_alert(item: &NSMenuItem) {
     }
 }
 
+static AGENT: Mutex<Option<UnixStream>> = Mutex::new(None);
+static OPENED: OnceLock<Instant> = OnceLock::new();
 static LEAVES_ONCE_CLICKED: AtomicBool = AtomicBool::new(false);
 const LONGEST_WAIT_FOR_CLICK: Duration = Duration::from_secs(10);
+const LONGEST_WITHOUT_AGENT: Duration = Duration::from_secs(10);
+const RECONNECT_EVERY: Duration = Duration::from_millis(500);
 
 struct OpenSettings {
     window: SettingsWindow,
@@ -211,9 +219,15 @@ define_class!(
         }
 
         #[unsafe(method(chooseManagement:))]
-        fn choose_management(&self,_:Option<&AnyObject>){
-            if let Some(open)=&*self.ivars().settings.borrow(){
-                send(Event::ChoseManagement(open.window.chosen_management()));
+        fn choose_management(&self, _: Option<&AnyObject>) {
+            if let Some(open) = &*self.ivars().settings.borrow() {
+                let on = open.window.chosen_management();
+
+                if application::is_installed_app() {
+                    supervisor::choose_management(on);
+                } else {
+                    send(Event::ChoseManagement(on));
+                }
             }
         }
 
@@ -409,7 +423,18 @@ impl Controller {
             .is_some_and(|snapshot| !snapshot.notifies_about.is_empty());
 
         if state.items.borrow().is_none() && state.settings.borrow().is_none() && !notifies {
-            std::process::exit(0);
+            let left = left_to_wait_for_click();
+
+            if left.is_zero() {
+                std::process::exit(0);
+            }
+
+            std::thread::spawn(move || {
+                std::thread::sleep(left);
+                DispatchQueue::main().exec_async(|| {
+                    autoreleasepool(|_| with_controller(Controller::leave_when_unused));
+                });
+            });
         }
     }
 
@@ -649,23 +674,62 @@ fn with_controller(act: impl FnOnce(&Controller)) {
 }
 
 fn send(event: Event) {
-    let mut output = std::io::stdout().lock();
-
-    if let Ok(line) = serde_json::to_string(&event) {
-        let _ = writeln!(output, "{line}").and_then(|()| output.flush());
+    if let Some(agent) = &*AGENT.lock().unwrap() {
+        let _ = write(agent, &event);
     }
 }
 
-fn follow_agent() {
-    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+fn write(mut agent: &UnixStream, event: &Event) -> std::io::Result<()> {
+    agent.write_all(format!("{}\n", serde_json::to_string(event)?).as_bytes())
+}
+
+fn introduce(agent: &UnixStream, build: &Build) -> std::io::Result<()> {
+    write(agent, &Event::Started(build.clone()))?;
+    *AGENT.lock().unwrap() = Some(agent.try_clone()?);
+    Ok(())
+}
+
+fn follow(agent: UnixStream) -> bool {
+    let mut was_let_in = false;
+
+    for line in BufReader::new(agent).lines().map_while(Result::ok) {
         match serde_json::from_str::<Snapshot>(&line) {
-            Ok(snapshot) => DispatchQueue::main().exec_async(move || {
-                autoreleasepool(|_| {
-                    with_controller(|controller| controller.receive(snapshot));
+            Ok(snapshot) => {
+                was_let_in = true;
+                DispatchQueue::main().exec_async(move || {
+                    autoreleasepool(|_| {
+                        with_controller(|controller| controller.receive(snapshot));
+                    });
                 });
-            }),
+            }
             Err(error) => crate::log::error("The menu bar couldn't read the agent's state", error),
         }
+    }
+
+    was_let_in
+}
+
+fn stay_with_agent(build: &Build) {
+    let mut lost = Instant::now();
+    let mut was_let_in = false;
+
+    while lost.elapsed() < LONGEST_WITHOUT_AGENT {
+        if let Ok(agent) = UnixStream::connect(agent_socket::path())
+            && introduce(&agent, build).is_ok()
+        {
+            if !follow(agent) {
+                if !was_let_in {
+                    std::thread::sleep(left_to_wait_for_click());
+                }
+
+                break;
+            }
+
+            was_let_in = true;
+            lost = Instant::now();
+        }
+
+        std::thread::sleep(RECONNECT_EVERY);
     }
 
     std::process::exit(0);
@@ -688,6 +752,12 @@ fn window_shortcuts(mtm: MainThreadMarker) -> Retained<NSMenu> {
     main
 }
 
+fn left_to_wait_for_click() -> Duration {
+    OPENED.get().map_or(Duration::ZERO, |opened| {
+        LONGEST_WAIT_FOR_CLICK.saturating_sub(opened.elapsed())
+    })
+}
+
 fn leave_after(delay: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(delay);
@@ -696,28 +766,40 @@ fn leave_after(delay: Duration) {
 }
 
 pub fn run(agent: &str) -> ExitCode {
-    if let Err(error) = connect_to_agent(agent) {
-        crate::log::error("The menu bar couldn't reach the agent", error);
-        return ExitCode::FAILURE;
-    }
-
-    std::thread::spawn(follow_agent);
-    start(|| send(Event::Started))
-}
-
-fn connect_to_agent(agent: &str) -> std::io::Result<()> {
-    let stream = std::os::unix::net::UnixStream::connect(agent)?;
-
-    for standard in [libc::STDIN_FILENO, libc::STDOUT_FILENO] {
-        if unsafe { libc::dup2(stream.as_raw_fd(), standard) } == -1 {
-            return Err(std::io::Error::last_os_error());
+    let connected = UnixStream::connect(agent).and_then(|agent| Ok((agent.try_clone()?, agent)));
+    let (events, agent) = match connected {
+        Ok(connected) => connected,
+        Err(error) => {
+            crate::log::error("The menu bar couldn't reach the agent", error);
+            return ExitCode::FAILURE;
         }
-    }
+    };
 
-    Ok(())
+    std::thread::spawn(|| {
+        follow(events);
+        std::process::exit(0);
+    });
+    start(|| {
+        let _ = introduce(&agent, &running_build());
+    })
 }
 
-pub fn open_notification() -> ExitCode {
+fn running_build() -> Build {
+    let program = std::env::current_exe().unwrap_or_default();
+
+    Build::of(installed_app::around(&program).unwrap_or(&program))
+}
+
+pub fn open() -> ExitCode {
+    if application::is_installed_app() {
+        let build = running_build();
+
+        OPENED.get_or_init(Instant::now);
+        return start(|| {
+            std::thread::spawn(move || stay_with_agent(&build));
+        });
+    }
+
     LEAVES_ONCE_CLICKED.store(true, Ordering::Relaxed);
     start(|| leave_after(LONGEST_WAIT_FOR_CLICK))
 }

@@ -31,6 +31,10 @@ pub fn is_application() -> bool {
     running_identifier().is_some()
 }
 
+pub fn is_installed_app() -> bool {
+    running_identifier() == Some(installed_app::identifier())
+}
+
 fn identifier() -> String {
     instance::named("net.fleetfrog.menu-bar")
 }

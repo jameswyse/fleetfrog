@@ -214,9 +214,9 @@ export const AgentHandlers = AgentRpcs.toLayer(
           yield* sessions.advertise({ machineId: id, capabilities });
           const { repositoriesChanged } = yield* machines.recordPermissions(id, capabilities);
           yield* clearDisabledInventory(sql, id, capabilities);
+          yield* feed.invalidate;
 
           if (repositoriesChanged) {
-            yield* feed.invalidate;
             yield* sessions.reconfigure(id);
           }
         }).pipe(rpcStorage),

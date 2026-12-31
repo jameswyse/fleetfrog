@@ -30,7 +30,8 @@ import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
-import { answerDemoThread, demoT3CodeVersion, hasDemoT3Code } from "./demoT3Code.ts";
+import { answerDemoThread, demoT3CodeVersion } from "./demoT3Code.ts";
+import { demoT3Projects, hasDemoT3Code, startingT3Projects } from "./demoT3Projects.ts";
 import { demoTransfers } from "./demoTransfers.ts";
 import {
   machineInfo,
@@ -46,6 +47,7 @@ import type { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import type { ActionRequest, AgentCapabilities, Tier } from "@fleetfrog/protocol/domain/action";
 import type { RunId } from "@fleetfrog/protocol/domain/activity";
 import type { T3ThreadAnswer } from "@fleetfrog/protocol/domain/t3Code";
+import type { T3ProjectsReply, T3ProjectsRequest } from "@fleetfrog/protocol/domain/t3Projects";
 
 import type { DemoWorld, SimMachine } from "./demoWorld.ts";
 
@@ -133,7 +135,23 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   let revision = randomUUID();
   let menuBarVisible = true;
-  const permissions = { repositories: true, "t3-projects": false };
+
+  const permissions = {
+    repositories: true,
+    "t3-projects": hasDemoT3Code(machine.spec.key) && machine.spec.key !== "studio",
+  };
+
+  const t3Projects = demoT3Projects(startingT3Projects(machine));
+
+  const answerT3Projects = (request: T3ProjectsRequest): T3ProjectsReply => {
+    if (!permissions["t3-projects"]) {
+      return { _tag: "Unavailable", reason: "NotAllowed" };
+    }
+
+    return hasDemoT3Code(machine.spec.key)
+      ? t3Projects(request)
+      : { _tag: "Unavailable", reason: "NotInstalled" };
+  };
 
   const advertised = (): AgentCapabilities => ({
     ...capabilities,
@@ -569,13 +587,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
-      T3Projects: ({ requestId }) =>
-        send(
-          client.ReportT3Projects({
-            requestId,
-            reply: { _tag: "Unavailable", reason: "NotInstalled" },
-          }),
-        ),
+      T3Projects: ({ requestId, request }) =>
+        send(client.ReportT3Projects({ requestId, reply: answerT3Projects(request) })),
       Inspect: ({ requestId, path, worktree, sharedArchive }) =>
         send(
           client.ReportInspection({

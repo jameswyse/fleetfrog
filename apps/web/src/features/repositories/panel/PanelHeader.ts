@@ -58,8 +58,9 @@ export function PanelHeader<M, R = never>(
   return h.div
     .class(
       page
-        ? "mb-4 border-b border-line px-4 pt-4 sm:px-6 max-md:pt-1 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11"
+        ? "mb-4 border-b border-line px-4 pt-4 sm:px-8 max-md:pt-1 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11"
         : `sticky top-0 z-10 mb-4 max-xs:static border-b border-line bg-surface px-5 max-xs:px-3 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+      page && tabs === undefined && "pb-4",
     )
     .children(
       h.div

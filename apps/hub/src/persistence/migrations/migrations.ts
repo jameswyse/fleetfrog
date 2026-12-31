@@ -172,6 +172,7 @@ import { statsOnlyMachines } from "./0173_statsOnlyMachines.ts";
 import { repositoriesPermission } from "./0175_repositoriesPermission.ts";
 import { archiveDeletion } from "./0176_archiveDeletion.ts";
 import { mobileNotifications } from "./0177_mobileNotifications.ts";
+import { t3Projects } from "./0178_t3Projects.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -348,4 +349,5 @@ export const migrations = {
   "0175_repositoriesPermission": repositoriesPermission,
   "0176_archiveDeletion": archiveDeletion,
   "0177_mobileNotifications": mobileNotifications,
+  "0178_t3Projects": t3Projects,
 };

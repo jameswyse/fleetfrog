@@ -100,7 +100,7 @@ function leaveRemoved(model: Model, route: ProjectsRoute) {
 
 export const Projects = Html.component({
   name: "Projects",
-  props: Schema.Struct({ owner: Schema.String, route: ProjectsRoute }),
+  props: Schema.Struct({ owner: Schema.String, route: ProjectsRoute, admin: Schema.Boolean }),
   model: Model,
   message: Message,
   queries: {
@@ -471,7 +471,7 @@ export const Projects = Html.component({
   })
   .pipe(
     Component.provide([LiveProjects.layer, Save.layer, Arrange.layer]),
-    Component.provide(({ owner }: { owner: string; route: ProjectsRoute }) =>
+    Component.provide(({ owner }: { owner: string; route: ProjectsRoute; admin: boolean }) =>
       projectGroupCommands(owner),
     ),
   );

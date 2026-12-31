@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, Schema } from "effect";
+import { Context, Deferred, Duration, Effect, Layer, Schema, Stream } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { type T3ProjectsReply, T3ProjectsRequest } from "@fleetfrog/protocol/domain/t3Projects";
@@ -8,7 +8,7 @@ import { makeAgentQueries } from "./makeAgentQueries.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-const Unanswered = Schema.TaggedStruct("Unanswered", { message: Schema.String });
+const Unanswered = Schema.TaggedStruct("Unanswered", { sent: Schema.Boolean });
 
 type Answer = T3ProjectsReply | typeof Unanswered.Type;
 
@@ -30,18 +30,38 @@ export class T3ProjectRequests extends Context.Service<
       const queriesWithin = (timeout: Duration.Input) =>
         makeAgentQueries<Answer>({
           timeout,
-          unanswered: (message) => Unanswered.make({ message }),
+          onTimeout: () => Unanswered.make({ sent: true }),
+          unanswered: () => Unanswered.make({ sent: false }),
         });
 
       const reads = queriesWithin(Duration.minutes(3));
       const changes = queriesWithin(Duration.minutes(15));
 
       return {
-        ask: Effect.fn("T3ProjectRequests.ask")((machineId, request) =>
-          (T3ProjectsRequest.guards.Read(request) ? reads : changes).ask(machineId, (requestId) =>
-            sessions.send(machineId, HubCommand.cases.T3Projects.make({ requestId, request })),
-          ),
-        ),
+        ask: Effect.fn("T3ProjectRequests.ask")(function* (machineId, request) {
+          const queries = T3ProjectsRequest.guards.Read(request) ? reads : changes;
+          const sentTo = yield* Deferred.make<string | null>();
+
+          const answered = queries.ask(machineId, (requestId) =>
+            sessions
+              .send(machineId, HubCommand.cases.T3Projects.make({ requestId, request }))
+              .pipe(Effect.tap((sessionId) => Deferred.succeed(sentTo, sessionId))),
+          );
+
+          const disconnected = Deferred.await(sentTo).pipe(
+            Effect.flatMap((sessionId) =>
+              sessionId === null
+                ? Effect.never
+                : sessions.changes.pipe(
+                    Stream.takeUntil((online) => online.get(machineId)?.sessionId !== sessionId),
+                    Stream.runDrain,
+                  ),
+            ),
+            Effect.as(Unanswered.make({ sent: true })),
+          );
+
+          return yield* Effect.raceFirst(answered, disconnected);
+        }),
         answer: Effect.fn("T3ProjectRequests.answer")(({ machineId, requestId, reply }) => {
           const answer = { machineId, requestId, value: reply };
 

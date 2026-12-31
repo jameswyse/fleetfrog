@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 use super::{Download, Staged};
 use crate::audit::{self, AuditEntry};
 use crate::config;
+use crate::core_protocol::CoreRequest;
 use crate::files::{create_private_folder, replace_private};
 use crate::hub::rpc::HubClient;
 use crate::installed_app;
-use crate::protocol::AgentRequest;
 use crate::version::AGENT_VERSION;
 use crate::{log, service, sha256_hex};
 
@@ -257,11 +257,11 @@ impl Recovery {
         let Some((version, suffix)) = self.failed.lock().unwrap().clone() else {
             return;
         };
-        let Ok(answer) = client.call(AgentRequest::TargetVersion(())).await else {
+        let Ok(answer) = client.call(CoreRequest::TargetVersion(())).await else {
             return;
         };
         if super::release_version(&answer) == Some(version.as_str()) {
-            let failure = AgentRequest::ReportUpdateFailure {
+            let failure = CoreRequest::ReportUpdateFailure {
                 message: rollback_message(),
                 rolled_back: Some(true),
                 version,

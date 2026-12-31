@@ -59,8 +59,11 @@ export function agentUpdateAvailable(
   return !machine.waitingForRelease && agentBehindHub(machine, hubVersion);
 }
 
-export const replaceByHand =
-  "This agent can't update itself. On the machine, stop the agent, replace it with a newer build and start it again.";
+export function replaceByHand({ info }: { readonly info: Pick<MachineInfo, "platform"> }) {
+  return info.platform === "windows"
+    ? "This agent can't update itself. Choose Pair again in the PC's settings, then run the new command on the PC."
+    : "This agent can't update itself. On the machine, stop the agent, replace it with a newer build and start it again.";
+}
 
 export function replacedByHand(
   machine: Pick<UpdatableMachine, "info">,

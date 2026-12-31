@@ -27,6 +27,7 @@ const orchard = { name: "Orchard", projectId: other, revision: 1, links: [], ref
 function at(id?: string) {
   return {
     owner: "tester",
+    admin: true,
     route: id === undefined ? AppRoute.Projects() : AppRoute.Project({ params: { projectId: id } }),
   };
 }

@@ -919,7 +919,7 @@ pub fn main() -> ExitCode {
     let json = option.is_some();
     #[cfg(target_os = "macos")]
     if arguments.is_empty() && menu_bar::is_application() {
-        return menu_bar::open_notification();
+        return menu_bar::open();
     }
     if arguments.is_empty()
         || options

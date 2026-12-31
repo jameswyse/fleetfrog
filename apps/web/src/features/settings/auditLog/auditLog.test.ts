@@ -26,6 +26,7 @@ import {
   type RunsSnapshot,
 } from "@fleetfrog/protocol/domain/activity";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
@@ -312,6 +313,48 @@ test("the audit log tells a replaced token from a new connection", () => {
     [
       "Connected GitHub for orchard as gardener",
       "Replaced the GitHub token for orchard, connected as gardener",
+    ],
+  );
+});
+
+test("the audit log keeps what a T3 Code project looked like, and hides it from other admins", () => {
+  const event = {
+    _tag: "ProjectMirrored",
+    machineId: MachineId.make("aaaaaaaa-0000-4000-8000-000000000051"),
+    machineName: "Birch",
+    confirmed: true,
+  } as const;
+
+  const mirrored = { added: false, restored: false, folders: [], archived: [] };
+
+  assert.deepEqual(
+    [
+      describeEvent({
+        event,
+        detail: {
+          name: "Orchard",
+          previousName: "orchard-web",
+          mirrored: {
+            ...mirrored,
+            previousIcon: "leaf (green)",
+            folders: ["/code/orchard-api"],
+            archived: ["orchard-api"],
+          },
+        },
+      }),
+      describeEvent({
+        event: { ...event, confirmed: false },
+        detail: {
+          name: "Orchard",
+          mirrored: { ...mirrored, added: true, folders: ["/code/orchard-web"] },
+        },
+      }),
+      describeEvent({ event, detail: null }),
+    ],
+    [
+      "Synced the project Orchard to T3 Code on Birch: renamed it from “orchard-web”, changed its icon from leaf (green), added /code/orchard-api and archived “orchard-api”",
+      "May have synced the project Orchard to T3 Code on Birch: added it and added /code/orchard-web",
+      "Synced a project to T3 Code on Birch",
     ],
   );
 });

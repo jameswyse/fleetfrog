@@ -69,7 +69,22 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     var refresh by rememberSaveable { mutableIntStateOf(0) }
     var timer by remember { mutableIntStateOf(0) }
     var lastTimer by remember { mutableIntStateOf(0) }
-    var result by remember(page) { mutableStateOf<WorkPage?>(null) }
+    var filter by rememberSaveable { mutableStateOf(PullFilter.All) }
+    var lastDiscovery by remember { mutableIntStateOf(-1) }
+    var detailed by remember { mutableStateOf<Boolean?>(null) }
+    val query = if (screen == Screen.Pulls && detailed != false) search.trim() else ""
+    val scroll = rememberLazyListState()
+    fun changeSearch(text: String, choice: PullFilter) {
+        val changed = text.trim() != search.trim() || choice != filter
+        search = text
+        if (screen != Screen.Pulls || !changed) return
+        filter = choice
+        model.pullReading = null
+        selection = null
+        if (detailed == true) page = 0
+        scroll.requestScrollToItem(0)
+    }
+    var result by remember(page, query, filter) { mutableStateOf<WorkPage?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
 
@@ -77,7 +92,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     var opened by rememberSaveable { mutableIntStateOf(0) }
     var lastRefresh by rememberSaveable { mutableIntStateOf(0) }
     var refreshedDetail by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(page, refresh, widgetRefresh, lifecycle, timer) {
+    LaunchedEffect(page, query, filter, refresh, widgetRefresh, lifecycle, timer) {
         if (lifecycle != Lifecycle.State.RESUMED) return@LaunchedEffect
         if (screen == Screen.Usage && widgetRefresh != opened) {
             selection = null
@@ -90,10 +105,18 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         lastRefresh = refresh
         if (loading) problem = null
         try {
-            val path = screen.path + when (screen) {
-                Screen.Pulls -> "?page=" + page
-                Screen.Usage -> "?timeZone=" + Uri.encode(java.time.ZoneId.systemDefault().id)
-                else -> ""
+            val path = when (screen) {
+                Screen.Pulls -> {
+                    if (query.isNotEmpty()) kotlinx.coroutines.delay(250)
+                    if (detailed == null || refresh != lastDiscovery) {
+                        val features = Hub(hub.origin, "").request("").optJSONArray("features")
+                        detailed = features != null && (0 until features.length()).any { features.getString(it) == "pullRequestDetails" }
+                        lastDiscovery = refresh
+                    }
+                    pullPath(page, filter, query, detailed == true)
+                }
+                Screen.Usage -> screen.path + "?timeZone=" + Uri.encode(java.time.ZoneId.systemDefault().id)
+                else -> screen.path
             }
             val data = WorkPage(hub.request(path), screen)
             if (screen == Screen.Usage) {
@@ -127,15 +150,15 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
             if (!loading) timer++
         }
     }
-    val scroll = rememberLazyListState()
     val data = result
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         val sidebar = columnWidth(maxWidth)
         val allRows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
-        val rows = allRows.filter { it.matches(search) }
-        val item = allRows.firstOrNull { it.id == selection }
-            ?: if (wide) data?.rows?.firstOrNull { it !is Totals } else null
+        val rows = if (detailed == true) allRows else allRows.filter { it.matches(search.trim()) }
+        val candidates = if (screen == Screen.Pulls) rows else data?.rows.orEmpty()
+        val item = candidates.firstOrNull { it.id == selection }
+            ?: if (wide) candidates.firstOrNull { it !is Totals } else null
         val nestedReading = when (screen) {
             Screen.Usage -> model.usageReading
             Screen.Pulls -> model.pullReading
@@ -143,9 +166,9 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         }
         val nested = nestedReading?.session
         val shown = nested ?: item
-        val detail = !wide && item != null
+        val detail = !wide && shown != null
         SideEffect { readingSession(detail && shown is Session) }
-        LaunchedEffect(item?.id, wide) { if (wide && item != null && selection == null) selection = item.id }
+        LaunchedEffect(item?.id, wide, selection) { if (wide && item != null && selection == null) selection = item.id }
         fun closeDetail() {
             if (nested != null) {
                 if (screen == Screen.Usage) model.usageReading = null else model.pullReading = null
@@ -156,14 +179,14 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         BackHandler((!wide && selection != null) || nested != null) { closeDetail() }
         Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
             Row {
-            TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), title = { if (finding && !detail) TextField(search, { search = it }, singleLine = true, placeholder = { Text("Search") })
+            TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), title = { if (finding && !detail) TextField(search, { changeSearch(it, filter) }, singleLine = true, placeholder = { Text("Search") })
                     else if (detail) DetailHeading(shown, scrolled) else Text(screen.title, maxLines = 1) },
                 navigationIcon = {
                     if (detail) IconButton({ closeDetail() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title)
                     }
                 }, actions = {
-                    if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; search = "" }) {
+                    if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; if (search.isNotEmpty()) changeSearch("", filter) }) {
                         if (finding) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
                     if (detail) IconButton({ refresh++ }, enabled = !loading) {
@@ -178,17 +201,37 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
             PullToRefreshBox(loading, { refresh++ }, Modifier.padding(padding)) {
             Column {
                 problem?.let { Retry(it) { refresh++ } }
-                if (data == null) return@Column
+                if (data == null && detailed != true) return@Column
                 Row(Modifier.fillMaxSize()) {
-                    if (!detail) LazyColumn(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), state = scroll,
+                    if (!detail) LazyColumn(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(),
+                        state = if (data == null) rememberLazyListState() else scroll,
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
-                        val notice = pullNotice(screen == Screen.Pulls && data.partial, data.rows.isEmpty())
+                        if (screen == Screen.Pulls && detailed == true) item {
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                                PullFilter.entries.forEachIndexed { index, choice ->
+                                    SegmentedButton(filter == choice, { changeSearch(search, choice) }, icon = {},
+                                        shape = SegmentedButtonDefaults.itemShape(index, PullFilter.entries.size),
+                                        colors = SegmentedButtonDefaults.colors(activeContainerColor = sectionColor("green").copy(alpha = 0.15f),
+                                            activeContentColor = MaterialTheme.colorScheme.onSurface)) { Text(choice.label) }
+                                }
+                            }
+                        }
+                        if (data == null) return@LazyColumn
+                        val emptyPage = data.rows.isEmpty()
+                        val notice = pullNotice(screen == Screen.Pulls && data.partial, emptyPage)
                         if (notice != null) item { Note(notice) }
-                        if (rows.isEmpty() && (notice == null || search.isNotBlank())) item {
-                            Note(if (search.isNotBlank()) "No matches" else "No " + screen.title.lowercase())
+                        if (rows.isEmpty() && (notice == null || !emptyPage)) item {
+                            Note(when {
+                                search.isNotBlank() && detailed == false && data.total > data.rows.size -> "No matches on this page"
+                                search.isNotBlank() -> "No matches"
+                                detailed == true && filter == PullFilter.Review -> "No review requests"
+                                detailed == true && filter == PullFilter.Blocked -> "No blocked pull requests"
+                                screen == Screen.Pulls -> "No open pull requests"
+                                else -> "No " + screen.title.lowercase()
+                            })
                         }
                         itemsIndexed(rows) { index, entry ->
-                            val group = entry.groupName(data.groups)
+                            val group = if (entry is Pull) null else entry.groupName(data.groups)
                             val first = group != null && group != rows.getOrNull(index - 1)?.groupName(data.groups)
                             if (first) Text(group.orEmpty(), Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
                                 style = MaterialTheme.typography.titleMedium, color = sectionColor(data.groups.firstOrNull { it.name == group }?.color))
@@ -212,6 +255,10 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                 selection = entry.id }
                             val target = if (wide) Modifier.selectable(selected, onClick = action)
                                 else Modifier.clickable(onClick = action)
+                            if (entry is Pull) {
+                                PullCard(entry, selected, target)
+                                return@itemsIndexed
+                            }
                             val shape = RoundedCornerShape(top, top, bottom, bottom)
                             val card = Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
                                 .padding(if (wide) 4.dp else 0.dp).clip(if (selected) RoundedCornerShape(14.dp) else shape).then(target)
@@ -229,15 +276,14 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                     is Plan -> { { AgentMark(entry.tool) } }
                                     is Session -> { { AgentMark(entry.tool) } }
                                     is Project -> { { ProjectGlyph(entry.icon, sectionColor(data.groups.firstOrNull { it.id == entry.group }?.color)) } }
-                                    is Pull -> { { Icon(painterResource(R.drawable.mark_git_pull_request), null, Modifier.size(24.dp), tint = pullColor(entry)) } }
                                     else -> null
                                 },
                                 colors = ListItemDefaults.colors(containerColor = if (selected)
                                     MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer),
                                 modifier = card)
                         }
-                        if (page > 0) item { TextButton({ selection = null; page-- }) { Text("Previous page") } }
-                        if ((page + 1) * 50 < data.total) item { TextButton({ selection = null; page++ }) { Text("Next page") } }
+                        if (page > 0) item { TextButton({ selection = null; model.pullReading = null; page--; scroll.requestScrollToItem(0) }) { Text("Previous page") } }
+                        if ((page + 1) * 50 < data.total) item { TextButton({ selection = null; model.pullReading = null; page++; scroll.requestScrollToItem(0) }) { Text("Next page") } }
                     }
                     if (wide) VerticalDivider()
                     if (shown != null) key(shown.id) {
@@ -334,14 +380,7 @@ private fun Summary(entry: Entry, wide: Boolean) {
                 Text(entry.title)
                 if (entry.problems > 0) Note(entry.problems.toString() + if (entry.problems == 1) " open problem" else " open problems")
             }
-            is Pull -> {
-                Text(entry.title, maxLines = 2)
-                Note(entry.id)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Checks(entry)
-                    if (entry.state != "Open") Text(entry.state, color = pullColor(entry), style = MaterialTheme.typography.labelMedium)
-                }
-            }
+            is Pull -> Unit
         }
     }
 }
@@ -434,7 +473,7 @@ private fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refres
                 }
                 if (previous != null) {
                     when {
-                        loading -> LinearProgressIndicator()
+                        loading -> LoadingBar()
                         problem != null && earlier -> Retry(problem.orEmpty()) { request++ }
                         else -> TextButton({ earlier = true; request++ }) { Text("Read earlier") }
                     }
@@ -451,7 +490,7 @@ private fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refres
             }
             item {
                 when {
-                    loading && previous == null -> LinearProgressIndicator()
+                    loading && previous == null -> LoadingBar()
                     problem != null && !earlier -> Retry(problem.orEmpty()) { request++ }
                     next != null -> TextButton({ earlier = false; request++ }, enabled = !loading) { Text("Read more") }
                     messages.isEmpty() -> Note("No messages")
@@ -546,7 +585,7 @@ private fun Problems(hub: Hub, project: Project) {
         item {
             when {
                 problem != null -> Retry(problem.orEmpty()) { request++ }
-                issues == null && loading -> LinearProgressIndicator()
+                issues == null && loading -> LoadingBar()
                 issues == null -> Retry("Loading stopped.") { request++ }
                 issues.isNullOrEmpty() -> Note("No open problems")
                 else -> SectionTitle("Open problems")

@@ -204,6 +204,17 @@ pub enum CoreRequest {
         usage: LiveUsage,
     },
     Heartbeat(()),
+    TargetVersion(()),
+    ReportUpdateFailure {
+        version: String,
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rolled_back: Option<bool>,
+    },
 }
 
-impl Request for CoreRequest {}
+impl Request for CoreRequest {
+    fn repeats_until_stored(&self) -> bool {
+        matches!(self, CoreRequest::ReportUpdateFailure { .. })
+    }
+}

@@ -145,6 +145,29 @@ function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | unde
   );
 }
 
+function commandToRun(
+  h: Html.H<typeof PairMessage.Type>,
+  command: string,
+  { expiresAt }: typeof Offer.Type,
+  { label, tone }: { readonly label: string; readonly tone: "primary" | "secondary" },
+) {
+  return {
+    shown: h.div
+      .class("rounded-md border border-line bg-canvas p-3")
+      .children(h.code.class("block font-mono text-xs break-all select-all").children(command)),
+    copy: CopyButton(h, {
+      key: `${label} ${DateTime.toEpochMillis(expiresAt)}`,
+      props: {
+        text: Redacted.make(command),
+        label,
+        tone,
+        whenCopied: "Copied the command",
+        whenRefused: "Couldn’t copy. Select the command and copy it yourself.",
+      },
+    }),
+  };
+}
+
 function instructions(
   h: Html.H<typeof PairMessage.Type>,
   pairing: typeof Pairing.Type,
@@ -158,6 +181,10 @@ function instructions(
   const released = isRelease(hubVersion);
 
   const directions = () => {
+    if (known?.info.platform === "windows" && released) {
+      return `Create a pairing code, then run the command in PowerShell on ${name}. Approve it when Windows asks. It installs the agent, pairs it with this hub and starts it.`;
+    }
+
     if (known?.info.platform === "windows") {
       return `Create a pairing code. On ${name}, download the latest FleetFrog for Windows, run the command in its folder, then approve it when Windows asks.`;
     }
@@ -173,13 +200,7 @@ function instructions(
       .children(Button(h, { type: "submit", tone, disabled: creating }).children("New code"));
 
   const steps = [
-    h.p.children(
-      directions(),
-      known?.info.platform === "windows" && [
-        " ",
-        guideLink(h, "Download the Windows agent", "fleet.md#download-the-windows-agent"),
-      ],
-    ),
+    h.p.children(directions()),
     known !== undefined &&
       features.sessions &&
       (released
@@ -225,34 +246,41 @@ function instructions(
 
     case "Active": {
       const { pairingString, expiresAt, tailnet, loopback } = pairing.offer;
+      const code = Redacted.value(pairingString);
 
-      const command = addMachineCommand(
-        hubVersion,
-        Redacted.value(pairingString),
-        known?.info.platform ?? null,
+      const main = commandToRun(
+        h,
+        addMachineCommand(hubVersion, code, known?.info.platform ?? null),
+        pairing.offer,
+        { label: "Copy command", tone: "primary" },
       );
+
+      const windows =
+        known === undefined && released
+          ? commandToRun(h, addMachineCommand(hubVersion, code, "windows"), pairing.offer, {
+              label: "Copy Windows command",
+              tone: "secondary",
+            })
+          : null;
 
       return [
         ...steps,
+        main.shown,
         h.div
-          .class("rounded-md border border-line bg-canvas p-3")
-          .children(h.code.class("block font-mono text-xs break-all select-all").children(command)),
-        h.div.class("flex flex-wrap items-center gap-3").children(
-          CopyButton(h, {
-            key: String(DateTime.toEpochMillis(expiresAt)),
-            props: {
-              text: Redacted.make(command),
-              label: "Copy command",
-              tone: "primary",
-              whenCopied: "Copied the command",
-              whenRefused: "Couldn’t copy. Select the command and copy it yourself.",
-            },
-          }),
-          newCode("secondary"),
-          h.span
-            .class("text-ink-muted")
-            .children("Expires ", RelativeTime(h, { key: "expiry", props: { at: expiresAt } })),
-        ),
+          .class("flex flex-wrap items-center gap-3")
+          .children(
+            main.copy,
+            newCode("secondary"),
+            h.span
+              .class("text-ink-muted")
+              .children("Expires ", RelativeTime(h, { key: "expiry", props: { at: expiresAt } })),
+          ),
+        windows !== null &&
+          h.p.children(
+            "On a Windows PC, run this in PowerShell instead. The PC reports its details and usage, but not its repos or coding sessions.",
+          ),
+        windows?.shown,
+        windows?.copy,
         tailnet &&
           h.p
             .class("text-ink-muted")
@@ -419,60 +447,72 @@ export const PairMachine = Html.component({
       }
 
       const machine = fleet.machines.find((item) => item.id === model.paired);
+      const adding = known === undefined && machine === undefined;
 
-      return h.div.class("mx-auto w-full max-w-2xl space-y-5").children(
-        h.h2
-          .attrs({ tabindex: "-1", autofocus: "" })
-          .class("text-2xl font-semibold tracking-tight")
-          .children(known === undefined ? "Add a machine" : `Pair ${machineLabel(known)} again`),
-        known === undefined &&
-          machine === undefined &&
-          fleet.machines.length > 0 &&
-          h.p
-            .class("text-ink-muted")
-            .children("Already in Fleet? Use Pair again to keep your settings and history."),
-        known !== undefined &&
-          machine === undefined &&
-          h.p
-            .class("text-ink-muted")
-            .children(`${machineLabel(known)} keeps its name, settings and history.`),
-        known === undefined &&
-          machine === undefined &&
-          NewMachineFields(h, {
-            settings: model.settings,
-            disabled: h.isRunning(CreateOffer),
-            onChoosePurpose: (purpose) => PairMessage.ChosePurpose({ purpose }),
-            onSwitch: (feature, enabled) => PairMessage.SwitchedFeature({ feature, enabled }),
-          }),
-        h.div
-          .attrs({ [holdsPage]: machine === undefined ? "" : undefined })
-          .class("space-y-4 rounded-xl border border-line bg-surface p-5")
-          .children(
-            machine === undefined
-              ? instructions(
-                  h,
-                  model.pairing,
-                  fleet.hubVersion,
-                  known,
-                  known?.features ?? model.settings,
-                )
-              : null,
+      return h.div
+        .class("@container mx-auto w-full max-w-repositories space-y-5 wrap-anywhere")
+        .children(
+          h.h2
+            .attrs({ tabindex: "-1", autofocus: "" })
+            .class("text-2xl font-semibold tracking-tight")
+            .children(known === undefined ? "Add a machine" : `Pair ${machineLabel(known)} again`),
+          adding &&
+            fleet.machines.length > 0 &&
             h.p
-              .attr("role", "status")
-              .class(machine === undefined ? "text-ink-muted" : "")
-              .children(
-                machine === undefined ? pairingStatus(model.pairing) : pairedStatus(h, machine),
-              ),
-            machine !== undefined &&
-              h.a
-                .ref(openMachine)
-                .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+              .class("text-ink-muted")
+              .children("Already in Fleet? Use Pair again to keep your settings and history."),
+          known !== undefined &&
+            machine === undefined &&
+            h.p
+              .class("text-ink-muted")
+              .children(`${machineLabel(known)} keeps its name, settings and history.`),
+          h.div
+            .class(
+              "grid grid-cols-1 items-start gap-5 @min-[56rem]:gap-8",
+              adding && "@min-[56rem]:grid-cols-2",
+            )
+            .children(
+              adding &&
+                NewMachineFields(h, {
+                  settings: model.settings,
+                  disabled: h.isRunning(CreateOffer),
+                  onChoosePurpose: (purpose) => PairMessage.ChosePurpose({ purpose }),
+                  onSwitch: (feature, enabled) => PairMessage.SwitchedFeature({ feature, enabled }),
+                }),
+              h.div
+                .attrs({ [holdsPage]: machine === undefined ? "" : undefined })
                 .class(
-                  "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                  "min-w-0 space-y-4 rounded-xl border border-line bg-surface p-5 max-xs:p-3 [&>p]:max-w-[72ch]",
                 )
-                .children("Open " + machineLabel(machine)),
-          ),
-      );
+                .children(
+                  machine === undefined
+                    ? instructions(
+                        h,
+                        model.pairing,
+                        fleet.hubVersion,
+                        known,
+                        known?.features ?? model.settings,
+                      )
+                    : null,
+                  h.p
+                    .attr("role", "status")
+                    .class(machine === undefined ? "text-ink-muted" : "")
+                    .children(
+                      machine === undefined
+                        ? pairingStatus(model.pairing)
+                        : pairedStatus(h, machine),
+                    ),
+                  machine !== undefined &&
+                    h.a
+                      .ref(openMachine)
+                      .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+                      .class(
+                        "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                      )
+                      .children("Open " + machineLabel(machine)),
+                ),
+            ),
+        );
     },
   })
   .pipe(Component.provide(Layer.merge(CreateOffer.layer, Now.layer)));
