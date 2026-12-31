@@ -174,12 +174,13 @@ class Pull(json: JSONObject) : Entry {
     val checks = json.text("checks")
     val actions = json.text("actions")
     val summaryCheck = when {
+        checks == null && actions == null && updated == null -> "unavailable"
         checks == "FAILURE" || checks == "ERROR" -> checks
         actions == "failed" -> actions
         checks == "PENDING" || checks == "EXPECTED" -> checks
         actions == "running" -> actions
         checks == "SUCCESS" -> checks
-        else -> actions
+        else -> actions ?: checks
     }
     val stale = json.getBoolean("stale")
     val state = when {
@@ -195,16 +196,16 @@ class Pull(json: JSONObject) : Entry {
         status == "your-review" || section == "review" -> "Review requested"
         else -> "Open"
     }
+    val headline = if (section == "review" && state != "Review requested") "$state · Review requested" else state
     val mergeStatus = buildList {
         if (state == "Draft" || merge == "DRAFT") add("Still a draft")
         val blocked = merge == "BLOCKED" || status == "blocked"
-        val waiting = blocked || merge == "UNSTABLE"
-        when (summaryCheck) {
+        if (blocked) when (summaryCheck) {
             "FAILURE", "ERROR" -> add("Checks failed")
             "failed" -> add("Actions failed")
-            "EXPECTED" -> if (waiting) add("Checks pending")
-            "PENDING" -> if (waiting) add("Checks running")
-            "running" -> if (waiting) add("Actions running")
+            "EXPECTED" -> add("Checks pending")
+            "PENDING" -> add("Checks running")
+            "running" -> add("Actions running")
         }
         if (merge == "DIRTY" || status == "conflicts") add("Merge conflicts")
         if (merge == "BEHIND" || status == "behind") add("Branch behind base")
@@ -215,18 +216,17 @@ class Pull(json: JSONObject) : Entry {
             else changes.forEach { add("$it requested changes") }
         }
         if (decision == "REVIEW_REQUIRED" || status == "awaiting-review") add("Review required")
-        if (isEmpty() && merge == "UNSTABLE") add("Some checks haven't passed")
         if (isEmpty() && blocked) add("Merge blocked on GitHub")
     }.takeIf { it.isNotEmpty() }?.joinToString(". ", postfix = ".")
 
-    val checkResults = listOfNotNull(checks, actions?.takeUnless {
+    val checkResults: List<String?> = listOfNotNull(checks, actions?.takeUnless {
         when (checks) {
             "SUCCESS" -> it == "passed"
             "FAILURE", "ERROR" -> it == "failed"
             "PENDING", "EXPECTED" -> it == "running"
             else -> false
         }
-    })
+    }).ifEmpty { listOf(summaryCheck) }
     val url = json.text("url")?.takeIf { it.startsWith("https://github.com/") }
     val checksUrl = url?.substringBefore('#')?.substringBefore('?')?.trimEnd('/')?.plus("/checks")
 }

@@ -49,6 +49,35 @@ class PullTest {
         assertNull(Pull(row.put("status", "ready").put("mergeStateStatus", "CLEAN")).mergeStatus)
     }
 
+    @Test fun reviewRequestsStayVisibleAlongsideDraftsAndConflicts() {
+        val row = JSONObject(legacy).put("section", "review").put("status", "conflicts")
+        assertEquals("Merge conflicts · Review requested", Pull(row).headline)
+        assertEquals("Draft · Review requested", Pull(row.put("draft", true)).headline)
+        assertEquals("Review requested", Pull(row.put("draft", false).put("status", "your-review")).headline)
+    }
+
+    @Test fun optionalFailuresStayInChecksAndOutOfMergeReasons() {
+        val row = JSONObject(legacy).put("status", "approved").put("mergeStateStatus", "UNSTABLE")
+        val pull = Pull(row)
+        assertEquals("Approved", pull.headline)
+        assertEquals("FAILURE", pull.summaryCheck)
+        assertNull(pull.mergeStatus)
+        assertNull(Pull(row.put("checks", "SUCCESS").put("actions", "failed")).mergeStatus)
+        assertEquals("Actions failed.", Pull(row.put("mergeStateStatus", "BLOCKED")).mergeStatus)
+    }
+
+    @Test fun missingChecksKeepOneRowAndDifferFromUnavailableChecks() {
+        val row = JSONObject(legacy).put("checks", JSONObject.NULL).put("actions", JSONObject.NULL)
+        assertEquals("unavailable", Pull(row).summaryCheck)
+        assertEquals(listOf("unavailable"), Pull(row).checkResults)
+        row.put("updatedAt", "2026-12-31T00:00:00Z")
+        assertNull(Pull(row).summaryCheck)
+        assertEquals(listOf(null), Pull(row).checkResults)
+        for (result in listOf("unavailable", "needs-access")) {
+            assertEquals(listOf(result), Pull(row.put("actions", result)).checkResults)
+        }
+    }
+
     @Test fun nonBlockingReviewsStayOutOfMergeStatus() {
         val row = JSONObject(legacy).put("checks", "SUCCESS").put("status", "ready").put("reviewDecision", "APPROVED")
             .put("reviewers", JSONObject("""{"approved":[],"changesRequested":["Kit"],"awaitingReview":[],"partial":false}"""))
@@ -59,7 +88,7 @@ class PullTest {
 
     @Test fun blockedChecksAndLegacyReviewsDescribeWhatIsOutstanding() {
         val row = JSONObject(legacy).put("status", "awaiting-review")
-        assertEquals("Checks failed. Review required.", Pull(row).mergeStatus)
+        assertEquals("Review required.", Pull(row).mergeStatus)
         row.put("status", "blocked").put("checks", "PENDING").put("actions", "running")
         assertEquals("Checks running.", Pull(row).mergeStatus)
         assertEquals("Checks pending.", Pull(row.put("checks", "EXPECTED")).mergeStatus)
