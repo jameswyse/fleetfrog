@@ -4,7 +4,7 @@ This page lists what FleetFrog encrypts, signs and stores, and what depends on s
 
 ## Connections
 
-**Between the hub and your machines.** Each machine remembers the hub's own certificate when you add it, and connects only to a hub that has it. These connections use TLS 1.3 with X25519 and ML-KEM-768 together, so someone who records one today can't read it later with a quantum computer. The certificate uses ML-DSA-65.
+**Between the hub and your machines.** Unless you use a [proxy](hosting.md#send-machines-through-a-proxy) or Tailscale Serve, each machine remembers the hub's own certificate when you add it, and connects only to a hub that has it. These connections use TLS 1.3 with X25519 and ML-KEM-768 together, so someone who records one today can't read it later with a quantum computer. The certificate uses ML-DSA-65.
 
 Agents from before version 2 check a P-256 certificate instead, until you update them. Newer agents keep it as a fallback, so going back to an older version or restoring an older backup doesn't disconnect them. When an agent uses the fallback, it says so in its log.
 
@@ -14,18 +14,18 @@ Agents from before version 2 check a P-256 certificate instead, until you update
 
 ## Releases
 
-Every release is signed, and the agent checks the signature before it installs an update. The install script checks it too. [The signing keys](development/releasing.md#the-signing-keys) explains which signatures a release has.
+Every release is signed, and the agent checks the signature before it installs an update. The install script checks it too. [Releasing](development/releasing.md) explains which signatures a release has.
 
 ## What the hub stores
 
 - Passwords are hashed with scrypt.
 - The hub keeps only a hash of each machine's token, each sign-in and each token you give an agent or app.
-- Keys for services you connect, such as GitHub, Tailscale and a backup bucket, are in the database unencrypted. So are your sessions and Library files. Protect the hub's disk and its backups.
+- Keys for services you connect, such as GitHub, Tailscale and a backup bucket, are in the database unencrypted, and so are your sessions. Library files aren't encrypted either. Protect the disks that hold them, and your backups.
 - [Encrypted backups](backups.md#encrypt-automatic-backups) use X25519 and ML-KEM-768 together.
 
 ## What depends on others
 
-- If you put the hub behind a proxy, its certificate comes from a public authority such as Let's Encrypt. The authority decides when to offer certificates designed to resist quantum computers.
+- If you put the hub behind a proxy, browsers and machines check the proxy's certificate instead. It comes from a public authority such as Let's Encrypt. The authority decides when to offer certificates designed to resist quantum computers.
 - Downloads come from GitHub over HTTPS. A first install relies on that, and so do GitHub's records of where each file was built.
 - Apple's signature and checks cover the Mac app and agent.
-- If your machines reach the hub over Tailscale, Tailscale encrypts that connection.
+- With Tailscale Serve, machines trust the certificate Tailscale sets up, and Tailscale encrypts the connection.

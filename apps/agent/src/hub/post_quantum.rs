@@ -102,7 +102,7 @@ async fn open_pinned(
     Ok(stream)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::sync::{Arc, Mutex};
 

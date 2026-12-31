@@ -103,6 +103,23 @@ describe("AgentCertificate", () => {
   );
 
   test(
+    "starts with its P-256 certificate when it can't save an ML-DSA-65 one",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { fs, dataDirectory, folder } = yield* temporaryHub;
+        const first = yield* startIn(dataDirectory);
+
+        for (const name of ["ml-dsa-65-certificate.pem", "ml-dsa-65-private-key.pem"]) {
+          yield* fs.remove(path.join(folder, name));
+          yield* fs.makeDirectory(path.join(folder, name));
+        }
+
+        assert.deepEqual((yield* startIn(dataDirectory)).ecdsa, first.ecdsa);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    ),
+  );
+
+  test(
     "shows the ML-DSA-65 certificate only to agents that ask for nothing else",
     liveEffect(() =>
       Effect.gen(function* () {
