@@ -52,9 +52,40 @@ Over SSH or on a computer with no browser, use a pairing code instead.
 
 If the hub's address starts with `http://`, use a pairing code instead, or add `--insecure` if something else encrypts the connection, such as Tailscale.
 
+### Add a Windows PC
+
+Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11, and isn't in FleetFrog's releases yet. Update your hub first, because an older one can't add a Windows PC. You need a pairing code, because approving the PC in your browser doesn't work on Windows yet.
+
+#### Download the Windows agent
+
+Sign in to GitHub and open the latest successful [**Windows agent** run](https://github.com/jameswyse/fleetfrog/actions/workflows/agent-windows.yml?query=branch%3Amain+is%3Asuccess). Download `fleetfrog-windows-x64`, or `fleetfrog-windows-arm64` for an ARM PC, and unzip it.
+
+#### Install it on the PC
+
+1. In the dashboard, choose **Add machine** and create a pairing code. The command it shows is for Linux and Macs, so copy only the word that starts with `ffp1_`.
+2. Within 10 minutes, open a terminal in the unzipped folder and run this with your code:
+
+   ```powershell
+   .\fleetfrog.exe agent install <pairing-string>
+   ```
+
+3. Choose **Yes** when Windows asks you to approve it. Windows calls the publisher unknown because the program isn't signed.
+
+The agent now runs in the background and starts with the PC, before anyone signs in. You can delete the download.
+
+A frog near the clock shows how it's going. It's green when the agent is connected, red when it can't reach the hub for a few minutes, and grey with its eyes closed when the agent has stopped. Windows 11 hides new icons, so choose the arrow near the clock to find it, and drag it to the taskbar to keep it in view.
+
+To see whether it's running and where its log is, open PowerShell and run:
+
+```powershell
+& "$env:ProgramFiles\FleetFrog\fleetfrog.exe" agent status
+```
+
+To remove it, run the same command with `uninstall` in place of `status`, then remove the machine in the dashboard. To update it, download the new version and run `.\fleetfrog.exe agent install` without a code.
+
 ### If it doesn't appear or stays offline
 
-Run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
+On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows whether the agent is running and where its log is.
 
 When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
@@ -189,11 +220,15 @@ Update the agent on both machines. Choose a dedicated folder that contains only 
 fleetfrog agent files --send ~/Builds --receive
 ```
 
-The first time you add a folder, the command creates a transfer group. Save the group code it prints in a password manager. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
+The first machine you link prints a linking code. On each other machine run the command below and paste the code at the prompt. Add `--send ~/Builds` if that machine should also send files. Keep the code out of chats and shell history.
 
 ```sh
 fleetfrog agent files --join --receive
 ```
+
+To link another machine later, run `fleetfrog agent files --code` on any linked machine to see the code again. Machines linked with version 1.6 or earlier didn't save it. If none of yours has it, run `fleetfrog agent files --new` on one and link the others again with the new code.
+
+To unlink a machine, run `fleetfrog agent files --unlink` on it. It stops sharing its transfer folders. The others stay linked to each other, and the code still works.
 
 Run `fleetfrog agent files` without options to list the folders you've allowed.
 
@@ -219,11 +254,13 @@ fleetfrog agent deny receive
 
 ### Who can read the files
 
-The agents use mutual TLS 1.3 for end-to-end encryption. When a machine joins, it makes its own key and uses the group code to sign a certificate for its FleetFrog machine ID. It keeps that machine's key and the group's public certificate, then discards the code. Both agents check the other's certificate against the group and the expected machine ID.
+The agents use mutual TLS 1.3 for end-to-end encryption. When you link a machine, it makes its own key and uses the linking code to sign a certificate for its FleetFrog machine ID. It keeps the key, the certificate and the code in a file only your account can read. It never sends that file to the hub, and it removes linking codes from the coding agent sessions it collects. Both agents check that the other's certificate was signed with the same code and names the expected machine.
 
-The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another member or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a member an attacker controls.
+Transfers use hybrid X25519 and ML-KEM-768 key exchange, so someone who records one now can't decrypt it later with a quantum computer. New linking codes and the certificates they sign use ML-DSA-65. A code from version 1.6 or earlier still uses Ed25519, including for machines you link with it now, until you create a new code.
 
-Anyone with the code, including someone controlling a machine while you join it, can impersonate any member. If you lose a machine or the code, run `fleetfrog agent files --new` on a trusted machine and join the others again with the new code. Existing folder permissions stay in place.
+The hub relays encrypted data in memory. It sees machine names, paths, file sizes, times and progress. Activity records identify the sender and destination, the first eight file names, total file and replacement counts and the size. A compromised hub can lie about approvals, order transfers and replacements within the allowed folders, misdirect a transfer to another linked machine or interrupt it. The hub assigns machine IDs at pairing. It can't decrypt a transfer by itself, but it could send files to a linked machine an attacker controls.
+
+Anyone with the code, including someone controlling a linked machine, can impersonate any of them. Unlinking a machine doesn't cancel its copy of the code. If a machine is lost or sold, first remove it in **Fleet**. Then, or if someone else sees the code, run `fleetfrog agent files --new` on a machine you trust and link the others again with the new code. Existing folder permissions stay in place.
 
 ## Choose what the hub can do
 
@@ -239,8 +276,8 @@ You decide what the hub can ask each computer's agent to do. The three container
 | **Show containers**                       | `containers`        | Report container names, images, ports and status                                                                                                                                                           |
 | **Control containers**                    | `container-control` | Read logs, start, stop or restart containers and replace services. Requires `containers`.                                                                                                                  |
 | **Clean up containers**                   | `container-cleanup` | Permanently delete stopped containers and unused images, networks and volumes. Requires `containers`.                                                                                                      |
-| **Send files**                            | `send`              | Send files from the folders you choose to a machine in the transfer group                                                                                                                                  |
-| **Receive files**                         | `receive`           | Let machines in the transfer group write or replace files in the folders you choose                                                                                                                        |
+| **Send files**                            | `send`              | Send files from the folders you choose to your other linked machines                                                                                                                                       |
+| **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                                            |
 | **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                                                       |
 
 Measuring and cleaning package caches require both **Show repos** and **Clean up repos and package caches**.

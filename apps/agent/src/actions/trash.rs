@@ -529,20 +529,22 @@ pub async fn purge_checkout(
         None
     };
 
-    if let Some(record) =
+    let archive_guard = if let Some(record) =
         store::archived_copy(&trashed.root, id).map_err(|e| GitError::Failed(e.to_string()))?
     {
         let original = checked_checkout.map(str::to_owned);
-        if let Err(message) =
-            super::shared::check_before_purge(home.to_owned(), record, original).await
-        {
-            return Ok(failed(message));
+        match super::shared::check_before_purge(home.to_owned(), record, original).await {
+            Ok(guard) => Some(guard),
+            Err(message) => return Ok(failed(message)),
         }
-    }
+    } else {
+        None
+    };
     if let Err(problem) = store::remove_trash_item(&trashed.root, id, checked_checkout).await {
         return Ok(failed(problem));
     }
 
+    drop(archive_guard);
     store::forget_disk(trash, id);
     context
         .output

@@ -262,7 +262,7 @@ define_class!(
         fn allow_notifications(&self, _: Option<&AnyObject>) {
             open_page(&format!(
                 "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
-                application::identifier(),
+                application::running_identifier().unwrap_or_default(),
             ));
         }
 

@@ -40,7 +40,9 @@ impl Features {
         (Arc::new(Session), capabilities)
     }
 
-    pub fn lost_hub(&self) {}
+    pub fn lost_hub(&self) {
+        crate::windows_service::record_connected(false);
+    }
 
     pub async fn stop(&self) {}
 }
@@ -50,7 +52,9 @@ pub struct Session;
 impl Session {
     pub async fn handle(self: &Arc<Self>, _command: Value) {}
 
-    pub fn heard_from_hub(&self) {}
+    pub fn heard_from_hub(&self) {
+        crate::windows_service::record_connected(true);
+    }
 
     pub async fn advertise(&self) {}
 

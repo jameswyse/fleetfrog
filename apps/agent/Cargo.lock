@@ -321,27 +321,18 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
- "flate2",
  "futures-util",
  "idna_adapter",
  "libc",
- "rawzip",
- "rcgen",
- "regex",
- "rpassword",
- "rusqlite",
- "rustix",
  "rustls",
  "serde",
  "serde_json",
- "tar",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
- "unicode-width",
  "url",
  "webpki-roots",
- "windows-sys 0.101.0",
+ "windows-service",
  "zstd",
  "tokio",
  "block2",
@@ -350,6 +341,16 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-user-notifications",
+ "flate2",
+ "rawzip",
+ "rcgen",
+ "regex",
+ "rpassword",
+ "rusqlite",
+ "rustix",
+ "tar",
+ "unicode-width",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1223,6 +1224,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
+
+[[package]]
 name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1233,6 +1240,17 @@ name = "windows-link"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
+name = "windows-service"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "857224b3b211c6f3616921f081ee54721ee3ad2ace2fac6a6337e032f7b4dcf2"
+dependencies = [
+ "bitflags",
+ "widestring",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "windows-sys"

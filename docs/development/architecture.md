@@ -83,6 +83,8 @@ Every 10 minutes the agent looks for each coding agent's program and [reads its 
 
 On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/supervisor.rs), so its windows, drawing and any crash stay out of the agent. It closes once the icon is hidden and notifications are off. macOS only lets an app send notifications, so the menu bar is `FleetFrog.app`, which holds a copy of the agent's binary. A released agent [downloads the signed app](../../apps/agent/src/menu_bar/application.rs) from its own version's release, and checks it as it checks an update. An agent built from source, or a named instance, writes the app itself and signs it on the Mac. Either way the app is in the agent's config folder and is replaced after each update. The copy has its own build ID, because macOS can use that ID to decide which program may reach the local network. The agent [opens it](../../apps/agent/src/menu_bar/launch.rs) as macOS opens any app, which keeps it out of the background limits the agent runs under, and they talk over a socket. The agent sends it everything to draw as JSON lines and gets clicks back the same way. Only the agent reads from the hub and saves the settings. The hub learns whether the icon shows from the agent's capabilities.
 
+The agent can also [run from `FleetFrog.app` itself](../../apps/agent/src/installed_app.rs), which then holds the agent, the menu bar and the commands in one program. It works out from its own path whether it does. An app downloads `FleetFrog.zip` to update, tries the new version beside the installed one, then swaps the two apps in one step. If the app is missing for a minute, the agent removes its launch agent and stops. Releases don't publish this app yet.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ### How the agent is built
@@ -103,6 +105,14 @@ To bring a feature to Windows:
 2. Give Windows its own `features/windows.rs`, based on `absent.rs`, that starts the feature and handles its commands.
 3. Add the feature to `supports` in [`machine/windows.rs`](../../apps/agent/src/machine/windows.rs) and its abilities to `capabilities`. The hub and dashboard then offer it for that machine without a change.
 4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
+
+On Windows, `agent install` sets up [a service](../../apps/agent/src/windows_service/setup.rs) that runs `agent service` under an account of its own, `NT SERVICE\FleetFrogAgent`, with no administrator rights. Services can't draw on anyone's screen. The program, the pairing and the log are in `C:\Program Files\FleetFrog`. In that folder the service can write only to `log`, and only administrators can change the program. Ordinary users can read the log but not the pairing.
+
+Only `agent install` and `agent uninstall` ask for approval. They start the same program again as an administrator and learn the result from [its exit code](../../apps/agent/src/windows_service/setup.rs). The service writes whether the hub accepted it to `log\connection`, which `agent status` reads.
+
+The frog near the clock is [a separate program](../../apps/agent/src/windows_tray/tray.rs), `fleetfrog-tray.exe`, because the service can't draw and starting `fleetfrog.exe` would open a terminal. It runs as whoever is signed in, from the time they sign in, and the agent works the same without it. Every 3 seconds it asks Windows whether the service is running and reads `log\connection`. It puts itself back after Explorer restarts, starts again when its file is replaced, and closes once the service is removed, so nothing else needs to reach into people's sessions to control it. The Mac and Windows frogs share [their drawing](../../apps/agent/src/frog.rs).
+
+A program started on Windows can open a window over a game, so [`clippy.toml`](../../apps/agent/clippy.toml) refuses `Command::new` in the Windows build. Start one with `CREATE_NO_WINDOW` from a single shared function, and allow the lint only there.
 
 A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).
 

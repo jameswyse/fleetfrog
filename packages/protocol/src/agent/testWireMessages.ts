@@ -150,6 +150,7 @@ const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .concat([
     clear,
     tag("ShareArchive", { path, fingerprint: sharedReview.fingerprint }),
+    tag("DeleteArchive", { record: sharedRecord }),
     tag("RestoreArchive", { path, record: sharedRecord }),
     tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("FastForward", {
@@ -222,6 +223,7 @@ const capabilities = {
   clearsRebuildable: true,
   sendsProjectFiles: true,
   sharedArchive: true,
+  deletesArchives: true,
   menuBarVisible: true,
 };
 
@@ -686,6 +688,7 @@ const results = [
   tag("Deleted"),
   tag("Restored", { path, branch: null }),
   tag("Restored", { path: null, branch }),
+  tag("ArchiveDeleted", { alreadyGone: false }),
   tag("Purged"),
 ];
 
@@ -881,6 +884,7 @@ export const wireMessages = {
   Connect,
   Report,
   Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
+  BeginArchiveDeletion: rpc([{ runId }], [true, false]),
   RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
   ReportAgentSettings: rpc([

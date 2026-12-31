@@ -25,7 +25,7 @@ const yes = HtmlLocator.role("radio", { name: "Yes" });
 const no = HtmlLocator.role("radio", { name: "No" });
 const other = { ...machine, id: MachineId.make(crypto.randomUUID()), customName: "Office" };
 
-const pairedAgain = (paired: typeof machine) => ({
+const pairedAgain = <Paired extends Pick<typeof machine, "pairedAt">>(paired: Paired) => ({
   ...paired,
   pairedAt: DateTime.add(paired.pairedAt, { minutes: 1 }),
 });
@@ -248,6 +248,23 @@ test("pairing a Windows machine again gives a command for the program already on
 
   assert.equal(
     Locator.textOf(scene.get(Locator.tag("code"))),
-    ".\\fleetfrog.exe agent pair ffp1_code",
+    ".\\fleetfrog.exe agent install ffp1_code",
   );
+  assert(scene.query(HtmlLocator.role("link", { name: /Download the Windows agent/ })));
+
+  scene
+    .loaded(
+      "fleet",
+      live({
+        ...fleet,
+        machines: [{ ...pairedAgain(statsOnly), connection: offline.connection }],
+      }),
+    )
+    .resolve(HtmlCommand.Focus, { found: true });
+
+  const status = Locator.textOf(scene.get(HtmlLocator.role("status")));
+
+  assert.match(status, /Approve the setup when Windows asks/);
+  assert.match(status, /\.\\fleetfrog\.exe agent status/);
+  assert(!status.includes("agent run"));
 });

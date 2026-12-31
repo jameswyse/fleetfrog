@@ -367,7 +367,7 @@ async fn protects_tracked_output_local_data_and_unreferenced_commits() {
 
 #[tokio::test]
 async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
-    for failure in ["disconnect", "offline", "edit", "trash"] {
+    for failure in ["disconnect", "offline", "withdrawn", "edit", "trash"] {
         let home = sandbox();
         let path = fixture(&home).await;
         let location = git::locate_checkout(&path).await.unwrap();
@@ -377,8 +377,16 @@ async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
             home.path(""),
             review(&home, &path).fingerprint,
             trash.clone(),
-            async |_| {
+            async |record| {
                 match failure {
+                    "withdrawn" => {
+                        let folder = PathBuf::from(home.path("FleetFrog Archive")).join(record.id);
+                        fs::rename(
+                            folder.join("archive.json"),
+                            folder.join(".fleetfrog-deleting"),
+                        )
+                        .unwrap();
+                    }
                     "disconnect" => return false,
                     "offline" => {
                         fs::rename(home.path("FleetFrog Archive"), home.path("away")).unwrap()
@@ -405,6 +413,91 @@ async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
         );
         assert_eq!(fs::read_to_string(home.path("repo/.env")).unwrap(), ".env");
     }
+}
+
+fn copy_busy(outcome: &ActionOutcome) -> bool {
+    matches!(outcome, ActionOutcome::Failed { message } if message.contains("Another machine is using this copy"))
+}
+
+async fn retry_when_busy(remove: impl AsyncFn() -> ActionOutcome) -> ActionOutcome {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut outcome = remove().await;
+    while copy_busy(&outcome) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        outcome = remove().await;
+    }
+    outcome
+}
+
+#[tokio::test]
+async fn purge_blocks_deletion_while_packing() {
+    purge_overlap(true).await;
+}
+
+#[tokio::test]
+async fn purge_blocks_deletion_before_removing_the_original() {
+    purge_overlap(false).await;
+}
+
+async fn purge_overlap(during_pack: bool) {
+    use std::os::unix::net::UnixStream;
+
+    let home = sandbox();
+    let path = fixture(&home).await;
+    fs::write(home.path("repo/large"), vec![1; 2 * 1024 * 1024]).unwrap();
+    let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let other = Sandbox::new();
+    symlink(
+        home.path("FleetFrog Archive"),
+        other.path("FleetFrog Archive"),
+    )
+    .unwrap();
+    let remove = || delete(other.path(""), record.clone(), async || true);
+    let blocked = async || {
+        let outcome = remove().await;
+        assert!(copy_busy(&outcome), "{outcome:?}");
+    };
+    if during_pack {
+        let (mut reader, writer) = UnixStream::pair().unwrap();
+        let check = tokio::spawn(check_with_output(
+            home.path(""),
+            record.clone(),
+            Some(path.clone()),
+            writer,
+        ));
+        let mut reader = tokio::task::spawn_blocking(move || {
+            reader.read_exact(&mut [0]).unwrap();
+            reader
+        })
+        .await
+        .unwrap();
+        assert!(!check.is_finished());
+        blocked().await;
+        let directory = share(&home.path("")).unwrap().0.join(&record.id);
+        let manifest = directory.join("archive.json");
+        let withdrawn = directory.join("withdrawn");
+        fs::rename(&manifest, &withdrawn).unwrap();
+        tokio::task::spawn_blocking(move || io::copy(&mut reader, &mut io::sink()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(check.await.unwrap().is_err());
+        fs::rename(withdrawn, manifest).unwrap();
+    } else {
+        let guard = check_before_purge(home.path(""), record.clone(), Some(path.clone()))
+            .await
+            .unwrap();
+        blocked().await;
+        drop(guard);
+    }
+    let retry = retry_when_busy(remove).await;
+    assert!(
+        matches!(retry, ActionOutcome::Succeeded { .. }),
+        "{retry:?}"
+    );
+    assert!(Path::new(&path).join("large").exists());
 }
 
 #[tokio::test]
@@ -748,4 +841,113 @@ async fn recognizes_package_managers_virtual_environments_and_cargo_but_keeps_lo
     fs::write(root.join("node_modules/.env.local"), "only copy").unwrap();
     fs::write(root.join(".venv/lib/notes.md"), "only copy").unwrap();
     assert_eq!(review(&home, &path).excluded, ["web/node_modules"]);
+}
+
+#[tokio::test]
+async fn deletion_checks_identity_and_links_and_keeps_unrelated_files() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    let original = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let other = Sandbox::new();
+    let share = PathBuf::from(home.path("FleetFrog Archive"));
+    symlink(&share, other.path("FleetFrog Archive")).unwrap();
+    let dir = share.join(&original.id);
+    let remove = |record| delete(other.path(""), record, async || true);
+    let mut changed = original.clone();
+    changed.original_path.push_str("-different");
+    assert!(matches!(
+        remove(changed).await,
+        ActionOutcome::Failed { .. }
+    ));
+    let marker = share.join(".fleetfrog-archive");
+    fs::write(&marker, random_uuid()).unwrap();
+    assert!(matches!(
+        remove(original.clone()).await,
+        ActionOutcome::Failed { .. }
+    ));
+    fs::write(&marker, &original.share).unwrap();
+    for name in ["archive.json", "files.tar", "history.bundle", ""] {
+        let target = if name.is_empty() {
+            dir.clone()
+        } else {
+            dir.join(name)
+        };
+        let elsewhere = share.join("elsewhere");
+        fs::rename(&target, &elsewhere).unwrap();
+        symlink(&elsewhere, &target).unwrap();
+        assert!(matches!(
+            remove(original.clone()).await,
+            ActionOutcome::Failed { .. }
+        ));
+        fs::remove_file(&target).unwrap();
+        fs::rename(&elsewhere, &target).unwrap();
+    }
+    let held = hold_copy(&home.path(""), &original).unwrap();
+    assert!(matches!(
+        remove(original.clone()).await,
+        ActionOutcome::Failed { .. }
+    ));
+    drop(held);
+    assert!(matches!(
+        retry_when_busy(async || delete(other.path(""), original.clone(), async || false).await).await,
+        ActionOutcome::Failed {message} if message.contains("confirm the deletion")
+    ));
+    let swapped = retry_when_busy(async || {
+        delete(other.path(""), original.clone(), async || {
+            fs::write(&marker, random_uuid()).unwrap();
+            true
+        })
+        .await
+    })
+    .await;
+    assert!(
+        matches!(swapped, ActionOutcome::Failed { message } if message.contains("finish deleting"))
+    );
+    fs::write(&marker, &original.share).unwrap();
+    assert!(dir.join("archive.json").exists());
+    fs::write(dir.join("notes"), "mine").unwrap();
+    fs::write(dir.join("files.tar"), "damaged").unwrap();
+    assert!(matches!(
+        retry_when_busy(async || remove(original.clone()).await).await,
+        ActionOutcome::Succeeded { .. }
+    ));
+    assert_eq!(fs::read_to_string(dir.join("notes")).unwrap(), "mine");
+    assert!(
+        check_before_purge(home.path(""), original.clone(), None)
+            .await
+            .unwrap_err()
+            .contains("restore it from Trash")
+    );
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(matches!(
+        remove(original).await,
+        ActionOutcome::Succeeded { .. }
+    ));
+}
+
+#[tokio::test]
+async fn interrupted_deletion_is_not_restorable_and_can_finish_on_another_machine() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let other = Sandbox::new();
+    let root = PathBuf::from(home.path("FleetFrog Archive"));
+    symlink(&root, other.path("FleetFrog Archive")).unwrap();
+    let dir = root.join(&record.id);
+    fs::rename(
+        dir.join("archive.json"),
+        dir.join(format!(".fleetfrog-deleting-{}", random_uuid())),
+    )
+    .unwrap();
+    fs::remove_file(dir.join("files.tar")).unwrap();
+    assert!(restore_to(&other, &record).is_err());
+    assert!(!Path::new(&other.path("restored")).exists());
+    for _ in 0..2 {
+        let result = delete(other.path(""), record.clone(), async || true).await;
+        assert!(
+            matches!(result, ActionOutcome::Succeeded { .. }),
+            "{result:?}"
+        );
+        assert!(!dir.exists());
+    }
 }

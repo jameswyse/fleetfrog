@@ -2,9 +2,13 @@
 
 Enter your hub hostname or the HTTPS address you use to open the dashboard. For a private hub, join its Wi-Fi or VPN and allow local network access. If your hub uses a private certificate authority, the device and its browser both need to trust it.
 
-Start sign-in in the FleetFrog app. The browser opens your hub so you can sign in as usual, including through your identity provider. Check the address and account before connecting. Each hub has its own sign-in, which lasts 30 days.
+Start sign-in in the FleetFrog app. The browser opens your hub so you can sign in as usual, including through your identity provider. Check the address and account before connecting. Each hub has its own sign-in. You stay signed in for 30 days after the app last connects.
 
 The app can read machines, alerts, requests, usage, plan limits, session conversations, projects and pull requests. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
+
+On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
+
+If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.
 

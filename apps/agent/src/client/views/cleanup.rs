@@ -987,3 +987,101 @@ pub fn shared(page: &mut Page, current: &Value, selection: Option<&Value>) -> Op
         "Save to the shared archive and move the original to Trash?".into()
     })
 }
+
+pub fn archive_deletion(
+    page: &mut Page,
+    current: &Value,
+    change: Option<&Value>,
+) -> Option<String> {
+    let entries = current.as_array()?;
+    let selected: Vec<String> = match change {
+        Some(change) => read(&change["ids"])?,
+        None => Vec::new(),
+    };
+    let mut shown = 0;
+    let mut first = None;
+    for copy in entries {
+        let id = copy["id"].as_str()?;
+        if change.is_some() && !selected.iter().any(|chosen| chosen == id) {
+            continue;
+        }
+        let title = format!(
+            "{} on {}",
+            one_line(copy["originalPath"].as_str()?),
+            one_line(copy["sourceMachine"].as_str()?)
+        );
+        page.heading(&title);
+        let saved = when(page, read(&copy["archivedAt"]));
+        page.facts(
+            2,
+            &[&saved, &bytes(copy["storedBytes"].as_f64()?)],
+            Some(id),
+        );
+        let matches: Vec<String> = read(&copy["matchingIds"])?;
+        let others = matches
+            .iter()
+            .filter(|other| !selected.contains(other))
+            .map(|other| one_line(other))
+            .collect::<Vec<_>>();
+        let note = if others.is_empty() {
+            "No identical saved copy found".to_owned()
+        } else {
+            format!("{} had the same files when saved", others.join(", "))
+        };
+        page.prose(2, Tone::Plain, &note, None);
+        let machines: Vec<String> = read(&copy["checkoutMachines"])?;
+        if !machines.is_empty() {
+            page.prose(
+                2,
+                Tone::Plain,
+                &format!("Checked out on {}", one_line(&machines.join(", "))),
+                None,
+            );
+        }
+        if copy["deleting"] == true {
+            page.prose(
+                2,
+                Tone::Warning,
+                "Select this copy to finish deleting it",
+                None,
+            );
+        }
+        if let Some(reason) = copy["blocked"].as_str() {
+            page.prose(2, Tone::Warning, &one_line(reason), None);
+        } else if first.is_none() {
+            first = Some((title, id, copy["machineId"].as_str()?));
+        }
+        shown += 1;
+    }
+    if change.is_none() {
+        if let Some((_, id, machine)) = first {
+            page.hint(
+                "Ask to delete a saved copy with",
+                format!(
+                    "fleetfrog actions run delete-archive --target {} ids={}",
+                    shell_word(machine),
+                    shell_word(id)
+                ),
+            );
+            page.note("To choose several, separate their IDs with commas.");
+            page.note(ASKS);
+        }
+        return Some(String::new());
+    }
+    if shown == 0 || shown != selected.len() {
+        return None;
+    }
+    page.prose(
+        0,
+        Tone::Warning,
+        "This permanently deletes the selected saved copies and skips the Trash.",
+        None,
+    );
+    page.gap();
+    let target = if shown == 1 {
+        first?.0
+    } else {
+        format!("these {shown} saved copies")
+    };
+    Some(format!("Ask to delete {target} for good? {ASKS}"))
+}

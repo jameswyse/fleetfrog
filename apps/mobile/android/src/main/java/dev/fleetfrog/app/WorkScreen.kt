@@ -11,7 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,13 +28,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -44,54 +41,6 @@ import java.text.NumberFormat
 import java.time.Instant
 
 fun columnWidth(width: Dp) = if (width >= 760.dp) (width / 2 - 40.dp).coerceIn(320.dp, 392.dp) else width / 2
-
-@Composable
-fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
-    var readingSession by remember { mutableStateOf(false) }
-    var screen by rememberSaveable { mutableStateOf(Screen.Fleet) }
-    var widgetRefresh by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(model.usageRequest) {
-        if (model.usageRequest > 0) {
-            screen = Screen.Usage
-            widgetRefresh++
-            model.consumedUsage()
-        }
-    }
-    val destinations = listOf(R.drawable.fleet, R.drawable.usage, R.drawable.sessions, R.drawable.projects, R.drawable.pulls)
-    val tabs = rememberSaveableStateHolder()
-    if (model.expired) {
-        FleetBrowser(model, open)
-        return
-    }
-    BackHandler(screen != Screen.Fleet) { screen = Screen.Fleet }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rail = maxWidth >= 840.dp
-        Row(Modifier.background(MaterialTheme.colorScheme.surface)) {
-            val railBackground = if (screen == Screen.Fleet) Modifier.background(Brush.verticalGradient(
-                0f to water(), 0.42f to MaterialTheme.colorScheme.surface)) else Modifier
-            if (rail) NavigationRail(modifier = railBackground, containerColor = Color.Transparent) {
-                Screen.entries.forEachIndexed { index, item ->
-                    NavigationRailItem(selected = screen == item, onClick = { screen = item },
-                        icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp)) })
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f)) {
-                    tabs.SaveableStateProvider(screen.name) {
-                        if (screen == Screen.Fleet) FleetBrowser(model, open)
-                        else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
-                    }
-                }
-                if (!rail && !(readingSession && (screen == Screen.Sessions || screen == Screen.Usage || screen == Screen.Pulls))) NavigationBar {
-                    Screen.entries.forEachIndexed { index, item ->
-                        NavigationBarItem(selected = screen == item, onClick = { screen = item },
-                            icon = { Icon(painterResource(destinations[index]), null) }, label = { Text(item.label, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp)) })
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun Retry(problem: String, retry: () -> Unit) {
@@ -109,7 +58,7 @@ private fun failure(error: Exception) = when (error) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int, open: (Uri) -> Unit, readingSession: (Boolean) -> Unit) {
+fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int, open: (Uri) -> Unit, readingSession: (Boolean) -> Unit) {
     var cost by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     var scrolled by remember { mutableStateOf(false) }
@@ -158,8 +107,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
             if (screen == Screen.Pulls && data.rows.none { it.id == selection }) model.pullReading = null
             result = data
             problem = null
-            if (data.rows.none { it.id == selection } &&
-                (screen != Screen.Sessions || model.conversation?.session?.id != selection)) selection = null
+            if (data.rows.none { it.id == selection }) selection = null
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -184,13 +132,10 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 720.dp
         val sidebar = columnWidth(maxWidth)
-        val reading = model.conversation?.session?.takeIf {
-            screen == Screen.Sessions && (selection == it.id || (wide && selection == null))
-        }
         val allRows = data?.rows.orEmpty().sortedByDescending { if (it is Agent) it.amount.value(cost) else if (it is Totals) Double.MAX_VALUE else -1.0 }
         val rows = allRows.filter { it.matches(search) }
-        val item = allRows.firstOrNull { it.id == (selection ?: reading?.id) }
-            ?: reading ?: if (wide) data?.rows?.firstOrNull { it !is Totals } else null
+        val item = allRows.firstOrNull { it.id == selection }
+            ?: if (wide) data?.rows?.firstOrNull { it !is Totals } else null
         val nestedReading = when (screen) {
             Screen.Usage -> model.usageReading
             Screen.Pulls -> model.pullReading
@@ -206,11 +151,9 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                 if (screen == Screen.Usage) model.usageReading = null else model.pullReading = null
                 return
             }
-            if (screen == Screen.Sessions) model.conversation = null
             selection = null
         }
         BackHandler((!wide && selection != null) || nested != null) { closeDetail() }
-        var menu by remember { mutableStateOf(false) }
         Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0), topBar = {
             Row {
             TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), title = { if (finding && !detail) TextField(search, { search = it }, singleLine = true, placeholder = { Text("Search") })
@@ -223,10 +166,9 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                     if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; search = "" }) {
                         if (finding) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
-                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Refresh") }, enabled = !loading, onClick = { menu = false; refresh++ })
-                    }
+                    if (detail) IconButton({ refresh++ }, enabled = !loading) {
+                        Icon(Icons.Default.Refresh, "Refresh")
+                    } else HubMenu(model) { refresh++ }
                 })
             if (wide && shown != null) {
                 TopAppBar(navigationIcon = { if (nested != null) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to " + screen.title) } }, title = { DetailHeading(shown, shown is Session || scrolled) })
@@ -301,7 +243,7 @@ private fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefre
                     if (shown != null) key(shown.id) {
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             when (val item = shown) {
-                                is Session -> ConversationReader(hub, item, model, wide, nestedReading, refreshedDetail) { scrolled = it }
+                                is Session -> ConversationReader(hub, requireNotNull(nestedReading), wide, refreshedDetail) { scrolled = it }
                                 is Agent -> Column(Modifier.verticalScroll(rememberScrollState())) {
                                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
                                         Column(Modifier.padding(16.dp)) {
@@ -419,20 +361,15 @@ private fun Details(entry: Entry) {
 }
 
 @Composable
-private fun ConversationReader(hub: Hub, session: Session, model: FleetModel, wide: Boolean, nested: Reading?, refresh: Int, onScroll: (Boolean) -> Unit) {
+private fun ConversationReader(hub: Hub, reading: Reading, wide: Boolean, refresh: Int, onScroll: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val errors = remember { SnackbarHostState() }
     var latest by remember { mutableStateOf(false) }
     var scrollAfterLoad by remember { mutableStateOf(false) }
-    val reading = remember {
-        (nested ?: model.conversation)?.takeIf { it.session.id == session.id } ?: Reading(session)
-    }
+    val session = reading.session
     val list = reading.scroll
     val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    SideEffect {
-        onScroll(scrolled)
-        if (nested == null && !model.expired && model.hubs.firstOrNull() == hub) model.conversation = reading
-    }
+    SideEffect { onScroll(scrolled) }
     var conversation by reading.conversation
     val (messages, next, previous, canJump) = conversation
     val rows = remember(messages) { passages(messages) }

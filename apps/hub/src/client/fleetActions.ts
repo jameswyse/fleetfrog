@@ -92,6 +92,7 @@ const adminAreas = [
   "unarchive",
   "share-archive",
   "restore-archive",
+  "delete-archive",
   "trash",
   "delete-copy",
   "delete-branches",
@@ -166,6 +167,8 @@ const descriptions = {
     "Add, create or remove a repo folder, or make it the default. No files are deleted.",
   Archive: "Move one or more copies to the Archive folder on their machine.",
   ShareArchive: "Save an inspected copy to the shared archive and move the original to Trash.",
+  DeleteArchive:
+    "Ask your person to permanently delete selected saved copies from the shared archive. This skips the Trash and needs approval every time.",
   RestoreArchive: "Restore a verified shared archive to a new folder on a machine.",
   Unarchive: "Move one or more archived copies back.",
   Trash: "Move an inspected copy to the Trash. Deleting its caches needs approval.",
