@@ -341,6 +341,7 @@ describe("DemoFleet", () => {
           const features = decodeFeatures(await discovery.json()).features;
           assert(features.includes("liveReadings"));
           assert(features.includes("sandboxes"));
+          assert(features.includes("library"));
           assert(!features.includes("notifications"));
 
           assert.equal((await request("notifications")).status, 404);

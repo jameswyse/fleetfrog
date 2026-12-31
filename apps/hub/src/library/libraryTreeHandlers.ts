@@ -17,10 +17,10 @@ export const LibraryTreeHandlers = LibraryTreeRpcs.toLayer({
   LibraryComments: readComments,
   CommentOnLibrary: commentOnLibrary,
   LibraryFolders: readFolders,
-  LibraryFolder: readFolder,
+  LibraryFolder: (input) => readFolder(input),
   RecentInLibrary: readRecent,
-  SearchLibrary: searchLibrary,
-  OpenFromLibrary: openFromLibrary,
+  SearchLibrary: (input) => searchLibrary(input),
+  OpenFromLibrary: (input) => openFromLibrary(input),
   MarkLibraryOpened: markOpened,
   LibraryHistory: readHistory,
   SaveToLibrary: (input) =>

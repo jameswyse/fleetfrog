@@ -6,6 +6,7 @@ import type { LibraryReader } from "./libraryAccess.ts";
 
 type Sql = SqlClient.SqlClient;
 export type LibraryReach = Pick<LibraryReader, "owner" | "projects">;
+type FileReach = Pick<LibraryReader, "projects" | "excludeTrash">;
 
 export const marks = {
   kept: (sql: Sql) => sql`i.keep_together`,
@@ -58,8 +59,8 @@ export const latestVersion = (sql: Sql) => sql`cross join lateral (
     where item_id=i.id and trashed_at is null and not released order by number desc limit 1
   ) v join library_changes c on c.id=v.change_id`;
 
-export const visibleComments = (sql: Sql, { projects }: LibraryReach) =>
-  projects === "all"
+export const visibleComments = (sql: Sql, { projects, excludeTrash }: FileReach) =>
+  projects === "all" && !excludeTrash
     ? sql`library_comments`
     : sql`(select c.* from library_comments c where c.version is null or exists (
         select 1 from library_versions v where v.item_id=c.item_id and v.number=c.version
@@ -67,7 +68,7 @@ export const visibleComments = (sql: Sql, { projects }: LibraryReach) =>
 
 export const filesIn = (
   sql: Sql,
-  { projects }: Pick<LibraryReach, "projects">,
+  { projects, excludeTrash }: FileReach,
   version: Statement.Fragment,
 ) => sql`(
     select s.id,s.item_id as file,s.number,0 as position,s.path,s.size::float8 as size,s.sha256,
@@ -79,9 +80,12 @@ export const filesIn = (
     from library_folder_files l left join library_versions s on s.id=l.file_version_id
     where l.version_id=${version}
       ${
-        projects === "all"
-          ? sql``
-          : sql`and s.trashed_at is null and not s.released and exists (
+        excludeTrash
+          ? sql`and s.trashed_at is null and not s.released and exists (
+              select 1 from items o where o.id=l.file_id and not o.in_trash)`
+          : projects === "all"
+            ? sql``
+            : sql`and s.trashed_at is null and not s.released and exists (
               select 1 from library_items o join library_versions w on w.id=l.version_id
                 left join folders f on f.id=o.parent_id
               where o.id=l.file_id and (o.left_out_of=w.item_id
@@ -91,7 +95,7 @@ export const filesIn = (
 
 export const totalsOf = (
   sql: Sql,
-  reach: Pick<LibraryReach, "projects">,
+  reach: FileReach,
   version: Statement.Fragment,
 ) => sql`cross join lateral (
     select coalesce(sum(f.size),0)::float8 as size,count(*)::integer as files,
@@ -101,7 +105,7 @@ export const totalsOf = (
 
 export const hasPreview = (
   sql: Sql,
-  reach: Pick<LibraryReach, "projects">,
+  reach: FileReach,
   version: Statement.Fragment,
 ) => sql`(exists (select 1 from library_previews where version_id=${version}) and not exists (
     select 1 from library_folder_files where version_id=${version} and position not in (

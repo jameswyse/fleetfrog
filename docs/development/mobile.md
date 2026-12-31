@@ -47,3 +47,9 @@ The mobile reader starts at `/mobile/v1/sessions/{session}/0` and follows `next`
 ## Try the demo
 
 Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Pull down on a list or detail page to refresh it. Return to the app after switching away to get the latest data. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.
+
+## Mobile Library
+
+A hub advertises `library` in `GET /mobile/v1` when it serves the read-only Library routes. Recent returns the web Library's activity groups, including saves, opens and files shown in chat. Folders, Search and project recent pages return an opaque cursor. If a request with an `after` cursor returns `400`, including after a hub restart, reload the first page. For a saved website, fetch its manifest and listed files in the signed-in native client. Display the files in a separate sandbox that only serves that manifest's local paths, with scripts, network access and app storage disabled. Keep the bearer token and cookies out of the viewer.
+
+Remove an offline item copy only when item details returns HTTP 404 with `{"reason":"LibraryItemUnavailable"}`. Keep the copy on other item detail errors. If a download or preview returns 404, check item details again.

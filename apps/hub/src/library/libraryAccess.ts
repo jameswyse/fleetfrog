@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
@@ -15,17 +15,24 @@ export interface LibraryReader {
   readonly owner: UserId;
   readonly projects: ProjectSelection;
   readonly trash: boolean;
+  readonly excludeTrash?: boolean;
 }
+
+export const ExcludeLibraryTrash = Context.Reference<boolean>("fleetfrog/ExcludeLibraryTrash", {
+  defaultValue: () => false,
+});
 
 const denied = new Denied();
 
 export const libraryReader = Effect.gen(function* () {
   const caller = yield* CurrentCaller;
+  const excludeTrash = yield* ExcludeLibraryTrash;
 
   return {
     owner: caller.owner,
     projects: yield* caller.projects,
-    trash: caller._tag === "Owner",
+    trash: caller._tag === "Owner" && !excludeTrash,
+    excludeTrash,
   } satisfies LibraryReader;
 });
 
