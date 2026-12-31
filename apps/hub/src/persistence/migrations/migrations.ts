@@ -170,6 +170,7 @@ import { messageEndings } from "./0171_messageEndings.ts";
 import { problemsOnly } from "./0172_problemsOnly.ts";
 import { statsOnlyMachines } from "./0173_statsOnlyMachines.ts";
 import { repositoriesPermission } from "./0175_repositoriesPermission.ts";
+import { archiveDeletion } from "./0176_archiveDeletion.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -344,4 +345,5 @@ export const migrations = {
   "0172_problemsOnly": problemsOnly,
   "0173_statsOnlyMachines": statsOnlyMachines,
   "0175_repositoriesPermission": repositoriesPermission,
+  "0176_archiveDeletion": archiveDeletion,
 };

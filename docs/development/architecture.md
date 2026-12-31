@@ -108,6 +108,14 @@ To bring a feature to Windows:
 3. Add the feature to `supports` in [`machine/windows.rs`](../../apps/agent/src/machine/windows.rs) and its abilities to `capabilities`. The hub and dashboard then offer it for that machine without a change.
 4. If the feature needs a permission, let `agent pair` and the other commands in [`commands/windows.rs`](../../apps/agent/src/commands/windows.rs) set it.
 
+On Windows, `agent install` sets up [a service](../../apps/agent/src/windows_service/setup.rs) that runs `agent service` under an account of its own, `NT SERVICE\FleetFrogAgent`, with no administrator rights. Services can't draw on anyone's screen. The program, the pairing and the log are in `C:\Program Files\FleetFrog`. In that folder the service can write only to `log`, and only administrators can change the program. Ordinary users can read the log but not the pairing.
+
+Only `agent install` and `agent uninstall` ask for approval. They start the same program again as an administrator and learn the result from [its exit code](../../apps/agent/src/windows_service/setup.rs). The service writes whether the hub accepted it to `log\connection`, which `agent status` reads.
+
+The frog near the clock is [a separate program](../../apps/agent/src/windows_tray/tray.rs), `fleetfrog-tray.exe`, because the service can't draw and starting `fleetfrog.exe` would open a terminal. It runs as whoever is signed in, from the time they sign in, and the agent works the same without it. Every 3 seconds it asks Windows whether the service is running and reads `log\connection`. It puts itself back after Explorer restarts, starts again when its file is replaced, and closes once the service is removed, so nothing else needs to reach into people's sessions to control it. The Mac and Windows frogs share [their drawing](../../apps/agent/src/frog.rs).
+
+A program started on Windows can open a window over a game, so [`clippy.toml`](../../apps/agent/clippy.toml) refuses `Command::new` in the Windows build. Start one with `CREATE_NO_WINDOW` from a single shared function, and allow the lint only there.
+
 A system that this code can't be compiled for needs its own small agent, which sends the messages in [The smallest agent](#the-smallest-agent).
 
 ### What an agent supports

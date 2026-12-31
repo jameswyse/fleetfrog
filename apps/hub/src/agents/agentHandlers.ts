@@ -34,7 +34,7 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
-import { registerArchive } from "./sharedArchives.ts";
+import { beginArchiveDeletion, registerArchive } from "./sharedArchives.ts";
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -245,6 +245,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ).pipe(rpcStorage),
       ReportLiveUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
+      BeginArchiveDeletion: ({ runId }) =>
+        CurrentMachine.use(({ id }) => beginArchiveDeletion(sql, id, runId)).pipe(rpcStorage),
       RegisterArchive: ({ runId, record }) =>
         CurrentMachine.use(({ id }) => registerArchive(sql, { runId, machineId: id }, record)).pipe(
           Effect.tap((saved) => (saved ? feed.invalidate : Effect.void)),

@@ -37,7 +37,7 @@ test("a failed download stops the command without running a partial installer", 
 test("a Windows machine pairs again with the program already on it", () => {
   assert.equal(
     addMachineCommand("1.2.3", "ffp1_code", "windows"),
-    ".\\fleetfrog.exe agent pair ffp1_code",
+    ".\\fleetfrog.exe agent install ffp1_code",
   );
 });
 
