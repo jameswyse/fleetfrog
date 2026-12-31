@@ -85,6 +85,8 @@ On a Mac, the menu bar runs as [a separate app](../../apps/agent/src/menu_bar/su
 
 The agent can also [run from `FleetFrog.app` itself](../../apps/agent/src/installed_app.rs), which then holds the agent, the menu bar and the commands in one program. It works out from its own path whether it does. An app downloads `FleetFrog.zip` to update, tries the new version beside the installed one, then swaps the two apps in one step. If the app is missing for a minute, the agent removes its launch agent and stops. Releases don't publish this app yet.
 
+This app connects to its agent through [`app.sock`](../../apps/agent/src/menu_bar/agent_socket.rs) in the agent's config folder, whether the agent or a person opened it. The agent accepts one app at a time, and only the app it runs from at the same version, so a second copy or an earlier version quits. If the agent stops, the app stays open and tries to reconnect for 10 seconds, which covers a restart. The agent gives an open app 2 seconds to reconnect before it opens one. The app changes the machine's permissions itself, so the agent ignores permission changes sent over this socket.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ### How the agent is built
