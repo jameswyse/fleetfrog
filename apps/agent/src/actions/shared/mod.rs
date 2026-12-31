@@ -1,4 +1,6 @@
 mod bundle;
+mod delete;
+pub use delete::delete;
 mod files;
 
 use std::fs::{self, File};
@@ -287,6 +289,22 @@ fn save_with(
     Ok(record)
 }
 
+fn hold_copy(home: &str, record: &Record) -> io::Result<File> {
+    let (root, marker) = share(home)?;
+    if marker != record.share || !config::is_uuid(&record.id) {
+        return Err(io::Error::other(OFFLINE));
+    }
+    let path = root.join(&record.id).join("archive.json");
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if let Err(std::fs::TryLockError::WouldBlock) = file.try_lock_shared() {
+        return Err(io::Error::other("This saved copy is in use. Try again."));
+    }
+    Ok(file)
+}
+
 pub async fn archive(
     location: &CheckoutLocation,
     home: String,
@@ -299,8 +317,12 @@ pub async fn archive(
     let status = git::read_git_status(location).await?;
     let path = location.path.clone();
     let mounted = home.clone();
-    let saved = tokio::task::spawn_blocking(move || save(&mounted, &path, &fingerprint)).await;
-    let record = match saved {
+    let saved = tokio::task::spawn_blocking(move || {
+        let record = save(&mounted, &path, &fingerprint)?;
+        hold_copy(&mounted, &record).map(|lock| (record, lock))
+    })
+    .await;
+    let (record, lock) = match saved {
         Ok(Ok(record)) => record,
         Ok(Err(error)) => return Ok(failed(error.to_string())),
         Err(_) => return Ok(failed("The agent stopped while saving the shared archive.")),
@@ -326,7 +348,14 @@ pub async fn archive(
         worktrees: vec![],
     };
     let result = tokio::task::spawn_blocking(move || {
-        if share(&home)?.1 != record.share {
+        let _lock = lock;
+        let (root, marker) = share(&home)?;
+        if marker != record.share
+            || !files::matches_manifest(
+                &root.join(&record.id).join("archive.json"),
+                &serde_json::to_vec(&record)?,
+            )?
+        {
             return Err(io::Error::other(OFFLINE));
         }
         let index = trash;
@@ -345,6 +374,11 @@ pub async fn archive(
             .as_ref()
             .ok()
             != Some(&record.review)
+            || !files::matches_manifest(
+                &root.join(&record.id).join("archive.json"),
+                &serde_json::to_vec(&record)?,
+            )
+            .unwrap_or(false)
         {
             rename(Path::new(&destination), Path::new(&item.original_path)).map_err(|_| {
                 io::Error::other("The copy changed. Restore the original from Trash.")
@@ -371,35 +405,53 @@ pub async fn check_before_purge(
     home: String,
     record: Record,
     original: Option<String>,
-) -> Result<(), String> {
+) -> Result<File, String> {
+    check_with_output(home, record, original, io::sink()).await
+}
+
+async fn check_with_output(
+    home: String,
+    record: Record,
+    original: Option<String>,
+    output: impl io::Write + Send + 'static,
+) -> Result<File, String> {
     tokio::task::spawn_blocking(move || {
+        let guard = hold_copy(&home, &record)?;
         let (root, marker) = share(&home)?;
         if record.share != marker || !config::is_uuid(&record.id) {
             return Err(io::Error::other(OFFLINE));
         }
         let source = root.join(&record.id);
-        if !files::matches_manifest(&source.join("archive.json"), &serde_json::to_vec(&record)?)?
+        let manifest = source.join("archive.json");
+        let expected = serde_json::to_vec(&record)?;
+        if !files::matches_manifest(&manifest, &expected)?
             || files::checksum(&source.join("files.tar"))? != record.files_hash
             || files::checksum(&source.join("history.bundle"))? != record.bundle_hash
-            || share(&home)? != (root, marker)
         {
             return Err(io::Error::other(
                 "The shared archive changed. Restore the original from Trash.",
             ));
         }
         if let Some(path) = original
-            && files::pack(Path::new(&path), &record.share, io::sink())?.fingerprint
+            && files::pack(Path::new(&path), &record.share, output)?.fingerprint
                 != record.review.fingerprint
         {
             return Err(io::Error::other(
                 "The copy in Trash changed. Restore it before archiving it again.",
             ));
         }
-        Ok(())
+        if share(&home)? != (root, marker) || !files::matches_manifest(&manifest, &expected)? {
+            return Err(io::Error::other("The shared archive changed. Restore the original from Trash."));
+        }
+        Ok(guard)
     })
     .await
     .map_err(|_| "The archive check was interrupted.".to_owned())?
-    .map_err(|e| format!("Couldn't check the shared archive. {e}"))
+    .map_err(|e| if e.kind() == io::ErrorKind::NotFound {
+        "The saved copy is missing. To delete the original, restore it from Trash, move it back to Trash, then empty Trash.".to_owned()
+    } else {
+        format!("Couldn't check the shared archive. {e}")
+    })
 }
 
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
@@ -454,6 +506,7 @@ fn restore_files(
         ));
     }
     let stage = Stage::prepare(&parent, &record.review, 2, available)?;
+    let _lock = hold_copy(home, record)?;
     let source = root.join(&record.id);
     let tar = stage.0.join("files.tar");
     if !files::matches_manifest(&source.join("archive.json"), &serde_json::to_vec(record)?)?
@@ -482,6 +535,13 @@ fn restore_files(
     )?;
     for (path, mode) in modes.into_iter().rev() {
         fs::set_permissions(path, mode)?;
+    }
+    if share(home)? != (root, marker)
+        || !files::matches_manifest(&source.join("archive.json"), &serde_json::to_vec(record)?)?
+    {
+        return Err(io::Error::other(
+            "This saved copy changed. Refresh the archive and try again.",
+        ));
     }
     rename(&checkout.0, &parent.join(target.file_name().unwrap()))?;
     Ok(path)

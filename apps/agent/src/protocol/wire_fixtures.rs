@@ -158,7 +158,7 @@ fn hub_replies_match_the_agent_decoders() {
                     };
                     assert_eq!(json!({"machineId":machine_id,"token":token}), *reply);
                 }
-                "RegisterArchive" => assert!(reply.is_boolean()),
+                "RegisterArchive" | "BeginArchiveDeletion" => assert!(reply.is_boolean()),
                 "TargetVersion" => {
                     assert_eq!(json!({"version":release_version(reply).unwrap()}), *reply)
                 }

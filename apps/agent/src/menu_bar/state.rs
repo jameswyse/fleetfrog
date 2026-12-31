@@ -464,7 +464,9 @@ fn checkout(request: &ActionRequest) -> Option<&str> {
         | ActionRequest::ClearRebuildable { path, .. }
         | ActionRequest::Trash { path, .. }
         | ActionRequest::Delete { path, .. } => Some(path),
-        ActionRequest::Restore { .. } | ActionRequest::Purge { .. } => None,
+        ActionRequest::DeleteArchive { .. }
+        | ActionRequest::Restore { .. }
+        | ActionRequest::Purge { .. } => None,
     }
 }
 
