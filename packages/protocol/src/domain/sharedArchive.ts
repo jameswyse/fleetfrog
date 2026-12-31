@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 
 const Id = Schema.String.check(Schema.isUUID());
 const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
@@ -38,6 +39,8 @@ export const SharedArchiveEntry = Schema.Struct({
   record: SharedRecord,
   sourceId: MachineId,
   sourceName: Schema.String,
+  repositoryKey: Schema.optionalKey(RepositoryKey),
+  deleting: Schema.optionalKey(Schema.Boolean),
 });
 
 export const SharedArchivePage = Schema.TaggedUnion({

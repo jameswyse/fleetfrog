@@ -2,6 +2,7 @@ import { DateTime, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { SharedRecord, type SharedArchivePage } from "@fleetfrog/protocol/domain/sharedArchive";
 
 import { JsonColumn } from "../persistence/database.ts";
@@ -21,8 +22,8 @@ export const registerArchive = Effect.fn("registerArchive")(function* (
       yield* sql`lock table shared_archives in share row exclusive mode`;
 
       const registered =
-        yield* sql`insert into shared_archives (id, run_id, source_machine_id, source_machine, share, record_json, archived_at)
-        select ${record.id},${run.runId},machine_id,machine_name,${record.share},${encoded},${DateTime.formatIso(record.archivedAt)}
+        yield* sql`insert into shared_archives (id, run_id, source_machine_id, source_machine, share, record_json, archived_at, repository_key)
+        select ${record.id},${run.runId},machine_id,machine_name,${record.share},${encoded},${DateTime.formatIso(record.archivedAt)}, repository_key
         from action_runs where id = ${run.runId} and machine_id=${run.machineId} and status in ('Queued','Running')
         and request_json::json ->> '_tag' = 'ShareArchive' and path = ${record.originalPath}
         and request_json::json ->> 'fingerprint' = ${record.review.fingerprint}
@@ -40,9 +41,43 @@ const records = Schema.decodeUnknownEffect(
       source_machine_id: MachineId,
       source_machine: Schema.String,
       record_json: JsonColumn(SharedRecord),
+      repository_key: Schema.NullOr(RepositoryKey),
+      deleting: Schema.Boolean,
     }),
   ),
 );
+
+export const archiveEntries = Effect.fn("archiveEntries")(function* (sql: SqlClient.SqlClient) {
+  const rows = yield* sql`select a.source_machine_id, a.source_machine, a.record_json,
+      a.deletion_run_id is not null or exists (
+        select 1 from action_runs r where r.status in ('Queued','Running')
+          and r.request_json::json ->> '_tag' = 'DeleteArchive'
+          and r.request_json::json -> 'record' ->> 'id' = a.id
+      ) as deleting, a.repository_key
+    from shared_archives a
+    order by a.archived_at desc`.pipe(Effect.flatMap(records));
+
+  return rows.map((row) => ({
+    record: row.record_json,
+    sourceId: row.source_machine_id,
+    sourceName: row.source_machine,
+    ...(row.repository_key && { repositoryKey: row.repository_key }),
+    ...(row.deleting && { deleting: true }),
+  }));
+});
+
+export const beginArchiveDeletion = Effect.fn("beginArchiveDeletion")(function* (
+  sql: SqlClient.SqlClient,
+  machineId: MachineId,
+  runId: string,
+) {
+  const changed = yield* sql`update shared_archives a set deletion_run_id = r.id
+    from action_runs r where r.id = ${runId} and r.machine_id = ${machineId}
+    and r.status in ('Queued','Running') and r.request_json::json ->> '_tag' = 'DeleteArchive'
+    and r.request_json::jsonb -> 'record' = a.record_json::jsonb returning a.id`;
+
+  return changed.length === 1;
+});
 
 export const inspectSharedArchive = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -71,22 +106,11 @@ export const inspectSharedArchive = Effect.gen(function* () {
       } as const;
     }
 
-    const rows =
-      path === ""
-        ? yield* sql`select source_machine_id,source_machine,record_json from shared_archives where share = ${result.share} order by archived_at desc`.pipe(
-            Effect.flatMap(records),
-          )
-        : [];
-
     return {
       _tag: "Available",
       share: result.share,
       review: result.review,
-      entries: rows.map((row) => ({
-        record: row.record_json,
-        sourceId: row.source_machine_id,
-        sourceName: row.source_machine,
-      })),
+      entries: path === "" ? yield* archiveEntries(sql) : [],
     } satisfies SharedArchivePage;
   });
 });

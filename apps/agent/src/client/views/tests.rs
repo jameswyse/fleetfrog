@@ -1453,6 +1453,96 @@ fn emptying_the_trash_asks_about_each_item_by_name() {
 }
 
 #[test]
+fn deleting_saved_copies_lists_their_facts_and_requires_explicit_ids() {
+    let entry = |id: &str, path: &str, source: &str| {
+        let matches = ["a-1", "a-2"]
+            .into_iter()
+            .filter(|other| *other != id)
+            .collect::<Vec<_>>();
+        json!({
+            "id": id, "machineId": "m-1", "machine": "potting-shed",
+            "originalPath": path, "sourceMachine": source,
+            "archivedAt": "2026-06-07T02:00:00Z", "storedBytes": 72,
+            "matchingIds": matches,
+            "checkoutMachines": ["potting-shed", "barn"],
+            "deleting": false, "blocked": null,
+        })
+    };
+    let mut deleting = entry("a-3", "/home/kit/src/pond", "potting-shed");
+    deleting["deleting"] = json!(true);
+    let entries = json!([
+        entry("a-1", "/home/kit/src/orchard", "potting-shed"),
+        entry("a-2", "/home/kit/src/pears", "barn"),
+        deleting,
+    ]);
+    let input = json!({"area": "delete-archive", "target": "m-1"});
+    let shown = at(
+        100,
+        "actions-list",
+        &json!({"current": entries.clone()}),
+        input.clone(),
+    );
+    for part in [
+        "/home/kit/src/orchard on potting-shed",
+        "3d ago · 72 B · a-1",
+        "Same files in a-2",
+        "Checked out on potting-shed, barn",
+        "Select this copy to finish deleting it",
+        "Ask to delete a saved copy with",
+        "fleetfrog actions run delete-archive --target m-1 ids=a-1",
+        "To choose several, separate their IDs with commas.",
+        "Nothing is deleted until you approve it.",
+    ] {
+        assert!(shown.contains(part), "{part}\n{shown}");
+    }
+    assert!(
+        !shown.contains("delete-archive --target m-1 ids=a-3"),
+        "{shown}"
+    );
+    let single = settings::review(
+        &plain(200),
+        "delete-archive",
+        &json!({"current": entries.clone()}),
+        &json!({"target": "m-1", "ids": ["a-1"]}),
+        &Value::Null,
+    );
+    for part in [
+        "/home/kit/src/orchard on potting-shed",
+        "3d ago · 72 B · a-1",
+        "Same files in a-2",
+        "Checked out on potting-shed, barn",
+        "permanently deletes",
+        "skips the Trash",
+    ] {
+        assert!(single.contains(part), "{part}\n{single}");
+    }
+    assert!(
+        single.ends_with(
+            "Ask to delete /home/kit/src/orchard on potting-shed for good? Nothing is deleted until you approve it.\n"
+        ),
+        "{single}"
+    );
+    assert!(!single.to_lowercase().contains("free"), "{single}");
+    let several = settings::review(
+        &plain(200),
+        "delete-archive",
+        &json!({"current": entries}),
+        &json!({"target": "m-1", "ids": ["a-1", "a-2"]}),
+        &Value::Null,
+    );
+    assert!(
+        several.contains("No identical saved copy found"),
+        "{several}"
+    );
+    assert!(
+        several.ends_with(
+            "Ask to delete these 2 saved copies for good? Nothing is deleted until you approve it.\n"
+        ),
+        "{several}"
+    );
+}
+
+#[test]
 fn a_worktree_that_needs_approval_says_what_happens_to_its_files() {
     let mut tree = with_names(inspected_worktree());
     tree["needsApproval"] = json!(true);

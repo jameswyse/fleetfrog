@@ -70,6 +70,7 @@ enum Work {
     RestoreStash(CheckoutLocation, String),
     PurgeStash(CheckoutLocation, String),
     ShareArchive(CheckoutLocation, String),
+    DeleteArchive(Box<super::shared::Record>),
     RestoreArchive(String, Box<super::shared::Record>),
     Archive(CheckoutLocation),
     Unarchive(CheckoutLocation),
@@ -422,6 +423,11 @@ impl ActionRunner {
                     Work::ShareArchive(location, fingerprint.clone())
                 })
             }
+            ActionRequest::DeleteArchive { record } => Plan::Ready {
+                lock_key: format!("archive:{}", record.id),
+                network: true,
+                work: Work::DeleteArchive(record.clone()),
+            },
             ActionRequest::RestoreArchive { path, record } => Plan::Ready {
                 lock_key: format!("clone:{path}"),
                 network: true,
@@ -637,6 +643,20 @@ impl ActionRunner {
                 )
                 .await
             }
+            Work::DeleteArchive(record) => {
+                Ok(
+                    super::shared::delete(shared.home.clone(), *record.clone(), async || {
+                        self.0
+                            .client
+                            .call(AgentRequest::BeginArchiveDeletion {
+                                run_id: run_id.into(),
+                            })
+                            .await
+                            .is_ok_and(|reply| reply.as_bool() == Some(true))
+                    })
+                    .await,
+                )
+            }
             Work::RestoreArchive(path, record) => {
                 super::shared::restore(
                     shared.home.clone(),
@@ -762,6 +782,7 @@ impl ActionRunner {
 
                 scanner.report_trash().await
             }
+            Work::DeleteArchive(_) => Ok(()),
             Work::RestoreArchive(..) => match result {
                 Some(ActionResult::Unarchived { path, .. }) => {
                     scanner.follow_repository(None, Some(path)).await
@@ -893,7 +914,7 @@ impl ActionRunner {
         }
 
         let available = match &work {
-            Work::RestoreArchive(..) | Work::Clone { .. } => true,
+            Work::DeleteArchive(_) | Work::RestoreArchive(..) | Work::Clone { .. } => true,
             Work::ShareArchive(location, _)
             | Work::ClearRebuildable(location, _)
             | Work::Fetch(location)

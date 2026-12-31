@@ -925,6 +925,13 @@ export function planAction(options: {
       );
     },
 
+    DeleteArchive: ({ record }) =>
+      succeed(ActionResult.cases.ArchiveDeleted.make({ alreadyGone: !archived.has(record.id) }), {
+        millis: 300,
+        apply: () => {
+          archived.delete(record.id);
+        },
+      }),
     RestoreArchive: ({ path, record }) => {
       const saved = archived.get(record.id);
 

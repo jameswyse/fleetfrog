@@ -34,6 +34,7 @@ const batchPhrases = {
   DropStashes: { one: "Drop stashes in", several: "Drop stashes" },
   Archive: { one: "Archive", several: "Archive checkouts" },
   ShareArchive: { one: "Archive to shared folder", several: "Archive to shared folder" },
+  DeleteArchive: { one: "Delete saved copy", several: "Delete saved copies" },
   RestoreArchive: { one: "Restore archived copy", several: "Restore archived copies" },
   Unarchive: { one: "Unarchive", several: "Unarchive checkouts" },
   Trash: { one: "Trash", several: "Move checkouts to the trash" },
@@ -213,6 +214,8 @@ function describeResult(result: ActionResult) {
 
       return path === null ? "Restored" : `Restored to ${path}`;
     },
+    ArchiveDeleted: ({ alreadyGone }) =>
+      alreadyGone ? "Already gone from the shared archive" : "Saved copy permanently deleted",
     Purged: () => "Permanently deleted",
   });
 }
@@ -306,6 +309,7 @@ const activeVerbs = {
   DropStashes: "Dropping stashes",
   Archive: "Archiving",
   ShareArchive: "Archiving",
+  DeleteArchive: "Deleting",
   RestoreArchive: "Restoring",
   Unarchive: "Unarchiving",
   Trash: "Moving to the trash",
@@ -329,6 +333,7 @@ const waitingVerbs = {
   DropStashes: "drop stashes",
   Archive: "archive",
   ShareArchive: "archive",
+  DeleteArchive: "delete",
   RestoreArchive: "restore",
   Unarchive: "unarchive",
   Trash: "move to the trash",

@@ -198,17 +198,36 @@ export class ActionDispatcher extends Context.Service<
                   continue;
                 }
 
-                if (action._tag === "RestoreArchive") {
+                if (action._tag === "RestoreArchive" || action._tag === "DeleteArchive") {
                   const encoded = encodeSharedRecord(action.record);
 
                   const records =
-                    yield* sql`select id from shared_archives where id = ${action.record.id} and record_json = ${encoded}`;
+                    yield* sql`select id from shared_archives where id = ${action.record.id} and record_json = ${encoded}
+                      and (${action._tag === "DeleteArchive"} or deletion_run_id is null)`;
 
                   if (!records.length) {
                     yield* settle(
                       { runId, machineId },
                       ActionOutcome.cases.Failed.make({
-                        message: "Choose a verified archive from this hub.",
+                        message: "This copy is no longer available. Refresh the shared archive.",
+                      }),
+                    );
+                    continue;
+                  }
+
+                  const busy = yield* sql`select 1 from action_runs r
+                    where r.status in ('Queued','Running') and r.id <> ${runId}
+                    and (r.id = (select run_id from shared_archives where id = ${action.record.id})
+                      or (r.request_json::json -> 'record' ->> 'id' = ${action.record.id}
+                        and (${action._tag === "DeleteArchive"} or r.request_json::json ->> '_tag' = 'DeleteArchive')))
+                    limit 1`;
+
+                  if (busy.length) {
+                    yield* settle(
+                      { runId, machineId },
+                      ActionOutcome.cases.Failed.make({
+                        message:
+                          "Another machine is using this saved copy. Try again when it finishes.",
                       }),
                     );
                     continue;
@@ -306,6 +325,14 @@ export class ActionDispatcher extends Context.Service<
           });
 
           if (changed) {
+            if (
+              update._tag === "Finished" &&
+              update.outcome._tag === "Succeeded" &&
+              update.outcome.result._tag === "ArchiveDeleted"
+            ) {
+              yield* fleet.invalidate;
+            }
+
             yield* activity.invalidate;
           }
         }),

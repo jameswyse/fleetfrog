@@ -1,4 +1,5 @@
 import { DateTime, Effect, Layer, Stream } from "effect";
+import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -9,6 +10,7 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { startBatch } from "../actions/StartBatch.ts";
 import {
   checkout,
   featureCheckout,
@@ -55,31 +57,39 @@ const archives: Fleet = {
   ],
 };
 
-test("new shared copies refresh the list without losing an open restore form", () => {
-  const props = { machines: [machine] as const, sources: [machine], count: 1 };
-
-  const entry = {
-    sourceId: machine.id,
-    sourceName: "studio",
-    record: {
-      id: machine.id,
-      share: machine.id,
-      originalPath: checkout.path,
-      archivedAt: machine.pairedAt,
-      review: {
-        beforeBytes: 10,
-        keptBytes: 8,
-        files: 1,
-        excluded: [],
-        kept: [],
-        fingerprint: "a".repeat(64),
-      },
-      filesHash: "a".repeat(64),
-      bundleHash: "b".repeat(64),
-      storedBytes: 16,
+const sharedEntry = {
+  repositoryKey: repository.key,
+  sourceId: machine.id,
+  sourceName: "studio",
+  record: {
+    id: machine.id,
+    share: machine.id,
+    originalPath: checkout.path,
+    archivedAt: machine.pairedAt,
+    review: {
+      beforeBytes: 10,
+      keptBytes: 8,
+      files: 1,
+      excluded: [],
+      kept: [],
+      fingerprint: "a".repeat(64),
     },
+    filesHash: "a".repeat(64),
+    bundleHash: "b".repeat(64),
+    storedBytes: 16,
+  },
+};
+
+test("new shared copies refresh the list without losing an open restore form", () => {
+  const props = {
+    machines: [machine] as const,
+    sources: [machine],
+    repositories: [repository],
+    deleting: [],
+    count: 1,
   };
 
+  const entry = sharedEntry;
   const page = { _tag: "Available" as const, share: machine.id, review: null, entries: [entry] };
   const scene = HtmlScene.start(SharedArchive, props).resolve(ReviewSharedArchive, page);
   const input = HtmlLocator.role("textbox", { name: "New folder" });
@@ -101,6 +111,57 @@ test("new shared copies refresh the list without losing an open restore form", (
   scene.resolve(ReviewSharedArchive, { ...page, entries: [second, entry] });
   assert(scene.query(Locator.text("/work/another")));
   assert.equal(HtmlLocator.value(scene.get(input)), "~/Projects/new-name");
+  assert.equal(scene.query(HtmlLocator.role("checkbox")), undefined);
+});
+
+test("reviewing several saved copies excludes every selection from matching copies", () => {
+  const props = { sources: [machine], repositories: [repository], deleting: [], count: 2 };
+  const entry = sharedEntry;
+
+  const second = {
+    ...entry,
+    record: {
+      ...entry.record,
+      id: "bbbbbbbb-0000-4000-8000-000000000000",
+      originalPath: "/work/another",
+    },
+  };
+
+  const page = { _tag: "Available" as const, share: machine.id, review: null };
+  assert(machine.connection._tag === "Online");
+
+  const updated = {
+    ...machine,
+    connection: {
+      ...machine.connection,
+      capabilities: { ...machine.connection.capabilities, deletesArchives: true },
+    },
+  };
+
+  const copies = HtmlScene.start(SharedArchive, {
+    ...props,
+    machines: [updated],
+    count: 2,
+  }).resolve(ReviewSharedArchive, { ...page, entries: [entry, second] });
+
+  assert.equal(copies.query(HtmlLocator.role("combobox")), undefined);
+  copies.click(HtmlLocator.role("checkbox", { name: /Select .*shop/ }));
+  copies.click(button("Delete 1 copy…")).resolve(HtmlCommand.Focus, { found: true });
+  assert(copies.query(Locator.text("Another saved copy has the same files")));
+  copies.click(button("Cancel")).resolve(HtmlCommand.Focus, { found: true });
+  copies.click(HtmlLocator.role("checkbox", { name: /Select .*another/ }));
+  copies.click(button("Delete 2 copies…")).resolve(HtmlCommand.Focus, { found: true });
+  assert(!copies.query(Locator.text("Another saved copy has the same files")));
+  copies.click(button("Delete 2 copies"));
+  copies.expectExact(
+    startBatch({
+      _tag: "Targeted",
+      runs: [
+        { machineId: machine.id, request: { _tag: "DeleteArchive", record: entry.record } },
+        { machineId: machine.id, request: { _tag: "DeleteArchive", record: second.record } },
+      ],
+    }),
+  );
 });
 
 test("Archive distinguishes a missing snapshot from an empty list", () => {

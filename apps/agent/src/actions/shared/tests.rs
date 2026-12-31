@@ -367,7 +367,7 @@ async fn protects_tracked_output_local_data_and_unreferenced_commits() {
 
 #[tokio::test]
 async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
-    for failure in ["disconnect", "offline", "edit", "trash"] {
+    for failure in ["disconnect", "offline", "withdrawn", "edit", "trash"] {
         let home = sandbox();
         let path = fixture(&home).await;
         let location = git::locate_checkout(&path).await.unwrap();
@@ -377,8 +377,16 @@ async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
             home.path(""),
             review(&home, &path).fingerprint,
             trash.clone(),
-            async |_| {
+            async |record| {
                 match failure {
+                    "withdrawn" => {
+                        let folder = PathBuf::from(home.path("FleetFrog Archive")).join(record.id);
+                        fs::rename(
+                            folder.join("archive.json"),
+                            folder.join(".fleetfrog-deleting"),
+                        )
+                        .unwrap();
+                    }
                     "disconnect" => return false,
                     "offline" => {
                         fs::rename(home.path("FleetFrog Archive"), home.path("away")).unwrap()
@@ -748,4 +756,108 @@ async fn recognizes_package_managers_virtual_environments_and_cargo_but_keeps_lo
     fs::write(root.join("node_modules/.env.local"), "only copy").unwrap();
     fs::write(root.join(".venv/lib/notes.md"), "only copy").unwrap();
     assert_eq!(review(&home, &path).excluded, ["web/node_modules"]);
+}
+
+#[tokio::test]
+async fn deletion_checks_identity_and_links_and_keeps_unrelated_files() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    let original = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let other = Sandbox::new();
+    let share = PathBuf::from(home.path("FleetFrog Archive"));
+    symlink(&share, other.path("FleetFrog Archive")).unwrap();
+    let dir = share.join(&original.id);
+    let remove = |record| delete(other.path(""), record, async || true);
+    let mut changed = original.clone();
+    changed.original_path.push_str("-different");
+    assert!(matches!(
+        remove(changed).await,
+        ActionOutcome::Failed { .. }
+    ));
+    let marker = share.join(".fleetfrog-archive");
+    fs::write(&marker, random_uuid()).unwrap();
+    assert!(matches!(
+        remove(original.clone()).await,
+        ActionOutcome::Failed { .. }
+    ));
+    fs::write(&marker, &original.share).unwrap();
+    for name in ["archive.json", "files.tar", "history.bundle", ""] {
+        let target = if name.is_empty() {
+            dir.clone()
+        } else {
+            dir.join(name)
+        };
+        let elsewhere = share.join("elsewhere");
+        fs::rename(&target, &elsewhere).unwrap();
+        symlink(&elsewhere, &target).unwrap();
+        assert!(matches!(
+            remove(original.clone()).await,
+            ActionOutcome::Failed { .. }
+        ));
+        fs::remove_file(&target).unwrap();
+        fs::rename(&elsewhere, &target).unwrap();
+    }
+    let held = hold_copy(&home.path(""), &original).unwrap();
+    assert!(matches!(
+        remove(original.clone()).await,
+        ActionOutcome::Failed { .. }
+    ));
+    drop(held);
+    assert!(matches!(
+        delete(other.path(""), original.clone(), async || false).await,
+        ActionOutcome::Failed { .. }
+    ));
+    let swapped = delete(other.path(""), original.clone(), async || {
+        fs::write(&marker, random_uuid()).unwrap();
+        true
+    })
+    .await;
+    assert!(matches!(swapped, ActionOutcome::Failed { .. }));
+    fs::write(&marker, &original.share).unwrap();
+    assert!(dir.join("archive.json").exists());
+    fs::write(dir.join("notes"), "mine").unwrap();
+    fs::write(dir.join("files.tar"), "damaged").unwrap();
+    assert!(matches!(
+        remove(original.clone()).await,
+        ActionOutcome::Succeeded { .. }
+    ));
+    assert_eq!(fs::read_to_string(dir.join("notes")).unwrap(), "mine");
+    assert!(
+        check_before_purge(home.path(""), original.clone(), None)
+            .await
+            .unwrap_err()
+            .contains("restore it from Trash")
+    );
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(matches!(
+        remove(original).await,
+        ActionOutcome::Succeeded { .. }
+    ));
+}
+
+#[tokio::test]
+async fn interrupted_deletion_is_not_restorable_and_can_finish_on_another_machine() {
+    let home = sandbox();
+    let path = fixture(&home).await;
+    let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let other = Sandbox::new();
+    let root = PathBuf::from(home.path("FleetFrog Archive"));
+    symlink(&root, other.path("FleetFrog Archive")).unwrap();
+    let dir = root.join(&record.id);
+    fs::rename(
+        dir.join("archive.json"),
+        dir.join(format!(".fleetfrog-deleting-{}", random_uuid())),
+    )
+    .unwrap();
+    fs::remove_file(dir.join("files.tar")).unwrap();
+    assert!(restore_to(&other, &record).is_err());
+    assert!(!Path::new(&other.path("restored")).exists());
+    for _ in 0..2 {
+        let result = delete(other.path(""), record.clone(), async || true).await;
+        assert!(
+            matches!(result, ActionOutcome::Succeeded { .. }),
+            "{result:?}"
+        );
+        assert!(!dir.exists());
+    }
 }

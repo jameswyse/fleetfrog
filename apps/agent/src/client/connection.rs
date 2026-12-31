@@ -146,7 +146,7 @@ fn response_timeout(message: &Value) -> Option<Duration> {
             if input["target"].is_string()
                 && matches!(
                     input["area"].as_str(),
-                    Some("share-archive" | "restore-archive")
+                    Some("delete-archive" | "share-archive" | "restore-archive")
                 ) =>
         {
             Some(Duration::from_secs(190))
@@ -170,7 +170,7 @@ fn only_targeted_shared_archive_reviews_get_the_full_inspection_window() {
         timeout("actions-list", json!({"area":"archive","target":"copy"})),
         None
     );
-    for area in ["share-archive", "restore-archive"] {
+    for area in ["share-archive", "restore-archive", "delete-archive"] {
         let input = json!({"area":area, "target":"copy"});
         assert_eq!(timeout("actions-list", json!({"area":area})), None);
         assert_eq!(timeout("actions-run", input.clone()), None);
