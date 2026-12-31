@@ -37,6 +37,7 @@ fn about(area: &str) -> &'static str {
         "archive" => "Move a copy to its machine's Archive folder",
         "unarchive" => "Move an archived copy back",
         "share-archive" => "Save an inspected copy to the shared archive",
+        "delete-archive" => "Ask to delete saved copies from the shared archive",
         "restore-archive" => "Restore a shared copy on a machine",
         "trash" => "Move a copy you inspected to the Trash",
         "delete-copy" => "Ask to delete a copy you inspected for good",
@@ -107,6 +108,7 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
             "update-agent" => agent_updates::list(page, current, input),
             "folders" => folders::list(page, current),
             "share-archive" | "restore-archive" => cleanup::shared(page, current, None).map(|_| ()),
+            "delete-archive" => cleanup::archive_deletion(page, current, None).map(|_| ()),
             "archive" | "unarchive" => cleanup::places(page, current, area, input),
             "clear-build-files" => cleanup::build_files(page, current, input),
             "trash" => cleanup::trash(page, current, input),
@@ -125,7 +127,9 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         };
     }
     match area {
-        "share-archive" | "restore-archive" => cleanup::shared(page, current, None).map(|_| ()),
+        "share-archive" | "restore-archive" | "delete-archive" => {
+            cleanup::shared(page, current, None).map(|_| ())
+        }
         "activity" => activity(page, current),
         "requests" => requests(page, current),
         "fetch" | "pull" | "clone" | "fast-forward" | "switch" | "stash" | "discard"

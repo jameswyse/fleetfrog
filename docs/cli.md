@@ -203,13 +203,20 @@ fleetfrog actions list restore-archive --target "$machine"
 fleetfrog actions run restore-archive --target "$machine" id="$archive"
 ```
 
+To permanently delete saved copies, choose a machine with the share mounted. Give one saved copy ID or separate several with commas. Each request needs approval and skips the Trash.
+
+```sh
+fleetfrog actions list delete-archive --target "$machine"
+fleetfrog actions run delete-archive --target "$machine" ids="$first,$second"
+```
+
 For `clone`, use a repo name, key or `all` to copy from an existing remote. For a GitHub repo you haven't cloned yet, run `fleetfrog actions list clone --target github:owner/repo`. Choose a new folder inside a listed repository folder on each machine. Use the same target when you run the action.
 
 For `switch` and `stash`, give a repo name or key and choose one checkout. Switch only offers local branches. Add `stash-changes=true` to stash tracked changes before switching. Git also stashes and replaces the untracked files marked for replacement. Other untracked files stay in place. If switching fails after Git saves the stash, look under **Stashes** in the repo panel or run `git stash list` in that copy. Look for `Stashed from FleetFrog before switching`. The separate `stash` action includes untracked files. If the machine reports a different branch, commit or set of files to stash, review the checkout again.
 
 Run `fleetfrog actions list activity` for the audit log. For example, add `--kinds Git,Machines --limit 20` for the latest 20 Git and machine entries. For older entries, pass the returned `next` value to `--before` with the same filters. You can also give an ISO timestamp to include entries up to that time. See [client permissions](mcp.md) for who can see the full log.
 
-`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `clear-build-files`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
+`actions run` changes nothing by itself for `discard`, `library-item`, `delete-copy`, `delete-archive`, `clear-build-files`, `empty-trash` and `remove-machine`. Each returns a link where you [review and approve the request](mcp.md#approve-a-request), and the `requests` area shows what you decided.
 
 With permission to edit projects, you can also request permanent deletion of your own data. Use the ID of the project, problem, session or Library item. A session also needs permission to read sessions. Follow the link to review the request, even if you passed `--yes`.
 

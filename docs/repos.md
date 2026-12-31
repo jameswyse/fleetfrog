@@ -126,13 +126,18 @@ Use a private shared folder outside your repo folders. Anyone with access can re
 
 1. On the share, create a plain text file named `.fleetfrog-archive` containing one UUID. You can generate it with `uuidgen`. Keep that file with the archive and save the UUID separately. A replacement share needs the same UUID.
 2. On each machine, mount the same folder at `~/FleetFrog Archive` for the user running the agent. You can also make that path a symbolic link to the mount. Use a stable mount path that reconnects after a restart. Each agent needs access to files created by the others. Use the same private SMB account or map the users to one identity on NFS. Enable synchronous writes on the server and disable client caching where the mount allows it.
-3. Restart the agent and allow **Clean up** on each machine. The hub needs no mount. On a Mac, be at the computer the first time the agent uses the share so you can allow access to network folders.
+3. Enable file locking across all machines that use the share. FleetFrog needs it to stop one machine deleting a saved copy while another restores it or empties Trash.
+4. Restart the agent and turn on **Clean up repos** on each machine. The hub needs no mount. On a Mac, set up the first mount at that Mac. The first time the agent uses the share, macOS asks you to allow access to network folders.
 
 Choose **Archive** on a main copy and review what will be saved. Restored files keep their original modification times to the second. FleetFrog leaves out recognised generated folders such as `node_modules` when the repo ignores them. It keeps other ignored files, including local settings and databases. Remove linked worktrees first. For repos with submodules, use a local archive or keep a standalone copy.
 
 The share needs room for the files and a separate Git bundle. For every 1 GB you keep, allow about 3 GB of free space on the original disk to save the archive and 2 GB on the destination disk to restore it. FleetFrog reads both files back and checks them, then moves the entire original to Trash on its own disk. You only recover that space when you empty Trash. Even automatic cleanup checks the archive again before deleting the original. If the share is offline or damaged, the copy stays in Trash.
 
 To restore, open **Archived**, choose a machine with the share mounted and pick a new folder directly inside one of its repo folders. A path starting with `~/` uses the home folder on the destination machine. Try a restore on another machine before emptying Trash. Existing folders are never replaced. If the destination can't hold two names that differ only by case, restore on a case-sensitive disk.
+
+To delete saved copies, open **Archived** and use a machine with the share mounted, an up-to-date agent and **Clean up repos** turned on. Deletion skips the Trash. FleetFrog compares the recorded checksums of the saved files, including Git history. Even a different file timestamp can prevent a match. A checkout on another machine may lack your local changes. If a deletion stops partway through, select the copy again to finish it. Snapshots on the server can keep using space until they expire.
+
+If the original is still in Trash, FleetFrog keeps it there when the saved copy is missing. To delete that original too, restore it from Trash, move it back to Trash, then empty Trash.
 
 If you lose the share after emptying Trash, recover it from backup. The hub has no copy of the files. Each completed folder on the share has an `archive.json` record, a `files.tar` containing the working files and Git directory, and a `history.bundle` for Git recovery. A folder without the record is incomplete. If an agent stopped during a save, check these folders and hidden `.fleetfrog-<uuid>` staging folders next to the original before removing them.
 

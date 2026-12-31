@@ -191,6 +191,10 @@ export const ArchivePage = Html.component({
                   props: {
                     machines,
                     sources: fleet?.machines ?? [],
+                    repositories: fleet?.repositories ?? [],
+                    deleting: active.flatMap(({ request }) =>
+                      request._tag === "DeleteArchive" ? [request.record.id] : [],
+                    ),
                     count: fleet?.sharedArchiveCount ?? 0,
                   },
                 })
@@ -225,7 +229,10 @@ export const ArchivePage = Html.component({
                             props: {
                               entry: { label: repository.label, machine, checkout },
                               run: active.find(
-                                (run) => run.machineId === machine.id && run.path === checkout.path,
+                                (run) =>
+                                  run.request._tag !== "DeleteArchive" &&
+                                  run.machineId === machine.id &&
+                                  run.path === checkout.path,
                               ),
                             },
                           }),
