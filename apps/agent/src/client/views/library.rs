@@ -185,7 +185,7 @@ pub fn refusal(page: &mut Page, problem: &Value) {
                 let name = item["name"].as_str().unwrap_or_default();
                 page.title(format!("{name} → {}", folder_path(to)));
                 page.hint(
-                    "Preview this move",
+                    "Preview a move for an active item",
                     format!(
                         "fleetfrog library organize --preview --steps {}",
                         shell_word(&steps.to_string())

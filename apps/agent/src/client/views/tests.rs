@@ -3083,6 +3083,10 @@ fn library_undo_offers_a_preview_for_the_suggested_destination() {
     );
     let shown = page.finish();
     assert!(shown.contains("Beds.md → Orchard / Planting"), "{shown}");
+    assert!(
+        shown.contains("Preview a move for an active item"),
+        "{shown}"
+    );
     assert!(shown.contains("organize --preview --steps"), "{shown}");
     assert!(shown.contains(r#""id":"file-1""#), "{shown}");
     assert!(shown.contains(r#""in":"folder-2""#), "{shown}");
