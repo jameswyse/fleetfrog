@@ -421,7 +421,13 @@ const writeFolder = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const original = tree.originals.get(folder.id);
   const settingChanged = original && original.opensTo !== folder.opensTo;
-  const keepKind = unchanged && settingChanged && folder.versionId !== null && chosen === null;
+
+  const keepKind =
+    settingChanged &&
+    folder.versionId !== null &&
+    chosen === null &&
+    previous.length === next.length &&
+    previous.every(({ version }, index) => version === next[index]?.version);
 
   const kind = keepKind
     ? yield* sql`select kind from library_versions where id=${folder.versionId}`.pipe(

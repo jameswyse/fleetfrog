@@ -1517,3 +1517,24 @@ test(
     }),
   ),
 );
+
+test(
+  "pinning a file while restoring its folder still lets you undo an earlier description change",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const id = yield* fileIn({ folder: site }, "a.txt", "One");
+      yield* save({ "a.txt": "Two" }, { details: { "a.txt": { replaces: { id, version: 1 } } } });
+
+      const { change } = yield* organize({ _tag: "Describe", id, description: "Draft" });
+      yield* organize(
+        { _tag: "RestoreVersion", id: site, version: 1 },
+        { _tag: "Pin", id, pinned: true },
+      );
+      assert.equal(yield* canUndo(id, change), true);
+      yield* undo(change);
+      const { entry } = yield* openFromLibrary({ id });
+      assert.match(entry, { pinned: true, description: null });
+    }),
+  ),
+);

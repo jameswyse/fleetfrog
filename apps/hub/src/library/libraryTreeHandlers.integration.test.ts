@@ -606,6 +606,12 @@ test(
       yield* check("home.html", 1);
       yield* check("map.html", 2);
       yield* check("home.html", 3);
+      yield* organize(
+        { _tag: "Rename", id: map.id, name: "plan.html" },
+        { _tag: "SetFolder", id, opensTo: null },
+      );
+      yield* check("home.html");
+      yield* check("map.html", 4);
     }),
   ),
 );

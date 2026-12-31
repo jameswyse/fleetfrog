@@ -15,8 +15,9 @@ const standsAfter = (sql: Sql, sequence: Fragment) => sql`later.sequence>${seque
     where undone.id=later.undoes and undone.sequence>${sequence})
   and not ${isUndone(sql, sql`later.id`)}`;
 
-export const stateSteps = (sql: Sql) => sql`(select * from library_change_steps
-  where not (after ? 'copiedFor' and after-'copiedFor'='{}'::jsonb))`;
+export const stateSteps = (sql: Sql) => sql`(
+  select change_id,position,item_id,name,project_before,before,after-'copiedFor' as after
+  from library_change_steps where not (after ? 'copiedFor' and after-'copiedFor'='{}'::jsonb))`;
 
 export const laterSteps = (sql: Sql, sequence: Fragment, items: Fragment) =>
   sql`select s.item_id as id from ${stateSteps(sql)} s join library_changes later
