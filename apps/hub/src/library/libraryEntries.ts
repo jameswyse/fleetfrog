@@ -158,6 +158,7 @@ const decodeFound = Schema.decodeUnknownEffect(
     Schema.Struct({
       id: Schema.String,
       rank: Schema.Int,
+      candidates: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
       key: Schema.Union([Schema.String, Schema.Finite]),
     }),
   ),
@@ -181,7 +182,7 @@ export const readPage = Effect.fnUntraced(function* (
   const type = by === "name" ? sql`text` : sql`float8`;
 
   const rows = yield* sql`with ${tables}, found as materialized (${found})
-    select id,rank,key from found
+    select * from found
     ${
       after
         ? sql`where rank>${after.rank} or (rank=${after.rank}
@@ -195,5 +196,5 @@ export const readPage = Effect.fnUntraced(function* (
   const page = rows.slice(0, limit);
   const last = rows.length > limit ? page.at(-1) : undefined;
 
-  return { page, next: last ?? null };
+  return { page, next: last ? { id: last.id, key: last.key, rank: last.rank } : null };
 });

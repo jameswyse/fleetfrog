@@ -262,6 +262,7 @@ export function matchedFile(
   sql: SqlClient.SqlClient,
   reader: LibraryReader,
   { text, sha256 }: Pick<LibraryFilter, "text" | "sha256">,
+  selected: Statement.Fragment = sql`true`,
 ) {
   const files = sql`library_versions m
     cross join lateral ${filesIn(sql, reader, sql`m.id`)} f`;
@@ -283,7 +284,7 @@ export function matchedFile(
       'offset',case when ${inText} then ${found.offset} end,'snippet',${found.snippet}) as match
     from ${files},unnest(${terms}::text[],${terms.map(phrasePattern)}::text[])
       with ordinality t(term,pattern,place)
-    where m.id=any(p.versions) and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
+    where m.id=any(p.versions) and ${selected} and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
     order by (${inText}) is not true,t.place,m.number desc,f.position<>coalesce(v.lead,0),f.position limit 1`;
 }
 

@@ -10,7 +10,7 @@ import { libraryReader } from "./libraryAccess.ts";
 import { currentAuthors, versionSource } from "./libraryAuthors.ts";
 import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
-import { hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
+import { filesIn, hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
 import { inSearch, matchedFile, oneOf } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
@@ -18,7 +18,7 @@ import type { Statement } from "effect/sql";
 import type { LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
 import type { LibraryReader } from "./libraryAccess.ts";
-import type { PageAsked } from "./libraryEntries.ts";
+import type { FoundEntry, PageAsked } from "./libraryEntries.ts";
 
 type Search = LibraryTreeRead["Search"];
 
@@ -40,19 +40,32 @@ const changed = (sql: SqlClient.SqlClient) => sql`(extract(epoch from i.changed_
 const everyWord = (sql: SqlClient.SqlClient, text: string, searched: Statement.Fragment) =>
   sql.and(searchWords(text).map((word) => hasPhrase(sql, searched, word)));
 
-const inNames = (sql: SqlClient.SqlClient, text: string) =>
-  sql`(${everyWord(sql, text, sql`concat_ws(' ',i.title,i.description)`)} or i.id in (
-    select v.item_id from library_changes c join library_versions v on v.change_id=c.id
-    where c.note is not null and ${everyWord(sql, text, sql`c.note`)}) or i.id in (
-    select coalesce(t.kept_in,t.id) from library_comments c join items t on t.id=c.item_id
-    left join folders kept on kept.id=t.kept_in
-    where not t.in_trash and (t.kept_in is null or not t.in_archive or kept.in_archive) and ${everyWord(sql, text, sql`c.text`)}))`;
+type Scope = Effect.Success<ReturnType<typeof findFolder>>;
+
+const searchableItems = (sql: SqlClient.SqlClient, within: Scope) =>
+  sql`left join folders k on k.id=f.kept_in ${within?.kept ? sql`and false` : sql``}
+    where not f.in_trash and (not f.in_archive or k.id is null or k.in_archive)`;
+
+const inNotes = (
+  sql: SqlClient.SqlClient,
+  { text, within }: SearchedText,
+  author: Statement.Fragment,
+) =>
+  sql`select coalesce(k.id,f.id) as unit,array_agg(f.id) filter (where k.id is not null and not f.is_folder) as candidates
+    from items f ${searchableItems(sql, within)} ${author} and f.id in (
+      select v.item_id from library_changes c join library_versions v on v.change_id=c.id
+      where c.note is not null and ${everyWord(sql, text, sql`c.note`)}
+      union all
+      select item_id from library_comments c where ${everyWord(sql, text, sql`c.text`)})
+    group by coalesce(k.id,f.id)`;
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;
 
-type Scope = Effect.Success<ReturnType<typeof findFolder>>;
-
-const conditions = Effect.fnUntraced(function* (input: Search, within: Scope) {
+const conditions = Effect.fnUntraced(function* (
+  reader: LibraryReader,
+  input: Search,
+  within: Scope,
+) {
   const sql = yield* SqlClient.SqlClient;
   const { text, projects, kinds, machines, pinned, archived = false, from, to, sha256 } = input;
 
@@ -67,15 +80,17 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: Scope) {
   const whole = within?.kept ? sql`not i.is_folder` : isWhole(sql);
   const folders = within?.kept ? sql`i.is_folder` : sql`(i.is_folder and not i.in_kept)`;
 
-  return sql.and([
+  const tables = input.authors
+    ? sql`${openLibrary(sql, reader)}, authored as materialized (
+        select id,${within?.kept ? sql`id` : sql`coalesce(kept_in,id)`} as unit
+        from (${yield* currentAuthors(archived)}) a where a.maker in
+        (select value from jsonb_array_elements(${JSON.stringify(input.authors)}::jsonb))
+      )`
+    : openLibrary(sql, reader);
+
+  const chosen = sql.and([
     foldersToo ? sql`(${whole} or ${folders})` : whole,
     sql`not i.in_trash`,
-    ...(input.authors
-      ? [
-          sql`i.id in (select id from (${yield* currentAuthors(archived)}) a where a.maker in
-      (select value from jsonb_array_elements(${JSON.stringify(input.authors)}::jsonb)))`,
-        ]
-      : []),
     archived ? (text ? sql`i.in_archive` : sql`i.archived=i.id`) : sql`not i.in_archive`,
     ...(within === null
       ? []
@@ -98,24 +113,34 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: Scope) {
         ]
       : []),
   ]);
+
+  return {
+    tables,
+    chosen,
+    author: input.authors ? sql`and f.id in (select id from authored)` : sql``,
+    items: input.authors
+      ? sql`items i join (
+      select unit,array_agg(id) filter (where id<>unit) as candidates from authored group by unit
+    ) a on a.unit=i.id`
+      : sql`items i`,
+    candidates: input.authors ? sql`a.candidates` : sql`null::uuid[]`,
+  };
 });
+
+type Conditions = Effect.Success<ReturnType<typeof conditions>>;
 
 const openUnits = (
   sql: SqlClient.SqlClient,
-  reader: LibraryReader,
-  chosen: Statement.Fragment,
-  text: string,
-) => sql`${openLibrary(sql, reader)}, units as (
-    select i.id,i.title,i.description,${changed(sql)} as key,${inNames(sql, text)} as named
-    from items i where ${chosen}
-  )`;
-
-const files = (sql: SqlClient.SqlClient, within: Scope) => sql`files as (
+  { tables, chosen, author, items, candidates }: Conditions,
+  searched: SearchedText,
+) => sql`${tables}, notes as (${inNotes(sql, searched, author)}), units as (
+    select i.id,i.title,i.description,${changed(sql)} as key,coalesce(n.candidates,${candidates}) as candidates,
+      (${everyWord(sql, searched.text, sql`concat_ws(' ',i.title,i.description)`)} or n.unit is not null) as named
+    from ${items} left join notes n on n.unit=i.id where ${chosen}
+  ), files as (
     select f.id,coalesce(k.id,f.id) as unit,case when k.id is null then f.title
       else array_to_string(f.names[cardinality(k.names)+1:]||f.title,'/') end as path
-    from items f left join folders k on k.id=f.kept_in ${within?.kept ? sql`and false` : sql``}
-    where not f.is_folder and not f.in_trash
-      and (not f.in_archive or k.id is null or k.in_archive)
+    from items f ${searchableItems(sql, searched.within)} and not f.is_folder ${author}
   )`;
 
 const describedBy = (sql: SqlClient.SqlClient) => sql`concat_ws(' ',u.title,u.description,f.path)`;
@@ -152,7 +177,7 @@ const withText = (
     ]),
   );
 
-  return sql`select u.id,${rankOfText}::integer as rank,u.key
+  return sql`select u.id,${rankOfText}::integer as rank,u.key,array_agg(f.id) filter (where f.id<>u.id) as candidates
     from ${units} u join ${among} f on f.unit=u.id cross join lateral (
       select visible_text,body from library_versions where item_id=f.id and trashed_at is null
         and not released order by number desc limit 1
@@ -172,7 +197,7 @@ function byName(sql: SqlClient.SqlClient, text: string) {
   const title = sql`title collate pg_c_utf8`;
 
   return sql`select id,case when ${title} ilike ${whole} or ${title} ilike ${`${whole}.%`} then 0
-      when ${everyWord(sql, text, sql`title`)} then 1 else 2 end as rank,key
+      when ${everyWord(sql, text, sql`title`)} then 1 else 2 end as rank,key,candidates
     from units where named`;
 }
 
@@ -187,7 +212,7 @@ const isCommon = Effect.fnUntraced(function* (text: string) {
 
 const findText = Effect.fnUntraced(function* (
   units: Statement.Fragment,
-  { text, common, within }: SearchedText,
+  { text, common }: SearchedText,
   { after, limit = entriesPerPage }: PageAsked,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -201,7 +226,7 @@ const findText = Effect.fnUntraced(function* (
         : sql``;
 
     const newest = yield* readPage(
-      sql`${units},${files(sql, within)},looked as materialized (select * from units where not named ${start}
+      sql`${units},looked as materialized (select * from units where not named ${start}
         order by key desc,id desc limit ${newestLooked})`,
       sql`${named} union all ${withText(sql, { units: sql`looked`, among: sql`files` }, text)}`,
       asked,
@@ -214,7 +239,7 @@ const findText = Effect.fnUntraced(function* (
   }
 
   return yield* readPage(
-    sql`${units},${files(sql, within)},${likelyFiles(sql, text)}`,
+    sql`${units},${likelyFiles(sql, text)}`,
     sql`${named} union all ${amongLikely(sql, text)}`,
     asked,
     byNewest,
@@ -222,8 +247,7 @@ const findText = Effect.fnUntraced(function* (
 });
 
 const findEntries = Effect.fnUntraced(function* (
-  reader: LibraryReader,
-  chosen: Statement.Fragment,
+  scope: Conditions,
   searched: SearchedText | undefined,
   { after, limit }: Search,
 ) {
@@ -231,32 +255,31 @@ const findEntries = Effect.fnUntraced(function* (
 
   if (!searched) {
     return yield* readPage(
-      openLibrary(sql, reader),
-      sql`select i.id,0 as rank,${changed(sql)} as key from items i where ${chosen}`,
+      scope.tables,
+      sql`select i.id,0 as rank,${changed(sql)} as key,${scope.candidates} as candidates from ${scope.items} where ${scope.chosen}`,
       { after, limit },
       byNewest,
     );
   }
 
-  return yield* findText(openUnits(sql, reader, chosen, searched.text), searched, { after, limit });
+  return yield* findText(openUnits(sql, scope, searched), searched, { after, limit });
 });
 
 const countArchived = Effect.fnUntraced(function* (
-  reader: LibraryReader,
-  chosen: Statement.Fragment,
+  scope: Conditions,
   searched: SearchedText | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   const [{ entries }] = yield* (
     searched
-      ? sql`with ${openUnits(sql, reader, chosen, searched.text)},${files(sql, searched.within)},${
+      ? sql`with ${openUnits(sql, scope, searched)},${
           searched.common ? sql`likely as (select id from files)` : likelyFiles(sql, searched.text)
         }
           select ((select count(*) from units where named)+(
             select count(*) from (${amongLikely(sql, searched.text)}) t))::integer as entries`
-      : sql`with ${openLibrary(sql, reader)}
-          select count(*)::integer as entries from items i where ${chosen}`
+      : sql`with ${scope.tables}
+          select count(*)::integer as entries from ${scope.items} where ${scope.chosen}`
   ).pipe(Effect.flatMap(decodeCount));
 
   return entries;
@@ -264,7 +287,7 @@ const countArchived = Effect.fnUntraced(function* (
 
 const readMatches = Effect.fnUntraced(function* (
   reader: LibraryReader,
-  ids: readonly string[],
+  page: readonly FoundEntry[],
   { text, sha256 }: Search,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -274,14 +297,29 @@ const readMatches = Effect.fnUntraced(function* (
         where item_id=i.id and trashed_at is null and not released)`
     : sql`array[v.id]`;
 
+  const selected = page.map(({ id, candidates }) => ({
+    id,
+    candidates: sha256 ? null : candidates,
+  }));
+
   const rows = yield* sql`with ${openLibrary(sql, reader)}
-    select i.id,m.match from items i ${latestVersion(sql)}
-      cross join lateral (select ${versions} as versions) p
-      left join lateral (${matchedFile(sql, reader, {
-        ...(text !== undefined && { text }),
-        ...(sha256 !== undefined && { sha256 }),
-      })}) m on true
-    where i.id=any(${ids}::uuid[]) and ${hasVersions(sql)}`.pipe(Effect.flatMap(decodeMatches));
+    select i.id,coalesce(m.match,case when p.candidates is not null then (
+      select json_build_object('version',v.number,'path',f.path,'term','','offset',null,'snippet',null)
+      from ${filesIn(sql, reader, sql`v.id`)} f where f.file=any(p.candidates)
+      order by f.position<>coalesce(v.lead,0),f.position limit 1
+    ) end) as match from items i ${latestVersion(sql)}
+      join jsonb_to_recordset(${JSON.stringify(selected)}::jsonb) hit(id uuid,candidates uuid[]) on hit.id=i.id
+      cross join lateral (select ${versions} as versions,hit.candidates) p
+      left join lateral (${matchedFile(
+        sql,
+        reader,
+        {
+          ...(text !== undefined && { text }),
+          ...(sha256 !== undefined && { sha256 }),
+        },
+        sql`(p.candidates is null or f.file=any(p.candidates))`,
+      )}) m on true
+    where ${hasVersions(sql)}`.pipe(Effect.flatMap(decodeMatches));
 
   return new Map(
     rows.map(({ id, match }) => [
@@ -301,20 +339,20 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
   }
 
   const within = folder ?? null;
-  const chosen = yield* conditions(input, within);
+  const scope = yield* conditions(reader, input, within);
 
   const searched =
     text === undefined
       ? undefined
       : { text, within, common: yield* inSearch(text, isCommon(text)) };
 
-  const { page, next } = yield* inSearch(text, findEntries(reader, chosen, searched, input));
+  const { page, next } = yield* inSearch(text, findEntries(scope, searched, input));
   const ids = page.map(({ id }) => id);
 
   const matches =
-    text === undefined && sha256 === undefined
+    text === undefined && sha256 === undefined && !page.some(({ candidates }) => candidates)
       ? new Map<string, null>()
-      : yield* inSearch(text, readMatches(reader, ids, input));
+      : yield* inSearch(text, readMatches(reader, page, input));
 
   const entries = yield* describeEntries(reader, ids);
 
@@ -323,7 +361,7 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
       ? {}
       : yield* inSearch(
           text,
-          countArchived(reader, yield* conditions({ ...input, archived: true }, within), searched),
+          countArchived(yield* conditions(reader, { ...input, archived: true }, within), searched),
         ).pipe(
           Effect.map((archivedToo) => ({ archived: archivedToo })),
           Effect.catchTag("SearchTimeout", () => Effect.succeed({})),

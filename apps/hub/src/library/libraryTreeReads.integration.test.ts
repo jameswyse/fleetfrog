@@ -8,6 +8,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readFolder, readFolders, readRecent } from "./browseLibrary.ts";
 import { eraseExpired } from "./eraseItems.ts";
+import { commentOnLibrary } from "./libraryComments.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { markOpened, openFromLibrary, recordOpened } from "./openEntry.ts";
 import { searchLibrary } from "./searchLibrary.ts";
@@ -225,6 +226,92 @@ test(
       assert.match(yield* search({ sha256 }), {
         entries: [{ name: "Notes", match: { version: 1, path: "a.md" } }],
       });
+    }),
+  ),
+);
+
+test(
+  "a matching line takes precedence over another file's name in an author search",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const into = { folder: site };
+      yield* save(
+        { "heron.md": "About egret", "egret.md": "About heron" },
+        { into, note: "Notes about both" },
+      );
+      yield* fileIn(into, "other.md", "About heron and egret").pipe(asAgent);
+
+      for (const [text, path] of [
+        ["egret", "heron.md"],
+        ["heron", "egret.md"],
+      ] as const) {
+        assert.match(yield* search({ text, authors: [{ kind: "person" }] }), {
+          entries: [{ name: "Site", match: { path, line: `About ${text}` } }],
+        });
+      }
+    }),
+  ),
+);
+
+test(
+  "an author and search text must match the same current file in a folder kept together",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const into = { folder: site };
+      const home = yield* fileIn(into, "index.html", "Welcome");
+      const style = yield* fileIn(into, "style.css", "purple").pipe(asAgent);
+      yield* commentOnLibrary({ id: home, action: "add", text: "Update the masthead" });
+      yield* commentOnLibrary({ id: style, action: "add", text: "Adjust the palette" });
+
+      const person = { authors: [{ kind: "person" }] } as const;
+
+      for (const criteria of [
+        person,
+        { text: "masthead" },
+        { ...person, text: "masthead" },
+        { ...person, text: "Welcome" },
+      ]) {
+        assert.match(yield* search(criteria), {
+          entries: [{ name: "Site", match: { path: "index.html" } }],
+        });
+        assert.deepEqual((yield* search({ ...criteria, in: into })).names, ["index.html"]);
+      }
+
+      for (const text of ["purple", "palette", "style.css"]) {
+        assert.deepEqual((yield* search({ ...person, text })).names, []);
+      }
+
+      yield* save(
+        { "index.html": "New" },
+        { into, details: { "index.html": { replaces: { id: home, version: 1 } } } },
+      ).pipe(asAgent);
+      assert.deepEqual((yield* search(person)).names, []);
+    }),
+  ),
+);
+
+test(
+  "a comment match names the file that belongs to a folder kept together",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const home = yield* fileIn({ folder: site }, "index.html", "Home");
+      const style = yield* fileIn({ folder: site }, "style.css", "purple");
+      yield* commentOnLibrary({ id: home, action: "add", text: "Update the masthead" });
+      const byComment = search({ text: "masthead" });
+      assert.match(yield* byComment, {
+        entries: [{ name: "Site", match: { path: "index.html" } }],
+      });
+      yield* commentOnLibrary({ id: style, action: "add", text: "Colour the masthead" });
+      const first = (yield* byComment).entries[0]?.match?.path;
+      assert(first === "index.html" || first === "style.css");
+      assert.equal((yield* byComment).entries[0]?.match?.path, first);
+      yield* organize({ _tag: "Archive", id: home });
+      assert.match(yield* byComment, { entries: [{ match: { path: "style.css" } }] });
+      yield* organize({ _tag: "Archive", id: style });
+      assert.deepEqual((yield* byComment).names, []);
     }),
   ),
 );

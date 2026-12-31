@@ -9,7 +9,7 @@ import { writtenKey } from "../history/saveWriters.ts";
 import { historyReader, readableBy } from "../history/visibleHistory.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
-import { isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
+import { latestVersion, openLibrary } from "./openLibrary.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -76,13 +76,13 @@ export const currentAuthors = Effect.fnUntraced(function* (archived?: boolean) {
   const origin = history?.projects === "all" ? sql`c.reported_origin` : sql`null::jsonb`;
 
   return sql`with visible as materialized (
-    select i.owner,i.id,v.change_id from items i ${latestVersion(sql)}
-    where not i.in_trash and ${isWhole(sql)} ${archived === undefined ? sql`` : sql`and i.in_archive=${archived}`}
+    select i.owner,i.id,i.kept_in,v.change_id from items i ${latestVersion(sql)}
+    where not i.in_trash and not i.is_folder ${archived === undefined ? sql`` : sql`and i.in_archive=${archived}`}
   ), changes as materialized (
     select c.id,c.owner,c.saved_by,c.client_label,c.reported_origin,c.started_at,c.item_id from library_changes c
     where c.owner=${caller.owner} and c.id in (select change_id from visible)
   ), sources as materialized (${sessions})
-  select i.id,case
+  select i.id,i.kept_in,case
     when c.saved_by is null then jsonb_build_object('kind','person')
     when s.tool is not null then jsonb_build_object('kind','agent','app',s.tool,'model',s.model,'confirmed',true)
     when coalesce(${origin}->>'app',case when ${origin}->>'model' is not null then ${label} end) is not null then
