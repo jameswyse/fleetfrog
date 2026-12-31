@@ -1,10 +1,11 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+use crate::cancel::Cancel;
 use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{is_cache, status_with_ignored, tracked_files_hidden_from_status};
-use crate::process::{Cancel, GitAction, GitError, run_git, run_git_action, run_tool_bytes};
+use crate::process::{GitAction, GitError, run_git, run_git_action, run_tool_bytes};
 use crate::protocol::{
     ActionOutcome, ActionResult, BuildFolder, CleanupTarget, Inspection, RemoteCheck, SkipReason,
     skipped, succeeded,
@@ -573,7 +574,7 @@ impl CleanupTarget {
     pub async fn before_move(
         &self,
         path: &str,
-        cancel: &crate::process::Cancel,
+        cancel: &crate::cancel::Cancel,
     ) -> Result<(), GitError> {
         let common = crate::paths::join(path, ".git");
         let location = self.verify(path, &common).await?;

@@ -17,6 +17,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
+import { sharesSessions } from "../machines/machineFeatures.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { readPastResets, recordResets } from "./limitResets.ts";
 import { planName } from "./planName.ts";
@@ -284,7 +285,7 @@ const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.U
 
   const machines = yield* sql`select id as machine,owner,uncollected_tools as uncollected,
       limits_json as limits
-    from machines where owner=${owner} and has_sessions and limits_json is not null order by id`.pipe(
+    from machines where owner=${owner} and ${sharesSessions(sql, "machines")} and limits_json is not null order by id`.pipe(
     Effect.flatMap(decodeMachines),
   );
 

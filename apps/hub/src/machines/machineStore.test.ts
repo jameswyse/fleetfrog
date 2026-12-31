@@ -15,6 +15,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
+import { sharesSessions } from "./machineFeatures.ts";
 import { MachineStore } from "./machineStore.ts";
 
 const pairedAt = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
@@ -371,6 +372,81 @@ test(
         (yield* machines.find(machineId)).lastStatusAt,
         DateTime.addDuration(wrongAgentClock, "5 seconds"),
       );
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
+test(
+  "a machine keeps the features someone chose while its agent doesn't support them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const sql = yield* SqlClient.SqlClient;
+      const machineId = MachineId.make(randomUUID());
+
+      const features = Effect.gen(function* () {
+        const [row] = yield* sql`select ${sharesSessions(sql, "machines")} as shares
+          from machines where id = ${machineId}`;
+
+        const machine = yield* machines.find(machineId);
+
+        assert.deepEqual(row, { shares: machine.features.sessions });
+
+        return machine.features;
+      });
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info,
+        discoveryRoots: [],
+        pairedAt,
+      });
+      assert.deepEqual(yield* features, { repositories: true, sessions: true });
+
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: ["sessions"] } });
+      assert.deepEqual(yield* features, { repositories: false, sessions: true });
+
+      yield* machines.recordConnection({ machineId, info: { ...info, supports: [] } });
+      assert.deepEqual(yield* features, { repositories: false, sessions: false });
+
+      yield* machines.recordConnection({
+        machineId,
+        info: { ...info, supports: ["repositories", "sessions"] },
+      });
+      assert.deepEqual(yield* features, { repositories: true, sessions: true });
+
+      yield* machines.setFeature({ machineId, feature: "sessions", enabled: false });
+      assert.deepEqual(yield* features, { repositories: true, sessions: false });
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
+test(
+  "pairing leaves off the features the agent doesn't support",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info: { ...info, supports: [] },
+        discoveryRoots: [],
+        pairedAt,
+      });
+      yield* machines.recordConnection({ machineId, info });
+      assert.deepEqual((yield* machines.find(machineId)).features, {
+        repositories: false,
+        sessions: false,
+      });
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );

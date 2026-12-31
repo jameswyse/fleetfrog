@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::actions::detached::count_detached_commits;
+use crate::cancel::Cancel;
 use crate::git::{self, CheckoutLocation};
 use crate::output::ActionOutput;
 use crate::paths;
 use crate::process::{
-    Cancel, CommandFailed, GitAction, GitError, disk_usage, run_git, run_git_action, run_tool_bytes,
+    CommandFailed, GitAction, GitError, disk_usage, run_git, run_git_action, run_tool_bytes,
 };
 use crate::protocol::{
     Capped, CheckoutNames, Count, GitStatus, Head, Inspection, MissingWorktree, RemoteCheck,

@@ -10,9 +10,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::cancel::Cancel;
 use crate::disks::{HomeDisk, read_disks_with};
 use crate::git::CheckoutLocation;
-use crate::process::Cancel;
 use crate::protocol::{
     CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, Placement,
     Worktree,

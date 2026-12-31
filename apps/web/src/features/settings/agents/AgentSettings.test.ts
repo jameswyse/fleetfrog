@@ -4,7 +4,15 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
-import { at, controlledHub, fleet, live, machine, offline } from "#/features/fleet/testFleet.ts";
+import {
+  at,
+  controlledHub,
+  fleet,
+  live,
+  machine,
+  offline,
+  statsOnly,
+} from "#/features/fleet/testFleet.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AgentSettings } from "./AgentSettings.ts";
@@ -96,6 +104,43 @@ test(
       assert(paths().includes("/work\\u{200b}\\u{20}"));
       yield* play.click(button("Cancel"));
       assert(!paths().includes("/work\\u{20}"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "agent permissions leave out a machine whose agent has none, and explain it when opened",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state } = yield* controlledHub;
+      yield* SubscriptionRef.set(state, live({ ...fleet, machines: [online, statsOnly] }));
+      const context = yield* Layer.build(hub);
+
+      const page = (search: { readonly machine?: typeof statsOnly.id }) =>
+        HtmlPlay.make(AgentSettings, {
+          admin: true,
+          route: AppRoute.AgentSettings({ search }),
+        }).pipe(
+          Effect.provide(context),
+          Effect.map(({ root }) => root),
+        );
+
+      const list = yield* page({});
+      assert.greaterThan(list.all(Locator.text("studio")).length, 0);
+      assert(list.query(Locator.text("1 of 1 online")));
+      assert.equal(list.all(Locator.text("orchard-pc")).length, 0);
+
+      const detail = yield* page({ machine: statsOnly.id });
+      assert(detail.query(Locator.text("This agent has no permissions to change.")));
+      assert.equal(detail.query(Locator.text("Git actions")), undefined);
+
+      yield* SubscriptionRef.set(state, live({ ...fleet, machines: [statsOnly] }));
+      yield* TestHost.settle;
+      const empty = yield* page({});
+      assert(
+        empty.query(Locator.text("The agents on your machines have no permissions to change.")),
+      );
+      assert.equal(empty.query(button("Change permission")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

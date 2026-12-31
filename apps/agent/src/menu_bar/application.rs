@@ -6,9 +6,9 @@ use objc2_foundation::NSBundle;
 
 use crate::config::config_directory;
 use crate::instance;
-use crate::machine::{AGENT_VERSION, agent_build};
 use crate::process::run_tool;
 use crate::update::{UPDATES_ITSELF, released_file};
+use crate::version::{AGENT_VERSION, agent_build};
 
 const LAUNCH_SERVICES: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const SIGNED_APPLICATION: &str = "fleetfrog-macos-aarch64-app.zip";

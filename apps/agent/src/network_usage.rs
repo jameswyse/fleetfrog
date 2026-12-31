@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use crate::protocol::NetworkSpeed;
+use crate::core_protocol::NetworkSpeed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Traffic {
@@ -41,7 +41,7 @@ pub fn speed_between(
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 mod system {
     use std::path::Path;
 
@@ -185,6 +185,13 @@ mod system {
     }
 }
 
+#[cfg(windows)]
+mod system {
+    pub fn read_interfaces() -> Option<super::Interfaces> {
+        None
+    }
+}
+
 pub use system::read_interfaces;
 
 #[cfg(test)]
@@ -245,7 +252,7 @@ mod tests {
         assert_eq!(speed(&[("end0", 0, 0)], &[]), None);
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     mod linux {
         use std::os::unix::fs::symlink;
         use std::path::Path;

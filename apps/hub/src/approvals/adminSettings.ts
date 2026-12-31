@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { supports, supportsOperation } from "@fleetfrog/protocol/domain/agentFeature";
 import { settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -254,7 +255,11 @@ export const adminSettings = Effect.gen(function* () {
         if (change._tag === "ChangeAgent") {
           const { revision: expected, operation } = change.input;
           const caps = (yield* agents.online).get(machineId)?.capabilities;
-          const problem = settingProblem(caps, expected, operation);
+
+          const problem = supportsOperation(machine, operation)
+            ? settingProblem(caps, expected, operation)
+            : "The agent on this machine doesn't have this setting.";
+
           const facts = [host, machine.pairedAt, expected, operation];
           const target = machineId + "/" + revisionOf("ChangeAgent", change.input);
 
@@ -285,9 +290,14 @@ export const adminSettings = Effect.gen(function* () {
           return result(target, version, { host }, problem, facts);
         }
 
+        const unsupported =
+          change._tag === "SetMachineSessions" &&
+          change.input.sessions &&
+          !supports(machine, "sessions");
+
         const same =
           change._tag === "SetMachineSessions"
-            ? features.sessions === change.input.sessions
+            ? machine.chosenFeatures.sessions === change.input.sessions
             : change._tag === "SetSessionCollection" &&
               sessionCollection.some(
                 (c) => c.tool === change.input.tool && c.enabled === change.input.enabled,
@@ -297,7 +307,11 @@ export const adminSettings = Effect.gen(function* () {
           change._tag === "SetSessionCollection" ? machineId + "/" + change.input.tool : machineId,
           version,
           { host },
-          same ? "Collection already has this setting." : null,
+          unsupported
+            ? "The agent on this machine doesn't collect sessions."
+            : same
+              ? "Collection already has this setting."
+              : null,
           [host, machine.pairedAt],
         );
       }

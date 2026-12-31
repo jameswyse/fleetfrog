@@ -3,10 +3,11 @@ use std::process::Command;
 
 use tokio::sync::OnceCell;
 
+use crate::cancel::Cancel;
 use crate::discovery::{LocalFolders, find_unknown_checkouts};
 use crate::git::{CheckoutLocation, locate_checkout, read_git_status, read_worktree_status};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
-use crate::process::{Cancel, GitError};
+use crate::process::GitError;
 use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
 use crate::test_support::{Sandbox, context, git, worktree_pair};
 use crate::time::Utc;

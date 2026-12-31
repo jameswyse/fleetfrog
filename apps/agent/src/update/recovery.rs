@@ -14,8 +14,8 @@ use crate::audit::{self, AuditEntry};
 use crate::config;
 use crate::files::replace_private;
 use crate::hub::rpc::HubClient;
-use crate::machine::AGENT_VERSION;
 use crate::protocol::AgentRequest;
+use crate::version::AGENT_VERSION;
 use crate::{log, service, sha256_hex};
 
 const STEADY: Duration = Duration::from_secs(120);

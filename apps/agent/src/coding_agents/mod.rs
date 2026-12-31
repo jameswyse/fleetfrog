@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
+use crate::cancel::Cancel;
 use crate::hub::rpc::HubClient;
 use crate::installed_programs::{self, PATIENCE, is_version, program_folders};
 use crate::log;
-use crate::process::Cancel;
 use crate::protocol::{AgentRequest, CodingAgentProgram, HistoryTool};
 use crate::silent_drives::ask;
 
