@@ -48,7 +48,9 @@ struct SandboxList: View {
                         HStack {
                             Text(provider.name).font(.headline).foregroundStyle(Color.ink)
                             Spacer()
-                            if let date = instant(provider.readAt) { Text("\(date, style: .relative) ago").font(.footnote) }
+                            if let date = instant(provider.readAt) {
+                                Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: date)).font(.footnote)
+                            }
                         }.textCase(nil)
                     }
                 }

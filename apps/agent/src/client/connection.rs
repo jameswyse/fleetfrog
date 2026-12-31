@@ -1,4 +1,5 @@
-use crate::{config, http, hub::tls, paths};
+use crate::hub::{origin, tls};
+use crate::{config, http, paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
@@ -25,22 +26,6 @@ pub struct Refresh {
 
 pub fn path() -> String {
     paths::join(&config::config_directory(), "client.json")
-}
-
-pub fn origin(raw: &str) -> Result<String, String> {
-    let problem =
-        "Give the hub address, such as https://hub.example.com, without a path or credentials.";
-    let url = Url::parse(raw).map_err(|_| problem)?;
-    if !matches!(url.scheme(), "https" | "http")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(problem.into());
-    }
-    Ok(url.origin().ascii_serialization())
 }
 
 pub fn saved() -> Result<Option<Account>, String> {

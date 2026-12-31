@@ -2,12 +2,29 @@
 //! request for pairing. Requests, stream chunks, acknowledgements and pings follow
 //! `effect/rpc` as the hub serves it.
 
+pub mod post_quantum;
 pub mod rpc;
 pub mod tls;
 
 use url::Url;
 
 use crate::http;
+
+pub fn origin(raw: &str) -> Result<String, String> {
+    let problem =
+        "Give the hub address, such as https://hub.example.com, without a path or credentials.";
+    let url = Url::parse(raw).map_err(|_| problem)?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(problem.into());
+    }
+    Ok(url.origin().ascii_serialization())
+}
 
 /// An endpoint below the agent URL, keeping any path prefix a reverse proxy adds. Pairing uses the
 /// HTTP scheme that matches the WebSocket one.
@@ -41,10 +58,14 @@ fn is_secure(url: &Url) -> bool {
 pub async fn post_json(
     url: &Url,
     certificate_pem: Option<&str>,
+    post_quantum_fingerprint: Option<&str>,
     body: &str,
 ) -> Result<(u16, String), String> {
     let tls = if is_secure(url) {
-        Some(tls::client_config(certificate_pem)?)
+        Some(match post_quantum_fingerprint {
+            Some(fingerprint) => tls::post_quantum_config(fingerprint),
+            None => tls::client_config(certificate_pem)?,
+        })
     } else {
         None
     };

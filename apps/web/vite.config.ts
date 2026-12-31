@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
-import { chatViewerPath } from "@fleetfrog/protocol/library/shownItem";
+import { chatPath } from "@fleetfrog/protocol/library/shownItem";
 
 import { dashboardSize } from "./dashboardSize.ts";
 import { pdfjsFiles } from "./pdfjsFiles.ts";
@@ -18,7 +18,7 @@ export default defineConfig({
           inlineChunks: { maxSize: 60_000 },
         },
         entryFileNames: ({ name }) =>
-          name === "chat" ? chatViewerPath.slice(1) : "assets/[name]-[hash].js",
+          name === "chat" ? `${chatPath.slice(1)}/start.js` : "assets/[name]-[hash].js",
       },
     },
   },

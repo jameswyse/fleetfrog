@@ -13,7 +13,9 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use crate::cancel::Cancel;
 use crate::connection::{AgentStopped, run_agent};
 use crate::features::Recovery;
-use crate::pairing::{PairError, check_invite, decode_pairing_string, redeem};
+use crate::hub::post_quantum;
+use crate::pairing::browser::Hub;
+use crate::pairing::{PairError, PairingInvite, check_invite, decode_pairing_string, redeem};
 use crate::windows_service::{
     self, Places, ServiceStatus, SetupStopped, Step, is_approved, read_status, show_tray,
 };
@@ -22,27 +24,33 @@ use crate::{
     config, instance, log, report_failure, runtime, usage_error, version, windows_updater,
 };
 
-const NOT_PAIRED: &str = r"This computer isn't paired yet. Add a machine in the dashboard, copy the word that starts with ffp1_ from its command and run `.\fleetfrog.exe agent install <pairing-string>`.";
+const NOT_PAIRED: &str = r"This computer isn't paired yet. Run `.\fleetfrog.exe agent install <hub-address>` with the address you open FleetFrog at, such as https://hub.example.com.";
+
+const ONE_HUB: &str =
+    "Add your hub's address or the pairing string from the dashboard, and nothing else.";
 
 const LONGEST_FIRST_CONNECTION: Duration = Duration::from_secs(30);
 
 const HELP: &str = r"The FleetFrog agent for Windows is an experiment. It reports this computer's details and its processor, memory and disk use.
 
 Commands
-  fleetfrog agent install [pairing-string]  Pair this computer, then keep the agent running in the background
-  fleetfrog agent status                    Show whether it's running and where its log is
-  fleetfrog agent uninstall                 Stop the agent and remove it from this computer
-  fleetfrog --version                       Show the version
+  fleetfrog agent install [hub]  Pair this computer, then keep the agent running in the background
+  fleetfrog agent status         Show whether it's running and where its log is
+  fleetfrog agent uninstall      Stop the agent and remove it from this computer
+  fleetfrog --version            Show the version
+
+The hub is the address you open FleetFrog at, such as https://hub.example.com, which asks you to
+approve this computer in your browser. It can also be a pairing string from the dashboard.
 
 To try it without installing it
-  fleetfrog agent pair <pairing-string>     Pair this computer with a hub
-  fleetfrog agent run                       Stay connected until you press Ctrl+C
+  fleetfrog agent pair <hub>     Pair this computer with a hub
+  fleetfrog agent run            Stay connected until you press Ctrl+C
 
 Options for install and pair
   --insecure  Pair without TLS. Use it only on a network path that's already encrypted, such as Tailscale.";
 
 struct PairingArguments<'a> {
-    pairing_string: Option<&'a str>,
+    hub: Option<&'a str>,
     insecure: bool,
 }
 
@@ -56,13 +64,11 @@ fn read_pairing_arguments(arguments: &[String]) -> Result<PairingArguments<'_>, 
     }
 
     if values.len() > 1 {
-        return Err(usage_error(
-            "Add the pairing string from the dashboard, and nothing else.",
-        ));
+        return Err(usage_error(ONE_HUB));
     }
 
     Ok(PairingArguments {
-        pairing_string: values.first().map(|value| value.as_str()),
+        hub: values.first().map(|value| value.as_str()),
         insecure: !options.is_empty(),
     })
 }
@@ -72,15 +78,15 @@ fn pair(arguments: &[String]) -> ExitCode {
         Ok(arguments) => arguments,
         Err(code) => return code,
     };
-    let Some(pairing_string) = arguments.pairing_string else {
-        return usage_error("Add the pairing string from the dashboard, and nothing else.");
+    let Some(hub) = arguments.hub else {
+        return usage_error(ONE_HUB);
     };
     let _claim = match claim_this_computer() {
         Ok(claim) => claim,
         Err(message) => return report_failure(&message),
     };
 
-    match save_pairing(pairing_string, arguments.insecure) {
+    match save_pairing(hub, arguments.insecure) {
         Ok(machine_id) => {
             println!(
                 "Paired as machine {machine_id}. Credentials saved to {}.\nRun `.\\fleetfrog.exe agent install` to keep the agent running in the background, or `.\\fleetfrog.exe agent run` to try it in this window.",
@@ -92,13 +98,21 @@ fn pair(arguments: &[String]) -> ExitCode {
     }
 }
 
-fn save_pairing(pairing_string: &str, insecure: bool) -> Result<String, String> {
-    let Some(invite) = decode_pairing_string(pairing_string) else {
-        return Err(
-            "That is not a FleetFrog pairing string. Copy only the word that starts with ffp1_ from the command in the dashboard."
-                .into(),
-        );
-    };
+async fn invited_by(hub: &str, insecure: bool) -> Result<PairingInvite, String> {
+    if !hub.contains("://") {
+        return decode_pairing_string(hub).ok_or_else(|| {
+            "That is not a FleetFrog pairing string. Copy only the word that starts with ffp1_ from the command in the dashboard, or give the hub's address, such as https://hub.example.com."
+                .into()
+        });
+    }
+
+    let approved = async { Hub::check(hub, insecure).await?.approve().await };
+
+    approved.await.map_err(|error| error.describe(hub))
+}
+
+fn save_pairing(hub: &str, insecure: bool) -> Result<String, String> {
+    let invite = runtime().block_on(invited_by(hub, insecure))?;
     let agent_url = invite.agent_url.clone();
     let paired = runtime()
         .block_on(async {
@@ -194,8 +208,8 @@ fn install(arguments: &[String]) -> ExitCode {
         Err(message) => return report_failure(&message),
     };
 
-    if let Some(pairing_string) = arguments.pairing_string {
-        match save_pairing(pairing_string, arguments.insecure) {
+    if let Some(hub) = arguments.hub {
+        match save_pairing(hub, arguments.insecure) {
             Ok(machine_id) => println!("Paired as machine {machine_id}."),
             Err(message) => return report_failure(&message),
         }
@@ -250,13 +264,16 @@ fn install(arguments: &[String]) -> ExitCode {
         }
     }
 
-    if pairing.is_some()
-        && let Err(error) = std::fs::rename(config::config_path(), moved_pairing())
-    {
-        println!(
-            "Could not put away the old copy of this computer's key at {}: {error}. Delete it yourself.",
-            config::config_path()
-        );
+    if pairing.is_some() {
+        match std::fs::rename(config::config_path(), moved_pairing()) {
+            Ok(()) => {
+                let _ = post_quantum::forget(&config::config_directory());
+            }
+            Err(error) => println!(
+                "Could not put away the old copy of this computer's key at {}: {error}. Delete it yourself.",
+                config::config_path()
+            ),
+        }
     }
 
     match wait_for_first_connection(&places) {

@@ -19,7 +19,8 @@ Install:
 
 - Git and Docker
 - [pnpm](https://pnpm.io/installation) 12.30.1, as its standalone build and not through Corepack
-- a C compiler and linker, such as `build-essential` on Debian and Ubuntu or the Xcode Command Line Tools on macOS
+- a C compiler and linker, such as `build-essential` on Debian and Ubuntu
+- on a Mac, the Xcode Command Line Tools, which include the C and Swift compilers
 
 Then run `pnpm install` at the repository root. It downloads the Node and Rust versions the repository pins. Use `pnpm exec node` to run scripts. If that shows an older version after an upgrade, run `pnpm install --force` once.
 

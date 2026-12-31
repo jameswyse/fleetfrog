@@ -81,15 +81,10 @@ struct Usage: Decodable {
     }
 }
 
-struct Recent: Decodable {
-    let sessions: [Session]
-    struct Session: Decodable, Identifiable {
-        let id, tool, machine: String
-        let activeAt, title: String?
-        var name: String {
-            if let title, !title.isEmpty { return title }
-            return agentName(tool) + " session"
-        }
+extension Recent.Session {
+    var name: String {
+        if let title, !title.isEmpty { return title }
+        return agentName(tool) + " session"
     }
 }
 
@@ -101,43 +96,20 @@ struct Projects: Decodable {
         let problems, repositories: Int
         let icon, groupId: String?
     }
-}
 
-struct Pulls: Decodable {
-    let rows: [Pull]
-    let total: Int
-    let partial: Bool
-    struct Pull: Decodable, Identifiable {
-        let label, title, branch, section: String
-        let number: Int
-        let checks, actions, author, url, status, updatedAt: String?
-        let additions, deletions: Int?
-        let copies: [Copy]?
-        struct Copy: Decodable {
-            let machine: String
-            let state: String?
-            let session: Recent.Session?
-        }
-        let draft, stale: Bool
-        var id: String { "\(label) #\(number)" }
-        var state: String {
-            if draft { return "Draft" }
-            if status == "changes-requested" { return "Changes requested" }
-            if status == "conflicts" { return "Merge conflicts" }
-            if status == "blocked" { return "Blocked" }
-            if status == "behind" { return "Behind base" }
-            if status == "unknown" { return "Merge state unknown" }
-            if status == "approved" { return "Approved" }
-            if status == "ready" { return "Ready to merge" }
-            if status == "awaiting-review" { return "Awaiting review" }
-            if section == "review" { return "Review requested" }
-            return "Open"
-        }
-        var link: URL? {
-            guard let url, let link = URL(string: url), link.scheme == "https", link.host == "github.com",
-                link.user == nil, link.password == nil, link.port == nil
-            else { return nil }
-            return link
+    struct Section: Identifiable {
+        let group: Fleet.Group?
+        let rows: [Project]
+        var id: String? { group?.id }
+    }
+
+    func sections(matching search: String) -> [Section] {
+        let groups = groups ?? []
+        let ids = Set(groups.map(\.id))
+        let visible = projects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        let grouped = Dictionary(grouping: visible) { $0.groupId.flatMap { ids.contains($0) ? $0 : nil } }
+        return (groups.map(Optional.some) + [nil]).compactMap { group in
+            grouped[group?.id].map { Section(group: group, rows: $0) }
         }
     }
 }
@@ -163,11 +135,11 @@ enum WorkPage {
         }
     }
 
-    static func read(_ work: Work, hub: Hub, page: Int) async throws -> WorkPage {
+    static func read(_ work: Work, hub: Hub, pullParameters: String) async throws -> WorkPage {
         switch work {
         case .usage: .usage(try await hub.read(work.path + "?timeZone=" + (TimeZone.current.identifier.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "UTC"), as: Usage.self))
         case .projects: .projects(try await hub.read(work.path, as: Projects.self))
-        case .pulls: .pulls(try await hub.read(work.path + "?page=\(page)", as: Pulls.self))
+        case .pulls: .pulls(try await hub.read(work.path + pullParameters, as: Pulls.self))
         }
     }
 }

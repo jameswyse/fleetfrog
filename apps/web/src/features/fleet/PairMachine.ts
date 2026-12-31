@@ -73,7 +73,7 @@ export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer
             .pipe(
               Effect.match({
                 onFailure: ({ message }) => PairMessage.FailedCreation({ message }),
-                onSuccess: ({ endpoint, code, certificateFingerprint, expiresAt }) => {
+                onSuccess: ({ endpoint, expiresAt, ...invite }) => {
                   const host = endpoint._tag === "DashboardHost" ? window.location.hostname : "";
 
                   const agentUrl =
@@ -83,9 +83,7 @@ export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer
 
                   return PairMessage.CreatedCode({
                     offer: {
-                      pairingString: Redacted.make(
-                        encodePairingString({ agentUrl, code, certificateFingerprint }),
-                      ),
+                      pairingString: Redacted.make(encodePairingString({ agentUrl, ...invite })),
                       expiresAt,
                       tailnet: endpoint._tag === "Tailnet",
                       loopback: ["localhost", "127.0.0.1", "[::1]"].includes(host),
@@ -167,6 +165,9 @@ function commandToRun(
     }),
   };
 }
+
+export const windowsReports =
+  "The PC reports its details and usage, but not its repos or coding sessions.";
 
 function instructions(
   h: Html.H<typeof PairMessage.Type>,
@@ -276,9 +277,7 @@ function instructions(
               .children("Expires ", RelativeTime(h, { key: "expiry", props: { at: expiresAt } })),
           ),
         windows !== null &&
-          h.p.children(
-            "On a Windows PC, run this in PowerShell instead. The PC reports its details and usage, but not its repos or coding sessions.",
-          ),
+          h.p.children(`On a Windows PC, run this in PowerShell instead. ${windowsReports}`),
         windows?.shown,
         windows?.copy,
         tailnet &&
@@ -304,7 +303,7 @@ function instructions(
 
 function startingHelp({ info }: Machine) {
   return info.platform === "windows"
-    ? "Approve the setup when Windows asks. If you declined, run .\\fleetfrog.exe agent install without a code. If it stays offline, run .\\fleetfrog.exe agent status on it to see where the agent's log is."
+    ? "Approve the setup when Windows asks. If you declined, run .\\fleetfrog.exe agent install with nothing after it. If it stays offline, run .\\fleetfrog.exe agent status on it to see where the agent's log is."
     : "If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.";
 }
 

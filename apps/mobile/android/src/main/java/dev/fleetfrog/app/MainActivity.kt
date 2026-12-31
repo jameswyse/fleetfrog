@@ -81,6 +81,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private var pending: SignIn? = null
     private var generation = 0
+    var projectView: Pair<String, ProjectNavigation>? = null
     var pullReading by mutableStateOf<Reading?>(null)
     var usageReading by mutableStateOf<Reading?>(null)
     var usageRequest by mutableStateOf(0)
@@ -217,6 +218,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         expired = false
         usageReading = null
         pullReading = null
+        projectView = null
         hubs = updated
         adding = false
         if (first == null) refresh()
@@ -266,6 +268,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 if ((error as? HubProblem)?.expired == true) {
                     usageReading = null
                     pullReading = null
+                    projectView = null
                     expired = true
                     updates = FleetUpdates()
                     fleet = null

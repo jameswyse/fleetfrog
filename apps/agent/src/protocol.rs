@@ -76,6 +76,46 @@ impl Tier {
         }
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Tier::Repositories => {
+                "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
+            }
+            Tier::Git => {
+                "Fetch, pull, clone, switch branches and stash changes. These actions can change working files."
+            }
+            Tier::Cleanup => {
+                "Archive repos, delete repos, branches, stashes and worktrees, discard changes and clear build files and package caches when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees, build files and caches don't."
+            }
+            Tier::Update => {
+                "The hub can install signed updates and restart the agent. It does this by itself only if automatic updates are on."
+            }
+            Tier::Sessions => {
+                "Send past and future sessions from enabled coding agents and their plan limits to the hub."
+            }
+            Tier::Containers => {
+                "Report container names, images, ports and status to the hub. If you've already allowed controlling or cleaning up containers, that works again too."
+            }
+            Tier::ContainerControl => {
+                "Read logs, start, stop or restart containers and replace services. Replacing a container can permanently delete files stored inside it."
+            }
+            Tier::ContainerCleanup => {
+                "Delete stopped containers and unused images, networks and volumes when you or an agent asks. They don't go to the Trash, so a deleted volume's data is gone for good."
+            }
+            Tier::Send => "Send files from the folders you choose to your other linked machines.",
+            Tier::Receive => {
+                "Let your other linked machines write or replace files in the folders you choose."
+            }
+            Tier::Management => {
+                "Hub admins can change these permissions, including allowing repo and container clean-up. They can also see and change excluded and shared folders."
+            }
+            Tier::T3Projects => {
+                "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them."
+            }
+        }
+    }
+
     /// Whether the tier is allowed on a machine whose owner hasn't decided. The agent records this
     /// in the policy the first time it meets the tier, so changing a default later leaves existing
     /// machines as they were.
@@ -1045,6 +1085,8 @@ pub struct Configuration {
     pub records_coding_agents: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watching_containers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_quantum_fingerprint: Option<String>,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1214,8 +1256,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn permissions_have_the_names_the_dashboard_shows() {
+    fn permissions_have_the_names_and_explanations_the_dashboard_shows() {
         let dashboard = include_str!("../../../packages/protocol/src/domain/agentSettings.ts");
+        let consequences = dashboard
+            .split_once("consequences = {")
+            .and_then(|(_, rest)| rest.split_once("} satisfies"))
+            .unwrap()
+            .0;
+        let consequences = consequences
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let names = dashboard
             .split_once("permissionNames = {")
             .and_then(|(_, rest)| rest.split_once('}'))
@@ -1231,6 +1282,17 @@ mod tests {
                     line.trim()
                         .trim_end_matches(named.as_str())
                         .trim_matches('"'),
+                    tier.as_str()
+                );
+
+                let explained = [
+                    format!("{}: \"{}\",", tier.as_str(), tier.explanation()),
+                    format!("\"{}\": \"{}\",", tier.as_str(), tier.explanation()),
+                ];
+
+                assert!(
+                    explained.iter().any(|line| consequences.contains(line)),
+                    "{}",
                     tier.as_str()
                 );
             }

@@ -14,7 +14,7 @@ use url::Url;
 use super::address::{find_address, running_server_file};
 use super::run;
 use crate::cancel::Cancel;
-use crate::http::{RESPONSE_TOO_LARGE, Response, open_stream, request};
+use crate::http::{OpenError, RESPONSE_TOO_LARGE, Response, open_stream, request};
 use crate::installed_programs::{PATIENCE, find_installed};
 use crate::log;
 
@@ -231,7 +231,8 @@ impl T3Server {
     }
 
     async fn ask_for_settings(&self) -> Result<Option<Value>, SocketError> {
-        let refused = |error: String| SocketError::Io(std::io::Error::other(error));
+        let refused =
+            |error: OpenError| SocketError::Io(std::io::Error::other(String::from(error)));
         let mut url = self.at("/ws");
 
         url.set_query(Some(&format!("orchestrationProtocol={PROTOCOL}")));

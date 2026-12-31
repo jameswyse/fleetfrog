@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var tabReturn = 0
+    @Entry var tabBarHeight: CGFloat = 0
     @Entry var accountOpen: Binding<Bool> = .constant(false)
 }
 
@@ -18,6 +19,7 @@ struct AccountButton: View {
 
 struct AppTabs<FleetContent: View, WorkContent: View>: View {
     @Binding var selection: String
+    @State private var barHeight: CGFloat = 0
     @State private var returns: [String: Int] = [:]
     @ViewBuilder var fleet: () -> FleetContent
     @ViewBuilder var work: (Work) -> WorkContent
@@ -25,6 +27,7 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= 960
+            let showBar = !wide && geometry.safeAreaInsets.bottom < 80
             HStack(spacing: 0) {
                 if wide {
                     VStack(spacing: 12) {
@@ -48,8 +51,10 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
                     }
                 }
                 .tabViewStyle(.tabBarOnly)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !wide && geometry.safeAreaInsets.bottom < 80 {
+                .environment(\.tabBarHeight, showBar ? barHeight : 0)
+                .contentMargins(.bottom, showBar ? barHeight + 8 : nil, for: .scrollContent)
+                .overlay(alignment: .bottom) {
+                    if showBar {
                         HStack(spacing: 0) { destinations(wide: false) }
                             .padding(.horizontal, 6)
                             .padding(.vertical, 5)
@@ -57,6 +62,7 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
                             .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 4)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
                     }
                 }
             }

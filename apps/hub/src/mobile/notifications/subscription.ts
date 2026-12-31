@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 
 import { JsonColumn } from "../../persistence/database.ts";
 import { httpStorage } from "../../persistence/storageFailure.ts";
-import { mobileAccount, signedInHeaders } from "../mobileSessions.ts";
+import { mobileAccount, mobileUnauthorized, signedInHeaders } from "../mobileSessions.ts";
 import { mobileZone } from "../mobileWork.ts";
 import { Destination, PhonePush } from "./applePush.ts";
 
@@ -46,7 +46,7 @@ export const subscription = Effect.gen(function* () {
   const account = yield* mobileAccount;
 
   if (!account) {
-    return empty(401);
+    return yield* mobileUnauthorized;
   }
 
   const sql = yield* SqlClient.SqlClient;
@@ -60,7 +60,7 @@ export const subscription = Effect.gen(function* () {
   );
 
   if (!device) {
-    return empty(401);
+    return yield* mobileUnauthorized;
   }
 
   const headers = signedInHeaders(account.expiresAt);
@@ -105,7 +105,7 @@ export const subscription = Effect.gen(function* () {
           revision=gen_random_uuid() returning device_id`;
 
       if (!saved.length) {
-        return empty(401);
+        return yield* mobileUnauthorized;
       }
 
       yield* sql`with previous as (
@@ -113,10 +113,15 @@ export const subscription = Effect.gen(function* () {
         where n.device_id=s.device_id and n.device_id<>${device.id}
           and n.destination::jsonb->>'token'=${settings.token}
           and n.destination::jsonb->>'environment'=${settings.environment}
-        returning n.sent,s.user_id
+        returning n.sent,n.approvals_since,n.resets_since,s.user_id=${account.owner} as same_owner
       )
-      update mobile_notifications set sent=previous.sent from previous
-      where device_id=${device.id} and previous.user_id=${account.owner} and previous.sent is not null`;
+      update mobile_notifications n set
+        sent=case when previous.same_owner and previous.sent is not null then previous.sent else n.sent end,
+        approvals_since=case when ${settings.approvals} then
+          coalesce(case when previous.same_owner then previous.approvals_since end,now()) end,
+        resets_since=case when ${settings.resets} then
+          coalesce(case when previous.same_owner then previous.resets_since end,now()) end
+      from previous where n.device_id=${device.id}`;
 
       return HttpServerResponse.empty({ status: 204, headers });
     }),

@@ -10,6 +10,7 @@ fun <T> JSONObject.items(key: String, parse: (JSONObject) -> T): List<T> {
 }
 
 class FleetGroup(json: JSONObject) {
+    val icon = json.text("icon")
     val id = json.getString("id")
     val name = json.getString("name")
     val color = json.text("color")

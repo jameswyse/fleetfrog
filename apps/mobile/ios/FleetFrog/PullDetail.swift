@@ -28,28 +28,78 @@ extension Pulls.Pull {
         return ["changes-requested", "conflicts", "blocked", "behind"].contains(status ?? "") ? .warning : .group("green")
     }
 
-    @ViewBuilder var summary: some View {
-        checkLabel.font(.caption.weight(.medium))
-        if state != "Open" {
-            Text(state).font(.caption).foregroundStyle(color)
+    @ViewBuilder var size: some View {
+        HStack(spacing: 5) {
+            if let additions {
+                Text("+\(additions)").foregroundStyle(Color.group("green"))
+                    .accessibilityLabel(additions == 1 ? "1 line added" : "\(additions) lines added")
+            }
+            if let deletions {
+                Text("−\(deletions)").foregroundStyle(Color.group("red"))
+                    .accessibilityLabel(deletions == 1 ? "1 line removed" : "\(deletions) lines removed")
+            }
+        }.monospacedDigit().fontWeight(.semibold)
+    }
+
+    var headlineColor: Color { stale ? .warning : color }
+
+    func check(_ result: String?) -> (title: String, symbol: String?, color: Color) {
+        switch result {
+        case "FAILURE", "ERROR": ("Checks failed", "xmark.circle", .group("red"))
+        case "failed": ("Actions failed", "xmark.circle", .group("red"))
+        case "EXPECTED": ("Checks pending", "clock", .secondary)
+        case "PENDING": ("Checks running", "clock", .secondary)
+        case "running": ("Actions running", "clock", .secondary)
+        case "SUCCESS": ("Checks passed", "checkmark.circle", .group("green"))
+        case "passed": ("Actions passed", "checkmark.circle", .group("green"))
+        case "partial": ("Actions incomplete", nil, .secondary)
+        case "skipped": ("Actions skipped", nil, .secondary)
+        case "none": ("No Actions runs", nil, .secondary)
+        case nil where updatedAt != nil: ("No checks reported", nil, .secondary)
+        default: ("Checks unavailable", nil, .secondary)
         }
     }
 
-    @ViewBuilder var checkLabel: some View {
-        switch actions ?? checks {
-        case "passed": Text("\(Image(systemName: "checkmark.circle")) Actions passed").foregroundStyle(Color.group("green"))
-        case "failed": Text("\(Image(systemName: "xmark.circle")) Actions failed").foregroundStyle(Color.group("red"))
-        case "running": Text("\(Image(systemName: "clock")) Actions running").foregroundStyle(.secondary)
-        case "partial": Text("Actions incomplete").foregroundStyle(.secondary)
-        case "skipped": Text("Actions skipped").foregroundStyle(.secondary)
-        case "none": Text("No Actions runs").foregroundStyle(.secondary)
-        case "needs-access", "unavailable": Text("Checks unavailable").foregroundStyle(.secondary)
-        case "SUCCESS": Text("\(Image(systemName: "checkmark.circle")) Checks passed").foregroundStyle(Color.group("green"))
-        case "FAILURE", "ERROR": Text("\(Image(systemName: "xmark.circle")) Checks failed").foregroundStyle(Color.group("red"))
-        case "EXPECTED": Text("\(Image(systemName: "clock")) Checks pending").foregroundStyle(.secondary)
-        case "PENDING": Text("\(Image(systemName: "clock")) Checks running").foregroundStyle(.secondary)
-        default: EmptyView()
+    func checkLabel(_ result: String?) -> some View {
+        let check = check(result)
+        return HStack(spacing: 5) {
+            if let symbol = check.symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(check.title)
+        }.foregroundStyle(check.color)
+    }
+}
+
+struct PullRow: View {
+    let pull: Pulls.Pull
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(pull.reference).layoutPriority(1).fixedSize(horizontal: false, vertical: true)
+                if let opened = instant(pull.openedAt) {
+                    Spacer(minLength: 0)
+                    Text("Opened \(opened.formatted(.relative(presentation: .numeric)))")
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            Text(pull.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+            pull.checkLabel(pull.checkStatus).font(.subheadline)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(pull.headline).foregroundStyle(pull.headlineColor).fixedSize()
+                    Spacer(minLength: 12)
+                    pull.size.fixedSize()
+                }
+                VStack(alignment: .leading) {
+                    Text(pull.headline).foregroundStyle(pull.headlineColor)
+                    pull.size
+                }
+            }.font(.subheadline)
         }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -57,48 +107,98 @@ struct PullDetail: View {
     let hub: Hub
     let pull: Pulls.Pull
     let problem: String?
+    let retry: () async -> Void
     @Environment(\.horizontalSizeClass) private var width
     @State private var scrolled = false
 
-    @ViewBuilder private var changes: some View {
-        if let added = pull.additions, let removed = pull.deletions {
-            HStack {
-                Text("+\(added)").foregroundStyle(Color.group("green")).accessibilityLabel("\(added) lines added")
-                Text("−\(removed)").foregroundStyle(Color.group("red")).accessibilityLabel("\(removed) lines removed")
-            }.monospacedDigit()
+    @ViewBuilder private func external<Content: View>(_ url: URL?, label: String, @ViewBuilder content: () -> Content) -> some View {
+        if let url {
+            Link(destination: url) {
+                HStack(spacing: 10) {
+                    content().frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "arrow.up.right").foregroundStyle(Color.linkBlue).accessibilityHidden(true)
+                }.foregroundStyle(Color.ink).contentShape(Rectangle())
+            }.accessibilityLabel(label)
+        } else {
+            content()
         }
-        if let updated = instant(pull.updatedAt) {
-            Text("Updated " + updated.formatted(.relative(presentation: .numeric))).font(.subheadline).foregroundStyle(.secondary)
+    }
+
+    private func reviewers(_ names: [String], label: String, color: Color) -> some View {
+        ForEach(names, id: \.self) { name in
+            external(pull.link, label: "\(name), \(label). Open conversation on GitHub") {
+                LabeledContent(name) { Text(label).foregroundStyle(color) }
+            }
         }
     }
 
     var body: some View {
         List {
-            RefreshProblem(problem: problem)
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(pull.title).font(.title2.bold()).onScrollVisibilityChange { scrolled = !$0 }
-                    Text([pull.id, pull.author.map { "@" + $0 }].compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(.secondary).font(.subheadline)
-                    Text(pull.state).font(.subheadline.weight(.medium)).foregroundStyle(pull.color)
-                        .padding(.horizontal, 12).padding(.vertical, 5).background(pull.color.opacity(0.12), in: Capsule())
-                }
-                .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 4, trailing: 0)).listRowBackground(Color.clear)
+            if let problem {
+                Section { RefreshProblem(problem: problem, retry: retry) }.listRowBackground(Color.card)
             }
-            Section {
-                pull.checkLabel
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.branch").foregroundStyle(Color.reeds).frame(width: 18)
-                    Text(pull.branch).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 8) {
+                Text([pull.reference, pull.author].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+                Text(pull.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true).onScrollVisibilityChange { scrolled = !$0 }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "arrow.triangle.branch").foregroundStyle(Color.linkBlue).accessibilityHidden(true)
+                    Text(pull.branch).font(.system(.subheadline, design: .monospaced))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
                 }
-                if pull.additions != nil && pull.deletions != nil || instant(pull.updatedAt) != nil {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { changes }.fixedSize()
-                        VStack(alignment: .leading, spacing: 5) { changes }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Branch \(pull.branch)")
+                let dates = [
+                    instant(pull.openedAt).map { "Opened " + $0.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)) },
+                    instant(pull.updatedAt).map { "Updated " + $0.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)) }
+                ].compactMap { $0 }
+                if !dates.isEmpty { Text(dates.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(pull.headline).font(.headline).foregroundStyle(pull.headlineColor).fixedSize()
+                        Spacer()
+                        pull.size.fixedSize()
+                    }
+                    VStack(alignment: .leading) {
+                        Text(pull.headline).font(.headline).foregroundStyle(pull.headlineColor)
+                        pull.size
                     }
                 }
-                if pull.stale { Text("Reading out of date").foregroundStyle(Color.warning) }
-            }.listRowBackground(Color.card)
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)).listRowBackground(Color.clear)
+            if pull.stale, let read = instant(pull.readAt) {
+                Section {
+                    Text("Last checked \(read.formatted(.relative(presentation: .numeric)))").foregroundStyle(Color.warning)
+                }.listRowBackground(Color.card)
+            }
+            if !pull.blockers.isEmpty {
+                Section("Merge status") {
+                    Text(pull.blockers.joined(separator: ". ") + ".").fixedSize(horizontal: false, vertical: true)
+                }.listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16)).listRowBackground(Color.card)
+            }
+            Section("Checks") {
+                ForEach(pull.checkResults, id: \.self) { result in
+                    external(pull.checksLink, label: "\(pull.check(result).title). Open checks on GitHub") {
+                        pull.checkLabel(result)
+                    }
+                }
+            }.listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16)).listRowBackground(Color.card)
+            if pull.comments != nil || pull.reviewers?.hasDetails == true {
+                Section("Reviews") {
+                    if let reviews = pull.reviewers {
+                        reviewers(reviews.changesRequested, label: "Changes requested", color: .warning)
+                        reviewers(reviews.approved, label: "Approved", color: .group("green"))
+                        reviewers(reviews.awaitingReview, label: "Awaiting review", color: .secondary)
+                        if reviews.partial { Text("Some reviews may be missing.").foregroundStyle(.secondary) }
+                    }
+                    if let comments = pull.comments {
+                        external(pull.link, label: "Comments, \(comments). Open conversation on GitHub") {
+                            LabeledContent("Comments", value: comments.formatted())
+                        }
+                    }
+                }.listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16)).listRowBackground(Color.card)
+            }
             if let copies = pull.copies, !copies.isEmpty {
                 Section("Local work") {
                     ForEach(copies.indices, id: \.self) { index in
@@ -112,17 +212,22 @@ struct PullDetail: View {
                             }
                         }
                     }
-                }.listRowBackground(Color.card)
+                }.listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16)).listRowBackground(Color.card)
             }
             if let link = pull.link {
                 Link(destination: link) {
-                    Text("Open on GitHub").frame(maxWidth: width == .regular ? nil : .infinity)
+                    Label("Open on GitHub", systemImage: "arrow.up.right").labelStyle(.titleAndIcon)
+                        .foregroundStyle(Color.shore)
+                        .frame(maxWidth: width == .regular ? nil : .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large).frame(maxWidth: .infinity).listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 4, trailing: 0)).listRowBackground(Color.clear)
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(14)
+        .refreshable { await retry() }
+        .contentMargins(.top, 0, for: .scrollContent)
+        .listSectionSpacing(6)
+        .environment(\.defaultMinListRowHeight, 44)
+        .environment(\.defaultMinListHeaderHeight, 26)
         .scrollContentBackground(.hidden).background(Color.shore)
-        .navigationTitle(scrolled ? pull.id : "").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(scrolled ? pull.reference : "").navigationBarTitleDisplayMode(.inline)
     }
 }

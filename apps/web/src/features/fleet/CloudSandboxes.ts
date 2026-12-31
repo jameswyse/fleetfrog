@@ -5,7 +5,6 @@ import { Html } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { externalLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
@@ -16,12 +15,10 @@ import {
   sandboxProviderNames,
   type ConnectedSandboxProvider,
   type SandboxProvider,
-  type SandboxReading,
 } from "@fleetfrog/protocol/domain/sandbox";
 
 import { dropHeadings, GroupDrag } from "../groups/groupDrag.ts";
 import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/OverviewTable.ts";
-import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
 import {
   describeNonRunningSandboxes,
@@ -33,30 +30,11 @@ import {
 } from "./sandboxGroup.ts";
 import { jobRow, awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
 
-const dashboards = {
-  boat: "https://boat.dev/dashboard?tab=sandboxes",
-  exeDev: "https://exe.dev/vms",
-  fly: "https://fly.io/dashboard",
-} satisfies Record<SandboxProvider, string>;
-
 const settings = {
   boat: AppRoute.BoatSettings.href(),
   exeDev: AppRoute.ExeDevSettings.href(),
   fly: AppRoute.FlySettings.href(),
 } satisfies Record<SandboxProvider, string>;
-
-const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
-
-function monthlyCost(
-  provider: SandboxProvider,
-  { dollars, since }: NonNullable<SandboxReading["thisMonth"]>,
-) {
-  const name = month.format(DateTime.toDate(since));
-
-  return provider === "fly"
-    ? `${money(dollars)} estimated for listed Fly.io Sprites in ${name}`
-    : `${money(dollars)} of ${sandboxProviderNames[provider]} machine time in ${name}, at list price`;
-}
 
 function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandboxProvider) {
   const name = sandboxProviderNames[provider];
@@ -101,7 +79,7 @@ export const CloudSandboxes = Html.component({
     },
     view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
-      const { connected, actionsCost } = status;
+      const { connected } = status;
       const { awake, running, notAwake, ended, total } = listSandboxes(status, search);
 
       const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
@@ -200,9 +178,17 @@ export const CloudSandboxes = Html.component({
         ];
       };
 
-      const answered = connected.flatMap(({ provider, reading, failure }) =>
-        reading === null || failure !== null ? [] : [{ provider, reading }],
-      );
+      const blank = showAll && shown.length === 0;
+
+      const notes = connected.flatMap((from) => {
+        if (from.failure !== null) {
+          return [failedProvider(h, from)];
+        }
+
+        const notice = blank || from.reading === null ? sandboxNotice(from) : null;
+
+        return notice === null ? [] : [h.p.key(from.provider).children(notice)];
+      });
 
       return overviewGroup(h, {
         id: "cloud-sandboxes",
@@ -246,43 +232,12 @@ export const CloudSandboxes = Html.component({
                 ended.some(({ from }) => from.failure !== null) ? "lastRead" : "current",
               ),
             ),
-          (connected.length > 0 || actionsCost !== undefined) &&
+          notes.length > 0 &&
             h.div
               .class(
                 "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-line px-4 py-2 not-first:border-t text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
               )
-              .children(
-                connected.map((from) => {
-                  if (from.failure !== null) {
-                    return failedProvider(h, from);
-                  }
-
-                  const notice = sandboxNotice(from);
-
-                  return notice !== null && h.p.key(from.provider).children(notice);
-                }),
-                h.div.class("flex flex-wrap items-center gap-x-4 gap-y-1 sm:ms-auto").children(
-                  connected.map(
-                    ({ provider, reading }) =>
-                      reading !== null &&
-                      reading.thisMonth !== null &&
-                      h.p
-                        .key(provider)
-                        .class("tabular-nums")
-                        .children(monthlyCost(provider, reading.thisMonth)),
-                  ),
-                  actionsCost !== undefined &&
-                    h.p
-                      .attr("data-personal", "")
-                      .class("tabular-nums")
-                      .children(
-                        `${money(actionsCost.dollars)} for GitHub Actions in ${month.format(DateTime.toDate(actionsCost.since))} after discounts, including storage${actionsCost.partial ? " (some accounts unavailable)" : ""}`,
-                      ),
-                  answered.map(({ provider }) =>
-                    externalLink(h, `Open ${sandboxProviderNames[provider]}`, dashboards[provider]),
-                  ),
-                ),
-              ),
+              .children(notes),
         ),
       });
     },

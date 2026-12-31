@@ -37,7 +37,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
             .withTransaction(
               Effect.gen(function* () {
                 yield* target.kind === "KnownMachine"
-                  ? machines.pairAgain({ machineId, tokenHash, pairedAt })
+                  ? machines.pairAgain({ machineId, tokenHash, info, pairedAt })
                   : machines.create({
                       id: machineId,
                       tokenHash,

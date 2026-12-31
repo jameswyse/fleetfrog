@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID, X509Certificate } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { Effect, Schedule, Stream } from "effect";
 
@@ -82,6 +83,27 @@ export async function checkOrchard(
   await checkLibrary(hub, cookie, library ?? (await findMaps(hub, cookie, projectId)));
 }
 
+async function waitUntil(reached: () => boolean) {
+  const deadline = performance.now() + 30_000;
+
+  while (!reached()) {
+    assert(performance.now() < deadline, "The machine took too long");
+    await setTimeout(100);
+  }
+}
+
+export function mlDsaFingerprint({ compose }: Installation) {
+  const certificate = compose([
+    "exec",
+    "-T",
+    "hub",
+    "cat",
+    "/data/agent-tls/ml-dsa-65-certificate.pem",
+  ]);
+
+  return new X509Certificate(certificate).fingerprint256;
+}
+
 export async function pairMachine(
   { url, agentUrl }: Installation,
   { cookie }: Orchard,
@@ -96,7 +118,11 @@ export async function pairMachine(
     home,
   );
 
-  const { code, certificateFingerprint } = await withDashboard(
+  const {
+    endpoint: _endpoint,
+    expiresAt: _expiresAt,
+    ...invite
+  } = await withDashboard(
     url,
     (client) =>
       client.CreatePairingOffer({
@@ -106,13 +132,39 @@ export async function pairMachine(
     { cookie },
   );
 
-  const invitation = encodePairingString({ agentUrl, code, certificateFingerprint });
+  const invitation = encodePairingString({ agentUrl, ...invite });
   const help = execFileSync(agentBinary, ["--help"], { env: environment, encoding: "utf8" });
   const prefix = help.includes("fleetfrog <group>") ? ["agent"] : [];
   await runCommand(agentBinary, [...prefix, "pair", invitation], environment);
-  const agent = spawn(agentBinary, [...prefix, "run"], { env: environment, stdio: "ignore" });
+  const logFile = path.join(directory, "agent.log");
+  const log = openSync(logFile, "a");
 
-  return { [Symbol.asyncDispose]: () => stop(agent) };
+  const run = () =>
+    spawn(agentBinary, [...prefix, "run"], {
+      env: environment,
+      stdio: ["ignore", "ignore", log],
+    });
+
+  let agent = run();
+  const logged = (text: string) => readFileSync(logFile, "utf8").split(text).length - 1;
+
+  return {
+    p256Connections: () => logged("checked its P-256 certificate instead"),
+    learns: (fingerprint: string) =>
+      waitUntil(() =>
+        readFileSync(path.join(home, "hub-certificate.json"), "utf8").includes(fingerprint),
+      ),
+    reconnect: async () => {
+      const connections = logged("Connected to hub");
+      await stop(agent);
+      agent = run();
+      await waitUntil(() => logged("Connected to hub") > connections);
+    },
+    [Symbol.asyncDispose]: async () => {
+      await stop(agent);
+      closeSync(log);
+    },
+  };
 }
 
 export function machineConnects({ url }: Installation, { cookie }: Orchard) {

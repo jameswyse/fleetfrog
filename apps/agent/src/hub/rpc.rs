@@ -20,8 +20,8 @@ use crate::cancel::Cancel;
 use crate::config::AgentConfig;
 use crate::core_protocol::Request;
 
-use super::{hub_endpoint, tls};
-use crate::http::open_stream;
+use super::hub_endpoint;
+use super::post_quantum::open_hub_stream;
 
 const PING_INTERVAL: Duration = Duration::from_secs(5);
 const SILENCE_LIMIT: Duration = Duration::from_secs(45);
@@ -227,12 +227,7 @@ pub async fn socket(
             "agent"
         },
     );
-    let tls = if url.scheme() == "wss" {
-        Some(tls::client_config(config.certificate_pem.as_deref())?)
-    } else {
-        None
-    };
-    let stream = open_stream(&url, tls).await?;
+    let stream = open_hub_stream(&url, config.certificate_pem.as_deref()).await?;
     let mut request = url
         .as_str()
         .into_client_request()

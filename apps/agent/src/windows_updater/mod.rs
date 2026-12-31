@@ -6,6 +6,7 @@ pub use failure::UpdateFailure;
 
 use std::ffi::OsString;
 use std::process::{ExitCode, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use windows_service::define_windows_service;
@@ -29,6 +30,12 @@ use trial::{Seen, Trial, Verdict};
 const BETWEEN_CHECKS: Duration = Duration::from_secs(5);
 const LONGEST_ANSWER: Duration = Duration::from_secs(20);
 const LONGEST_RUN: Duration = Duration::from_secs(60);
+
+static UPDATING: OnceLock<Places> = OnceLock::new();
+
+pub fn updating() -> Option<&'static Places> {
+    UPDATING.get()
+}
 
 fn open_service(name: &str, access: ServiceAccess) -> windows_service::Result<Service> {
     ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?
@@ -305,6 +312,7 @@ fn serve(arguments: Vec<OsString>) {
     let Ok(places) = Places::find() else {
         return;
     };
+    let places = UPDATING.get_or_init(|| places);
 
     log_to(places.update_log());
     std::panic::set_hook(Box::new(|panic| {
@@ -318,7 +326,7 @@ fn serve(arguments: Vec<OsString>) {
     let version = arguments.get(1).and_then(|version| version.to_str());
 
     if runtime()
-        .block_on(service.stopping.unless_cancelled(attend(&places, version)))
+        .block_on(service.stopping.unless_cancelled(attend(places, version)))
         .is_none()
     {
         log::info("Windows stopped the updater");

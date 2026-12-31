@@ -37,6 +37,11 @@ class Hub(val origin: String, private val token: String) {
         if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")
     }
 
+    suspend fun features(): List<String> {
+        val names = Hub(origin, "").request("").optJSONArray("features") ?: return emptyList()
+        return List(names.length()) { names.getString(it) }
+    }
+
     fun liveReadings() = connection("/live").batches()
 
     suspend fun request(path: String, body: JSONObject? = null): JSONObject {

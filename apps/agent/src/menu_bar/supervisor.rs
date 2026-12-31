@@ -244,6 +244,7 @@ async fn follow_events(
             Ok(Event::OpenedLimits) => menu_bar.open_menu(Some(Menu::Limits)),
             Ok(Event::Closed) => menu_bar.open_menu(None),
             Ok(Event::Refresh) => menu_bar.refresh_limits(),
+            Ok(Event::ReloadSettings) => menu_bar.reload_changed_settings(),
             Ok(Event::ChoseManagement(on)) => {
                 if may_choose_management {
                     choose_management(on);
@@ -260,7 +261,7 @@ async fn follow_events(
     }
 }
 
-pub fn choose_management(on: bool) {
+fn choose_management(on: bool) {
     let tiers = [Tier::Management];
     let (allow, deny): (&[_], &[_]) = if on { (&tiers, &[]) } else { (&[], &tiers) };
 

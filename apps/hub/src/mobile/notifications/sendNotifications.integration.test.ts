@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { Clock, DateTime, Deferred, Effect, Fiber, Layer } from "effect";
+import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -11,7 +12,10 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { OpenReviews } from "../../approvals/openReviews.ts";
 import { recordResets } from "../../limits/limitResets.ts";
 import { overlapWrites, TestDatabase } from "../../persistence/testDatabase.ts";
+import { mobileSessionHash } from "../mobileSessions.ts";
+import { PhonePush } from "./applePush.ts";
 import { sendNotifications } from "./sendNotifications.ts";
+import { subscription } from "./subscription.ts";
 
 import type { Notification } from "./applePush.ts";
 
@@ -91,7 +95,7 @@ const setup = Effect.gen(function* () {
     return sample(DateTime.subtract(at, { minutes: 5 }), 80).pipe(Effect.andThen(sample(at, 0)));
   };
 
-  return { sql, owner, localHour, ask, run, messages, reset };
+  return { sql, owner, destination, localHour, ask, run, messages, reset };
 });
 
 const services = Layer.merge(TestDatabase, OpenReviews.layer);
@@ -408,3 +412,87 @@ test(
     }).pipe(Effect.provide(services)),
   ),
 );
+
+for (const { previous, expected } of [
+  { previous: "both topics", expected: ["approvals", "resets"] },
+  { previous: "only approvals", expected: ["approvals"] },
+  { previous: "only resets", expected: ["resets"] },
+  { previous: "another owner", expected: [] },
+] as const) {
+  test(
+    `reconnecting before morning with ${previous} delivers only reminders that stayed enabled`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { sql, owner, destination, localHour, ask, run, reset, messages } = yield* setup;
+        yield* localHour(7);
+        yield* ask();
+        yield* reset("week", 6);
+        yield* run;
+        assert.deepEqual(messages, []);
+
+        if (previous === "another owner") {
+          const other = randomUUID();
+          yield* sql`insert into users(id,email,display_name,role,created_at)
+            values (${other},'other@example.test','Other','user',now())`;
+          yield* sql`update dashboard_sessions set user_id=${other}`;
+        } else if (previous === "only approvals") {
+          yield* sql`update mobile_notifications set resets_since=null`;
+        } else if (previous === "only resets") {
+          yield* sql`update mobile_notifications set approvals_since=null`;
+        }
+
+        const origin = "https://pond.example";
+        const token = randomBytes(32).toString("base64url");
+        const route = randomUUID();
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
+          select ${mobileSessionHash(origin, token)},${owner},gen_random_uuid(),'Phone',created_at,expires_at,true
+          from dashboard_sessions where token_hash='mobile-read:example'`;
+
+        const request = new Request(origin + "/mobile/v1/notifications", {
+          method: "POST",
+          headers: {
+            host: "pond.example",
+            "x-forwarded-proto": "https",
+            authorization: "Bearer " + token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            ...destination,
+            route,
+            approvals: true,
+            resets: true,
+            timeZone: "UTC",
+          }),
+        });
+
+        const response = yield* subscription.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(request),
+          ),
+          Effect.provideService(PhonePush, { send: () => Effect.succeed("accepted" as const) }),
+        );
+
+        assert.equal(response.status, 204);
+        yield* sql`delete from dashboard_sessions where token_hash='mobile-read:example'`;
+        yield* localHour(8);
+
+        const morning = sendNotifications((target, message) =>
+          Effect.sync(() => {
+            assert.equal(target.route, route);
+            messages.push(message);
+
+            return "accepted" as const;
+          }),
+        );
+
+        yield* morning;
+        yield* morning;
+        assert.deepEqual(
+          messages.map(({ topic }) => topic),
+          [...expected],
+        );
+      }).pipe(Effect.provide(services)),
+    ),
+  );
+}
