@@ -1485,7 +1485,7 @@ fn deleting_saved_copies_lists_their_facts_and_requires_explicit_ids() {
     for part in [
         "/home/kit/src/orchard on potting-shed",
         "3d ago · 72 B · a-1",
-        "Same files in a-2",
+        "a-2 had the same files when saved",
         "Checked out on potting-shed, barn",
         "Select this copy to finish deleting it",
         "Ask to delete a saved copy with",
@@ -1509,7 +1509,7 @@ fn deleting_saved_copies_lists_their_facts_and_requires_explicit_ids() {
     for part in [
         "/home/kit/src/orchard on potting-shed",
         "3d ago · 72 B · a-1",
-        "Same files in a-2",
+        "a-2 had the same files when saved",
         "Checked out on potting-shed, barn",
         "permanently deletes",
         "skips the Trash",

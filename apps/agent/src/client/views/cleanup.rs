@@ -1026,7 +1026,7 @@ pub fn archive_deletion(
         let note = if others.is_empty() {
             "No identical saved copy found".to_owned()
         } else {
-            format!("Same files in {}", others.join(", "))
+            format!("{} had the same files when saved", others.join(", "))
         };
         page.prose(2, Tone::Plain, &note, None);
         let machines: Vec<String> = read(&copy["checkoutMachines"])?;

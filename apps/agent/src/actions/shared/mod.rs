@@ -405,31 +405,45 @@ pub async fn check_before_purge(
     home: String,
     record: Record,
     original: Option<String>,
-) -> Result<(), String> {
+) -> Result<File, String> {
+    check_with_output(home, record, original, io::sink()).await
+}
+
+async fn check_with_output(
+    home: String,
+    record: Record,
+    original: Option<String>,
+    output: impl io::Write + Send + 'static,
+) -> Result<File, String> {
     tokio::task::spawn_blocking(move || {
+        let guard = hold_copy(&home, &record)?;
         let (root, marker) = share(&home)?;
         if record.share != marker || !config::is_uuid(&record.id) {
             return Err(io::Error::other(OFFLINE));
         }
         let source = root.join(&record.id);
-        if !files::matches_manifest(&source.join("archive.json"), &serde_json::to_vec(&record)?)?
+        let manifest = source.join("archive.json");
+        let expected = serde_json::to_vec(&record)?;
+        if !files::matches_manifest(&manifest, &expected)?
             || files::checksum(&source.join("files.tar"))? != record.files_hash
             || files::checksum(&source.join("history.bundle"))? != record.bundle_hash
-            || share(&home)? != (root, marker)
         {
             return Err(io::Error::other(
                 "The shared archive changed. Restore the original from Trash.",
             ));
         }
         if let Some(path) = original
-            && files::pack(Path::new(&path), &record.share, io::sink())?.fingerprint
+            && files::pack(Path::new(&path), &record.share, output)?.fingerprint
                 != record.review.fingerprint
         {
             return Err(io::Error::other(
                 "The copy in Trash changed. Restore it before archiving it again.",
             ));
         }
-        Ok(())
+        if share(&home)? != (root, marker) || !files::matches_manifest(&manifest, &expected)? {
+            return Err(io::Error::other("The shared archive changed. Restore the original from Trash."));
+        }
+        Ok(guard)
     })
     .await
     .map_err(|_| "The archive check was interrupted.".to_owned())?

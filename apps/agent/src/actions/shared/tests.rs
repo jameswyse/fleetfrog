@@ -416,6 +416,82 @@ async fn catalogue_failure_share_loss_or_a_late_edit_keeps_the_original() {
 }
 
 #[tokio::test]
+async fn purge_blocks_deletion_while_packing() {
+    purge_overlap(true).await;
+}
+
+#[tokio::test]
+async fn purge_blocks_deletion_before_removing_the_original() {
+    purge_overlap(false).await;
+}
+
+async fn purge_overlap(during_pack: bool) {
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let home = sandbox();
+    let path = fixture(&home).await;
+    fs::write(home.path("repo/large"), vec![1; 2 * 1024 * 1024]).unwrap();
+    let record = save(&home.path(""), &path, &review(&home, &path).fingerprint).unwrap();
+    let other = Sandbox::new();
+    symlink(
+        home.path("FleetFrog Archive"),
+        other.path("FleetFrog Archive"),
+    )
+    .unwrap();
+    let remove = || delete(other.path(""), record.clone(), async || true);
+    let busy = |outcome: &ActionOutcome| matches!(outcome, ActionOutcome::Failed { message } if message.contains("Another machine is using this copy"));
+    let blocked = async || {
+        let outcome = remove().await;
+        assert!(busy(&outcome), "{outcome:?}");
+    };
+    if during_pack {
+        let (mut reader, writer) = UnixStream::pair().unwrap();
+        let check = tokio::spawn(check_with_output(
+            home.path(""),
+            record.clone(),
+            Some(path.clone()),
+            writer,
+        ));
+        let mut reader = tokio::task::spawn_blocking(move || {
+            reader.read_exact(&mut [0]).unwrap();
+            reader
+        })
+        .await
+        .unwrap();
+        assert!(!check.is_finished());
+        blocked().await;
+        let directory = share(&home.path("")).unwrap().0.join(&record.id);
+        let manifest = directory.join("archive.json");
+        let withdrawn = directory.join("withdrawn");
+        fs::rename(&manifest, &withdrawn).unwrap();
+        tokio::task::spawn_blocking(move || io::copy(&mut reader, &mut io::sink()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(check.await.unwrap().is_err());
+        fs::rename(withdrawn, manifest).unwrap();
+    } else {
+        let guard = check_before_purge(home.path(""), record.clone(), Some(path.clone()))
+            .await
+            .unwrap();
+        blocked().await;
+        drop(guard);
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    let mut retry = remove().await;
+    while busy(&retry) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        retry = remove().await;
+    }
+    assert!(
+        matches!(retry, ActionOutcome::Succeeded { .. }),
+        "{retry:?}"
+    );
+    assert!(Path::new(&path).join("large").exists());
+}
+
+#[tokio::test]
 async fn a_purge_requires_an_intact_share_and_an_unchanged_original() {
     let home = sandbox();
     let path = fixture(&home).await;

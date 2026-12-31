@@ -24,7 +24,7 @@ export function savedCopy<M>(
         .class(copy.matchingCopy ? "" : "font-medium text-ink")
         .children(
           copy.matchingCopy
-            ? "Another saved copy has the same files"
+            ? "Another saved copy had the same files when saved"
             : "No identical saved copy found",
         ),
       copy.checkoutMachines.length > 0 && h.p(`Checked out on ${copy.checkoutMachines.join(", ")}`),

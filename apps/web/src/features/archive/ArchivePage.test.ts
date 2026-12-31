@@ -147,11 +147,11 @@ test("reviewing several saved copies excludes every selection from matching copi
   assert.equal(copies.query(HtmlLocator.role("combobox")), undefined);
   copies.click(HtmlLocator.role("checkbox", { name: /Select .*shop/ }));
   copies.click(button("Delete 1 copy…")).resolve(HtmlCommand.Focus, { found: true });
-  assert(copies.query(Locator.text("Another saved copy has the same files")));
+  assert(copies.query(Locator.text("Another saved copy had the same files when saved")));
   copies.click(button("Cancel")).resolve(HtmlCommand.Focus, { found: true });
   copies.click(HtmlLocator.role("checkbox", { name: /Select .*another/ }));
   copies.click(button("Delete 2 copies…")).resolve(HtmlCommand.Focus, { found: true });
-  assert(!copies.query(Locator.text("Another saved copy has the same files")));
+  assert(!copies.query(Locator.text("Another saved copy had the same files when saved")));
   copies.click(button("Delete 2 copies"));
   copies.expectExact(
     startBatch({

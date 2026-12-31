@@ -594,7 +594,7 @@ function deleteArchivePage(fleet: Fleet, machineId: MachineId, page: Available) 
   return pageOf(
     "DeleteArchive",
     machineId,
-    "Give target and ids to ask for permanent deletion. This skips the Trash. matchingIds lists other saved copies with the same files. Checkouts can have different local changes.",
+    "Give target and ids to ask for permanent deletion. This skips the Trash. matchingIds lists copies that had the same files when saved. Checkouts can have different local changes.",
     page.entries.map((entry) => {
       const { record, sourceName } = entry;
       const copies = archiveCopies(fleet, page.entries, entry);
