@@ -39,6 +39,7 @@ import {
 import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -50,6 +51,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { wrappedForDeepSeek } from "../history/apps/testT3Prompts.ts";
 import { StoredServices } from "../hubServices.ts";
+import { disconnectDevice } from "../mobile/connectedDevices.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
 import { mobileSessionHash } from "../mobile/mobileSessions.ts";
@@ -785,13 +787,54 @@ describe("DemoFleet", () => {
   );
 
   test(
+    "only an explicit device disconnect tells the app to remove saved files",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const id = randomUUID();
+        const secret = randomBytes(32).toString("base64url");
+        const hash = mobileSessionHash(url, secret);
+        const now = yield* DateTime.now;
+
+        const request = (path: string) =>
+          Effect.promise((signal) =>
+            fetch(url + "/mobile/v1/" + path, {
+              signal,
+              headers: { authorization: "Bearer " + secret },
+            }),
+          );
+
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at,device_id,device_label)
+          values (${hash},${owner},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { days: 1 }))},${id},'Phone')`;
+        yield* disconnectDevice(owner, id);
+
+        for (const path of ["fleet", "sign-in"]) {
+          const response = yield* request(path);
+          assert.equal(response.status, 401);
+          assert.equal(response.headers.get("fleetfrog-sign-in"), "disconnected");
+          assert.equal(response.headers.get("cache-control"), "no-store");
+          assert.equal(yield* Effect.promise(() => response.text()), "");
+        }
+
+        yield* sql`update disconnected_devices set expires_at='2000-01-01T00:00:00.000Z' where token_hash=${hash}`;
+
+        const expired = yield* request("sign-in");
+        assert.equal(expired.status, 401);
+        assert.equal(expired.headers.get("fleetfrog-sign-in"), null);
+      }),
+    ),
+  );
+
+  test(
     "only a separately authorised phone can subscribe and replace its notification choices",
     liveEffect(() =>
       Effect.gen(function* () {
         const { userId: owner } = yield* DemoVisitor;
         const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
         const sql = yield* SqlClient.SqlClient;
-        const other = randomUUID();
+        const other = UserId.make(randomUUID());
         const secret = randomBytes(32).toString("base64url");
         const now = yield* DateTime.now;
         yield* sql`insert into users(id,email,display_name,role,created_at)
@@ -940,7 +983,9 @@ describe("DemoFleet", () => {
             resets: false,
           });
           await enabled.logout();
-          assert.equal((await enabled.save(options)).status, 401);
+          const signedOut = await enabled.save(options);
+          assert.equal(signedOut.status, 401);
+          assert.equal(signedOut.headers.get("fleetfrog-sign-in"), null);
           await old.logout();
 
           return samePhone;
@@ -951,12 +996,13 @@ describe("DemoFleet", () => {
           [{ user_id: other }],
         );
 
+        const deviceId = randomUUID();
         const reconnect = randomBytes(32).toString("base64url");
         const history = { day: DateTime.formatIsoDate(now), count: 3, covered: [randomUUID()] };
         const sent = JSON.stringify({ approvals: history, resets: history });
         yield* sql`update mobile_notifications set sent=${sent}`;
         yield* sql`insert into dashboard_sessions(token_hash,user_id,device_id,device_label,created_at,expires_at,notification_consent)
-          select ${mobileSessionHash(url, reconnect)},user_id,gen_random_uuid(),device_label,created_at,expires_at,true
+          select ${mobileSessionHash(url, reconnect)},user_id,${deviceId},device_label,created_at,expires_at,true
           from dashboard_sessions where token_hash=${mobileSessionHash(url, secret)}`;
 
         const response = yield* Effect.promise((signal) =>
@@ -970,6 +1016,22 @@ describe("DemoFleet", () => {
 
         assert.equal(response.status, 204);
         assert.deepEqual(yield* sql`select sent from mobile_notifications`, [{ sent }]);
+        yield* disconnectDevice(other, deviceId);
+
+        for (const method of ["GET", "POST"]) {
+          const ended = yield* Effect.promise((signal) =>
+            fetch(url + "/mobile/v1/notifications", {
+              signal,
+              method,
+              headers: { authorization: "Bearer " + reconnect },
+            }),
+          );
+
+          assert.equal(ended.status, 401);
+          assert.equal(ended.headers.get("fleetfrog-sign-in"), "disconnected");
+          assert.equal(ended.headers.get("cache-control"), "no-store");
+          assert.equal(yield* Effect.promise(() => ended.text()), "");
+        }
       }).pipe(
         Effect.provide(
           HttpRouter.serve(Layer.merge(AuthRoutes, MobileRoutes), { disableLogger: true }).pipe(

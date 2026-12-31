@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::{config_directory, read_optional};
-use crate::files::replace_private;
+use crate::files::{create_private_folder, replace_private};
 use crate::{log, paths};
 
+static WARNED: AtomicBool = AtomicBool::new(false);
 const MOST_REMEMBERED: usize = 200;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,13 +147,17 @@ fn load_from(file: &str) -> Settings {
         Ok(None) => Settings::default(),
         Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_default(),
         Err(error) => {
-            log::warning("Could not read the menu bar settings", error.message);
+            if !WARNED.swap(true, Ordering::Relaxed) {
+                log::warning("Could not read the menu bar settings", error.message);
+            }
+
             Settings::default()
         }
     }
 }
 
 pub fn change(change: impl FnOnce(&mut Settings)) -> std::io::Result<Settings> {
+    create_private_folder(&config_directory())?;
     change_in(&file(), change)
 }
 

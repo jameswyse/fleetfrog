@@ -176,7 +176,16 @@ begin
 end
 $$;`;
 
+export const forgetDisconnectedDevices = `do $$
+begin
+  if to_regclass('hub.disconnected_devices') is not null then
+    delete from hub.disconnected_devices;
+  end if;
+end
+$$;`;
+
 const afterRestoring = `delete from hub.dashboard_sessions;
+${forgetDisconnectedDevices}
 ${forgetTheBackupInProgress}
 ${keepTheReposTrash}
 update hub.settings set auth_json = (auth_json::jsonb - 'setUpCode')::text;
