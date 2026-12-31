@@ -334,7 +334,7 @@ Only new clones use these rules. Fetch and pull for existing repos stay the same
 
 Each agent should run the same version as the hub. When some are behind, update them all from the alerts bell in the header or the button at the top of Fleet. To update one, use its settings or, on Linux or a Mac, run `fleetfrog update` on it.
 
-To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
+To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it waits for the agent downloads to be published, then updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
 Before it switches to the new agent, FleetFrog checks that it runs and that the computer can reach the hub. If a check fails, the current agent stays in place. Updating the fleet skips machines with queued or running repo actions and machines that failed on this version. To retry, open the machine's settings.
 

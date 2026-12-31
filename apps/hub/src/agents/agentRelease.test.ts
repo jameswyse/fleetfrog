@@ -7,8 +7,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
-import { hubVersion } from "../hubBuild.ts";
-import { waitingForRelease, watchAgentRelease } from "./agentRelease.ts";
+import { checkedRelease, waitingForRelease, watchAgentRelease } from "./agentRelease.ts";
 
 const binaries = [
   "fleetfrog-linux-x86_64",
@@ -19,16 +18,42 @@ const binaries = [
 ];
 
 const checksums = ["SHA256SUMS", "SHA256SUMS.sig"];
+const legacyVersion = "1.6.0";
 
-const published = (names: string[]) =>
+const published = (names: string[], version = legacyVersion) =>
   Response.json({
-    tag_name: `v${hubVersion}`,
+    tag_name: `v${version}`,
     draft: false,
     assets: names.map((name) => ({ name, state: "uploaded", size: 1 })),
   });
 
 test(
-  "requires the checksums, their signature and the agent's own binary",
+  "2.0 waits for both signatures even when the binaries have been uploaded",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const version = "2.0.0";
+      const [spec] = demoMachines;
+      assert(spec);
+      const agent = machineInfo(spec, DateTime.makeUnsafe(0), legacyVersion);
+      let response = new Response(null, { status: 404 });
+
+      const release = yield* watchAgentRelease(version, true).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, () => Promise.resolve(response)),
+      );
+
+      assert.equal(waitingForRelease(yield* checkedRelease(release), agent), true);
+      response = published([...checksums, ...binaries], version);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(waitingForRelease(yield* SubscriptionRef.get(release), agent), true);
+      response = published([...checksums, ...binaries, "SHA256SUMS.ml-dsa-87.sig"], version);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(waitingForRelease(yield* SubscriptionRef.get(release), agent), false);
+    }),
+  ),
+);
+
+test(
+  "a 1.6 release requires the checksums, one signature and the agent's own binary",
   testEffect(() =>
     Effect.gen(function* () {
       const [spec] = demoMachines;
@@ -47,7 +72,7 @@ test(
       const mac = machineInfo(spec, DateTime.makeUnsafe(0), "1.5.0");
       let files = [...binaries, "SHA256SUMS"];
 
-      const release = yield* watchAgentRelease(true).pipe(
+      const release = yield* watchAgentRelease(legacyVersion, true).pipe(
         Effect.provideService(FetchHttpClient.Fetch, () => Promise.resolve(published(files))),
       );
 
@@ -68,7 +93,7 @@ test(
       assert.equal(waitingForRelease(withWindows, windows("x64")), false);
       assert.equal(waitingForRelease(withWindows, windows("arm64")), true);
 
-      files = [...checksums, ...binaries, "SHA256SUMS.ml-dsa-87.sig"];
+      files = [...checksums, ...binaries];
       yield* TestClock.adjust("2 minutes");
       assert.equal(yield* SubscriptionRef.get(release), null);
     }),
@@ -76,13 +101,13 @@ test(
 );
 
 test(
-  "a disabled check, a rate limit or a slow response leaves agents free to update",
+  "a disabled check or an unreachable GitHub leaves agents free to update",
   testEffect(() =>
     Effect.gen(function* () {
       let requests = 0;
 
       const check = (enabled: boolean, response: () => Promise<Response>) =>
-        watchAgentRelease(enabled).pipe(
+        watchAgentRelease(legacyVersion, enabled).pipe(
           Effect.provideService(FetchHttpClient.Fetch, () => {
             requests++;
 
@@ -99,12 +124,14 @@ test(
       );
 
       const slow = yield* check(true, () => new Promise(() => {}));
+      const offline = yield* check(true, () => Promise.reject(new TypeError("fetch failed")));
 
       yield* TestClock.adjust("6 seconds");
       assert.equal(yield* SubscriptionRef.get(disabled), null);
       assert.equal(yield* SubscriptionRef.get(limited), "unknown");
       assert.equal(yield* SubscriptionRef.get(slow), "unknown");
-      assert.equal(requests, 2);
+      assert.equal(yield* SubscriptionRef.get(offline), "unknown");
+      assert.equal(requests, 3);
     }),
   ),
 );
@@ -115,7 +142,7 @@ test(
     Effect.gen(function* () {
       let status = 404;
 
-      const release = yield* watchAgentRelease(true).pipe(
+      const release = yield* watchAgentRelease(legacyVersion, true).pipe(
         Effect.provideService(FetchHttpClient.Fetch, () =>
           Promise.resolve(
             status === 200

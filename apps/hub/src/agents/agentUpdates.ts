@@ -17,6 +17,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import {
   type AgentRelease,
+  checkedRelease,
   missingDownload,
   waitingForRelease,
   watchAgentRelease,
@@ -75,13 +76,16 @@ export class AgentUpdates extends Context.Service<
       const targetVersion = hubVersion;
       const hubStartedAt = yield* DateTime.now;
 
-      const checkRelease = !releaseBuild && (yield* HubConfig).checkForReleases;
-      const release = yield* watchAgentRelease(checkRelease);
+      const checkRelease = (yield* HubConfig).checkForReleases;
+      const release = yield* watchAgentRelease(targetVersion, checkRelease);
 
       const obsoleteFailure = ({ update }: Pick<MachineRecord, "update">) =>
         update?._tag === "Failed" &&
         (update.version !== targetVersion ||
-          (checkRelease && !update.rolledBack && missingDownload(targetVersion, update.message)));
+          (!releaseBuild &&
+            checkRelease &&
+            !update.rolledBack &&
+            missingDownload(targetVersion, update.message)));
 
       for (const machine of (yield* machines.all).filter(obsoleteFailure)) {
         yield* machines.changeAgentUpdate(machine.id, (current) =>
@@ -93,33 +97,37 @@ export class AgentUpdates extends Context.Service<
         targetVersion,
         release,
         start: Effect.fn("AgentUpdates.start")(function* ({ machineId, automatic }) {
-          const machineName = machineLabel(yield* machines.find(machineId));
-          const files = yield* SubscriptionRef.get(release);
+          const files = yield* automatic ? SubscriptionRef.get(release) : checkedRelease(release);
+          const machine = yield* machines.find(machineId);
+
+          if (waitingForRelease(files, machine.info)) {
+            return yield* new AgentNotUpdatable({ machineId, pendingRelease: targetVersion });
+          }
+
           const agent = (yield* sessions.online).get(machineId);
           const since = yield* DateTime.now;
           let before: AgentUpdate | null = null;
 
           const requestUpdate = Effect.gen(function* () {
             const claimed = yield* machines
-              .changeAgentUpdate(machineId, (machine) => {
+              .changeAgentUpdate(machineId, (current) => {
                 const connection =
                   agent === undefined
-                    ? Connection.cases.Offline.make({ lastSeenAt: machine.lastSeenAt })
+                    ? Connection.cases.Offline.make({ lastSeenAt: current.lastSeenAt })
                     : Connection.cases.Online.make({
                         since: agent.since,
                         capabilities: agent.capabilities,
                       });
 
-                before = machine.update;
+                before = current.update;
 
-                return !waitingForRelease(files, machine.info) &&
-                  canUpdateAgent({ ...machine, connection }, targetVersion)
+                return canUpdateAgent({ ...current, connection }, targetVersion)
                   ? AgentUpdate.cases.Updating.make({
                       version: targetVersion,
-                      failures: automatic ? (machine.update?.failures ?? 0) : 0,
+                      failures: automatic ? (current.update?.failures ?? 0) : 0,
                       since,
                     })
-                  : machine.update;
+                  : current.update;
               })
               .pipe(
                 Effect.flatMap(
@@ -168,7 +176,7 @@ export class AgentUpdates extends Context.Service<
 
           return HubEvent.cases.AgentUpdateStarted.make({
             machineId,
-            machineName,
+            machineName: machineLabel(machine),
             version: targetVersion,
           });
         }),
@@ -198,7 +206,7 @@ export class AgentUpdates extends Context.Service<
 
             if (
               !failure.rolledBack &&
-              (files === "unknown" || waitingForRelease(files, info)) &&
+              ((!releaseBuild && files === "unknown") || waitingForRelease(files, info)) &&
               missingDownload(version, message)
             ) {
               return { ...failure, message, failures: 0 };

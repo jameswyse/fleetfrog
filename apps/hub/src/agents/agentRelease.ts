@@ -1,7 +1,7 @@
 import { Effect, Option, Schedule, Schema, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { hubVersion } from "../hubBuild.ts";
+import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 
 import type { MachineInfo } from "@fleetfrog/protocol/domain/machine";
 
@@ -10,6 +10,8 @@ const linuxIntel = "fleetfrog-linux-x86_64";
 const mac = "fleetfrog-macos-aarch64";
 const windowsArm = "fleetfrog-windows-aarch64.exe";
 const windowsIntel = "fleetfrog-windows-x86_64.exe";
+const ed25519Signature = "SHA256SUMS.sig";
+const mlDsaSignature = "SHA256SUMS.ml-dsa-87.sig";
 
 const Release = Schema.Struct({
   tag_name: Schema.String,
@@ -24,8 +26,11 @@ const binaries = [linuxArm, linuxIntel, mac, windowsArm, windowsIntel];
 export function missingDownload(version: string, message: string) {
   return (
     message === `There is no FleetFrog ${version} release on GitHub.` ||
-    message ===
-      `FleetFrog ${version} has no SHA256SUMS.sig, so the release's signature didn't check out and it wasn't installed.` ||
+    [ed25519Signature, mlDsaSignature].some(
+      (name) =>
+        message ===
+        `FleetFrog ${version} has no ${name}, so the release's signature didn't check out and it wasn't installed.`,
+    ) ||
     binaries.some((name) => message === `FleetFrog ${version} has no ${name} to download.`)
   );
 }
@@ -76,42 +81,44 @@ export function waitingForRelease(release: AgentRelease, info: MachineInfo) {
   }
 }
 
-const tag = `v${hubVersion}`;
-const url = `https://api.github.com/repos/jameswyse/fleetfrog/releases/tags/${tag}`;
+const check = Effect.fn("AgentRelease.check")(
+  function* (version: string) {
+    const tag = `v${version}`;
+    const url = `https://api.github.com/repos/jameswyse/fleetfrog/releases/tags/${tag}`;
 
-const check = Effect.gen(function* () {
-  const response = yield* HttpClient.execute(
-    HttpClientRequest.get(url).pipe(
-      HttpClientRequest.acceptJson,
-      HttpClientRequest.setHeader("user-agent", "FleetFrog"),
-    ),
-  );
+    const response = yield* HttpClient.execute(
+      HttpClientRequest.get(url).pipe(
+        HttpClientRequest.acceptJson,
+        HttpClientRequest.setHeader("user-agent", "FleetFrog"),
+      ),
+    );
 
-  if (response.status === 404) {
-    return new Set<string>();
-  }
+    if (response.status === 404) {
+      return new Set<string>();
+    }
 
-  const release = yield* HttpClientResponse.filterStatusOk(response).pipe(
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
-  );
+    const release = yield* HttpClientResponse.filterStatusOk(response).pipe(
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
+    );
 
-  const files = new Set(
-    release.assets
-      .filter(({ state, size }) => state === "uploaded" && size > 0)
-      .map(({ name }) => name),
-  );
+    const files = new Set(
+      release.assets
+        .filter(({ state, size }) => state === "uploaded" && size > 0)
+        .map(({ name }) => name),
+    );
 
-  if (
-    release.draft ||
-    release.tag_name !== tag ||
-    !files.has("SHA256SUMS") ||
-    !files.has("SHA256SUMS.sig")
-  ) {
-    return new Set<string>();
-  }
+    if (
+      release.draft ||
+      release.tag_name !== tag ||
+      !files.has("SHA256SUMS") ||
+      !files.has(ed25519Signature) ||
+      (compareVersions(version, "2.0.0") >= 0 && !files.has(mlDsaSignature))
+    ) {
+      return new Set<string>();
+    }
 
-  return binaries.every((name) => files.has(name)) ? null : files;
-}).pipe(
+    return binaries.every((name) => files.has(name)) ? null : files;
+  },
   Effect.timeout("5 seconds"),
   Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   Effect.provide(FetchHttpClient.layer),
@@ -120,16 +127,18 @@ const check = Effect.gen(function* () {
       Effect.as("unknown" as const),
     ),
   ),
-  Effect.withSpan("AgentRelease.check"),
 );
 
-export const watchAgentRelease = Effect.fn("AgentRelease.watch")(function* (enabled: boolean) {
+export const watchAgentRelease = Effect.fn("AgentRelease.watch")(function* (
+  version: string,
+  enabled: boolean,
+) {
   const release = yield* SubscriptionRef.make<AgentRelease>(enabled ? "checking" : null);
 
   if (enabled) {
     let previousError = false;
 
-    yield* check.pipe(
+    yield* check(version).pipe(
       Effect.tap((files) =>
         SubscriptionRef.update(release, (previous) => {
           const keep = files === "unknown" && !previousError && previous !== "checking";

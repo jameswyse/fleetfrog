@@ -389,7 +389,7 @@ test(
   "a pending release blocks the dashboard, paired CLI and client actions until the files arrive",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, owner, machineId, list, act, review } = yield* adminClient(updatable);
+      const { hub, owner, machineId, list, act, review, next } = yield* adminClient(updatable);
       const revision = yield* review("update-agent", "all");
       yield* SubscriptionRef.set(hub.updates.release, new Set());
       yield* hub.feed.invalidate;
@@ -403,7 +403,7 @@ test(
         yield* Effect.flip(
           hub.dashboard.UpdateAgent({ machineId }, { headers: { cookie: owner } }),
         ),
-        { _tag: "AgentNotUpdatable" },
+        { _tag: "AgentNotUpdatable", pendingRelease: hubVersion },
       );
       assert.match(yield* Effect.flip(hub.agent.TargetVersion(undefined, hub.asMachine)), {
         _tag: "AgentReleasePending",
@@ -420,7 +420,9 @@ test(
       assert.deepEqual(yield* Fiber.join(recovery), {
         version: hubVersion,
       });
+      yield* SubscriptionRef.set(hub.updates.release, "unknown");
       yield* hub.dashboard.UpdateAgent({ machineId }, { headers: { cookie: owner } });
+      assert.deepEqual(yield* next("Update"), { _tag: "Update", version: hubVersion });
     }),
   ),
 );

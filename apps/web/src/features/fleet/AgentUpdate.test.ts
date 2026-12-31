@@ -63,6 +63,36 @@ test("a retry is promised only while the machine still allows updates", () => {
 });
 
 test(
+  "an update requested before the download arrives says when to retry",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* playWithToasts((h) => UpdateAllAgents(h, { props: { fleet } }));
+        yield* play.click(HtmlLocator.role("button", { name: /Update 1 agent/ }));
+        const request = yield* Queue.take(sent);
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: request.id,
+          exit: Exit.fail(
+            new AgentNotUpdatable({ machineId: machine.id, pendingRelease: fleet.hubVersion }),
+          ),
+        });
+        yield* TestHost.settle;
+        assert(
+          play.root.query(
+            Locator.text(
+              `The agent download for FleetFrog ${fleet.hubVersion} isn't available yet. Try again after it's released.`,
+            ),
+          ),
+        );
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a storage failure in a batch takes precedence over a known agent refusal",
   testEffect(() =>
     Effect.gen(function* () {

@@ -17,10 +17,11 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../activity/activityStore.ts";
+import { machineAnswers } from "../alerts/machineConditions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
-import { hubVersion } from "../hubBuild.ts";
+import { hubVersion, releaseBuild } from "../hubBuild.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
@@ -223,7 +224,7 @@ test(
     Effect.gen(function* () {
       const dataDirectory = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
       let requests = 0;
-      let published = false;
+      let files: string[] | null = null;
 
       const releases = Layer.succeed(FetchHttpClient.Fetch, (url) => {
         if (
@@ -237,19 +238,11 @@ test(
         requests++;
 
         return Promise.resolve(
-          published
+          files !== null
             ? Response.json({
                 tag_name: `v${hubVersion}`,
                 draft: false,
-                assets: [
-                  "SHA256SUMS",
-                  "SHA256SUMS.sig",
-                  "fleetfrog-macos-aarch64",
-                  "fleetfrog-linux-aarch64",
-                  "fleetfrog-linux-x86_64",
-                  "fleetfrog-windows-aarch64.exe",
-                  "fleetfrog-windows-x86_64.exe",
-                ].map((name) => ({ name, state: "uploaded", size: 1 })),
+                assets: files.map((name) => ({ name, state: "uploaded", size: 1 })),
               })
             : new Response(null, { status: 404 }),
         );
@@ -266,7 +259,17 @@ test(
         );
         assert.equal(requests, 2);
         assert.deepEqual(agentsToUpdate(yield* feed.current("admin")), []);
-        published = true;
+        files = [
+          "SHA256SUMS",
+          "SHA256SUMS.sig",
+          "SHA256SUMS.ml-dsa-87.sig",
+          "fleetfrog-linux-aarch64",
+          "fleetfrog-linux-x86_64",
+          "fleetfrog-windows-aarch64.exe",
+          "fleetfrog-windows-x86_64.exe",
+        ];
+        assert.deepEqual(yield* pass(2), [null, null, null]);
+        files.push("fleetfrog-macos-aarch64");
         assert.deepEqual(yield* pass(2), ["Updating", null, null]);
         assert.equal(agentsToUpdate(yield* feed.current("admin")).length, 2);
         assert.equal(
@@ -276,10 +279,70 @@ test(
         yield* agents[0].leave;
         yield* agents[0].comeBack(hubVersion);
         assert.deepEqual(yield* pass(3), [null, "Updating", null]);
-        assert.equal(requests, 3);
+        assert.equal(requests, 4);
       });
 
       yield* scenario.pipe(
+        Effect.provide(
+          HubServices.pipe(
+            Layer.provide([
+              testHubConfig({ demo: true, checkForReleases: true, dataDirectory }),
+              releases,
+            ]),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  ),
+);
+
+test(
+  "an unreachable release check preserves the build's update retries and alerts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const dataDirectory = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
+
+      const releases = Layer.succeed(FetchHttpClient.Fetch, () =>
+        Promise.reject(new TypeError("fetch failed")),
+      );
+
+      yield* Effect.gen(function* () {
+        const { agents, pass, targetVersion } = yield* setUp;
+        const [first, second, third] = agents;
+        const updates = yield* AgentUpdates;
+        const feed = yield* FleetFeed;
+        yield* second.leave;
+        yield* third.leave;
+
+        assert.deepEqual(yield* pass(3), ["Updating", null, null]);
+
+        for (const attempt of [1, 2, 3]) {
+          yield* updates.fail({
+            machineId: first.id,
+            version: targetVersion,
+            message: `There is no FleetFrog ${targetVersion} release on GitHub.`,
+          });
+          yield* feed.invalidate;
+
+          const fleet = yield* feed.current("admin");
+          const machine = fleet.machines.find(({ id }) => id === first.id);
+          assert.match(machine?.update, { _tag: "Failed", failures: releaseBuild ? attempt : 0 });
+
+          const alerts = machineAnswers(fleet, {
+            now: yield* DateTime.now,
+            hubStartedAt: DateTime.makeUnsafe(0),
+            tailscaleCurrent: false,
+          });
+
+          const alert = alerts.find(
+            ({ condition, subject }) => condition === "agent-update-failed" && subject === first.id,
+          );
+
+          const exhausted = releaseBuild && attempt === 3;
+          assert.equal(alert?.state, exhausted ? "holds" : "unknown");
+          assert.deepEqual(yield* pass(30), [exhausted ? "Failed" : "Updating", null, null]);
+        }
+      }).pipe(
         Effect.provide(
           HubServices.pipe(
             Layer.provide([
