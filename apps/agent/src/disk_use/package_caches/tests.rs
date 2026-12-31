@@ -226,11 +226,16 @@ async fn prune_after_an_install_while_pnpm_exec_node_is_running() {
     let stop = Cancel::new();
     let cache = folders::measure(&program, &stop).unwrap();
     fs::write(program.root.join("index.db"), [7; 8192]).unwrap();
-    fs::create_dir_all(program.root.join("files/new")).unwrap();
-    fs::write(program.root.join("files/new/package"), [0; 4096]).unwrap();
-    assert!(folders::check_contents(&program, &stop).is_ok());
+    fs::create_dir_all(program.root.join("files/ab")).unwrap();
+    fs::write(
+        program.root.join("files/ab").join("a".repeat(126)),
+        [0; 4096],
+    )
+    .unwrap();
+    let checked = folders::check_contents(&program, &stop).unwrap();
     let result = run_if_ready(
         program,
+        checked,
         &cache.stamp,
         &stop,
         "/usr/bin/pnpm exec node server.js",
@@ -496,9 +501,15 @@ async fn revoking_cleanup_after_review_prevents_dispatch() {
     let program = fixture(&home, Tool::Pnpm);
     let stop = Cancel::new();
     let cache = folders::measure(&program, &stop).unwrap();
-    let result = run_if_ready(program, &cache.stamp, &stop, "/usr/bin/sleep 10", || {
-        Some(skipped("Show repos"))
-    })
+    let checked = folders::check_contents(&program, &stop).unwrap();
+    let result = run_if_ready(
+        program,
+        checked,
+        &cache.stamp,
+        &stop,
+        "/usr/bin/sleep 10",
+        || Some(skipped("Show repos")),
+    )
     .await;
     assert!(matches!(result, Outcome::Skipped { message, .. } if message == "Show repos"));
 }
@@ -596,4 +607,138 @@ fn pnpm_metadata_accepts_registry_mirrors_and_keeps_other_cache_layouts_out_of_s
     }
     folders::check_contents(&program, &stop).unwrap();
     assert!(folders::measure(&program, &stop).unwrap().blocked.is_none());
+}
+
+#[test]
+fn bare_repos_block_pnpm_during_measurement_and_after_review() {
+    for store in ["pnpm/store", "pnpm/package-manager-store"] {
+        for name in ["tmp/mirror.git", "links/@/plum/1/hash", "crates/sample"] {
+            let home = Sandbox::new();
+            let program = fixture(&home, Tool::Pnpm);
+            fs::create_dir_all(&program.others[1]).unwrap();
+            let stop = Cancel::new();
+            let reviewed = folders::measure(&program, &stop).unwrap();
+            let repo = PathBuf::from(home.path(store)).join("v11").join(name);
+            fs::create_dir_all(repo.join("objects")).unwrap();
+            fs::create_dir_all(repo.join("refs")).unwrap();
+            fs::write(repo.join("HEAD"), "ref: refs/heads/main").unwrap();
+            assert!(folders::ready(&program, &reviewed.stamp, &stop));
+            let reason = folders::check_contents(&program, &stop).unwrap_err();
+            assert!(reason.contains(repo.to_str().unwrap()), "{reason}");
+            assert_eq!(
+                folders::measure(&program, &stop).unwrap().blocked,
+                Some(reason)
+            );
+        }
+    }
+}
+
+#[test]
+fn pnpm_store_buckets_only_allow_package_files() {
+    for store in ["pnpm/store", "pnpm/package-manager-store"] {
+        let home = Sandbox::new();
+        let program = fixture(&home, Tool::Pnpm);
+        let stop = Cancel::new();
+        let folder = PathBuf::from(home.path(store)).join("v11/files/aa");
+        fs::create_dir_all(&folder).unwrap();
+        for suffix in ["", "-exec"] {
+            fs::write(folder.join(format!("{}{suffix}", "cd".repeat(63))), "file").unwrap();
+        }
+        let reviewed = folders::measure(&program, &stop).unwrap();
+        assert_eq!(reviewed.blocked, None);
+        folders::check_contents(&program, &stop).unwrap();
+        fs::write(folder.join("draft.md"), "work").unwrap();
+        assert!(folders::ready(&program, &reviewed.stamp, &stop));
+        let reason = folders::check_contents(&program, &stop).unwrap_err();
+        assert!(reason.contains(folder.to_str().unwrap()), "{reason}");
+        assert_eq!(
+            folders::measure(&program, &stop).unwrap().blocked,
+            Some(reason)
+        );
+    }
+}
+
+#[tokio::test]
+async fn changing_either_store_after_inspection_stops_dispatch() {
+    for store in ["pnpm/store", "pnpm/package-manager-store"] {
+        let home = Sandbox::new();
+        let program = fixture(&home, Tool::Pnpm);
+        let bucket = PathBuf::from(home.path(store)).join("v11/files/ab");
+        fs::create_dir_all(&bucket).unwrap();
+        let stop = Cancel::new();
+        let reviewed = folders::measure(&program, &stop).unwrap();
+        fs::File::open(&bucket)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        let checked = folders::check_contents(&program, &stop).unwrap();
+        fs::write(bucket.join("draft.md"), "keep").unwrap();
+        let outcome = run_if_ready(
+            program,
+            checked,
+            &reviewed.stamp,
+            &stop,
+            "/usr/bin/sleep 10",
+            || None,
+        )
+        .await;
+        assert!(
+            matches!(&outcome, Outcome::Skipped { message, .. } if message == CHANGED),
+            "{outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn pnpm_tmp_subfolders_must_not_contain_personal_files() {
+    for store in ["pnpm/store", "pnpm/package-manager-store"] {
+        let home = Sandbox::new();
+        let program = fixture(&home, Tool::Pnpm);
+        let work = PathBuf::from(home.path(store)).join("v11/tmp/work");
+        fs::create_dir_all(&work).unwrap();
+        let stop = Cancel::new();
+        assert!(folders::measure(&program, &stop).unwrap().blocked.is_none());
+        fs::write(work.join("draft.md"), "keep").unwrap();
+        assert!(folders::measure(&program, &stop).unwrap().blocked.is_some());
+        assert!(folders::check_contents(&program, &stop).is_err());
+    }
+}
+
+#[test]
+fn pnpm_prune_pins_the_reviewed_package_manager_store() {
+    let home = Sandbox::new();
+    let mut program = fixture(&home, Tool::Pnpm);
+    program.others[1] = home.path("custom/package-manager-store").into();
+    let command = program.cleanup();
+    let global = command
+        .as_std()
+        .get_envs()
+        .find_map(|(key, value)| (key == "PNPM_CONFIG_GLOBAL_DIR").then_some(value).flatten())
+        .unwrap();
+    assert_eq!(
+        std::path::Path::new(global).with_file_name("package-manager-store"),
+        program.others[1]
+    );
+}
+
+#[test]
+fn only_empty_private_install_markers_can_remain_in_pnpm_tmp() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Pnpm);
+    let stop = Cancel::new();
+    for root in [&program.root, &program.others[1].join("v11")] {
+        let tmp = root.join("tmp");
+        let install = tmp.join("private/pnpm-12.30.1-123-1");
+        fs::create_dir_all(tmp.join("patch-commit")).unwrap();
+        fs::create_dir_all(&install).unwrap();
+        fs::write(install.join("in-use"), "").unwrap();
+    }
+    assert!(folders::measure(&program, &stop).unwrap().blocked.is_none());
+    folders::check_contents(&program, &stop).unwrap();
+    fs::write(
+        program.root.join("tmp/private/pnpm-12.30.1-123-1/in-use"),
+        "work",
+    )
+    .unwrap();
+    assert!(folders::check_contents(&program, &stop).is_err());
 }

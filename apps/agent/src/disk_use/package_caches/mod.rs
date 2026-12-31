@@ -213,24 +213,25 @@ async fn attempt(
     {
         return skipped(&message);
     }
-    match in_background(stop, super::TIME_LIMIT / 2, move |stop| {
+    let checked = match in_background(stop, super::TIME_LIMIT / 2, move |stop| {
         Some(folders::check_contents(&program, stop))
     })
     .await
     {
-        Some(Ok(())) => {}
+        Some(Ok(checked)) => checked,
         Some(Err(message)) => return skipped(&message),
         None => return skipped(CHANGED),
-    }
+    };
     let Some(program) = programs::resolve(tool, stop).await else {
         return skipped(CHANGED);
     };
     let processes = programs::processes().await;
-    run_if_ready(program, stamp, stop, &processes, refusal).await
+    run_if_ready(program, checked, stamp, stop, &processes, refusal).await
 }
 
 async fn run_if_ready(
     program: programs::Program,
+    checked: folders::Checked,
     stamp: &str,
     stop: &Cancel,
     processes: &str,
@@ -240,7 +241,13 @@ async fn run_if_ready(
     if !programs::idle(tool, processes) {
         return skipped(BUSY);
     }
-    if !folders::ready(&program, stamp, stop) {
+    if in_background(stop, Duration::from_secs(10), move |stop| {
+        Some(checked.unchanged(stop))
+    })
+    .await
+        != Some(true)
+        || !folders::ready(&program, stamp, stop)
+    {
         return skipped(CHANGED);
     }
     if let Some(reason) = refusal() {

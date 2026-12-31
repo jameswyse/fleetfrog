@@ -88,6 +88,7 @@ fn command(binary: &Path, home: &Path) -> Command {
         "PNPM_HOME",
         "PNPM_CONFIG_STORE_DIR",
         "PNPM_CONFIG_CACHE_DIR",
+        "PNPM_CONFIG_GLOBAL_DIR",
         "PNPM_CONFIG_FROZEN_STORE",
         "GOCACHE",
         "GOCACHEPROG",
@@ -118,6 +119,17 @@ async fn query(binary: &Path, home: &Path, args: &[&str], stop: &Cancel) -> Opti
 
 fn location(key: &str, fallback: PathBuf) -> PathBuf {
     paths::env(key).map_or(fallback, PathBuf::from)
+}
+
+fn manager_store(pnpm: &Path, configured: &str) -> Option<PathBuf> {
+    let global = match configured {
+        "undefined" => pnpm.join("global"),
+        path => PathBuf::from(path),
+    };
+    if !global.is_absolute() || global.file_name().is_none() {
+        return None;
+    }
+    Some(global.with_file_name("package-manager-store"))
 }
 
 pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
@@ -178,11 +190,8 @@ pub(super) async fn resolve(tool: Tool, stop: &Cancel) -> Option<Program> {
             if !cache.ends_with("pnpm") || !pnpm.ends_with("pnpm") {
                 return None;
             }
-            (
-                version,
-                store,
-                vec![cache, pnpm.join("package-manager-store")],
-            )
+            let managers = manager_store(&pnpm, &get(&["config", "get", "globalDir"]).await?)?;
+            (version, store, vec![cache, managers])
         }
         Tool::Go => {
             #[derive(serde::Deserialize)]
@@ -259,10 +268,13 @@ impl Program {
         let mut cmd = command(&self.binary, &self.home);
         match self.tool {
             Tool::Pnpm => {
-                cmd.env("PNPM_HOME", self.others[1].parent().unwrap())
-                    .env("PNPM_CONFIG_CACHE_DIR", &self.others[0])
-                    .args(["store", "prune", "--store-dir"])
-                    .arg(self.root.parent().unwrap());
+                cmd.env(
+                    "PNPM_CONFIG_GLOBAL_DIR",
+                    self.others[1].with_file_name("global"),
+                )
+                .env("PNPM_CONFIG_CACHE_DIR", &self.others[0])
+                .args(["store", "prune", "--store-dir"])
+                .arg(self.root.parent().unwrap());
             }
             Tool::Go => {
                 cmd.env("GOENV", "off")
@@ -381,6 +393,20 @@ pub(super) async fn processes() -> String {
 mod tests {
     use super::*;
     use crate::test_support::Sandbox;
+
+    #[test]
+    fn package_manager_store_follows_the_global_directory() {
+        let home = Path::new("/home/maple/pnpm");
+        assert_eq!(
+            manager_store(home, "undefined").unwrap(),
+            home.join("package-manager-store")
+        );
+        assert_eq!(
+            manager_store(home, "/home/maple/alt/custom").unwrap(),
+            Path::new("/home/maple/alt/package-manager-store")
+        );
+        assert!(manager_store(home, "relative").is_none());
+    }
 
     #[test]
     fn detects_installers_and_compilers_without_matching_other_arguments() {
