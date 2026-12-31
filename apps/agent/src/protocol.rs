@@ -52,28 +52,19 @@ impl Tier {
         }
     }
 
-    pub fn subject(self, present: bool) -> &'static str {
-        match (self, present) {
-            (Tier::Git, true) => "Git actions are",
-            (Tier::Git, false) => "Git actions were",
-            (Tier::Cleanup, true) => "Cleanup actions are",
-            (Tier::Cleanup, false) => "Cleanup actions were",
-            (Tier::Update, true) => "Agent updates are",
-            (Tier::Update, false) => "Agent updates were",
-            (Tier::Sessions, true) => "Session collection is",
-            (Tier::Sessions, false) => "Session collection was",
-            (Tier::ContainerCleanup, true) => "Container clean-up is",
-            (Tier::ContainerCleanup, false) => "Container clean-up was",
-            (Tier::ContainerControl, true) => "Container control is",
-            (Tier::ContainerControl, false) => "Container control was",
-            (Tier::Containers, true) => "Container collection is",
-            (Tier::Containers, false) => "Container collection was",
-            (Tier::Send, true) => "Sending files is",
-            (Tier::Send, false) => "Sending files was",
-            (Tier::Management, true) => "Dashboard management is",
-            (Tier::Management, false) => "Dashboard management was",
-            (Tier::Receive, true) => "Receiving files is",
-            (Tier::Receive, false) => "Receiving files was",
+    /// The permission's name in the dashboard.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Git => "Perform Git actions",
+            Tier::Cleanup => "Clean up repos",
+            Tier::Update => "Let the hub update FleetFrog",
+            Tier::Sessions => "Share AI coding sessions",
+            Tier::Containers => "Show containers",
+            Tier::ContainerControl => "Control containers",
+            Tier::ContainerCleanup => "Clean up containers",
+            Tier::Send => "Send files",
+            Tier::Receive => "Receive files",
+            Tier::Management => "Manage permissions from the dashboard",
         }
     }
 
@@ -1185,6 +1176,30 @@ pub enum ScanReport {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn permissions_have_the_names_the_dashboard_shows() {
+        let dashboard = include_str!("../../../packages/protocol/src/domain/agentSettings.ts");
+        let names = dashboard
+            .split_once("permissionNames = {")
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .unwrap()
+            .0;
+
+        for tier in Tier::ALL {
+            if tier != Tier::Management {
+                let named = format!(": \"{}\",", tier.name());
+                let line = names.lines().find(|line| line.ends_with(&named)).unwrap();
+
+                assert_eq!(
+                    line.trim()
+                        .trim_end_matches(named.as_str())
+                        .trim_matches('"'),
+                    tier.as_str()
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_wait_no_hub_should_ask_for_neither_spins_nor_overflows() {

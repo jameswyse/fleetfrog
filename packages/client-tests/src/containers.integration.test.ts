@@ -134,7 +134,7 @@ test(
         containerControl: true,
         historyRead: false,
       });
-      assert.match(yield* control(), /Allow container control on the machine/);
+      assert.match(yield* control(), /Turn on “Control containers” on the machine/);
       yield* hub.agent.Advertise(
         {
           capabilities: {

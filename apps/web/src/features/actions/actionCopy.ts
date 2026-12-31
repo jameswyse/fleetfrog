@@ -7,8 +7,9 @@ import {
   SkipReason,
 } from "@fleetfrog/protocol/domain/action";
 import { batchKind, BatchScope } from "@fleetfrog/protocol/domain/activity";
+import { tierNames } from "@fleetfrog/protocol/domain/agentSettings";
 
-import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
+import type { ActionKind } from "@fleetfrog/protocol/domain/action";
 import type {
   ActionBatch,
   ActionRun,
@@ -72,23 +73,6 @@ export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope
   });
 }
 
-const tierNames = {
-  git: "Git",
-  cleanup: "cleanup",
-  update: "update",
-  sessions: "session collection",
-  containers: "Docker inventory",
-  "container-control": "Container control",
-  "container-cleanup": "Container clean-up",
-  send: "sending files",
-  receive: "receiving files",
-  management: "dashboard management",
-} satisfies Record<Tier, string>;
-
-function capitalised(text: string) {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-}
-
 export const operationNames = {
   merge: "A merge",
   rebase: "A rebase",
@@ -143,7 +127,7 @@ export function describeSkip(reason: SkipReason): string {
     UniqueWork: () =>
       "It has work that exists only on this machine now. Check it again to see what would be lost",
     NotAllowed: ({ tier }) =>
-      `${capitalised(tierNames[tier])} actions are turned off on this machine. Open Settings › Agents or run fleetfrog agent allow ${tier} on the machine`,
+      `“${tierNames[tier]}” is turned off on this machine. Open Settings › Agents or run fleetfrog agent allow ${tier} on the machine`,
     AgentOutdated: () => "The agent didn’t support this action",
     RepositoriesOff: () => "Repositories are turned off in this machine's settings",
   });

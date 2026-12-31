@@ -51,7 +51,7 @@ impl Change {
                         .map_err(|e| e.message)?
                         .allows(Tier::Containers)
                 {
-                    return Err("Turn on container inventory first.".into());
+                    return Err("Turn on “Show containers” first.".into());
                 }
                 set(tier, allow)
             }

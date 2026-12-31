@@ -451,11 +451,11 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
 
             if change.changed {
                 println!(
-                    "{} now {verb} on this machine. The hub sees the change within 15 seconds.",
-                    tier.subject(true)
+                    "“{}” is now {verb} on this machine. The hub sees the change within 15 seconds.",
+                    tier.name()
                 );
             } else {
-                println!("{} already {verb} on this machine.", tier.subject(false));
+                println!("“{}” was already {verb} on this machine.", tier.name());
             }
 
             if allow && tier == Tier::Sessions {

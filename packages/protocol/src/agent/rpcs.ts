@@ -41,6 +41,11 @@ export class Unauthorised extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Unauthorised", {}) {}
 
+export class AgentReleasePending extends Schema.TaggedError<
+  AgentReleasePending,
+  { readonly brand: unique symbol }
+>()("AgentReleasePending", { message: Schema.String }) {}
+
 export class AgentAuthentication extends RpcMiddleware.Service<
   AgentAuthentication,
   { provides: CurrentMachine }
@@ -214,7 +219,10 @@ export class AgentRpcs extends RpcGroup.make(
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("Heartbeat"),
-  Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
+  Rpc.make("TargetVersion", {
+    success: Schema.Struct({ version: Schema.String }),
+    error: AgentReleasePending,
+  }),
   Rpc.make("ReportUpdateFailure", {
     payload: {
       version: ReportedText,

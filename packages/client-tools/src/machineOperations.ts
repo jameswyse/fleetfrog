@@ -36,14 +36,7 @@ const ComparedMachine = MachineForClient.mapFields((fields) => ({
   ),
   usage: Schema.NullOr(
     fields.usage.members[0].mapFields(
-      Struct.pick([
-        "cpuUsedShare",
-        "memoryUsedBytes",
-        "memoryUsedPercent",
-        "disks",
-        "runningCodingAgents",
-        "sampledAt",
-      ]),
+      Struct.pick(["cpuUsedShare", "memoryUsedBytes", "memoryUsedPercent", "disks", "sampledAt"]),
     ),
   ),
 }));
@@ -69,7 +62,7 @@ export const machinesList = operation(
   "machines-list",
   "read",
   [],
-  "Compare machines and their latest readings. fleetStats totals the last known capacity of the returned machines, including offline machines unless includeInFleetStats is false. Each figure gives its total and the number of machines reporting it. cpuCores counts logical CPUs available to agents. sshName is the configured SSH destination. When hostname is omitted, use the label as the hostname. Give a machine ID for full details, including features, agent versions, hardware and links. Check usage.sampledAt on offline machines. memoryUsedPercent and each disk's usedPercent are whole percentages, or null if unknown. Disk usage treats purgeable space as free. usage.disks covers local disks, ZFS pools and readable LVM thin pools on Linux, and the home disk and attached writable drives on Mac. Older agents may report fewer disks. usage.runningCodingAgents counts recognised coding agent processes for the agent's user at the last sample. holdsHome marks the home disk. If thinPool names another disk in the list, count only the pool in totals. codingAgents is null until reported. Disabling repositories hides them. Disabling sessions stops collection but leaves earlier sessions readable.",
+  "Compare machines and their latest readings. fleetStats totals the last known capacity of the returned machines, including offline machines unless includeInFleetStats is false. Each figure gives its total and the number of machines reporting it. cpuCores counts logical CPUs available to agents. sshName is the configured SSH destination. When hostname is omitted, use the label as the hostname. Give a machine ID for full details, including features, agent versions, hardware and links. Check usage.sampledAt on offline machines. memoryUsedPercent and each disk's usedPercent are whole percentages, or null if unknown. Disk usage treats purgeable space as free. usage.disks covers local disks, ZFS pools and readable LVM thin pools on Linux, and the home disk and attached writable drives on Mac. Older agents may report fewer disks. holdsHome marks the home disk. If thinPool names another disk in the list, count only the pool in totals. codingAgents is null until reported. Disabling repositories hides them. Disabling sessions stops collection but leaves earlier sessions readable.",
   Schema.Struct({ machine: machineFilter }),
   (client, { machine: chosen }) =>
     client("ReadMachines", chosen === undefined ? {} : { machine: chosen }).pipe(

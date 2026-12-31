@@ -913,7 +913,6 @@ export const wireMessages = {
     {
       readyToMeasureDisk: true,
       usage: {
-        runningCodingAgents: 2,
         cpuUsedShare: 0.375,
         disks: [
           {
@@ -1347,7 +1346,11 @@ export const wireMessages = {
     ],
   ),
   Heartbeat: rpc([null]),
-  TargetVersion: rpc([null], [{ version }]),
+  TargetVersion: rpc(
+    [null],
+    [{ version }],
+    [tag("Unauthorised"), tag("AgentReleasePending", { message })],
+  ),
   ReportUpdateFailure: rpc([
     { version, message },
     { version, message, rolledBack: true },

@@ -1,5 +1,6 @@
 import { Tier } from "@fleetfrog/protocol/domain/action";
 import { supportsAnyPermission, supportsPermission } from "@fleetfrog/protocol/domain/agentFeature";
+import { tierNames } from "@fleetfrog/protocol/domain/agentSettings";
 
 import type { Html } from "effect/ui/html";
 
@@ -19,24 +20,7 @@ const tierFeatures = {
   management: null,
 } satisfies Record<Tier, MachineFeature | null>;
 
-const tierPhrases = {
-  git: "Git actions",
-  cleanup: "cleanup actions",
-  update: "agent updates",
-  sessions: "session collection",
-  containers: "container collection",
-  "container-control": "container control",
-  "container-cleanup": "container clean-up",
-  send: "sending files",
-  receive: "receiving files",
-  management: "dashboard management",
-} satisfies Record<Tier, string>;
-
 const tierList = new Intl.ListFormat("en-AU", { type: "conjunction" });
-
-function capitalised(text: string) {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-}
 
 export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
   if (!supportsAnyPermission(machine)) {
@@ -84,20 +68,18 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
 
   const allowed = tiers.filter((tier) => allowedTiers.includes(tier));
   const denied = tiers.filter((tier) => !allowedTiers.includes(tier));
-  const allowedList = tierList.format(allowed.map((tier) => tierPhrases[tier]));
+  const allowedList = tierList.format(allowed.map((tier) => tierNames[tier]));
 
   if (machine.connection.capabilities.settings && allowedTiers.includes("management")) {
-    return h.span.children(
-      allowedList ? capitalised(allowedList) + " allowed" : "No permissions on",
-    );
+    return h.span.children(allowedList ? "Allowed: " + allowedList : "No permissions on");
   }
 
   if (denied.length === 0) {
-    return h.span.children(`${capitalised(allowedList)} allowed`);
+    return h.span.children("Allowed: " + allowedList);
   }
 
   return h.span.children(
-    (allowed.length === 0 ? "Nothing allowed" : `Only ${allowedList} allowed`) +
+    (allowed.length === 0 ? "Nothing allowed" : "Allowed: " + allowedList) +
       ". To allow the rest, update FleetFrog and run ",
     denied.map((tier, index) =>
       h.span

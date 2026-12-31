@@ -1,7 +1,4 @@
 mod programs;
-mod running;
-
-pub use running::running_count;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
