@@ -205,15 +205,18 @@ export const CloneForm = Html.component({
                   ". Choose another repository folder or fix it in Fleet.",
                 ),
           ),
-          h.div
-            .class("flex flex-wrap items-center gap-3")
-            .children(
-              Button(h, { tone: "primary", type: "submit", disabled: pending }).children(
-                Icon(h, FolderDown, ""),
-                submitLabel,
-              ),
-              h.p.attr("role", "status").class("text-danger").children(error?.message),
+          h.div.class("flex flex-wrap items-center gap-3").children(
+            Button(h, {
+              tone: "primary",
+              type: "submit",
+              disabled: pending,
+              className: "max-xs:px-1",
+            }).children(
+              Icon(h, FolderDown, "max-xs:hidden"),
+              h.span.class("wrap-anywhere whitespace-normal").children(submitLabel),
             ),
+            h.p.attr("role", "status").class("text-danger").children(error?.message),
+          ),
           lastFailure !== null &&
             h.p
               .attrs(showsResult(lastFailure.runId))
