@@ -8,8 +8,10 @@ import { AgentUpdates } from "./agents/agentUpdates.ts";
 import { FileTransfers } from "./agents/fileTransfers.ts";
 import { FolderRequests } from "./agents/folderRequests.ts";
 import { InspectionRequests } from "./agents/inspectionRequests.ts";
+import { T3ProjectRequests } from "./agents/t3ProjectRequests.ts";
 import { TransferRelay } from "./agents/transferRelay.ts";
 import { Alerts } from "./alerts/alerts.ts";
+import { OpenReviews } from "./approvals/openReviews.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardSessions } from "./auth/dashboardSessions.ts";
 import { LoginThrottle } from "./auth/loginThrottle.ts";
@@ -46,6 +48,7 @@ import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { PackageCacheQueries } from "./machines/packageCaches.ts";
+import { PhonePush } from "./mobile/notifications/applePush.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
@@ -67,6 +70,8 @@ import { UsageCounter } from "./usage/usageCounter.ts";
 
 const Stores = Layer.mergeAll(
   Alerts.layer,
+  OpenReviews.layer,
+  PhonePush.layer,
   MachineStore.layer,
   MachineGroupStore.layer,
   CheckoutStore.layer,
@@ -129,6 +134,7 @@ const Requests = Layer.mergeAll(
   ContainerControls.layer,
   ContainerLogs.layer,
   FolderRequests.layer,
+  T3ProjectRequests.layer,
   InspectionRequests.layer,
   DiskUseMeasurements.layer,
   PackageCacheQueries.layer,

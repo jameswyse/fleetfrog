@@ -6,6 +6,7 @@ import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { isHttps } from "../http/requestOrigin.ts";
 import { tailscaleIdentity } from "../http/serveSocket.ts";
+import { PhonePush } from "../mobile/notifications/applePush.ts";
 import { httpStorage, type StorageError } from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
@@ -145,9 +146,11 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   }
 
   const account = yield* users.find(userId);
+  const push = yield* Effect.serviceOption(PhonePush);
 
   return Session.cases.SignedIn.make({
     methods,
+    ...(Option.isSome(push) && push.value.send && { mobileNotifications: true }),
     ...(identity !== null && {
       tailscaleLogin: identity.login,
       ownsTailscaleLogin: identity.login === account.tailscaleLogin,
