@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { describeFiles } from "../../library/saveContents.ts";
-import { planTree, type PlannedVersion } from "./0174_libraryTree.plan.ts";
+import { planTree, type PlannedVersion } from "./0183_libraryTree.plan.ts";
 
 const rowsPerInsert = 5000;
 
