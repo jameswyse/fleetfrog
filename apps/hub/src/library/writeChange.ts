@@ -23,6 +23,7 @@ export interface LibraryChange {
   readonly note?: string | undefined;
   readonly undoes?: string;
   readonly item?: string;
+  readonly files?: readonly string[];
   readonly upload?: string;
   readonly written?: { readonly text: string; readonly pattern: string | null };
 }
@@ -174,7 +175,7 @@ const writeItems = Effect.fnUntraced(function* (
         opens_to=r.opens_to,page_storage=coalesce(r.page_storage,i.page_storage),
         page_storage_revision=i.page_storage_revision+(r.page_storage is not null)::integer,
         archived_at=case when r.archived then coalesce(i.archived_at,clock_timestamp()) end,
-        trashed_at=case when r.trashed then coalesce(i.trashed_at,clock_timestamp()) end,
+        trashed_at=case when r.trashed then coalesce(i.trashed_at,now()) end,
         released=r.released,last_folder=coalesce(r.last_folder,i.last_folder)
       from jsonb_to_recordset(${JSON.stringify(kept.map(rowOf))}::jsonb) r${rowType(sql)}
       where i.id=r.id`;
@@ -319,7 +320,7 @@ const flipVersions = Effect.fnUntraced(function* ({ versionsFlipped }: LibraryTr
     r(item uuid,number integer,trashed boolean)`;
 
   yield* sql`update library_versions v
-    set trashed_at=case when r.trashed then coalesce(v.trashed_at,clock_timestamp()) end
+    set trashed_at=case when r.trashed then coalesce(v.trashed_at,now()) end
     from ${rows} where v.item_id=r.item and v.number=r.number`;
 });
 
@@ -425,7 +426,7 @@ const writeFolder = Effect.fnUntraced(function* (
 
   const contentsIn = (save: Statement.Fragment) => sql`(
     select array_agg(v.sha256 order by v.sha256) from library_folder_files f
-      join library_versions v on v.id=f.file_version_id where f.version_id=${save})`;
+      left join library_versions v on v.id=f.file_version_id where f.version_id=${save})`;
 
   yield* sql`with numbered as (
       update library_items set last_version=last_version+1,changed_at=clock_timestamp()
@@ -441,13 +442,34 @@ const writeFolder = Effect.fnUntraced(function* (
     from library_versions was join library_previews p on p.version_id=was.id
       join library_folder_files before on before.version_id=was.id and before.position=was.lead
       join library_folder_files after on after.version_id=${id} and after.position=${lead}
-        and after.path=before.path and ${contentsIn(sql`was.id`)}=${contentsIn(sql`${id}::uuid`)}
+        and after.path=before.path
+      join library_versions old on old.id=before.file_version_id
+      join library_versions new on new.id=after.file_version_id and new.sha256=old.sha256
+        and (after.path !~* '[.]html?$' or ${contentsIn(sql`was.id`)}=${contentsIn(sql`${id}::uuid`)})
     where was.item_id=${folder.id} order by was.number desc limit 1`;
 
   return yield* sql`select item_id as item,id,number from library_versions where id=${id}`.pipe(
     Effect.flatMap(decodeNumbered),
   );
 });
+
+function projectBefore({ items, originals }: LibraryTree, id: string) {
+  let next: string | null = id;
+
+  while (next !== null) {
+    const item: TreeItem | null | undefined = originals.has(next)
+      ? originals.get(next)
+      : items.get(next);
+
+    if (!item || item.project !== null) {
+      return item?.project ?? null;
+    }
+
+    next = item.parent;
+  }
+
+  return null;
+}
 
 const writeSteps = Effect.fnUntraced(function* (
   tree: LibraryTree,
@@ -476,16 +498,17 @@ const writeSteps = Effect.fnUntraced(function* (
     position,
     id,
     name: labelOf(item),
+    project: projectBefore(tree, id),
     before,
     after,
   }));
 
   if (steps.length > 0) {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`insert into library_change_steps(change_id,position,item_id,name,before,after)
-      select ${change},position,id,name,nullif(before,'null'::jsonb),after
+    yield* sql`insert into library_change_steps(change_id,position,item_id,name,project_before,before,after)
+      select ${change},position,id,name,project,nullif(before,'null'::jsonb),after
       from jsonb_to_recordset(${JSON.stringify(steps)}::jsonb)
-        r(position integer,id uuid,name text,before jsonb,after jsonb)`;
+        r(position integer,id uuid,name text,project text,before jsonb,after jsonb)`;
   }
 });
 
@@ -611,11 +634,12 @@ export const writeChange = Effect.fn("Library.writeChange")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { owner } = tree;
   const { id, kind, request, grant, origin, note = null, undoes = null, item = null } = change;
+  const { files = null } = change;
   const { upload = null, written = { text: null, pattern: null } } = change;
 
-  yield* sql`insert into library_changes(id,owner,kind,note,request,item_id,undoes,saved_by,
+  yield* sql`insert into library_changes(id,owner,kind,note,request,item_id,saved_files,undoes,saved_by,
       reported_origin,written_text,written_pattern,client_label,started_at)
-    values (${id},${owner},${kind},${note},${request},${item},${undoes},${grant},${origin}::jsonb,
+    values (${id},${owner},${kind},${note},${request},${item},${files}::uuid[],${undoes},${grant},${origin}::jsonb,
       ${written.text},${written.pattern},(select label from project_grants where id=${grant} and owner=${owner}),coalesce(
         (select started_at from library_uploads where id=${upload}),clock_timestamp()))`;
 

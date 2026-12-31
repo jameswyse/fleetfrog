@@ -1627,6 +1627,41 @@ test(
 );
 
 test(
+  "an item in a long nested folder can be listed, found, filtered to and moved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const folder = ["Drawings for the pond pump", "Second workshop", "Lids and connectors"]
+        .concat("Checked before printing", "Final set")
+        .join("/");
+
+      assert(folder.length > 60);
+      const projects = [ProjectId.make(orchard)];
+
+      const { play, visit, follow, hub } = yield* openPage(AppRoute.Library(), {
+        items: [document(1, "Pump report", { folder }), document(2, "Loose notes")],
+      });
+
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Loose notes")).toBeAbsent();
+      yield* play.expect(link("Pump report")).toExist();
+
+      yield* visit(AppRoute.Library.href({ search: { projects, folders: [folder] } }));
+      yield* play.expect(link("Loose notes")).toBeAbsent();
+      yield* follow(link("Pump report"));
+      yield* play.click(button("Move"));
+      yield* TestHost.settle;
+      yield* play.change(field("folder"), "");
+      yield* play.submit(moveForm);
+      yield* TestHost.settle;
+      assert.equal((yield* savedCopy(hub, "Pump report")).folder, null);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an item can be pinned and unpinned",
   testEffect(() =>
     Effect.gen(function* () {

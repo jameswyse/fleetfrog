@@ -4,20 +4,19 @@ import { SqlClient } from "effect/sql";
 import { entriesPerPage } from "@fleetfrog/protocol/library/libraryEntries";
 import { searchWords, shortestTextSearch } from "@fleetfrog/protocol/library/searchWords";
 
-import { hasPhrase, phrasePattern, runSearch } from "../history/searchText.ts";
-import { transaction } from "../persistence/transaction.ts";
+import { hasPhrase, phrasePattern } from "../history/searchText.ts";
+import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { currentAuthors, versionSource } from "./libraryAuthors.ts";
 import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 import { hasVersions, isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
-import { matchedFile, oneOf } from "./readLibrary.ts";
+import { inSearch, matchedFile, oneOf } from "./readLibrary.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
-import type { StorageError } from "../persistence/storageFailure.ts";
 import type { LibraryReader } from "./libraryAccess.ts";
 import type { PageAsked } from "./libraryEntries.ts";
 
@@ -51,7 +50,9 @@ const inNames = (sql: SqlClient.SqlClient, text: string) =>
 
 const textOf = (sql: SqlClient.SqlClient) => sql`coalesce(s.visible_text,s.body)`;
 
-const conditions = Effect.fnUntraced(function* (input: Search, within: string | null) {
+type Scope = Effect.Success<ReturnType<typeof findFolder>>;
+
+const conditions = Effect.fnUntraced(function* (input: Search, within: Scope) {
   const sql = yield* SqlClient.SqlClient;
   const { text, projects, kinds, machines, pinned, archived = false, from, to, sha256 } = input;
 
@@ -63,10 +64,11 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: string | 
   ];
 
   const foldersToo = saved.length === 0 && !sha256 && (text || pinned || archived);
-  const whole = isWhole(sql);
+  const whole = within?.kept ? sql`not i.is_folder` : isWhole(sql);
+  const folders = within?.kept ? sql`i.is_folder` : sql`(i.is_folder and not i.in_kept)`;
 
   return sql.and([
-    foldersToo ? sql`(${whole} or (i.is_folder and not i.in_kept))` : whole,
+    foldersToo ? sql`(${whole} or ${folders})` : whole,
     sql`not i.in_trash`,
     ...(input.authors
       ? [
@@ -77,7 +79,7 @@ const conditions = Effect.fnUntraced(function* (input: Search, within: string | 
     archived ? (text ? sql`i.in_archive` : sql`i.archived=i.id`) : sql`not i.in_archive`,
     ...(within === null
       ? []
-      : [sql`i.parent_id in (select id from folders where ${within}::uuid=any(inside))`]),
+      : [sql`i.parent_id in (select id from folders where ${within.id}::uuid=any(inside))`]),
     ...(projects ? [oneOf(sql, sql`i.project`, projects)] : []),
     ...(pinned === undefined ? [] : [sql`i.pinned=${pinned}`]),
     ...(saved.length === 0
@@ -108,10 +110,10 @@ const openUnits = (
     from items i where ${chosen}
   )`;
 
-const files = (sql: SqlClient.SqlClient) => sql`files as (
-    select f.id,coalesce(f.kept_in,f.id) as unit,case when k.id is null then f.title
+const files = (sql: SqlClient.SqlClient, within: Scope) => sql`files as (
+    select f.id,coalesce(k.id,f.id) as unit,case when k.id is null then f.title
       else array_to_string(f.names[cardinality(k.names)+1:]||f.title,'/') end as path
-    from items f left join folders k on k.id=f.kept_in
+    from items f left join folders k on k.id=f.kept_in ${within?.kept ? sql`and false` : sql``}
     where not f.is_folder and not f.in_trash
       and (not f.in_archive or k.id is null or k.in_archive)
   )`;
@@ -121,6 +123,7 @@ const describedBy = (sql: SqlClient.SqlClient) => sql`concat_ws(' ',u.title,u.de
 interface SearchedText {
   readonly text: string;
   readonly common: boolean;
+  readonly within: Scope;
 }
 
 const inText = (sql: SqlClient.SqlClient, text: string) =>
@@ -184,7 +187,7 @@ const isCommon = Effect.fnUntraced(function* (text: string) {
 
 const findText = Effect.fnUntraced(function* (
   units: Statement.Fragment,
-  { text, common }: SearchedText,
+  { text, common, within }: SearchedText,
   { after, limit = entriesPerPage }: PageAsked,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -198,7 +201,7 @@ const findText = Effect.fnUntraced(function* (
         : sql``;
 
     const newest = yield* readPage(
-      sql`${units},${files(sql)},looked as materialized (select * from units where not named ${start}
+      sql`${units},${files(sql, within)},looked as materialized (select * from units where not named ${start}
         order by key desc,id desc limit ${newestLooked})`,
       sql`${named} union all ${withText(sql, { units: sql`looked`, among: sql`files` }, text)}`,
       asked,
@@ -211,7 +214,7 @@ const findText = Effect.fnUntraced(function* (
   }
 
   return yield* readPage(
-    sql`${units},${files(sql)},${likelyFiles(sql, text)}`,
+    sql`${units},${files(sql, within)},${likelyFiles(sql, text)}`,
     sql`${named} union all ${amongLikely(sql, text)}`,
     asked,
     byNewest,
@@ -247,7 +250,7 @@ const countArchived = Effect.fnUntraced(function* (
 
   const [{ entries }] = yield* (
     searched
-      ? sql`with ${openUnits(sql, reader, chosen, searched.text)},${files(sql)},${
+      ? sql`with ${openUnits(sql, reader, chosen, searched.text)},${files(sql, searched.within)},${
           searched.common ? sql`likely as (select id from files)` : likelyFiles(sql, searched.text)
         }
           select ((select count(*) from units where named)+(
@@ -288,9 +291,6 @@ const readMatches = Effect.fnUntraced(function* (
   );
 });
 
-const inSearch = <A>({ text }: Search, read: Effect.Effect<A, StorageError, SqlClient.SqlClient>) =>
-  text === undefined ? read : runSearch(read);
-
 export const searchLibrary = Effect.fn("Library.search")(function* (input: Search) {
   const reader = yield* libraryReader;
   const { text, sha256, archived = false, after } = input;
@@ -300,32 +300,34 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
     return { entries: [], next: null };
   }
 
-  const within = folder?.id ?? null;
+  const within = folder ?? null;
   const chosen = yield* conditions(input, within);
 
   const searched =
-    text === undefined ? undefined : { text, common: yield* inSearch(input, isCommon(text)) };
+    text === undefined
+      ? undefined
+      : { text, within, common: yield* inSearch(text, isCommon(text)) };
 
-  const { page, next } = yield* inSearch(input, findEntries(reader, chosen, searched, input));
+  const { page, next } = yield* inSearch(text, findEntries(reader, chosen, searched, input));
   const ids = page.map(({ id }) => id);
 
   const matches =
     text === undefined && sha256 === undefined
       ? new Map<string, null>()
-      : yield* inSearch(input, readMatches(reader, ids, input));
+      : yield* inSearch(text, readMatches(reader, ids, input));
+
+  const entries = yield* describeEntries(reader, ids);
 
   const others: { readonly archived?: number } =
     after || archived
       ? {}
       : yield* inSearch(
-          input,
+          text,
           countArchived(reader, yield* conditions({ ...input, archived: true }, within), searched),
         ).pipe(
-          Effect.map((entries) => ({ archived: entries })),
+          Effect.map((archivedToo) => ({ archived: archivedToo })),
           Effect.catchTag("SearchTimeout", () => Effect.succeed({})),
         );
-
-  const entries = yield* describeEntries(reader, ids);
 
   return {
     ...others,
@@ -336,4 +338,4 @@ export const searchLibrary = Effect.fn("Library.search")(function* (input: Searc
     }),
     next,
   };
-}, transaction);
+}, snapshot);

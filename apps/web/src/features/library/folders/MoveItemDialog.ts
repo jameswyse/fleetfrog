@@ -6,7 +6,7 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Select } from "#/ui/Select.ts";
-import { LibraryFolder, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { CountItems } from "../libraryQueries.ts";
 import { EditItem, EditOutcome } from "./EditItem.ts";
@@ -34,7 +34,7 @@ export const MoveItemDialog = Html.component({
     owner: Schema.String,
     item: Schema.String,
     project: Project,
-    folder: Schema.NullOr(LibraryFolder),
+    folder: Schema.NullOr(LibraryFolderPath),
     projects: ProjectChoices,
     subject: Schema.optionalKey(Schema.String),
   }),

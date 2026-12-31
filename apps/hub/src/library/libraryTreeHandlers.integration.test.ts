@@ -218,6 +218,40 @@ test(
 );
 
 test(
+  "calls from 1.6 clients answer with the whole path of a long nested folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { saveFiles, organize, editor, project } = yield* setup;
+
+      const names = ["Spring", "Summer", "Autumn"].map(
+        (season) => `${season} ${"beds ".repeat(8)}end`,
+      );
+
+      const [outer, middle, inner] = [randomUUID(), randomUUID(), randomUUID()];
+
+      yield* organize(
+        { _tag: "CreateFolder", id: outer, name: names[0] ?? "", in: { project } },
+        { _tag: "CreateFolder", id: middle, name: names[1] ?? "", in: { folder: outer } },
+        { _tag: "CreateFolder", id: inner, name: names[2] ?? "", in: { folder: middle } },
+      );
+
+      const { files } = yield* saveFiles({ "Beds.md": "Beds" }, { into: { folder: inner } });
+      const [beds] = files;
+      assert(beds);
+      const folder = names.join("/");
+
+      const listed = yield* editor.client("LibraryItems", {
+        folders: [folder],
+        sort: { by: "saved", descending: true },
+      });
+
+      assert.match(listed, { items: [{ item: beds.id, folder }] });
+      assert.match(yield* editor.client("LibraryItem", { item: beds.id }), { folder });
+    }),
+  ),
+);
+
+test(
   "a limited client loses an old save's preview when any file it shows leaves its projects",
   liveEffect(() =>
     Effect.gen(function* () {

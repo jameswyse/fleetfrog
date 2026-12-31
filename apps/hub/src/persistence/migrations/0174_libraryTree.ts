@@ -110,6 +110,7 @@ const createTables = Effect.gen(function* () {
     note text,
     request text not null,
     item_id uuid,
+    saved_files uuid[],
     undoes uuid references library_changes on delete set null,
     saved_by text,
     reported_origin jsonb,
@@ -127,6 +128,7 @@ const createTables = Effect.gen(function* () {
     position integer not null,
     item_id uuid references library_items on delete set null,
     name text not null,
+    project_before text,
     before jsonb,
     after jsonb not null,
     primary key (change_id,position)
@@ -481,6 +483,16 @@ export const libraryTree = Effect.gen(function* () {
   for (const table of tables) {
     yield* sql`create temporary table ${sql(`old_library_${table}`)} on commit drop as
       select * from ${sql(`library_${table}`)}`;
+  }
+
+  yield* sql`create index on old_library_items(id)`;
+  yield* sql`create index on old_library_archives(item_id)`;
+  yield* sql`create index on old_library_versions(save_id)`;
+  yield* sql`create index on old_library_versions(item_id)`;
+  yield* sql`create index on old_library_files(save_id,position)`;
+
+  for (const table of tables) {
+    yield* sql`analyze ${sql(`old_library_${table}`)}`;
   }
 
   for (const table of tables) {

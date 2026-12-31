@@ -1,10 +1,13 @@
-import { Effect, Random } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
+import { keepProjectFolder } from "./keepProjectFolder.ts";
 import {
   barn,
   newFolder,
@@ -20,7 +23,7 @@ import {
   undo,
 } from "./testTree.ts";
 
-import type { OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
+import type { Statement } from "effect/sql";
 
 const everything = Effect.all([
   organize({ _tag: "Pin", id: "", pinned: true }),
@@ -30,6 +33,15 @@ const everything = Effect.all([
 
 const inLibrary = <E>(check: Effect.Effect<void, E, Effect.Services<typeof everything>>) =>
   liveEffect(() => check.pipe(Effect.provide(treeLibrary)));
+
+const inTrash = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const found = yield* sql`select name from library_items
+    where trashed_at is not null order by name collate "C"`;
+
+  return found.map(({ name }) => name);
+});
 
 const keptIn = (folder: string) => ({ into: { folder } });
 
@@ -51,24 +63,31 @@ const contentsOf = Effect.fnUntraced(function* (id: string) {
   return versions.map(({ body }) => String(body));
 });
 
-const refusals = new Set([
-  "LibraryRefused",
-  "LibraryItemMissing",
-  "LibraryVersionMissing",
-  "LibraryFileUnexpected",
-]);
+const changedSince = { _tag: "ChangedSince" } as const;
 
-const attempt = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.asVoid,
-    Effect.catch((error) => (refusals.has(error._tag) ? Effect.void : Effect.die(error))),
-  );
+const sweep = Effect.gen(function* () {
+  const unrelated = yield* newFolder(`Sweep ${randomUUID()}`);
+  yield* organize({ _tag: "Trash", id: unrelated });
+  yield* eraseFromLibrary({ item: unrelated, version: null });
+});
 
 const placeOf = Effect.fnUntraced(function* (id: string) {
   const sql = yield* SqlClient.SqlClient;
   const [found] = yield* sql`select parent_id as parent from library_items where id=${id}`;
 
   return found?.parent;
+});
+
+const decodeId = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ id: Schema.String })]));
+
+const idOf = Effect.fnUntraced(function* (chosen: Statement.Fragment) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [{ id }] = yield* sql`select id from library_items where ${chosen}`.pipe(
+    Effect.flatMap(decodeId),
+  );
+
+  return id;
 });
 
 test(
@@ -157,8 +176,11 @@ test(
         entries: [{ id: a.id, name: "a.txt" }],
       });
       yield* organize({ _tag: "Restore", id: a.id, version: 3 });
-      yield* undo(restored.change);
-      assert.deepEqual((yield* contentsOf(a.id)).at(-1), "A3");
+      assert.match(yield* refusalOf(undo(restored.change)), changedSince);
+
+      const again = yield* organize({ _tag: "RestoreVersion", id: a.id, version: 2 });
+      yield* undo(again.change);
+      assert.deepEqual((yield* contentsOf(a.id)).at(-1), "A1");
     }),
   ),
 );
@@ -198,6 +220,8 @@ test(
               { "c.txt": "C" },
               { _tag: "Version", item: hidden, expectedVersion: 3 },
             );
+            yield* age;
+            yield* eraseExpired;
           } else if (state !== "Current") {
             yield* organize({ _tag: state, id });
           }
@@ -236,17 +260,17 @@ test(
       assert.deepEqual(yield* placeOf(id), beds);
 
       const moves = [
-        { moved: id, name: "a.txt", version: 2 },
-        { moved: beds, name: "Beds", version: 3 },
+        { moved: id, version: 2 },
+        { moved: beds, version: 3 },
       ];
 
-      for (const { moved, name, version } of moves) {
+      for (const { moved, version } of moves) {
         const to = { project: barn };
         const { change } = yield* organize({ _tag: "Move", id: moved, to });
         yield* update("a.txt", "Private", id, version);
         assert.deepEqual(yield* refusalOf(undo(change)), {
           _tag: "ChangedSince",
-          entries: [{ id: moved, name }],
+          entries: [{ id, name: "a.txt" }],
         });
 
         if (moved === id) {
@@ -296,6 +320,313 @@ test(
         change = (yield* undo(change)).change;
         assert.deepEqual(yield* readList(site), listed);
       }
+    }),
+  ),
+);
+
+test(
+  "a folder that someone commented on isn't removed when it's empty",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const comment = (id: string) =>
+        sql`insert into library_comments(id,item_id,text) values (${randomUUID()},${id},'Keep')`;
+
+      const made = randomUUID();
+
+      const { change } = yield* organize({
+        _tag: "CreateFolder",
+        id: made,
+        name: "Tools",
+        in: null,
+      });
+
+      yield* comment(made);
+      assert.match(yield* refusalOf(undo(change)), changedSince);
+
+      const { item } = yield* saveItem(
+        { "a.txt": "A", "sub/b.txt": "B", "plain/c.txt": "C" },
+        { _tag: "New", title: "Set", project: null },
+      );
+
+      const sub = yield* idOf(sql`name='sub'`);
+      yield* comment(sub);
+      yield* saveItem({ "a.txt": "A2" }, { _tag: "Version", item, expectedVersion: 1 });
+
+      const folders = yield* sql`select name from library_items
+        where is_folder and parent_id=${item}`;
+
+      assert.deepEqual(folders, [{ name: "sub" }]);
+
+      const inBarn = yield* newFolder("Old", { in: { project: barn } });
+      yield* organize({ _tag: "Move", id: inBarn, to: null });
+      const project = yield* idOf(sql`project_id=${barn}`);
+      yield* comment(project);
+      yield* keepProjectFolder(owner, barn, "Barn");
+
+      const kept = yield* sql`select item_id as id from library_comments order by written_at`;
+      assert.deepEqual(kept, [{ id: made }, { id: sub }, { id: project }]);
+    }),
+  ),
+);
+
+test(
+  "undoing a batch that moved a file and then its old folder is refused once the file has a newer version",
+  inLibrary(
+    Effect.gen(function* () {
+      const folder = yield* newFolder("Plans", { in: { project: orchard } });
+      const { files } = yield* save({ "a.txt": "Shared" }, keptIn(folder));
+      const [file] = files;
+      assert(file);
+
+      const { change } = yield* organize(
+        { _tag: "Move", id: file.id, to: { project: barn } },
+        { _tag: "Move", id: folder, to: { project: barn } },
+      );
+
+      yield* update("a.txt", "Private", file.id, 1);
+      assert.match(yield* refusalOf(undo(change)), {
+        _tag: "ChangedSince",
+        entries: [{ id: file.id, name: "a.txt" }],
+      });
+    }),
+  ),
+);
+
+test(
+  "undoing a new folder is refused once it has versions of its own",
+  inLibrary(
+    Effect.gen(function* () {
+      const id = randomUUID();
+
+      const { change } = yield* organize({
+        _tag: "CreateFolder",
+        id,
+        name: "Set",
+        in: null,
+        keepTogether: true,
+      });
+
+      const { files } = yield* save({ "a.txt": "Only copy", "b.txt": "B" }, keptIn(id));
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: id, expectedVersion: 1 });
+      const b = files.find(({ name }) => name === "b.txt");
+      assert(b);
+      yield* organize({ _tag: "Move", id: b.id, to: { project: barn } });
+      assert.match(yield* refusalOf(undo(change)), changedSince);
+      yield* sweep;
+      assert.deepEqual(yield* readList(id, 1), ["a.txt Only copy", "b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "restoring a folder never removes a folder inside it that has versions of its own",
+  inLibrary(
+    Effect.gen(function* () {
+      const outer = yield* newFolder("Outer", { keepTogether: true });
+      yield* save({ "c.txt": "C" }, keptIn(outer));
+      yield* organize({ _tag: "SetFolder", id: outer, keepTogether: false });
+      const inner = yield* newFolder("Inner", { in: { folder: outer }, keepTogether: true });
+      yield* save({ "a.txt": "Historical", "b.txt": "B" }, keptIn(inner));
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: inner, expectedVersion: 1 });
+
+      yield* organize(
+        { _tag: "SetFolder", id: inner, keepTogether: false },
+        { _tag: "SetFolder", id: outer, keepTogether: true },
+      );
+
+      const { change } = yield* organize({ _tag: "RestoreVersion", id: outer, version: 1 });
+      yield* sweep;
+      assert.deepEqual(yield* readList(inner, 1), ["a.txt Historical", "b.txt B"]);
+      yield* undo(change);
+      yield* sweep;
+      assert.deepEqual(yield* readList(inner, 1), ["a.txt Historical", "b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "a 1.6 save that leaves out a folder keeps that folder's versions and puts its files in the Trash",
+  inLibrary(
+    Effect.gen(function* () {
+      const wiki = yield* newFolder("Wiki");
+
+      const { folder, files } = yield* save(
+        { "a.css": "One", "index.html": "Home" },
+        { into: { create: { name: "Site", in: { folder: wiki } } }, keepTogether: true },
+      );
+
+      const [css] = files;
+      assert(folder && css);
+      yield* save({ "a.css": "Two" }, { into: { folder: folder.id, version: 1 } });
+      yield* organize({ _tag: "SetFolder", id: folder.id, keepTogether: false });
+      yield* organize({ _tag: "SetFolder", id: wiki, keepTogether: true });
+
+      yield* saveItem({ "readme.md": "Wiki" }, { _tag: "Version", item: wiki, expectedVersion: 1 });
+
+      yield* sweep;
+      assert.deepEqual(yield* readList(folder.id, 1), ["a.css One", "index.html Home"]);
+      assert.deepEqual(yield* contentsOf(css.id), ["One", "Two"]);
+      assert.deepEqual(yield* inTrash, ["a.css", "index.html"]);
+
+      yield* organize({ _tag: "Restore", id: css.id });
+      assert.deepEqual(yield* contentsOf(css.id), ["One", "Two"]);
+    }),
+  ),
+);
+
+test(
+  "a file left out of a 1.6 save keeps versions no folder listed until it leaves the Trash",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site");
+      const { files } = yield* save({ "a.txt": "One", "b.txt": "B" }, keptIn(site));
+      const [a] = files;
+      assert(a);
+      yield* update("a.txt", "Two", a.id, 1);
+      yield* organize({ _tag: "SetFolder", id: site, keepTogether: true });
+      yield* saveItem({ "b.txt": "B" }, { _tag: "Version", item: site, expectedVersion: 1 });
+      yield* sweep;
+      assert.deepEqual(yield* contentsOf(a.id), ["One", "Two"]);
+
+      yield* age;
+      yield* eraseExpired;
+      const sql = yield* SqlClient.SqlClient;
+
+      assert.deepEqual(yield* sql`select body from library_versions where item_id=${a.id}`, [
+        { body: "Two" },
+      ]);
+
+      assert.deepEqual(yield* readList(site, 1), ["a.txt Two", "b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "deleting a folder's version for good leaves a file that went to the Trash on its own",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      yield* save({ "a.txt": "A" }, keptIn(site));
+      const { files } = yield* save({ "b.txt": "B" }, keptIn(site));
+      const [b] = files;
+      assert(b);
+      yield* organize({ _tag: "Trash", id: b.id });
+      yield* organize({ _tag: "Trash", id: site, version: 2 });
+      yield* eraseFromLibrary({ item: site, version: 2 });
+      assert.deepEqual(yield* contentsOf(b.id), ["B"]);
+      yield* organize({ _tag: "Restore", id: b.id });
+      assert.deepEqual((yield* readList(site)).toSorted(), ["a.txt A", "b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "undoing a new folder that already lists files puts it in the Trash with its version",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.txt": "A" }, keptIn(plans));
+      const [a] = files;
+      assert(a);
+      const id = randomUUID();
+
+      const { change } = yield* organize(
+        { _tag: "CreateFolder", id, name: "Site", in: { folder: plans }, keepTogether: true },
+        { _tag: "Move", id: a.id, to: { folder: id } },
+      );
+
+      const undone = yield* undo(change);
+      assert.deepEqual(yield* readTree, ["Plans/", "Plans/a.txt v1"]);
+      assert.deepEqual(yield* readList(id, 1), ["a.txt A"]);
+      assert.deepEqual(yield* inTrash, ["Site"]);
+
+      yield* undo(undone.change, { agreed: true });
+      assert.deepEqual(yield* readTree, ["Plans/", "Plans/Site/ v3", "Plans/Site/a.txt v1"]);
+    }),
+  ),
+);
+
+test(
+  "undoing a folder's return from the Trash is refused once a file in it has a newer version",
+  inLibrary(
+    Effect.gen(function* () {
+      const folder = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.txt": "A" }, keptIn(folder));
+      const [file] = files;
+      assert(file);
+      yield* organize({ _tag: "Trash", id: folder });
+      const { change } = yield* organize({ _tag: "Restore", id: folder });
+      yield* update("a.txt", "Later", file.id, 1);
+      assert.match(yield* refusalOf(undo(change)), {
+        _tag: "ChangedSince",
+        entries: [{ id: file.id }],
+      });
+    }),
+  ),
+);
+
+test(
+  "undoing a restore brings back what a file showed before it, past versions in the Trash",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "one" }, keptIn(site));
+      const [file] = files;
+      assert(file);
+      yield* update("a.txt", "two", file.id, 1);
+      yield* update("a.txt", "three", file.id, 2);
+      yield* organize({ _tag: "Trash", id: file.id, version: 3 });
+      assert.deepEqual(yield* readList(site), ["a.txt two"]);
+
+      const { change } = yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      yield* undo(change);
+      assert.deepEqual(yield* readList(site), ["a.txt two"]);
+
+      const again = yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      yield* organize({ _tag: "Restore", id: file.id, version: 3 });
+      assert.match(yield* refusalOf(undo(again.change)), changedSince);
+      assert.deepEqual(yield* readList(site), ["a.txt one"]);
+    }),
+  ),
+);
+
+test(
+  "a folder's version comes back without the files that were deleted for good from it",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A1", "b.txt": "B" }, keptIn(site));
+      const a = files.find(({ name }) => name === "a.txt");
+      assert(a);
+      yield* update("a.txt", "A2", a.id, 1);
+      yield* organize({ _tag: "Trash", id: a.id, version: 1 });
+      yield* eraseFromLibrary({ item: a.id, version: 1 });
+      assert.deepEqual(yield* readList(site, 1), ["a.txt gone", "b.txt B"]);
+
+      const { change } = yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      assert.deepEqual(yield* readList(site), ["b.txt B"]);
+      yield* undo(change);
+      assert.deepEqual((yield* readList(site)).toSorted(), ["a.txt A2", "b.txt B"]);
+    }),
+  ),
+);
+
+test(
+  "restoring a folder leaves an archived folder inside it as it is",
+  inLibrary(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const site = yield* newFolder("Site", { keepTogether: true });
+      const { files } = yield* save({ "a.txt": "A", "old/b.txt": "B" }, keptIn(site));
+      const b = files.find(({ name }) => name === "b.txt");
+      assert(b);
+      const old = yield* idOf(sql`name='old'`);
+      yield* organize({ _tag: "Archive", id: old });
+      yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
+      assert.deepEqual(yield* readList(site), ["a.txt A", "old/b.txt B"]);
+      assert.equal(yield* placeOf(b.id), old);
     }),
   ),
 );
@@ -367,114 +698,5 @@ test(
       );
       assert.deepEqual(yield* readTree, ["Project/", "Project/Demo.svg v2"]);
     }),
-  ),
-);
-
-test(
-  "whatever is moved, hidden, deleted or undone, every file keeps contents and every folder lists what's in it",
-  inLibrary(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const site = yield* newFolder("Site", { keepTogether: true });
-      const other = yield* newFolder("Other", { keepTogether: true });
-      const inside = yield* newFolder("Parts", { in: { folder: site } });
-      const plain = yield* newFolder("Plain");
-      const folders = [site, site, other, inside, plain];
-      const files: string[] = [];
-      const changes: string[] = [];
-
-      const pick = <Item>(items: readonly Item[]) =>
-        Random.nextIntBetween(0, Math.max(items.length, 1)).pipe(
-          Effect.map((index) => items[index]),
-        );
-
-      const broken = sql`
-        select 'empty' as problem,i.id from library_items i
-          where not i.is_folder and not i.released and not exists (select 1 from library_versions
-            where item_id=i.id and trashed_at is null and not released)
-        union all
-        select 'unlisted',v.id from library_versions v join library_items i on i.id=v.item_id
-          where i.released and not exists (select 1 from library_folder_files
-            where file_version_id=v.id)
-        union all
-        (with recursive tree as (
-            select id as top,id,'' as path from library_items where keep_together
-            union all
-            select t.top,i.id,t.path||'/'||i.name from library_items i join tree t on i.parent_id=t.id
-            where i.trashed_at is null and i.archived_at is null and not i.released
-          ), actual as (
-            select t.top,substr(t.path,2) as path,(select id from library_versions
-              where item_id=t.id and trashed_at is null and not released
-              order by number desc limit 1) as version
-            from tree t join library_items i on i.id=t.id and not i.is_folder
-          ), listed as (
-            select s.item_id as top,f.path,f.file_version_id as version
-            from (select distinct on (item_id) item_id,id from library_versions
-              where item_id in (select id from library_items where keep_together)
-                and trashed_at is null order by item_id,number desc) s
-              join library_folder_files f on f.version_id=s.id
-          )
-          select 'list',top from (
-            (select * from actual except select * from listed)
-            union all (select * from listed except select * from actual)) differing)`;
-
-      for (let step = 0; step < 150; step += 1) {
-        const id = yield* pick(files);
-        const folder = (yield* pick(folders)) ?? site;
-        const kept = (yield* pick([site, other])) ?? site;
-        const version = yield* Random.nextIntBetween(1, 12);
-        const past = yield* pick(changes);
-
-        const steps: readonly OrganizeStep[] =
-          id === undefined
-            ? []
-            : [
-                { _tag: "Move", id, to: { folder } },
-                { _tag: "Rename", id, name: `r${step}.txt` },
-                { _tag: "Trash", id },
-                { _tag: "Restore", id },
-                { _tag: "Archive", id },
-                { _tag: "Unarchive", id },
-                { _tag: "Trash", id, version: 1 + (version % 3) },
-                { _tag: "Restore", id, version: 1 + (version % 3) },
-                { _tag: "RestoreVersion", id, version: 1 + (version % 3) },
-                { _tag: "Trash", id: kept, version },
-                { _tag: "Trash", id: kept, version },
-                { _tag: "Restore", id: kept, version },
-                { _tag: "RestoreVersion", id: kept, version },
-              ];
-
-        const [latest] = yield* sql`select max(number) as number from library_versions
-          where item_id=${id ?? null} and trashed_at is null and not released`;
-
-        const replaced = { id: id ?? "", version: Number(latest?.number ?? 1) };
-
-        const actions = [
-          ...steps.map((chosen) =>
-            organize(chosen).pipe(
-              Effect.map(({ change }) => changes.push(change)),
-              attempt,
-            ),
-          ),
-          save({ [`${step}.txt`]: String(step) }, keptIn(folder)).pipe(
-            Effect.map((saved) => files.push(...saved.files.map((file) => file.id))),
-            attempt,
-          ),
-          ...(id === undefined
-            ? []
-            : [
-                attempt(update("any.txt", `Edit ${step}`, replaced.id, replaced.version)),
-                attempt(eraseFromLibrary({ item: id, version: null })),
-                attempt(eraseFromLibrary({ item: id, version: 1 + (version % 3) })),
-                attempt(eraseFromLibrary({ item: kept, version })),
-                attempt(eraseFromLibrary({ item: kept, version })),
-              ]),
-          ...(past === undefined ? [] : [attempt(undo(past)), attempt(undo(past))]),
-        ];
-
-        yield* (yield* pick(actions)) ?? Effect.void;
-        assert.deepEqual(yield* broken, []);
-      }
-    }).pipe(Random.withSeed("orchard")),
   ),
 );

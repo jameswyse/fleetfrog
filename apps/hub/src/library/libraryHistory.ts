@@ -11,7 +11,7 @@ import {
 import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { isoTime } from "../history/sessionHeader.ts";
-import { transaction } from "../persistence/transaction.ts";
+import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
 import { ItemState } from "./libraryTree.ts";
@@ -202,4 +202,4 @@ export const readHistory = Effect.fn("Library.history")(function* ({
     }),
     next: rows.length > limit ? (page.at(-1)?.order ?? null) : null,
   };
-}, transaction);
+}, snapshot);

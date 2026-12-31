@@ -230,6 +230,37 @@ test(
 );
 
 test(
+  "a search inside a folder kept together, or one below it, finds its files one by one",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+
+      const { files } = yield* save(
+        { "pond.md": "Reeds", "parts/lid.md": "Reeds", "parts/old.md": "Reeds" },
+        { into: { folder: site } },
+      );
+
+      const lid = files.find(({ name }) => name === "lid.md");
+      const old = files.find(({ name }) => name === "old.md");
+      assert(lid && old);
+      yield* organize({ _tag: "Archive", id: old.id });
+      const { entry } = yield* openFromLibrary({ id: lid.id });
+      assert(entry.parent !== null);
+
+      const everywhere = yield* search({ text: "reeds" });
+      assert.match(everywhere, { names: ["Site"], archived: 0 });
+      const inside = yield* search({ text: "reeds", in: { folder: site } });
+      assert.deepEqual(inside.names.toSorted(), ["lid.md", "pond.md"]);
+      assert.equal(inside.archived, 1);
+      const below = yield* search({ text: "reeds", in: { folder: entry.parent } });
+      assert.deepEqual(below.names, ["lid.md"]);
+      const parts = yield* search({ text: "parts", in: { folder: site } });
+      assert.deepEqual(parts.names, ["parts"]);
+    }),
+  ),
+);
+
+test(
   "search reaches past the newest files to text in old ones",
   libraryTest(() =>
     Effect.gen(function* () {
@@ -502,6 +533,26 @@ test(
         (yield* Effect.flip(openFromLibrary({ id: site, version: 9 })))._tag,
         "LibraryVersionMissing",
       );
+    }),
+  ),
+);
+
+test(
+  "an empty folder that's kept together opens before anything is saved in it",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { keepTogether: true });
+      assert.match(yield* openFromLibrary({ id: site }), {
+        entry: { contents: null },
+        versions: [],
+        shown: null,
+      });
+      assert.equal(
+        (yield* Effect.flip(openFromLibrary({ id: site, version: 1 })))._tag,
+        "LibraryVersionMissing",
+      );
+      yield* save({ "a.txt": "A" }, { into: { folder: site } });
+      assert.match(yield* openFromLibrary({ id: site }), { shown: { version: 1 } });
     }),
   ),
 );

@@ -5,7 +5,7 @@ import { FolderInput, Pin, PinOff } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { LibraryFolder, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolderPath, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { OpenProjectList } from "../../projects/OpenProjectList.ts";
 import { OpenLibraryList } from "../OpenLibraryList.ts";
@@ -27,7 +27,7 @@ export const PlaceItem = Html.component({
     owner: Schema.String,
     item: Schema.String,
     project: LibraryItem.fields.project,
-    folder: Schema.NullOr(LibraryFolder),
+    folder: Schema.NullOr(LibraryFolderPath),
     pinned: Schema.Boolean,
     projects: ProjectChoices,
   }),

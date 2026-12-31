@@ -16,7 +16,7 @@ import {
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { LibraryView } from "@fleetfrog/protocol/domain/preferences";
-import { itemsPerPage, LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
+import { itemsPerPage, LibraryFolderPath } from "@fleetfrog/protocol/library/libraryItem";
 
 import { GroupDrag } from "../../groups/groupDrag.ts";
 import { showMore } from "../../overview/overviewFeedback.ts";
@@ -54,7 +54,7 @@ export const LibraryGroup = Html.component({
     project: Schema.NullOr(ProjectId),
     count: Schema.Int,
     folders: Schema.Array(
-      Schema.Struct({ folder: Schema.NullOr(LibraryFolder), items: Schema.Int }),
+      Schema.Struct({ folder: Schema.NullOr(LibraryFolderPath), items: Schema.Int }),
     ),
     view: LibraryView,
     simple: Schema.Boolean,
