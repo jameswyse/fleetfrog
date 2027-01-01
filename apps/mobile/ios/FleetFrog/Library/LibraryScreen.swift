@@ -125,6 +125,7 @@ struct LibraryScreen: View {
         .onChange(of: lowData, initial: true) {
             folders.allowReadingAhead(!lowData)
             results?.files.allowReadingAhead(!lowData)
+            if view == .recent { Task { await readFoldersAhead() } }
         }
     }
 
@@ -142,12 +143,10 @@ struct LibraryScreen: View {
         }
         switch view {
         case .recent:
-            async let foldersAhead: Void = readFoldersAhead()
             await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
             if width == .regular && selection == nil {
                 selection = recent.value?.rows.lazy.flatMap(\.entries).first { $0.contents != nil }
             }
-            await foldersAhead
         case .offline: if pulled { await offline.refresh(straightAway: true) } else { await offline.read() }
         case .folders: if pulled { await folders.reload() } else { await folders.refresh() }
         }

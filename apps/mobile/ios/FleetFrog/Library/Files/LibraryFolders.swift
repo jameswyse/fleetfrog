@@ -52,12 +52,15 @@ final class LibraryFolders {
         if opening.remove(id) != nil { return }
         if expanded.contains(id) { return rows { expanded.remove(id) } }
         let pager = pager(for: id)
-        if pager.rows == nil || pager.problem != nil {
+        if pager.rows == nil {
             opening.insert(id)
             await read(id).value
             guard opening.remove(id) != nil else { return }
+            rows { expanded.insert(id) }
+        } else {
+            rows { expanded.insert(id) }
+            if !isFresh(id) || pager.problem != nil { await read(id).value }
         }
-        rows { expanded.insert(id) }
         await load(id) { !self.isFresh($0) }
     }
 
@@ -90,7 +93,6 @@ final class LibraryFolders {
         readAt = [:]
         guard await load(nil, reading: read, where: stale) else { return }
         folders = folders.filter { expanded.contains($0.key) || onScreen.contains($0.key) }
-        readAhead(onScreen)
     }
 
     @discardableResult
