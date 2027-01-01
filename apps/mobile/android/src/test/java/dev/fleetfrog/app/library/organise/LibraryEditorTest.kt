@@ -315,21 +315,63 @@ class LibraryEditorTest {
         }
     }
 
-    @Test fun editingAfterALostReplyIsANewChange() = editing {
+    @Test fun editingAfterALostReplySettlesTheFirstEditBeforeSavingTheNext() = editing {
         editor().apply {
             edit(entry(description = "Old"))
             val open = form as EditForm
-            open.describe("")
-            replies += listOf(loses, accepts)
+            open.type(TextFieldValue("Bay.pdf"))
+            replies += listOf(loses, accepts, accepts)
             submit()
             settle()
+            open.type(TextFieldValue("Coast.pdf"))
             open.describe("New")
             assertFalse(open.resends)
             submit()
             settle()
-            assertTrue(step(0).isNull("description"))
-            assertEquals("Old", step(0).getString("was"))
-            assertNotEquals(changes[0].getString("change"), changes[1].getString("change"))
+            assertEquals(3, changes.size)
+            assertEquals(changes[0].toString(), changes[1].toString())
+            assertNotEquals(changes[0].getString("change"), changes[2].getString("change"))
+            assertEquals("Coast.pdf", step().getString("name"))
+            assertEquals("Bay.pdf", step().getString("was"))
+            assertEquals(2, changes[2].getJSONArray("steps").length())
+            assertEquals("Saved", notice?.text)
+            assertNull(notice?.button)
+            assertNull(form)
+        }
+    }
+
+    @Test fun aRefusedFirstEditMakesWayForTheNextOne() = editing {
+        editor().apply {
+            edit(entry())
+            val open = form as EditForm
+            open.type(TextFieldValue("Bay.pdf"))
+            replies += listOf(loses, refuses(409, """{"reason":"NameTaken","name":"Bay.pdf","folder":null}"""), accepts)
+            submit()
+            settle()
+            open.type(TextFieldValue("Cove.pdf"))
+            submit()
+            settle()
+            assertEquals("Cove.pdf", step().getString("name"))
+            assertEquals("Coast.pdf", step().getString("was"))
+            assertEquals("Saved", notice?.text)
+            assertEquals("Undo", notice?.button)
+        }
+    }
+
+    @Test fun puttingTheNameBackAfterALostReplyPutsItBackOnTheHub() = editing {
+        editor().apply {
+            edit(entry())
+            val open = form as EditForm
+            open.type(TextFieldValue("Bay.pdf"))
+            replies += listOf(loses, accepts, accepts)
+            submit()
+            settle()
+            open.type(TextFieldValue("Coast.pdf"))
+            submit()
+            settle()
+            assertEquals("Coast.pdf", step().getString("name"))
+            assertEquals("Bay.pdf", step().getString("was"))
+            assertNull(unanswered().read())
         }
     }
 
@@ -479,6 +521,46 @@ class LibraryEditorTest {
             saved.gone(sampleId)
             saved.updateAll(early = true)
             assertTrue(saved.has(sampleId))
+            dismiss(requireNotNull(notice))
+            withTimeout(5000) { while (saved.has(sampleId)) yield() }
+        }
+    }
+
+    @Test fun trashingTwoFilesRemovesBothFromOffline() = editing {
+        val first = LibraryItem(itemJson(listOf(fileJson("note.txt")), "note.txt"))
+        val second = LibraryItem(JSONObject(first.source.toString()).apply { getJSONObject("entry").put("id", charts) })
+        val saved = saved { throw HubProblem("", missing = true, itemUnavailable = true) }
+        saved.keep(first)
+        saved.save(second, null)?.join()
+        editor(saved).apply {
+            replies += listOf(accepts, accepts)
+            trash(first.entry)
+            settle()
+            trash(second.entry)
+            settle()
+            withTimeout(5000) { while (saved.has(sampleId)) yield() }
+            assertTrue(saved.has(charts))
+            assertTrue(saved.listed.isEmpty())
+            dismiss(requireNotNull(notice))
+            withTimeout(5000) { while (saved.has(charts)) { assertTrue(saved.listed.isEmpty()); yield() } }
+        }
+    }
+
+    @Test fun aTrashedFileStaysOutOfOfflineWhileATrashedFolderCanBeUndone() = editing {
+        val item = LibraryItem(itemJson(listOf(fileJson("note.txt")), "note.txt"))
+        val checked = mutableListOf<String>()
+        val saved = saved { checked.add(it); throw HubProblem("", missing = true, itemUnavailable = true) }
+        saved.keep(item)
+        editor(saved).apply {
+            replies += listOf(accepts, accepts)
+            trash(item.entry)
+            settle()
+            trash(LibraryEntry(entryJson(maps, keepTogether = false).put("name", "Maps")))
+            settle()
+            withTimeout(5000) { while (checked.isEmpty()) yield() }
+            repeat(5) { yield() }
+            assertTrue(saved.has(sampleId))
+            assertTrue(saved.listed.isEmpty())
             dismiss(requireNotNull(notice))
             withTimeout(5000) { while (saved.has(sampleId)) yield() }
         }

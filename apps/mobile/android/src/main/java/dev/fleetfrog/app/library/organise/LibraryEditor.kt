@@ -108,7 +108,7 @@ class LibraryEditor(
         when (val open = form) {
             is EditForm -> when {
                 !open.validName -> open.problem = "Enter a name without slashes or line breaks."
-                else -> open.change().let { if (it == null) cancel() else start(it, open) }
+                else -> (open.unanswered ?: open.change()).let { if (it == null) cancel() else start(it, open) }
             }
             is MoveForm -> start(open.change(), open)
             null -> Unit
@@ -213,8 +213,16 @@ class LibraryEditor(
         from?.unanswered = null
         when (answer) {
             Answer.Applied -> {
+                if (from is EditForm && form === from) {
+                    from.settle(change)
+                    from.change()?.let { next ->
+                        applied = applied + change
+                        refreshCopies(change)
+                        return answer(next, send(next), from, again)
+                    }
+                }
                 if (from != null && form === from) form = null
-                finished(change)
+                finished(change, undoable = (from as? EditForm)?.savedInParts != true)
             }
             Answer.Lost -> if (from != null) {
                 from.unanswered = change
@@ -228,10 +236,10 @@ class LibraryEditor(
         }
     }
 
-    private fun finished(change: LibraryChange) {
+    private fun finished(change: LibraryChange, undoable: Boolean) {
         val undone = change.undoes != null
         val trashed = change.action == LibraryAction.Trash && !undone
-        if (trashed) saved?.hold(change.item) else saved?.release(change.item)
+        if (trashed) saved?.hold(change.item, change.holdsItems) else saved?.release(change.item)
         applied = applied + change
         val text = if (undone) null else when (change.action) {
             LibraryAction.Pin, LibraryAction.Unpin -> null
@@ -241,7 +249,12 @@ class LibraryEditor(
             LibraryAction.Restore -> "Restored"
             LibraryAction.Trash -> "Moved to Trash"
         }
-        if (text != null) show(LibraryNotice(text, "Undo", ended = { if (trashed) reread(change) }) { start(change.undo(), null) })
+        if (text != null) show(LibraryNotice(text, "Undo".takeIf { undoable }, ended = {
+            if (trashed) {
+                saved?.trashed(change.item)
+                reread(change)
+            }
+        }) { start(change.undo(), null) })
         if (!trashed) refreshCopies(change)
     }
 
@@ -266,6 +279,7 @@ class LibraryEditor(
             refusal is LibraryRefusal.Changed && from != null -> follow(change, refusal.name, from)
             refusal is LibraryRefusal.NoFolder && change.action == LibraryAction.Restore && !undoing && from == null && restoring?.id == change.item ->
                 form = MoveForm(requireNotNull(restoring), restoring = true, request).also { it.problem = refusal.message }
+            from is EditForm && form === from && from.differs(change) -> from.change().let { if (it == null) cancel() else answer(it, send(it), from, again) }
             from != null -> from.problem = refusal.message
             else -> show(LibraryNotice(if (again) change.failed(refusal.message) else refusal.message))
         }

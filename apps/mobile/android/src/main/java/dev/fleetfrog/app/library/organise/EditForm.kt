@@ -37,6 +37,9 @@ class EditForm(shown: LibraryEntry) : LibraryForm(shown) {
     var newerDescription by mutableStateOf<String?>(null)
         private set
 
+    var savedInParts = false
+        private set
+
     private val typedName get() = if (name.text == entry.name) entry.name else name.text.trim()
     private val typedDescription get() = if (description == entry.description.orEmpty()) entry.description else description.trim().ifEmpty { null }
     val validName get() = typedName == entry.name || allowedName(typedName)
@@ -62,6 +65,13 @@ class EditForm(shown: LibraryEntry) : LibraryForm(shown) {
     }
 
     override fun change() = LibraryChange.edit(entry, typedName, typedDescription)?.let(::resend)
+
+    fun settle(change: LibraryChange) {
+        entry = change.applyTo(entry) ?: entry
+        savedInParts = savedInParts || change() != null
+    }
+
+    fun differs(change: LibraryChange) = change()?.steps?.map(Any::toString) != change.steps.map(Any::toString)
 
     fun follow(latest: LibraryEntry) {
         val shown = entry

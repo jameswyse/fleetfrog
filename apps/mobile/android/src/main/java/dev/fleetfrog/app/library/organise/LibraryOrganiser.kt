@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,10 +51,10 @@ class LibraryOrganiser(val editor: LibraryEditor, private val hub: Hub, val conn
 @Composable
 fun LibraryOverflow(entry: LibraryEntry) {
     val organiser = LocalOrganiser.current?.takeIf { it.shown } ?: return
-    var open by remember { mutableStateOf(false) }
+    var open by remember(entry.id) { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(Icons.Default.MoreVert, "More") }
-        LibraryMenu(organiser, entry, open) { open = false }
+        key(entry.id) { LibraryMenu(organiser, entry, open) { open = false } }
     }
 }
 

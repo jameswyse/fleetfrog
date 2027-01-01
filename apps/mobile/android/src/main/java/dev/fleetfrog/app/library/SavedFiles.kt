@@ -71,7 +71,8 @@ class SavedFiles(
     private var checked: Instant? = null
     private var checking = false
     private var edits = 0
-    private var leaving by mutableStateOf<Set<String>>(emptySet())
+    private var leaving by mutableStateOf<Map<String, Boolean>>(emptyMap())
+    private var unavailable by mutableStateOf<Set<String>>(emptySet())
     private var signIn by mutableStateOf<SavedSignIn?>(null)
     val problems = mutableStateMapOf<String, String>()
     var copies by mutableStateOf<Map<String, LibraryItem>>(emptyMap())
@@ -85,10 +86,14 @@ class SavedFiles(
     fun belongsTo(hub: Hub) = !closed && signInKey == hub.signInKey
     fun has(id: String) = open && id in copies
     fun saving(id: String) = id in jobs
-    val listed get() = copies.values.filter { it.entry.id !in leaving }
+    val listed get() = copies.values.filter { it.entry.id !in leaving && it.entry.id !in unavailable }
 
-    fun hold(id: String) { leaving = leaving + id }
+    fun hold(id: String, holdsItems: Boolean) { leaving = leaving + (id to holdsItems) }
     fun release(id: String) { leaving = leaving - id }
+    fun trashed(id: String) {
+        unavailable = unavailable + id
+        release(id)
+    }
 
     fun files(id: String): Pair<LibraryItem, ItemFiles>? {
         val item = copies[id]?.takeIf { open } ?: return null
@@ -182,6 +187,7 @@ class SavedFiles(
 
     suspend fun update(latest: LibraryItem, quiet: Boolean = false): Pair<LibraryItem, ItemFiles>? {
         val id = latest.entry.id
+        unavailable = unavailable - id
         val kept = copies[id]?.takeIf { open } ?: return null
         val merged = latest.keepingFiles(kept)
         val lacksIcon = iconPlace(merged.entry)?.let { withContext(Dispatchers.IO) { !it.isFile } } == true
@@ -227,7 +233,11 @@ class SavedFiles(
     }
 
     suspend fun gone(id: String) {
-        if (leaving.isEmpty()) remove(id)
+        when {
+            id in leaving -> Unit
+            true in leaving.values -> unavailable = unavailable + id
+            else -> remove(id)
+        }
     }
 
     suspend fun remove(id: String) {
@@ -236,6 +246,7 @@ class SavedFiles(
         problems.remove(id)
         val folder = directory(id) ?: return
         copies = copies - id
+        unavailable = unavailable - id
         held = copies.isNotEmpty()
         withContext(Dispatchers.IO) { folder.deleteRecursively() }
     }
