@@ -108,7 +108,9 @@ export function receiptSessions(
       join (${saves}) c on c.id::text=right(r.key,36)`
     : sql``;
 
-  const matches = saves ? sql`r.key=any(${matched})` : sql`e.record_receipts && (${matched})`;
+  const matches = saves
+    ? sql`e.record_receipts && array(select unnest(${matched}) from (${saves}) c) and r.key=any(${matched})`
+    : sql`e.record_receipts && (${matched})`;
 
   const call = library
     ? sql`left join history_events k on e.kind='result' and k.owner=e.owner and k.session=e.session
