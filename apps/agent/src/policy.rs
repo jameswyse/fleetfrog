@@ -353,7 +353,7 @@ pub async fn pair_and_allow(
     } else {
         Vec::new()
     };
-    let config = redeem(checked, |info| {
+    let (config, _) = redeem(checked, |info| {
         if show_repos() {
             roots.clone()
         } else {

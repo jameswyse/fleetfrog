@@ -19,7 +19,9 @@ unsafe extern "C" {
         service: *const c_char,
         open_here: extern "C" fn(bool),
     );
+    fn fleetfrog_can_start(service: *const c_char) -> bool;
     fn fleetfrog_open_settings();
+    fn fleetfrog_open_setup();
     fn fleetfrog_close_settings();
 }
 
@@ -37,13 +39,22 @@ pub fn check_location(_: MainThreadMarker, open_here: extern "C" fn(bool)) {
     }
 }
 
+pub fn can_start(path: String) -> bool {
+    let service = CString::new(path).unwrap();
+    unsafe { fleetfrog_can_start(service.as_ptr()) }
+}
+
 pub fn open(_: MainThreadMarker) {
     if IS_CLOSED_FOR_GOOD.load(Ordering::Relaxed) {
         return;
     }
 
     IS_OPEN.store(true, Ordering::Relaxed);
-    unsafe { fleetfrog_open_settings() };
+    if super::setup::needed() {
+        unsafe { fleetfrog_open_setup() };
+    } else {
+        unsafe { fleetfrog_open_settings() };
+    }
 }
 
 pub fn close_for_good() {

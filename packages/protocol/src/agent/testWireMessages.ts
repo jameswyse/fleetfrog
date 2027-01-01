@@ -483,7 +483,10 @@ const weekly = { minutes: 10_080, name: null, usedPercent: 0.5, resetsAt: at };
 
 const Pair = rpc(
   machines.map((info) => ({ code: "fixture", info, suggestedRoots: ["/fixture"] })),
-  [{ machineId: id, token: "synthetic" }],
+  [
+    { machineId: id, token: "synthetic" },
+    { machineId: id, token: "synthetic", features: { repositories: true, sessions: false } },
+  ],
   [tag("InvalidPairingCode")],
 );
 

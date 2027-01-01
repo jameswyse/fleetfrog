@@ -27,6 +27,7 @@ struct CheckMessages {
             .addInbox,
             .removeFolder(.receive, "/Users/kermit/FleetFrog Inbox"),
             .start,
+            .registerAndStart,
         ]
 
         for choice in choices {
@@ -49,3 +50,6 @@ public func frog(_: Bool) -> UnsafeMutableRawPointer { Unmanaged.passRetained(NS
 
 @_cdecl("fleetfrog_tool_mark")
 public func toolMark(_: UnsafePointer<CChar>) -> UnsafeMutableRawPointer? { nil }
+
+@_cdecl("fleetfrog_setup")
+public func setup(_: UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar> { strdup("null") }

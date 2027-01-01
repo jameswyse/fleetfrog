@@ -33,7 +33,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
 
           const machineId = target.machineId ?? MachineId.make(randomUUID());
 
-          yield* sql
+          const features = yield* sql
             .withTransaction(
               Effect.gen(function* () {
                 yield* target.kind === "KnownMachine"
@@ -48,22 +48,26 @@ export const PairingHandlers = PairingRpcs.toLayer(
                       ...target.settings,
                     });
 
+                const machine = yield* machines.find(machineId);
                 yield* audit.record(
                   {
                     _tag: "MachinePaired",
                     machineId,
-                    machineName: machineLabel(yield* machines.find(machineId)),
+                    machineName: machineLabel(machine),
                   },
                   target.createdBy === null ? null : yield* audit.person(target.createdBy),
                 );
+
+                return machine.chosenFeatures;
               }),
             )
             .pipe(Effect.catchTag("MachineNotFound", () => Effect.fail(new InvalidPairingCode())));
+
           yield* sessions.disconnect(machineId);
           yield* feed.invalidate;
           yield* Effect.logInfo("Paired machine").pipe(Effect.annotateLogs({ machineId }));
 
-          return { machineId, token };
+          return { machineId, token, features };
         }).pipe(rpcStorage),
     };
   }),

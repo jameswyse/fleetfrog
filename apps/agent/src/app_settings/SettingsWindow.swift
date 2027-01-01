@@ -5,7 +5,7 @@ import SwiftUI
 enum Pane: String, CaseIterable, Identifiable {
     case general = "General"
     case repos = "Repos"
-    case sessions = "AI coding sessions"
+    case sessions = "AI coding agent sessions"
     case containers = "Containers"
     case files = "Files"
     case menuBar = "Menu bar"
@@ -52,7 +52,7 @@ private struct SettingsView: View {
                 }
             }
                 .toolbar(removing: .sidebarToggle)
-                .navigationSplitViewColumnWidth(200)
+                .navigationSplitViewColumnWidth(224)
         } detail: {
             if let shown = model.shown {
                 Form {
@@ -93,18 +93,21 @@ private struct SettingsView: View {
 
 @available(macOS 14, *)
 @MainActor
-private final class SettingsWindow: NSObject, NSWindowDelegate {
+final class SettingsWindow: NSObject, NSWindowDelegate {
     static let shared = SettingsWindow()
     private var window: NSWindow?
 
-    func open() {
+    func open(pane: Pane = .general) {
         if window == nil {
-            let made = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: SettingsModel())))
+            let model = SettingsModel()
+            model.pane = pane
+            if pane == .files { model.choose(.showLinks(true)) }
+            let made = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
             made.title = "FleetFrog Settings"
             made.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             made.isReleasedWhenClosed = false
             made.delegate = self
-            made.setContentSize(NSSize(width: 720, height: 520))
+            made.setContentSize(NSSize(width: 744, height: 520))
             made.center()
             window = made
         }
@@ -128,11 +131,16 @@ private final class SettingsWindow: NSObject, NSWindowDelegate {
 @_cdecl("fleetfrog_open_settings")
 public func openSettings() {
     guard #available(macOS 14, *) else { return }
-    MainActor.assumeIsolated { SettingsWindow.shared.open() }
+    MainActor.assumeIsolated {
+        if !SetupWindow.shared.reopen() { SettingsWindow.shared.open() }
+    }
 }
 
 @_cdecl("fleetfrog_close_settings")
 public func closeSettings() {
     guard #available(macOS 14, *) else { return }
-    MainActor.assumeIsolated { SettingsWindow.shared.close() }
+    MainActor.assumeIsolated {
+        SetupWindow.shared.close()
+        SettingsWindow.shared.close()
+    }
 }

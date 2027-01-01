@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
 import { MachineId, ReportedMachineInfo } from "../domain/machine.ts";
+import { MachineFeatures } from "../domain/machineFeature.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 
@@ -17,7 +18,11 @@ export class PairingRpcs extends RpcGroup.make(
       info: ReportedMachineInfo,
       suggestedRoots: ReportedList(ReportedText),
     },
-    success: Schema.Struct({ machineId: MachineId, token: Schema.String }),
+    success: Schema.Struct({
+      machineId: MachineId,
+      token: Schema.String,
+      features: Schema.optionalKey(MachineFeatures),
+    }),
     error: Schema.Union([InvalidPairingCode, StorageUnavailable]),
   }),
 ) {}

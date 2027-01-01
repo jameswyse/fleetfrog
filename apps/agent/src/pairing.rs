@@ -165,7 +165,16 @@ async fn check_post_quantum_certificate(url: &Url, fingerprint: &str) -> Result<
     }
 }
 
-pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Credentials {
+    machine_id: String,
+    token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    features: Option<HubFeatures>,
+}
+
+pub(crate) fn credentials(exit: &Value) -> Result<Credentials, PairError> {
     if exit.get("_tag").and_then(Value::as_str) != Some("Success") {
         let failure = exit
             .get("cause")
@@ -183,18 +192,14 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
         });
     }
 
-    let text = |key: &str| {
-        exit.pointer(&format!("/value/{key}"))
-            .and_then(Value::as_str)
-            .map(String::from)
-    };
-    let (Some(machine_id), Some(token)) = (text("machineId"), text("token")) else {
-        return Err(PairError::Refused(
-            "The hub's answer has no credentials.".into(),
-        ));
-    };
+    serde_json::from_value(exit["value"].clone())
+        .map_err(|_| PairError::Refused("The hub's answer has no credentials.".into()))
+}
 
-    Ok((machine_id, token))
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct HubFeatures {
+    pub repositories: bool,
+    pub sessions: bool,
 }
 
 pub struct CheckedInvite {
@@ -255,7 +260,7 @@ pub async fn redeem(
         certificate_pem,
     }: CheckedInvite,
     repository_details: impl Fn(&mut MachineInfo) -> Vec<String>,
-) -> Result<AgentConfig, PairError> {
+) -> Result<(AgentConfig, Option<HubFeatures>), PairError> {
     let mut info = read_machine_info().await;
     let post_quantum_fingerprint = certificate_pem
         .as_ref()
@@ -296,18 +301,25 @@ pub async fn redeem(
             PairError::HubUnreachable(format!("The hub answered with status {status}"))
         })?;
 
-    let (machine_id, token) = credentials(exit)?;
+    let Credentials {
+        machine_id,
+        token,
+        features,
+    } = credentials(exit)?;
 
     if let (Some(pinned), Some(fingerprint)) = (&certificate_pem, post_quantum_fingerprint) {
         post_quantum::learn(pinned, fingerprint);
     }
 
-    Ok(AgentConfig {
-        agent_url: invite.agent_url,
-        machine_id,
-        token,
-        certificate_pem,
-    })
+    Ok((
+        AgentConfig {
+            agent_url: invite.agent_url,
+            machine_id,
+            token,
+            certificate_pem,
+        },
+        features,
+    ))
 }
 
 #[cfg(test)]

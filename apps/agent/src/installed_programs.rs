@@ -37,6 +37,24 @@ const SHARED_FOLDERS: [&str; 4] = [
     "/usr/bin",
 ];
 
+#[cfg(target_os = "macos")]
+pub fn app_path(path: Option<&OsStr>, home: &Path) -> std::ffi::OsString {
+    let mut folders: Vec<_> = path
+        .map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .collect();
+    for folder in [home.join(".local/bin"), home.join(".orbstack/bin")]
+        .into_iter()
+        .chain(SHARED_FOLDERS.map(PathBuf::from))
+    {
+        if !folders.contains(&folder) && !folder.as_os_str().as_encoded_bytes().contains(&b':') {
+            folders.push(folder);
+        }
+    }
+    std::env::join_paths(folders).expect("search folders contain no colons")
+}
+
 #[derive(Clone, Copy)]
 pub struct Patience {
     pub answer: Duration,
@@ -203,6 +221,25 @@ pub async fn run(command: &mut Command, patience: Patience, stop: &Cancel) -> io
 mod tests {
     use super::*;
     use crate::test_support::Sandbox;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_app_keeps_the_original_search_order_and_adds_missing_tools_once() {
+        let home = Path::new("/Users/finch");
+        let path = app_path(
+            Some(OsStr::new(
+                "/custom:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            )),
+            home,
+        );
+        assert!(
+            path.to_str()
+                .unwrap()
+                .starts_with("/custom:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:")
+        );
+        assert!(std::env::split_paths(&path).any(|p| p == Path::new("/opt/homebrew/bin")));
+        assert_eq!(app_path(Some(&path), home), path);
+    }
 
     #[test]
     fn a_program_on_the_path_comes_before_one_in_a_usual_folder() {

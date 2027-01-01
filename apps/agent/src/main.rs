@@ -174,5 +174,15 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().len() == 1
+        && std::env::current_exe().is_ok_and(|program| installed_app::around(&program).is_some())
+    {
+        let path = installed_programs::app_path(
+            std::env::var_os("PATH").as_deref(),
+            std::path::Path::new(&paths::home()),
+        );
+        unsafe { std::env::set_var("PATH", path) };
+    }
     commands::main()
 }

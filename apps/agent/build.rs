@@ -6,8 +6,9 @@ use std::process::Command;
 
 fn build_settings_window() {
     const FOLDER: &str = "src/app_settings";
-    const SOURCES: [&str; 5] = [
+    const SOURCES: [&str; 6] = [
         "AppLocation.swift",
+        "Setup.swift",
         "SettingsFiles.swift",
         "SettingsModel.swift",
         "SettingsSections.swift",

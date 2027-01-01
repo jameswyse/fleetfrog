@@ -58,6 +58,7 @@ struct Shown: Decodable, Equatable {
     let problem: String?
     let version: String
     var launchAgent: LaunchAgent?
+    let needsRegistration: Bool
     let live: Live
     var permissions: [String: Permission]
     let unreadablePermissions: String?
@@ -108,6 +109,7 @@ enum Choice {
     case addInbox
     case removeFolder(Tier, String)
     case start
+    case registerAndStart
 }
 
 extension Choice: Encodable {
@@ -138,6 +140,7 @@ extension Choice: Encodable {
         case .addInbox: try container.encode("addInbox")
         case let .removeFolder(tier, folder): try container.encode(["removeFolder": Shared(tier: tier, folder: folder)])
         case .start: try container.encode("start")
+        case .registerAndStart: try container.encode("registerAndStart")
         }
     }
 }
@@ -165,6 +168,7 @@ final class SettingsModel {
     var code: String?
     private(set) var codeProblem: String?
     private var waiting = 0
+    var saving: Bool { waiting > 0 }
 
     func refresh() async {
         let answer = await withCheckedContinuation { continuation in

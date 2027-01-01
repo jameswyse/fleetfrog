@@ -362,7 +362,7 @@ fn windows(process: &str) -> String {
         ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)))
             .filter(window => window.kCGWindowOwnerPID === {process})
             .filter(window => window.kCGWindowLayer === 0 && window.kCGWindowIsOnscreen)
-            .map(window => window.kCGWindowBounds.Height >= 440 ? 'Settings' : 'Move')
+            .map(window => window.kCGWindowBounds.Height < 440 ? 'Move' : window.kCGWindowBounds.Width < 660 ? 'Setup' : 'Settings')
             .join(',')"
     );
 
@@ -586,6 +586,18 @@ async fn a_hidden_menu_leaves_after_its_app_is_opened() {
     app.until("the hidden menu has left", <[_]>::is_empty).await;
     tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
     assert!(app.running().is_empty());
+}
+
+#[tokio::test]
+async fn a_new_installation_shows_setup_without_pairing_or_registering_a_service() {
+    let world = World::new().await;
+    std::fs::rename(world.path("config/agent.json"), world.path("unused")).unwrap();
+    let app = App::packaged(&world, "Applications").await;
+    app.open_as_a_person_does();
+    let opened = app.until_one_runs().await;
+    app.until_its_windows_are(&opened, "Setup").await;
+    assert!(!world.path("config/agent.json").exists());
+    assert!(!world.path("Library/LaunchAgents").exists());
 }
 
 #[tokio::test]

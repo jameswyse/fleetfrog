@@ -199,7 +199,7 @@ function approvalForm(
         .class("text-pretty")
         .children(
           mac
-            ? `${name} will send hardware and usage details to ${new URL(request.hub).host}. Your choices on this Mac control what else it shares.`
+            ? `${name} will send hardware and usage details to ${new URL(request.hub).host}. ${existing ? "Your choices on this Mac and its existing settings in FleetFrog control what else it shares." : "Your choices on this Mac control what else it shares."}`
             : windows
               ? windowsReports
               : "It will report its hardware and usage to this hub. The permissions chosen on that machine decide what the hub can do there.",
