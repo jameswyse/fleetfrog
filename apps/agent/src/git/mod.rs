@@ -715,8 +715,15 @@ pub fn git_file_target(worktree: &str) -> Option<PathBuf> {
     read_git_file_target(worktree).ok().flatten()
 }
 
-fn read_git_file_target(worktree: &str) -> Result<Option<PathBuf>, Silent> {
-    let link = answered(std::fs::read_to_string(paths::join(worktree, ".git")))?;
+pub fn read_git_file_target(worktree: &str) -> Result<Option<PathBuf>, Silent> {
+    let path = paths::join(worktree, ".git");
+
+    if answered(std::fs::metadata(&path))?.is_none_or(|found| found.is_dir()) {
+        return Ok(None);
+    }
+
+    let link = answered(std::fs::read_to_string(path))?;
+
     Ok(link
         .as_deref()
         .and_then(|text| text.trim_end_matches(['\r', '\n']).strip_prefix("gitdir: "))

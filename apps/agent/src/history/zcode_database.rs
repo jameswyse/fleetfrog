@@ -21,7 +21,7 @@ const SESSIONS: &str = "
                   (select count(completed_at) from turn_usage where session_id = s.id)) + 1
            else 2 * coalesce((select max(rowid) from model_usage
                                where session_id = s.id and turn_id is null), 0) end
-      from session s where time_deleted is null
+      from session s where (?2 is null or id = ?2) and time_deleted is null
        and (exists(select 1 from message where session_id = s.id)
          or exists(select 1 from model_usage where session_id = s.id))";
 
@@ -106,10 +106,14 @@ pub(super) fn session_key(id: &str) -> String {
     hashed_key(&format!("fleetfrog:zcode:{id}"))
 }
 
-fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Session>>> {
+fn sessions(
+    db: &Connection,
+    database: &Path,
+    only: Option<&str>,
+) -> rusqlite::Result<Vec<Arc<Session>>> {
     let active_since = Utc::now().millis() - ACTIVE_FOR.as_millis() as i64;
     db.prepare(SESSIONS)?
-        .query_map([active_since], |row| {
+        .query_map(params![active_since, only], |row| {
             let parent = row.get::<_, Option<String>>(1)?.as_deref().map(session_key);
             let fork = row.get_ref(2)?.as_str()? == "fork";
             let folder = row.get::<_, String>(3)?;
@@ -133,10 +137,20 @@ fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Sessio
         .collect()
 }
 
+impl Session {
+    pub(super) fn reread(&self) -> io::Result<Arc<Self>> {
+        sqlite::open(&self.database)
+            .and_then(|db| sessions(&db, &self.database, Some(&self.id)))
+            .map_err(sqlite::failure)?
+            .pop()
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+}
+
 fn sessions_in(database: &Path) -> Listing {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
     let now = Utc::now().millis();
-    let last = SESSIONS.read_or_last(database, |db| sessions(db, database));
+    let last = SESSIONS.read_or_last(database, |db| sessions(db, database, None));
     let files = last
         .contents
         .iter()

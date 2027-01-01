@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::cancel::Cancel;
 use crate::disks::{HomeDisk, read_disks_with};
 use crate::git::CheckoutLocation;
-use crate::history::folder_places::places_of;
+use crate::history::folder_places::{Places, places_of};
 use crate::private_folders::Boundaries;
 use crate::protocol::{
     CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, LargeItems,
@@ -322,7 +322,7 @@ pub async fn leave_out_worktrees_of(private: &Boundaries, large_items: &mut Larg
         let path = item.path.clone();
         let places = ask(&item.path, move || places_of(&path)).await;
 
-        if let Ok(Ok(Some(places))) = places
+        if let Ok(Ok(Places::Known(places))) = places
             && !private.hold(&places)
         {
             large_items.items.push(item);

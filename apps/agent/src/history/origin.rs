@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use super::antigravity::Workspace;
 use super::content::clean;
 use super::sources::SessionFile;
 use super::transcript::{open, read_line};
@@ -116,6 +117,33 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
     }
 
     Ok(claude(&Value::Null, file))
+}
+
+pub(super) fn recorded_workspace(file: &SessionFile) -> io::Result<Workspace> {
+    match file.key.tool {
+        HistoryTool::Antigravity => {
+            let workspace = super::antigravity::workspace(file)?;
+
+            workspace
+                .is_placed()
+                .then_some(workspace)
+                .ok_or_else(|| io::ErrorKind::InvalidData.into())
+        }
+        HistoryTool::KimiCode => Ok(Workspace {
+            origin: super::kimi::readable_origin(file)?,
+            folders: Vec::new(),
+        }),
+        HistoryTool::GrokBuild if file.grok().is_some_and(|session| session.incomplete) => {
+            Err(io::ErrorKind::ResourceBusy.into())
+        }
+        _ => Ok(Workspace {
+            origin: read_origin(file)?,
+            folders: file
+                .grok()
+                .map(|session| session.folders.iter().cloned().collect())
+                .unwrap_or_default(),
+        }),
+    }
 }
 
 pub(super) struct ManagedWorktree {

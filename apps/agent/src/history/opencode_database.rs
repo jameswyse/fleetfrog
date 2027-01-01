@@ -18,7 +18,8 @@ const SESSIONS: &str = "
            s.time_updated, e.seq + 1,
            (select m.time_created from session_message m
              where m.session_id = s.id order by m.seq desc limit 1)
-      from session_v2 s join event_sequence e on e.aggregate_id = s.id";
+      from session_v2 s join event_sequence e on e.aggregate_id = s.id
+     where ?1 is null or s.id = ?1";
 
 const MESSAGES: &str = "
     select m.seq, m.id, m.type,
@@ -75,9 +76,13 @@ fn session(database: &Path, row: &Row) -> rusqlite::Result<Session> {
     })
 }
 
-fn sessions(db: &Connection, path: &Path) -> rusqlite::Result<Vec<Arc<Session>>> {
+fn sessions(
+    db: &Connection,
+    path: &Path,
+    only: Option<&str>,
+) -> rusqlite::Result<Vec<Arc<Session>>> {
     db.prepare(SESSIONS)?
-        .query_map([], |row| session(path, row).map(Arc::new))?
+        .query_map([only], |row| session(path, row).map(Arc::new))?
         .collect()
 }
 
@@ -86,6 +91,14 @@ pub(super) fn session_key(id: &str) -> String {
 }
 
 impl Session {
+    pub(super) fn reread(&self) -> io::Result<Arc<Self>> {
+        sqlite::open(&self.database)
+            .and_then(|db| sessions(&db, &self.database, Some(&self.id)))
+            .map_err(failure)?
+            .pop()
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
     fn file(self: &Arc<Self>) -> Option<SessionFile> {
         let now = Utc::now().millis();
         let active_for = ACTIVE_FOR.as_millis() as i64;
@@ -156,7 +169,7 @@ fn databases() -> BTreeSet<PathBuf> {
 pub(super) fn sessions_in(database: &Path) -> Listing {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
 
-    let last = SESSIONS.read_or_last(database, |db| sessions(db, database));
+    let last = SESSIONS.read_or_last(database, |db| sessions(db, database, None));
 
     Listing {
         files: last

@@ -9,9 +9,9 @@ use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::antigravity;
-use super::folder_places::places_of;
-use super::origin::read_origin;
+use super::antigravity::Workspace;
+use super::folder_places::{Places, places_of_remembered};
+use super::origin::recorded_workspace;
 use super::record::state_folder;
 use super::sources::{self, Listing, SessionFile};
 use super::transcript::{checked_prefix, digest, open, read_hashed_line};
@@ -101,9 +101,8 @@ impl Visited {
                 .is_none_or(|folder| self.folders.contains(folder))
     }
 
-    pub(super) fn includes(&self, workspace: &antigravity::Workspace) -> bool {
+    pub(super) fn includes(&self, workspace: &Workspace) -> bool {
         self.includes_origin(&workspace.origin)
-            && (!workspace.folders.is_empty() || self.parent.is_some())
             && workspace
                 .folders
                 .iter()
@@ -111,8 +110,8 @@ impl Visited {
     }
 
     pub fn has_moved_since(&self, file: &SessionFile) -> io::Result<bool> {
-        if file.key.tool == HistoryTool::Antigravity {
-            return Ok(!self.includes(&antigravity::workspace(file)?));
+        if !self.includes(&recorded_workspace(&file.reread()?)?) {
+            return Ok(true);
         }
         if !records_each_folder(file) {
             return Ok(false);
@@ -153,8 +152,12 @@ impl Visited {
 struct Facts {
     #[serde(default)]
     checked_progress: bool,
+    #[serde(default)]
+    checked_main_checkouts: bool,
     files: HashMap<String, Visited>,
     places: HashMap<String, BTreeSet<String>>,
+    #[serde(default)]
+    unclear: BTreeSet<String>,
     unplaced: BTreeSet<String>,
 }
 
@@ -242,8 +245,13 @@ impl PrivateSessions {
             Err(error) => return Err(named(&path, error)),
         };
 
-        let unsaved = !facts.checked_progress;
-        if unsaved {
+        let saved_unplaced = facts.unplaced.clone();
+        let unsaved = !facts.checked_progress || !facts.checked_main_checkouts;
+        if !facts.checked_main_checkouts {
+            facts.unplaced.extend(facts.places.keys().cloned());
+            facts.checked_main_checkouts = true;
+        }
+        if !facts.checked_progress {
             for known in facts
                 .files
                 .values_mut()
@@ -257,7 +265,7 @@ impl PrivateSessions {
 
         Ok(Self {
             unsaved,
-            saved_unplaced: facts.unplaced.clone(),
+            saved_unplaced,
             facts,
             ..Self::default()
         })
@@ -283,31 +291,23 @@ impl PrivateSessions {
     fn visit(&mut self, file: &SessionFile) -> io::Result<()> {
         let known = self.facts.files.get(&file.path);
 
-        if known.is_some_and(|known| known.is_settled(file, &self.shared)) {
+        if known.is_some_and(|known| {
+            known.is_settled(file, &self.shared)
+                && (file.key.tool != HistoryTool::KimiCode
+                    || recorded_workspace(file).is_ok_and(|now| known.includes(&now)))
+        }) {
             return Ok(());
-        }
-
-        if file.grok().is_some_and(|session| session.incomplete) {
-            return Err(io::ErrorKind::ResourceBusy.into());
         }
 
         let mut offset = 0;
         let mut prefix = None;
         let mut folders = known.map_or_else(BTreeSet::new, |known| known.folders.clone());
-        let origin = if file.key.tool == HistoryTool::Antigravity {
-            let workspace = antigravity::workspace(file)?;
-            if workspace.folders.is_empty() && workspace.origin.parent.is_none() {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            folders.extend(workspace.folders);
-            workspace.origin
-        } else {
-            read_origin(file)?
-        };
+        let Workspace {
+            origin,
+            folders: recorded,
+        } = recorded_workspace(file)?;
+        folders.extend(recorded);
         folders.extend(origin.folder);
-        if let Some(session) = file.grok() {
-            folders.extend(session.folders.iter().cloned());
-        }
         if records_each_folder(file) {
             if !file.is_compressed() {
                 let earlier = known.filter(|known| {
@@ -348,7 +348,7 @@ impl PrivateSessions {
                     != (&visited.folders, &visited.parent, &visited.forked_from)
         });
 
-        if known.is_none_or(|known| !known.matches(file)) {
+        if known.is_none_or(|known| !known.matches(file) || known.folders != visited.folders) {
             self.facts.unplaced.extend(visited.folders.iter().cloned());
         }
 
@@ -373,11 +373,25 @@ impl PrivateSessions {
     }
 
     async fn find_places(&mut self) {
-        let unplaced: Vec<String> = self.facts.unplaced.iter().cloned().collect();
+        let unplaced: Vec<(String, BTreeSet<String>, bool)> = self
+            .facts
+            .unplaced
+            .iter()
+            .map(|folder| {
+                let remembered = self.facts.places.get(folder).cloned();
+
+                (
+                    folder.clone(),
+                    remembered.unwrap_or_default(),
+                    self.saved_unplaced.contains(folder),
+                )
+            })
+            .collect();
         let mut asked = stream::iter(unplaced)
-            .map(|folder| async move {
+            .map(|(folder, remembered, was_silent)| async move {
                 let wanted = folder.clone();
-                let found = ask(&folder, move || places_of(&wanted)).await.flatten();
+                let find = move || places_of_remembered(&wanted, &remembered, was_silent);
+                let found = ask(&folder, find).await.flatten();
 
                 (folder, found)
             })
@@ -390,12 +404,18 @@ impl PrivateSessions {
 
             self.facts.unplaced.remove(&folder);
 
-            if let Some(found) = found {
-                let places = self.facts.places.entry(folder).or_default();
-                let known = places.len();
+            match found {
+                Places::Known(found) => {
+                    let places = self.facts.places.entry(folder).or_default();
+                    let known = places.len();
 
-                places.extend(found);
-                self.unsaved |= places.len() != known;
+                    places.extend(found);
+                    self.unsaved |= places.len() != known;
+                }
+                Places::Unclear => {
+                    self.unsaved |= self.facts.unclear.insert(folder);
+                }
+                Places::Forgotten => (),
             }
         }
 
@@ -425,6 +445,7 @@ impl PrivateSessions {
 
         let is_private = |folder: &&String| {
             self.facts.unplaced.contains(*folder)
+                || self.facts.unclear.contains(*folder)
                 || self
                     .facts
                     .places
@@ -653,6 +674,8 @@ pub async fn are_shared(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::antigravity;
+    use crate::history::origin::read_origin;
     use crate::history::sources::{Source, session_file};
     use crate::protocol::Recording;
     use crate::test_support::Sandbox;
@@ -735,6 +758,89 @@ mod tests {
         private.visit(&file).unwrap();
         let next = private.share(vec![file], &HashSet::new());
         assert!(private.check_origin(&next.shared[0], &origin));
+    }
+
+    #[test]
+    fn a_kimi_session_is_screened_again_when_only_its_state_changes() {
+        let home = Sandbox::new();
+        let state = home.path("work/session/state.json");
+        std::fs::create_dir_all(home.path("work/session/agents/main")).unwrap();
+        std::fs::write(
+            home.path("work/session/agents/main/wire.jsonl"),
+            "{\"environmentDisclosure\":{\"cwd\":\"/first\"}}\n",
+        )
+        .unwrap();
+        std::fs::write(&state, r#"{"cwd":"/first"}"#).unwrap();
+        let mut file = crate::history::kimi::list(std::path::Path::new(&home.path("")))
+            .pop()
+            .unwrap();
+        file.changed = None;
+        let mut private = PrivateSessions::default();
+        private.visit(&file).unwrap();
+        private.facts.unplaced.clear();
+        let checked = private.last_visit(&file).unwrap();
+        let moved = || checked.has_moved_since(&file).unwrap_or(true);
+        assert!(checked.is_settled(&file, &HashSet::new()));
+
+        for unusable in ["{", r#"{"cwd":"elsewhere"}"#] {
+            std::fs::write(&state, unusable).unwrap();
+            assert!(moved());
+            assert!(private.visit(&file).is_err());
+        }
+        std::fs::write(&state, r#"{"cwd":"/second"}"#).unwrap();
+        assert!(moved());
+        private.visit(&file).unwrap();
+        assert!(private.facts.unplaced.contains("/second"));
+    }
+
+    #[test]
+    fn a_pending_pi_batch_notices_a_new_folder() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl");
+        let header = |folder: &str| format!("{{\"type\":\"session\",\"cwd\":\"/{folder}\"}}\n");
+        std::fs::write(&path, header("shared")).unwrap();
+        let file = session_file(
+            path.clone().into(),
+            HistoryTool::Pi,
+            Recording {
+                session: "one".into(),
+                subagent: None,
+            },
+            Source::Log,
+        )
+        .unwrap();
+        let mut private = PrivateSessions::default();
+        private.visit(&file).unwrap();
+        let checked = private.last_visit(&file).unwrap();
+        assert!(!checked.has_moved_since(&file).unwrap());
+        std::fs::write(&path, header("hidden")).unwrap();
+        assert!(checked.has_moved_since(&file).unwrap());
+    }
+
+    #[test]
+    fn a_pending_database_batch_notices_a_new_folder() {
+        use crate::history::{opencode_database, zcode_database};
+
+        let home = Sandbox::new();
+
+        for (file, database, table) in [
+            (
+                opencode_database::example(&home),
+                "opencode.db",
+                "session_v2",
+            ),
+            (zcode_database::example(&home), "zcode.db", "session"),
+        ] {
+            let mut private = PrivateSessions::default();
+            private.visit(&file).unwrap();
+            let checked = private.last_visit(&file).unwrap();
+            assert!(!checked.has_moved_since(&file).unwrap());
+            rusqlite::Connection::open(home.path(database))
+                .unwrap()
+                .execute(&format!("update {table} set directory='/hidden'"), [])
+                .unwrap();
+            assert!(checked.has_moved_since(&file).unwrap());
+        }
     }
 
     #[test]

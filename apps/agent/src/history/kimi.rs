@@ -76,15 +76,36 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
     files
 }
 
-fn state(log: &str) -> Option<Value> {
-    let path = Path::new(log).ancestors().nth(3)?.join("state.json");
+fn state(log: &str) -> io::Result<Value> {
+    let path = Path::new(log)
+        .ancestors()
+        .nth(3)
+        .map(|session| session.join("state.json"));
+    let path = path.as_deref().and_then(Path::to_str);
 
-    serde_json::from_reader(open(path.to_str()?, 0).ok()?).ok()
+    Ok(serde_json::from_reader(open(
+        path.ok_or(io::ErrorKind::InvalidInput)?,
+        0,
+    )?)?)
 }
 
 pub(super) fn origin(file: &SessionFile) -> HistoryOrigin {
+    origin_in(&state(&file.path).unwrap_or_default(), file)
+}
+
+pub(super) fn readable_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
+    let state = state(&file.path)?;
+    let origin = origin_in(&state, file);
+
+    if origin.folder.is_none() && !state["cwd"].is_null() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+
+    Ok(origin)
+}
+
+fn origin_in(state: &Value, file: &SessionFile) -> HistoryOrigin {
     let Recording { session, subagent } = &file.key.recording;
-    let state = state(&file.path).unwrap_or_default();
     let forked_from = state["forkedFrom"].as_str().map(session_key);
 
     HistoryOrigin {

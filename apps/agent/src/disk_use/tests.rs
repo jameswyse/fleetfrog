@@ -755,12 +755,24 @@ async fn leaves_out_a_worktree_of_a_private_repository() {
         &["worktree", "add", "-q", &home.path("acme-payroll")],
     )
     .await;
-    write(&home.path("acme-payroll/target/CACHEDIR.TAG"), 1);
-    write(&home.path("acme-payroll/target/out"), LARGE);
+    git(
+        &private,
+        &["init", "-q", "--separate-git-dir", &home.path("acme.git")],
+    )
+    .await;
+    git(
+        &private,
+        &["worktree", "add", "-q", &home.path("acme-orders")],
+    )
+    .await;
+    for worktree in ["acme-payroll", "acme-orders"] {
+        write(&home.path(&format!("{worktree}/target/CACHEDIR.TAG")), 1);
+        write(&home.path(&format!("{worktree}/target/out")), LARGE);
+    }
     write(&home.path("survey/map"), LARGE);
 
     let mut found = find_large_items(&home, &["clients"], on_linux);
-    assert_eq!(found.items.len(), 2);
+    assert_eq!(found.items.len(), 3);
 
     let boundaries = PrivateFolders::of(&[&private]).boundaries().await;
     leave_out_worktrees_of(&boundaries, &mut found).await;

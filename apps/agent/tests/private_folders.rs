@@ -5,7 +5,7 @@ mod support;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ use support::{World, key};
 
 const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
 const LONGEST_TIME_BETWEEN_CHECKS: Duration = Duration::from_secs(1);
+const LOG_SETTLES_AFTER: Duration = Duration::from_millis(2_100);
 const CODEX_NAMES: &str = ".codex/session_index.jsonl";
 const LATER: &str = "22222222-2222-4222-8222-222222222222";
 const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
@@ -968,6 +969,220 @@ async fn an_upload_stops_once_a_related_session_works_in_a_private_folder() {
         upload_stops_once("a Codex subagent moves"),
         upload_stops_once("the original of a fork moves"),
     );
+}
+
+#[tokio::test]
+async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
+    let mut world = World::new().await;
+    let [
+        separate,
+        later,
+        hidden_git,
+        in_removed,
+        in_unreadable,
+        in_recovered,
+        in_managed,
+    ] = [1, 2, 3, 4, 5, 6, 7].map(numbered);
+    let trees = [
+        "topic",
+        "topic-two",
+        "nested",
+        "bare",
+        "removed",
+        "unreadable",
+        "recovered",
+    ]
+    .map(|tree| world.text_path(&format!("trees/{tree}")));
+    let [
+        topic,
+        second_topic,
+        nested,
+        bare,
+        removed,
+        unreadable,
+        recovered,
+    ] = &trees;
+
+    let managed = world.text_path(".t3/worktrees/recovered/managed");
+    let in_secret = |checkout: &str| format!("{checkout}/secret");
+
+    for folder in [
+        "trees",
+        "stores/nested",
+        "clients/acme",
+        "clients/nested",
+        "projects/recovered",
+    ] {
+        fs::create_dir_all(world.path(folder)).unwrap();
+    }
+    for (checkout, store, tree) in [
+        ("clients/acme", "stores/acme.git", topic),
+        ("clients/nested", "stores/nested/.git", nested),
+        ("projects/recovered", "stores/recovered.git", recovered),
+    ] {
+        world.git(
+            checkout,
+            &["init", "-q", "--separate-git-dir", &world.text_path(store)],
+        );
+        world.git(checkout, &["commit", "-q", "--allow-empty", "-m", "Plant"]);
+        world.git(checkout, &["worktree", "add", "-q", tree]);
+    }
+    world.git("clients/acme", &["worktree", "add", "-q", second_topic]);
+    world.git("clients/acme", &["worktree", "add", "-q", removed]);
+    world.repository("clients/plain", None);
+    world.git("clients/plain", &["worktree", "add", "-q", unreadable]);
+    fs::set_permissions(
+        format!("{unreadable}/.git"),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    world.repository("open", None);
+    world.git(
+        "open",
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            ".",
+            &world.text_path("stores/open.git"),
+        ],
+    );
+    world.git("stores/open.git", &["worktree", "add", "-q", bare]);
+
+    let open = world.text_path("open");
+    let in_open = LATER.replace('2', "4");
+    let set_git_mode = |mode| {
+        fs::set_permissions(format!("{open}/.git"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+
+    world.git("projects/recovered", &["worktree", "add", "-q", &managed]);
+    fs::write(world.path("stores/nested/.DS_Store"), "").unwrap();
+    fs::write(
+        world.path("stores/recovered.git/config.worktree"),
+        format!(
+            "[core]\n\tworktree = {}\n",
+            world.text_path("projects/recovered")
+        ),
+    )
+    .unwrap();
+    set_git_mode(0o000);
+    for (id, folder) in [
+        (&in_open, &open),
+        (&separate, topic),
+        (&hidden_git, nested),
+        (&in_removed, removed),
+        (&in_unreadable, unreadable),
+        (&in_recovered, &in_secret(recovered)),
+        (&in_managed, &in_secret(&managed)),
+        (&PUBLIC.to_owned(), bare),
+    ] {
+        world.write(&codex_path(id), codex(id, Some(folder), None), 20);
+    }
+    for private in ["clients", "projects/recovered/secret"] {
+        run(
+            &world,
+            &["agent", "deny", "sessions", &world.text_path(private)],
+        )
+        .await;
+    }
+    world.start();
+    world
+        .until_collected(&[key("codex", PUBLIC, None), key("codex", &in_open, None)])
+        .await;
+    set_git_mode(0o755);
+    world.stop().await;
+
+    let mut remembered: Value = serde_json::from_slice(&fs::read(facts(&world)).unwrap()).unwrap();
+    remembered.as_object_mut().unwrap().retain(|name, _| {
+        ["checked_progress", "files", "places", "unplaced"].contains(&name.as_str())
+    });
+    for (folder, git_directory) in [
+        (topic.clone(), "acme.git/worktrees/topic"),
+        (removed.clone(), "acme.git/worktrees/removed"),
+        (in_secret(recovered), "recovered.git/worktrees/recovered"),
+        (in_secret(&managed), "recovered.git/worktrees/managed"),
+    ] {
+        remembered["places"][&folder] =
+            json!([folder, world.text_path(&format!("stores/{git_directory}"))]);
+    }
+    for tree in [removed, unreadable, recovered, &managed] {
+        fs::remove_dir_all(tree).unwrap();
+    }
+    fs::write(facts(&world), remembered.to_string()).unwrap();
+    world.write(
+        &codex_path(&later),
+        codex(&later, Some(second_topic), None),
+        20,
+    );
+    world.write(&codex_path(LATER), codex(LATER, Some(bare), None), 30);
+    world.start();
+    world.until_collected(&[key("codex", LATER, None)]).await;
+    world.stop().await;
+
+    world.git("clients/acme", &["worktree", "remove", topic]);
+    append(
+        &world,
+        &codex_path(&separate),
+        &codex_prompt("Said after the worktree was removed"),
+    );
+    let last = numbered(9).replace("aaaaaaaa", "33333333");
+    world.write(&codex_path(&last), codex(&last, Some(bare), None), 40);
+    world.start();
+    world.until_collected(&[key("codex", &last, None)]).await;
+
+    never_received(&world, "aaaaaaaa-aaaa-4aaa-8aaa");
+}
+
+#[tokio::test]
+async fn a_kimi_code_upload_stops_once_its_session_moves_into_a_private_folder() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let session = numbered(1);
+    let folder = format!(".kimi-code/sessions/wd/session_{session}");
+    let state = format!("{folder}/state.json");
+    let last = "the last thing said";
+    let prompt = |text: String| {
+        json!({"type":"context.append_message","agentId":"main","time":1_797_600_000_000_u64,
+            "message":{"role":"user","content":[{"type":"text","text":text}],"toolCalls":[],
+                "origin":{"kind":"user"}}})
+    };
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.collect(&["kimi-code", "codex"]);
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.write(
+        &state,
+        json!({"id":session,"cwd":elsewhere}).to_string(),
+        20,
+    );
+    world.write(
+        &format!("{folder}/agents/main/wire.jsonl"),
+        lines(
+            &std::iter::once(json!({"type":"metadata","protocol_version":"1.5",
+                "created_at":1_797_600_000_000_u64,"min_protocol_version":"1.5"}))
+            .chain((0..40).map(noise).chain([last.to_owned()]).map(prompt))
+            .collect::<Vec<_>>(),
+        ),
+        5,
+    );
+    run(&world, &["agent", "deny", "sessions", &private]).await;
+    tokio::time::sleep(LOG_SETTLES_AFTER).await;
+    world.state().bytes_per_second = Some(200_000);
+    world.start();
+    world
+        .until("part of the session arrives", |state| {
+            state.stored.contains_key(&key("kimi-code", &session, None))
+        })
+        .await;
+    world.write(&state, json!({"id":session,"cwd":private}).to_string(), 0);
+    tokio::time::sleep(LONGEST_TIME_BETWEEN_CHECKS).await;
+    world.state().bytes_per_second = None;
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 0);
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    never_received(&world, last);
 }
 
 #[tokio::test]
