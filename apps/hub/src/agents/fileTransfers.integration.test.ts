@@ -382,6 +382,10 @@ test(
       });
 
       assert.equal(sent._tag, "Running");
+      yield* Effect.sync(() => starts.length).pipe(
+        Effect.repeat({ until: (count) => count === 2, schedule: Schedule.spaced("10 millis") }),
+        Effect.timeout("5 seconds"),
+      );
       yield* sql`delete from project_grants where label='Build runner'`;
 
       const final = yield* owner("TransferFiles", { request: { _tag: "Status", id } }).pipe(
@@ -392,7 +396,6 @@ test(
         Effect.timeout("15 seconds"),
       );
 
-      assert.equal(starts.length, 2);
       assert.equal(final._tag, "Cancelled");
     }),
   ),
