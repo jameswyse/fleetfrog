@@ -66,7 +66,10 @@ struct Latest {
     measured_at: Option<Utc>,
     disk: Disk,
     groups: Vec<Group>,
-    everything_else_bytes: Option<f64>,
+    #[serde(default)]
+    other_large_items: Vec<LargeItem>,
+    #[serde(default)]
+    local_snapshots: u64,
     unchanged_for_a_month: Amount,
     largest_copies: Vec<Copy>,
     copies: Amount,
@@ -82,6 +85,15 @@ struct Disk {
 
 #[derive(Deserialize)]
 struct Group {
+    kind: String,
+    bytes: f64,
+    #[serde(default)]
+    incomplete: bool,
+}
+
+#[derive(Deserialize)]
+struct LargeItem {
+    path: String,
     kind: String,
     bytes: f64,
     #[serde(default)]
@@ -178,6 +190,48 @@ fn largest(page: &mut Page, indent: usize, copies: &[Copy]) {
     );
 }
 
+fn large_items(page: &mut Page, latest: &Latest) {
+    if !latest.other_large_items.is_empty() {
+        page.heading("Other large files and folders");
+        let rows: Vec<Vec<Cell>> = latest
+            .other_large_items
+            .iter()
+            .map(|item| {
+                vec![
+                    cell(size(item.bytes, item.incomplete)).strong(),
+                    cell(one_line(&item.path)),
+                    cell(match item.kind.as_str() {
+                        "rebuildable" => "Can be rebuilt",
+                        "temporary" => "Temporary files",
+                        _ => "",
+                    })
+                    .quiet(),
+                ]
+            })
+            .collect();
+        page.table(
+            0,
+            &[
+                column("SIZE").right(),
+                column("PATH").shrinks_to(14).keeps_end(),
+                column("").optional(),
+            ],
+            &rows,
+        );
+    }
+    if latest.local_snapshots > 0 {
+        page.note(format!(
+            "{}. Deleted files stay on the disk until their snapshots go. To delete snapshots, open Disk Utility and choose View › Show APFS Snapshots.",
+            counted(
+                latest.local_snapshots,
+                "Time Machine snapshot",
+                "Time Machine snapshots"
+            )
+        ));
+        page.gap();
+    }
+}
+
 pub fn show(page: &mut Page, current: &Value) -> Option<()> {
     let disk: DiskUse = read(current)?;
     let name = shell_word(&disk.name);
@@ -197,19 +251,14 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
             None,
         );
         page.gap();
-        let rest = latest
-            .everything_else_bytes
-            .map(|bytes| ("Everything else", bytes, false));
         let rows: Vec<Vec<Cell>> = latest
             .groups
             .iter()
-            .map(|group| (label(&group.kind), group.bytes, group.incomplete))
-            .chain(rest)
-            .map(|(name, value, incomplete)| {
+            .map(|group| {
                 vec![
-                    cell(name),
-                    cell(size(value, incomplete)).strong(),
-                    cell(bar(value / latest.disk.used_bytes.max(1.0), BAR)).quiet(),
+                    cell(label(&group.kind)),
+                    cell(size(group.bytes, group.incomplete)).strong(),
+                    cell(bar(group.bytes / latest.disk.used_bytes.max(1.0), BAR)).quiet(),
                 ]
             })
             .collect();
@@ -222,6 +271,7 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
             ],
             &rows,
         );
+        large_items(page, latest);
         if !latest.largest_copies.is_empty() {
             page.heading("Largest repos");
             largest(page, 0, &latest.largest_copies);

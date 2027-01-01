@@ -4,7 +4,12 @@ import { diskUsedBytes } from "@fleetfrog/protocol/domain/disk";
 
 import { branchTip, digest, sampleUsage, treesOf } from "./demoWorld.ts";
 
-import type { CheckoutDiskUse, DiskUse, DiskUseGroup } from "@fleetfrog/protocol/domain/diskUse";
+import type {
+  CheckoutDiskUse,
+  DiskUse,
+  DiskUseGroup,
+  LargeItem,
+} from "@fleetfrog/protocol/domain/diskUse";
 
 import type { SimMachine } from "./demoWorld.ts";
 
@@ -35,6 +40,24 @@ function group(
     incomplete,
     parts: measured,
   };
+}
+
+function largeItems({ spec }: SimMachine, share: number): ReadonlyArray<LargeItem> {
+  const mac = spec.platform === "darwin";
+  const { home } = spec;
+  const temporary = mac ? "/private/var/folders/k2/8w4t6z0n1s/T" : "/var/tmp";
+
+  return [
+    { path: `${home}/old/irrigation/target`, kind: "rebuildable" as const, size: 1.6 },
+    { path: `${home}/.ollama`, kind: "folder" as const, size: 1.1 },
+    { path: `${temporary}/thumbnail-service`, kind: "temporary" as const, size: 0.7 },
+    { path: `${home}/orchard-survey.zip`, kind: "folder" as const, size: 0.3 },
+  ].map(({ path, kind, size }) => ({
+    path,
+    kind,
+    bytes: Math.round(share * size),
+    incomplete: false,
+  }));
 }
 
 export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse | null {
@@ -83,6 +106,7 @@ export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse |
   const rebuildable = total(checkouts.map(({ rebuildableBytes }) => rebuildableBytes));
   const source = total(checkouts.map(({ bytes }) => bytes)) - rebuildable;
   const share = diskUsedBytes(disk) / 20;
+  const mac = machine.spec.platform === "darwin";
 
   return {
     measuredAt: now,
@@ -99,7 +123,7 @@ export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse |
       group(
         "containers",
         { Images: share * 1.4, "Build cache": share * 0.8, Volumes: share * 0.3 },
-        { incomplete: machine.spec.platform === "darwin" },
+        { incomplete: mac },
       ),
       group("package-caches", { pnpm: share * 0.7, Cargo: share * 0.3, Homebrew: share * 0.1 }),
       group("trash", {
@@ -114,5 +138,7 @@ export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse |
       }),
     ],
     checkouts: checkouts.toSorted(largestFirst),
+    largeItems: { finished: true, items: largeItems(machine, share) },
+    ...(mac && { localSnapshots: 14 }),
   };
 }

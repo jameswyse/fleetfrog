@@ -1,22 +1,24 @@
 mod containers;
+mod large_items;
 mod listing;
 pub mod package_caches;
 mod places;
 mod priority;
 mod readiness;
+mod snapshots;
 mod walk;
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::cancel::Cancel;
 use crate::disks::{HomeDisk, read_disks_with};
 use crate::git::CheckoutLocation;
 use crate::protocol::{
-    CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, Placement,
-    Worktree,
+    CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, LargeItems,
+    Placement, Worktree,
 };
 use crate::time::Utc;
 pub use places::{Place, session_places};
@@ -24,6 +26,8 @@ pub use readiness::Readiness;
 use walk::{Stopped, Walk};
 
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
+const ROOTLESS_DOCKER: &str = ".local/share/docker";
+const LARGE_ITEMS_LIMIT: Duration = Duration::from_secs(50 * 60);
 
 pub struct MeasuredFolders {
     pub checkouts: Vec<CheckoutLocation>,
@@ -31,6 +35,7 @@ pub struct MeasuredFolders {
     pub trash: Option<String>,
     pub home: String,
     pub sessions: Vec<Place>,
+    pub may_name_folders: bool,
 }
 
 struct Start<Of> {
@@ -191,6 +196,7 @@ fn modified_seconds(path: &Path) -> Option<i64> {
 struct Measured {
     groups: Vec<DiskUseGroup>,
     checkouts: Vec<CheckoutDiskUse>,
+    large_items: Option<LargeItems>,
 }
 
 async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
@@ -255,6 +261,7 @@ async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Sto
             measure_places(walk, DiskUseKind::Archive, &starts.archive)?,
         ],
         checkouts,
+        large_items: None,
     })
 }
 
@@ -263,7 +270,9 @@ async fn measure_folders(
     disk: HomeDisk,
     stop: &Cancel,
     repositories_only: bool,
+    measures_docker: bool,
 ) -> Option<Result<Measured, Stopped>> {
+    let until = Instant::now() + LARGE_ITEMS_LIMIT;
     let (sender, measured) = tokio::sync::oneshot::channel();
     let stop = stop.clone();
 
@@ -273,15 +282,31 @@ async fn measure_folders(
             priority::run_in_background();
         }
 
-        let (mut starts, claimed) = Starts::claim(folders, &disk);
+        let places = (folders.may_name_folders && !repositories_only)
+            .then(|| large_items::Places::on(&disk))
+            .flatten();
+        let (mut starts, mut claimed) = Starts::claim(folders, &disk);
+        if measures_docker {
+            claimed.insert(disk.home.join(ROOTLESS_DOCKER));
+        }
         if repositories_only {
             starts.package_caches.clear();
             starts.sessions.clear();
             starts.archive.clear();
             starts.trash.clear();
         }
-        let _ =
-            sender.send(runtime.block_on(measure_starts(starts, &mut Walk::new(stop, claimed))));
+        let mut walk = Walk::new(stop, claimed);
+        let measured = runtime
+            .block_on(measure_starts(starts, &mut walk))
+            .and_then(|measured| {
+                Ok(Measured {
+                    large_items: places
+                        .map(|places| walk.find_large_items(&places, until))
+                        .transpose()?,
+                    ..measured
+                })
+            });
+        let _ = sender.send(measured);
     });
 
     measured.await.ok()
@@ -335,10 +360,21 @@ pub async fn measure(
     } else {
         containers::measure(&folders.home, &disk).await
     };
+    let local_snapshots = if repositories_only {
+        None
+    } else {
+        snapshots::count(&disk).await
+    };
     let limit = stop.child();
     let walked = tokio::time::timeout(
         TIME_LIMIT,
-        measure_folders(folders, disk, &limit, repositories_only),
+        measure_folders(
+            folders,
+            disk,
+            &limit,
+            repositories_only,
+            containers.is_some(),
+        ),
     )
     .await;
 
@@ -347,6 +383,7 @@ pub async fn measure(
     let Measured {
         mut groups,
         checkouts,
+        large_items,
     } = match walked {
         Ok(Some(Ok(measured))) => measured,
         Ok(Some(Err(Stopped))) => return None,
@@ -363,6 +400,8 @@ pub async fn measure(
             shares_blocks,
             groups,
             checkouts,
+            large_items,
+            local_snapshots,
         },
     })
 }

@@ -255,6 +255,18 @@ test(
             incomplete: false,
           },
         ],
+        largeItems: {
+          finished: true,
+          items: [
+            {
+              path: "/orchard/old/target",
+              kind: "rebuildable" as const,
+              bytes: 90,
+              incomplete: false,
+            },
+          ],
+        },
+        localSnapshots: 3,
       };
 
       yield* hub.agent.ReportDiskUse(
@@ -268,6 +280,8 @@ test(
           disk: { usedBytes: 600 },
           groups: [{ kind: "repositories", bytes: 250 }],
           everythingElseBytes: 350,
+          otherLargeItems: [{ path: "/orchard/old/target", kind: "rebuildable", bytes: 90 }],
+          localSnapshots: 3,
           copies: { total: 1, bytes: 250 },
         },
       });

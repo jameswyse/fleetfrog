@@ -1022,6 +1022,31 @@ pub struct CheckoutDiskUse {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum LargeItemKind {
+    Folder,
+    Rebuildable,
+    Temporary,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct LargeItem {
+    pub path: String,
+    pub kind: LargeItemKind,
+    pub bytes: u64,
+    pub incomplete: bool,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+pub struct LargeItems {
+    pub finished: bool,
+    pub items: Vec<LargeItem>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskUse {
@@ -1030,6 +1055,10 @@ pub struct DiskUse {
     pub shares_blocks: bool,
     pub groups: Vec<DiskUseGroup>,
     pub checkouts: Vec<CheckoutDiskUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub large_items: Option<LargeItems>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_snapshots: Option<usize>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

@@ -82,6 +82,20 @@ const diskUse: DiskUse = {
     copy("jam", 46, 45),
     { ...copy("part-read", 6, 45), incomplete: true },
   ],
+  largeItems: {
+    finished: true,
+    items: [
+      {
+        path: "/work-old/pump/target",
+        kind: "rebuildable",
+        bytes: 23 * gigabyte,
+        incomplete: false,
+      },
+      { path: "/var/tmp/survey", kind: "temporary", bytes: 9 * gigabyte, incomplete: true },
+      { path: "/work-old/seeds.img", kind: "folder", bytes: 2 * gigabyte, incomplete: false },
+    ],
+  },
+  localSnapshots: 3,
 };
 
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -95,7 +109,7 @@ const props = {
 };
 
 test(
-  "a measurement accounts for the whole disk and finds copies nobody has touched for a month",
+  "a measurement shows what fills the disk and finds copies nobody has touched for a month",
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, write, hub } = yield* controlledHub;
@@ -116,13 +130,16 @@ test(
         assert.deepEqual(
           play.root
             .all(HtmlLocator.role("listitem"))
-            .slice(0, 4)
+            .slice(0, 7)
             .map((row) => Locator.textOf(row)),
           [
             "RepositoriesAt least 50 GBMain copies 50 GB",
             "Agent sessions20 GBCodex 20 GB",
             "ContainersUnknownCouldn't be read",
-            "Everything else130 GB",
+            "/work-old/pump/targetCan be rebuilt23 GB",
+            "/var/tmp/surveyTemporary filesAt least 9 GB",
+            "/work-old/seeds.img2 GB",
+            "3 Time Machine snapshotsDeleted files stay on the disk until their snapshots go. To delete snapshots, open Disk Utility and choose View › Show APFS Snapshots.",
           ],
         );
 
@@ -137,25 +154,11 @@ test(
         yield* play.expect(link(/part-read/)).toBeAbsent();
         yield* play.expect(Locator.text("1 working copy, 46 GB")).toExist();
 
-        const shared = {
-          ...diskUse,
-          sharesBlocks: true,
-          disk: { ...diskUse.disk, freeBytes: 450 * gigabyte },
-        };
-
         yield* write({
           _tag: "Chunk",
           clientId: 0,
           requestId: watching.id,
-          values: [{ latest: shared, measurement: { _tag: "Idle" } }],
-        });
-        yield* TestHost.settle;
-        yield* play.expect(Locator.text("Everything elseUnknown")).toExist();
-        yield* write({
-          _tag: "Chunk",
-          clientId: 0,
-          requestId: watching.id,
-          values: [{ latest: shared, measurement: { _tag: "Failed", message: "Try again." } }],
+          values: [{ latest: diskUse, measurement: { _tag: "Failed", message: "Try again." } }],
         });
         yield* TestHost.settle;
         yield* play.expect(Locator.text("Try again.")).toExist();

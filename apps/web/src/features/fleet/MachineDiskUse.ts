@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { Gauge } from "#/ui/Gauge.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
@@ -31,6 +32,7 @@ import type {
   DiskUse,
   DiskUseGroup,
   DiskUseKind,
+  LargeItem,
 } from "@fleetfrog/protocol/domain/diskUse";
 import type { MeasuredCopy } from "@fleetfrog/protocol/domain/diskUseSummary";
 
@@ -135,7 +137,7 @@ function useRow(
 }
 
 function breakdown(h: Html.H<Message>, use: DiskUse, machine: Machine) {
-  const { groups, used, otherBytes } = diskUseBreakdown(use);
+  const { groups, used } = diskUseBreakdown(use);
   const shareOf = (bytes: number) => (used === 0 ? 0 : Math.min(1, bytes / used));
 
   return h.ul.class(sectionBody).children(
@@ -149,14 +151,76 @@ function breakdown(h: Html.H<Message>, use: DiskUse, machine: Machine) {
         share: shareOf(group.bytes),
       }),
     ),
-    useRow(h, {
-      key: "other",
-      label: "Everything else",
-      href: null,
-      detail: null,
-      size: otherBytes === null ? "Unknown" : formatDiskSize(otherBytes),
-      share: shareOf(otherBytes ?? 0),
-    }),
+  );
+}
+
+const largeItemLabels = {
+  folder: null,
+  rebuildable: "Can be rebuilt",
+  temporary: "Temporary files",
+} satisfies Record<LargeItem["kind"], string | null>;
+
+function largeItemRow(h: Html.H<Message>, item: LargeItem) {
+  const label = largeItemLabels[item.kind];
+
+  return h.li
+    .key(item.path)
+    .class("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5")
+    .children(
+      h.div.class("flex min-w-0 items-center gap-x-1.5").children(
+        h.div
+          .class("min-w-0")
+          .children(
+            h.span
+              .attrs({ dir: "ltr", translate: "no" })
+              .class("block font-mono text-[0.8125rem] wrap-anywhere")
+              .children(item.path),
+            label !== null &&
+              h.span.class("mt-0.5 block text-[0.8125rem] text-ink-muted").children(label),
+          ),
+        CopyIconButton(h, {
+          key: `copy ${item.path}`,
+          props: { label: `Copy path ${item.path}`, text: item.path },
+        }),
+      ),
+      h.span.class("text-end font-semibold tabular-nums").children(describeSize(item)),
+    );
+}
+
+function largeItems(h: Html.H<Message>, { largeItems: found, localSnapshots = 0 }: DiskUse) {
+  const items = found?.items ?? [];
+
+  return (
+    (items.length > 0 || localSnapshots > 0) &&
+    h.section.attr("aria-labelledby", "large-items-title").children(
+      h.div
+        .class(titleHeading)
+        .children(
+          h.h3
+            .attr("id", "large-items-title")
+            .class("text-base font-semibold")
+            .children("Other large files and folders"),
+        ),
+      h.ul.class(sectionBody).children(
+        items.map((item) => largeItemRow(h, item)),
+        localSnapshots > 0 &&
+          h.li
+            .key("snapshots")
+            .class("px-4 py-2.5")
+            .children(
+              h.p
+                .class("font-medium")
+                .children(
+                  plural(localSnapshots, "Time Machine snapshot", "Time Machine snapshots"),
+                ),
+              h.p
+                .class("mt-0.5 text-[0.8125rem] text-ink-muted")
+                .children(
+                  "Deleted files stay on the disk until their snapshots go. To delete snapshots, open Disk Utility and choose View › Show APFS Snapshots.",
+                ),
+            ),
+      ),
+    )
   );
 }
 
@@ -428,6 +492,7 @@ export const MachineDiskUse = Html.component({
           ),
           breakdown(h, latest, machine),
         ),
+        largeItems(h, latest),
         found.length > 0 && copies(h, { use: latest, all: found, machine, filter, expanded }),
       );
     },

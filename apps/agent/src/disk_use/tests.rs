@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::git::locate_checkout;
+use crate::protocol::LargeItemKind;
 use crate::test_support::{Sandbox, git};
 
 const LARGE: usize = 1024 * 1024;
@@ -38,6 +39,7 @@ fn folders(home: &Sandbox, checkouts: Vec<CheckoutLocation>) -> MeasuredFolders 
         trash: Some(home.path("trash")),
         home: home.path(""),
         sessions: Vec::new(),
+        may_name_folders: true,
     }
 }
 
@@ -443,6 +445,7 @@ async fn cleanup_measures_only_repositories_and_keeps_their_removal_guards() {
         HomeDisk::read(&home.path("")),
         &Cancel::new(),
         true,
+        false,
     )
     .await
     .unwrap()
@@ -451,4 +454,202 @@ async fn cleanup_measures_only_repositories_and_keeps_their_removal_guards() {
     assert_eq!(found.group(DiskUseKind::Trash).bytes, 0);
     assert!(found.checkout(&plum).cleanup.is_some());
     assert_eq!(found.checkout(&plum).rebuildable_folders.len(), 1);
+}
+
+fn find_large_items(
+    home: &Sandbox,
+    claimed: &[&str],
+    places: impl FnOnce(&Path) -> large_items::Places,
+) -> LargeItems {
+    let claimed = claimed.iter().map(|path| home.path(path).into()).collect();
+
+    Walk::new(Cancel::new(), claimed)
+        .find_large_items(
+            &places(Path::new(&home.path("")).components().as_path()),
+            Instant::now() + DAY,
+        )
+        .unwrap()
+}
+
+fn on_linux(home: &Path) -> large_items::Places {
+    large_items::Places::new(home, Vec::new(), false, LARGE_BYTES)
+}
+
+fn named(home: &Sandbox, found: &LargeItems) -> Vec<(String, LargeItemKind)> {
+    let mut named: Vec<(String, _)> = found
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.path
+                    .strip_prefix(&home.path(""))
+                    .unwrap_or(&item.path)
+                    .into(),
+                item.kind,
+            )
+        })
+        .collect();
+
+    named.sort_by(|a, b| a.0.cmp(&b.0));
+    named
+}
+
+#[test]
+fn names_an_old_build_folder_outside_every_repository() {
+    let home = Sandbox::new();
+
+    write(&home.path("old/pump/target/CACHEDIR.TAG"), 1);
+    write(&home.path("old/pump/target/debug/deps/pump"), LARGE);
+    write(&home.path("old/pump/src/main.rs"), 1);
+
+    let found = find_large_items(&home, &[], on_linux);
+
+    assert!(found.finished);
+    assert_eq!(
+        named(&home, &found),
+        [("old/pump/target".into(), LargeItemKind::Rebuildable)]
+    );
+    assert!(found.items[0].bytes >= LARGE_BYTES);
+    assert!(!found.items[0].incomplete);
+}
+
+#[test]
+fn names_a_folder_once_and_leaves_out_what_another_group_counts() {
+    let home = Sandbox::new();
+
+    write(&home.path("Projects/plum/stone"), LARGE);
+    write(&home.path("Projects/survey/north/map"), LARGE);
+    write(&home.path("Projects/survey/south/map"), LARGE);
+    write(&home.path(".cache/models/blobs/pear"), LARGE);
+    write(&home.path(".cache/small/pip"), 1);
+    write(&home.path("seeds.img"), LARGE);
+    write(&home.path("letters/one"), LARGE / 2);
+
+    let found = find_large_items(&home, &["Projects/plum"], on_linux);
+
+    assert_eq!(
+        named(&home, &found),
+        [
+            (".cache/models".into(), LargeItemKind::Folder),
+            ("Projects/survey".into(), LargeItemKind::Folder),
+            ("seeds.img".into(), LargeItemKind::Folder),
+        ]
+    );
+    assert_eq!(found.items[0].path, home.path("Projects/survey"));
+    assert!(found.items[0].bytes >= 2 * LARGE_BYTES);
+}
+
+#[test]
+fn names_large_temporary_files() {
+    let home = Sandbox::new();
+
+    write(&home.path("temporary/service/part"), LARGE);
+    write(&home.path("temporary/download"), LARGE);
+
+    let temporary = PathBuf::from(home.path("temporary"));
+    let found = find_large_items(&home, &[], |home| {
+        large_items::Places::new(home, [temporary], false, LARGE_BYTES)
+    });
+
+    assert_eq!(
+        named(&home, &found),
+        [
+            ("temporary/download".into(), LargeItemKind::Temporary),
+            ("temporary/service".into(), LargeItemKind::Temporary),
+        ]
+    );
+}
+
+#[test]
+fn never_opens_a_folder_that_makes_macos_ask_for_permission() {
+    let home = Sandbox::new();
+
+    for folder in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Movies",
+        "Music",
+        "Pictures",
+        ".Trash",
+        "Library/Application Support/notes",
+        "Library/Containers/mail",
+        "Library/Group Containers/mail",
+        "Library/Mobile Documents/drive",
+        "Library/CloudStorage/drive",
+        "Library/Caches/CloudKit",
+        "Library/Caches/com.apple.Safari",
+        "holiday/Plums.photoslibrary",
+    ] {
+        write(&home.path(&format!("{folder}/large")), LARGE);
+    }
+    write(&home.path("Library/Caches/player/large"), LARGE);
+    write(&home.path("Library/Developer/Simulator/large"), LARGE);
+    write(&home.path(".machines/large"), LARGE);
+
+    let found = find_large_items(&home, &[], |home| {
+        large_items::Places::new(home, Vec::new(), true, LARGE_BYTES)
+    });
+
+    assert_eq!(
+        named(&home, &found),
+        [
+            (".machines".into(), LargeItemKind::Folder),
+            ("Library/Caches/player".into(), LargeItemKind::Folder),
+            ("Library/Developer/Simulator".into(), LargeItemKind::Folder),
+        ]
+    );
+}
+
+#[test]
+fn large_items_never_follow_a_link() {
+    let home = Sandbox::new();
+    let elsewhere = Sandbox::new();
+
+    write(&elsewhere.path("drive/large"), LARGE);
+    symlink(elsewhere.path("drive"), home.path("drive")).unwrap();
+    fs::create_dir(home.path("plum")).unwrap();
+    symlink(elsewhere.path("drive/large"), home.path("plum/large")).unwrap();
+
+    assert!(find_large_items(&home, &[], on_linux).items.is_empty());
+}
+
+#[test]
+fn keeps_what_it_found_when_time_runs_out() {
+    let home = Sandbox::new();
+
+    write(&home.path("seeds.img"), LARGE);
+    write(&home.path("plum/large"), LARGE);
+
+    let found = Walk::new(Cancel::new(), HashSet::new())
+        .find_large_items(&on_linux(Path::new(&home.path(""))), Instant::now())
+        .unwrap();
+
+    assert!(!found.finished);
+    assert_eq!(found.items.len(), 1);
+}
+
+#[tokio::test]
+async fn reports_no_large_items_when_it_may_not_read_repositories() {
+    let home = Sandbox::new();
+
+    write(&home.path("plum/large"), LARGE);
+
+    for (may_name_folders, repositories_only) in [(false, false), (true, true)] {
+        let measured = measure_folders(
+            MeasuredFolders {
+                may_name_folders,
+                ..folders(&home, Vec::new())
+            },
+            HomeDisk::read(&home.path("")),
+            &Cancel::new(),
+            repositories_only,
+            false,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+        assert!(measured.large_items.is_none());
+    }
 }

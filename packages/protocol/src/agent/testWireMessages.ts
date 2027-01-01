@@ -833,6 +833,20 @@ const diskUse = {
   ],
 };
 
+const diskUseWithLargeItems = {
+  ...diskUse,
+  largeItems: {
+    finished: true,
+    items: ["folder", "rebuildable", "temporary"].map((kind) => ({
+      path: `/fixture/${kind}`,
+      kind,
+      bytes: 2_000_000_000,
+      incomplete: kind === "folder",
+    })),
+  },
+  localSnapshots: 2,
+};
+
 const worktreeInspection = {
   ignoredStamp: "reviewed",
   ...basics,
@@ -1244,6 +1258,7 @@ export const wireMessages = {
   ]),
   ReportDiskUse: rpc([
     { requestId, result: tag("Measured", { use: diskUse }) },
+    { requestId, result: tag("Measured", { use: diskUseWithLargeItems }) },
     { requestId, result: tag("Failed", { message }) },
   ]),
   ReportInspection: rpc([

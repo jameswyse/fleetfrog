@@ -17,6 +17,8 @@ export const DiskUseKind = Schema.Literals([
 ]);
 export type DiskUseKind = typeof DiskUseKind.Type;
 
+const maximumLargeItems = 50;
+
 export const DiskUsePart = Schema.Struct({ name: ReportedText, bytes: Amount });
 export type DiskUsePart = typeof DiskUsePart.Type;
 
@@ -73,12 +75,24 @@ export const CopyScan = Schema.TaggedUnion({
 });
 export type CopyScan = typeof CopyScan.Type;
 
+export const LargeItem = Schema.Struct({
+  path: ReportedText,
+  kind: Schema.Literals(["folder", "rebuildable", "temporary"]),
+  bytes: Amount,
+  incomplete: Schema.Boolean,
+});
+export type LargeItem = typeof LargeItem.Type;
+
 export const DiskUse = Schema.Struct({
   measuredAt: Schema.DateTimeUtc,
   disk: FilesystemDisk,
   sharesBlocks: Schema.Boolean,
   groups: ReportedList(DiskUseGroup),
   checkouts: ReportedList(CheckoutDiskUse),
+  largeItems: Schema.optionalKey(
+    Schema.Struct({ finished: Schema.Boolean, items: ReportedList(LargeItem, maximumLargeItems) }),
+  ),
+  localSnapshots: Schema.optionalKey(Amount),
 });
 export type DiskUse = typeof DiskUse.Type;
 

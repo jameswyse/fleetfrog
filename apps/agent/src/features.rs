@@ -787,6 +787,7 @@ impl Session {
                         sessions: may_read_sessions
                             .then(disk_use::session_places)
                             .unwrap_or_default(),
+                        may_name_folders: allows(Tier::Repositories),
                     },
                     &stop,
                     repositories_only,
