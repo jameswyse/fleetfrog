@@ -44,6 +44,9 @@ struct LibraryItemScreen: View {
         }
         .hidesTabsWhileReading()
         .task(id: attempt) { if page.value == nil || page.problem != nil { await load() } }
+        .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
+            if let saved, let shown = page.value, shown.item != saved { page.show(opened(saved, savedOffline: true)) }
+        }
     }
 
     @ViewBuilder private func content(_ opened: Opened) -> some View {
@@ -76,7 +79,7 @@ struct LibraryItemScreen: View {
         await page.load {
             guard let saved else { return opened(try await hub.libraryItem(entry.id)) }
             let item = try await offline.update(entry.id, from: saved)
-            return opened(item, savedOffline: item.files == saved.files)
+            return opened(item, savedOffline: await OfflineStore.shared.item(entry.id, hub.signIn)?.files == item.files)
         }
     }
 
