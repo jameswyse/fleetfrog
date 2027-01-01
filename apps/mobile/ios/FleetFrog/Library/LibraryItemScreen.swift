@@ -98,6 +98,7 @@ struct LibraryItemScreen: View {
     private func open(_ version: Int) {
         chosen = version == page.value?.item.version ? nil : ChosenVersion(number: version)
         Task { await loadChosen() }
+        if version == latest { Task { await load() } }
     }
 
     private func load() async {
@@ -123,12 +124,7 @@ struct LibraryItemScreen: View {
         }
         if chosen.page.value != nil { return }
         await edits.check()
-        guard self.chosen?.number == chosen.number else { return }
-        if edits.connected {
-            if chosen.number == latest { await load() }
-        } else if page.value != nil {
-            self.chosen = nil
-        }
+        if !edits.connected && page.value != nil && self.chosen?.number == chosen.number { self.chosen = nil }
     }
 
     private func opened(_ item: LibraryItem, savedOffline: Bool = false) -> Opened {

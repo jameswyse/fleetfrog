@@ -193,16 +193,22 @@ struct SaveOfflineButton: View {
     var body: some View {
         if offline.saving.contains(item.entry.id) {
             ProgressView().accessibilityLabel("Saving offline")
-        } else if offline.holds(item.entry.id) {
+        } else if let saved = offline.items.first(where: { $0.entry.id == item.entry.id }) {
+            let isCurrent = saved.version == item.version
             Menu {
+                if !isCurrent { save }
                 Button("Remove offline copy", systemImage: "trash", role: .destructive) {
                     Task { await offline.remove(item.entry.id) }
                 }
             } label: {
-                Label("Saved offline", systemImage: "arrow.down.circle.fill")
+                Label(isCurrent ? "Saved offline" : "Save offline", systemImage: isCurrent ? "arrow.down.circle.fill" : "arrow.down.circle")
             }
         } else if item.files.contains(where: { !$0.missing && !$0.deleted }) {
-            Button("Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } }
+            save
         }
+    }
+
+    private var save: some View {
+        Button("Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } }
     }
 }
