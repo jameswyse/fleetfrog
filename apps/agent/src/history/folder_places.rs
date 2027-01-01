@@ -80,9 +80,7 @@ fn common_directory(git_directory: &str) -> Option<&str> {
         .map(|(common, _)| common)
 }
 
-fn remembered_main_checkouts(remembered: &BTreeSet<String>) -> Result<Option<Vec<String>>, Silent> {
-    let mut found = Vec::new();
-
+fn covers_main_checkouts(remembered: &BTreeSet<String>, found: &[String]) -> Result<bool, Silent> {
     for common in remembered
         .iter()
         .filter_map(|place| common_directory(place))
@@ -90,13 +88,21 @@ fn remembered_main_checkouts(remembered: &BTreeSet<String>) -> Result<Option<Vec
         if answered(std::fs::metadata(paths::join(common, "HEAD")))?.is_none() {
             continue;
         }
-        match main_checkout(common)? {
-            MainCheckout::At(main) => found.push(main),
-            MainCheckout::Unknown => return Ok(None),
+
+        let is_covered = match main_checkout(common)? {
+            MainCheckout::At(main) => remembered
+                .iter()
+                .chain(found)
+                .any(|place| paths::is_within(place, &main)),
+            MainCheckout::Unknown => false,
+        };
+
+        if !is_covered {
+            return Ok(false);
         }
     }
 
-    Ok(Some(found))
+    Ok(true)
 }
 
 pub fn places_of_remembered(
@@ -108,13 +114,16 @@ pub fn places_of_remembered(
         return Err(Silent);
     }
 
-    let Some(main_checkouts) = remembered_main_checkouts(remembered)? else {
-        return Ok(Places::Unclear);
+    let places = places_of(folder)?;
+    let found = match &places {
+        Places::Known(found) => found.as_slice(),
+        Places::Unclear | Places::Forgotten => &[],
     };
 
-    Ok(match places_of(folder)? {
-        Places::Known(places) => Places::Known([places, main_checkouts].concat()),
-        unplaced => unplaced,
+    Ok(if covers_main_checkouts(remembered, found)? {
+        places
+    } else {
+        Places::Unclear
     })
 }
 

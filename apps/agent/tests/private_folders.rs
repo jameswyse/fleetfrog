@@ -981,7 +981,8 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
         in_removed,
         in_unreadable,
         in_recovered,
-    ] = [1, 2, 3, 4, 5, 6].map(numbered);
+        in_managed,
+    ] = [1, 2, 3, 4, 5, 6, 7].map(numbered);
     let trees = [
         "topic",
         "topic-two",
@@ -1002,19 +1003,22 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
         recovered,
     ] = &trees;
 
+    let managed = world.text_path(".t3/worktrees/recovered/managed");
+    let in_secret = |checkout: &str| format!("{checkout}/secret");
+
     for folder in [
         "trees",
         "stores/nested",
         "clients/acme",
         "clients/nested",
-        "clients/recovered",
+        "projects/recovered",
     ] {
         fs::create_dir_all(world.path(folder)).unwrap();
     }
     for (checkout, store, tree) in [
         ("clients/acme", "stores/acme.git", topic),
         ("clients/nested", "stores/nested/.git", nested),
-        ("clients/recovered", "stores/recovered.git", recovered),
+        ("projects/recovered", "stores/recovered.git", recovered),
     ] {
         world.git(
             checkout,
@@ -1051,12 +1055,13 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
         fs::set_permissions(format!("{open}/.git"), fs::Permissions::from_mode(mode)).unwrap();
     };
 
+    world.git("projects/recovered", &["worktree", "add", "-q", &managed]);
     fs::write(world.path("stores/nested/.DS_Store"), "").unwrap();
     fs::write(
         world.path("stores/recovered.git/config.worktree"),
         format!(
             "[core]\n\tworktree = {}\n",
-            world.text_path("clients/recovered")
+            world.text_path("projects/recovered")
         ),
     )
     .unwrap();
@@ -1067,16 +1072,19 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
         (&hidden_git, nested),
         (&in_removed, removed),
         (&in_unreadable, unreadable),
-        (&in_recovered, recovered),
+        (&in_recovered, &in_secret(recovered)),
+        (&in_managed, &in_secret(&managed)),
         (&PUBLIC.to_owned(), bare),
     ] {
         world.write(&codex_path(id), codex(id, Some(folder), None), 20);
     }
-    run(
-        &world,
-        &["agent", "deny", "sessions", &world.text_path("clients")],
-    )
-    .await;
+    for private in ["clients", "projects/recovered/secret"] {
+        run(
+            &world,
+            &["agent", "deny", "sessions", &world.text_path(private)],
+        )
+        .await;
+    }
     world.start();
     world
         .until_collected(&[key("codex", PUBLIC, None), key("codex", &in_open, None)])
@@ -1088,15 +1096,16 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
     remembered.as_object_mut().unwrap().retain(|name, _| {
         ["checked_progress", "files", "places", "unplaced"].contains(&name.as_str())
     });
-    for (tree, store) in [(topic, "acme"), (removed, "acme"), (recovered, "recovered")] {
-        let name = tree.rsplit('/').next().unwrap();
-
-        remembered["places"][tree] = json!([
-            tree,
-            world.text_path(&format!("stores/{store}.git/worktrees/{name}"))
-        ]);
+    for (folder, git_directory) in [
+        (topic.clone(), "acme.git/worktrees/topic"),
+        (removed.clone(), "acme.git/worktrees/removed"),
+        (in_secret(recovered), "recovered.git/worktrees/recovered"),
+        (in_secret(&managed), "recovered.git/worktrees/managed"),
+    ] {
+        remembered["places"][&folder] =
+            json!([folder, world.text_path(&format!("stores/{git_directory}"))]);
     }
-    for tree in [removed, unreadable, recovered] {
+    for tree in [removed, unreadable, recovered, &managed] {
         fs::remove_dir_all(tree).unwrap();
     }
     fs::write(facts(&world), remembered.to_string()).unwrap();
