@@ -2979,6 +2979,40 @@ const openMenu = (play: LibraryPage["play"], name: string) =>
   play.fire(button("Actions for " + name), "contextmenu", { clientX: 20, clientY: 20, button: 2 });
 
 test(
+  "restoring a file from an archived folder says the folder stays archived and asks for another",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openPage(
+        AppRoute.Library({ search: { archived: true } }),
+      );
+
+      yield* Ref.set(hub.archives, [archivedByAgent(itemId(2))]);
+      yield* Ref.set(hub.archivedFolder, { id: itemId(990), name: "Old pumps" });
+      yield* change(orchardItems);
+      yield* TestHost.settle;
+
+      yield* openMenu(play, "Pump report");
+      yield* play.click(menuItem("Restore"));
+      yield* TestHost.settle;
+      yield* play
+        .expect(
+          Locator.text(
+            'The original folder, "Old pumps", stays archived. Restoring moves this item to the folder you choose.',
+          ),
+        )
+        .toExist();
+      yield* play.expect(Locator.text("no longer available")).toBeAbsent();
+
+      yield* play.change(location, itemId(999));
+      yield* play.click(button("Restore").pipe(inDialog("Restore to another folder")));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      assert.equal(hub.moved.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the Library's Trash searches and restores without leaving the Library",
   testEffect(() =>
     Effect.gen(function* () {
