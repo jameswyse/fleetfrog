@@ -30,10 +30,16 @@ const decodeReports = Schema.decodeUnknownEffect(
 export const readMachineSkills = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select s.machine_id as "machineId",s.report_json as report,
+  const machines = yield* sql`select id from machines where owner=${owner} order by id`.pipe(
+    Effect.flatMap(decodeIds),
+  );
+
+  const reports = yield* sql`select s.machine_id as "machineId",s.report_json as report,
       s.checked_at as "checkedAt"
     from machine_skills s join machines m on m.id=s.machine_id
     where m.owner=${owner} order by s.machine_id`.pipe(Effect.flatMap(decodeReports));
+
+  return { machines: machines.map(({ id }) => id), reports };
 });
 
 const machineOwner = Effect.fnUntraced(function* (machine: MachineId) {

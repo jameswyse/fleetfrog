@@ -108,7 +108,7 @@ test(
 
       const reportOf = (version: number) =>
         client("ReadMachineSkills", {}).pipe(
-          Effect.map(([machine]) => machine?.report),
+          Effect.map(({ reports: [machine] }) => machine?.report),
           Effect.repeat({
             until: (report) => report?.version === version,
             schedule: Schedule.spaced("100 millis"),

@@ -128,7 +128,7 @@ import {
 } from "../projects/projectProblem.ts";
 import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
-import { MachineSkills } from "../skills/installedSkills.ts";
+import { OwnedMachineSkills } from "../skills/installedSkills.ts";
 import {
   AskToPublish,
   DraftReceipt,
@@ -764,7 +764,7 @@ const skillsChanged = Schema.Union([InvalidAction, ActionChanged]);
 
 export const SkillRpcs = RpcGroup.make(
   Rpc.make("ReadSkills", { payload: {}, success: SkillSet }),
-  Rpc.make("ReadMachineSkills", { payload: {}, success: Schema.Array(MachineSkills) }),
+  Rpc.make("ReadMachineSkills", { payload: {}, success: OwnedMachineSkills }),
   Rpc.make("ReadSkillVersion", {
     payload: { version: SkillVersion.fields.number },
     success: SkillVersionContents,

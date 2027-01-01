@@ -114,7 +114,7 @@ test(
     Effect.gen(function* () {
       const { hub, mine } = yield* setup;
       const read = mine.client("ReadMachineSkills", {});
-      assert.deepEqual(yield* read, []);
+      assert.deepEqual(yield* read, { machines: [hub.machineId], reports: [] });
 
       const report = (version: number, files: readonly string[]) =>
         hub.agent.ReportSkills(
@@ -139,7 +139,13 @@ test(
 
       yield* report(1, ["SKILL.md"]);
       yield* report(2, ["notes.md"]);
-      const [shown, ...others] = yield* read;
+
+      const {
+        machines,
+        reports: [shown, ...others],
+      } = yield* read;
+
+      assert.deepEqual(machines, [hub.machineId]);
       assert.match(shown, {
         machineId: hub.machineId,
         report: { version: 2, items: [{ state: { files: ["notes.md"] } }] },
@@ -148,7 +154,16 @@ test(
 
       const cookie = yield* hub.signIn("neighbour", "admin");
       const theirs = yield* makeClient({ url: hub.url, headers: { cookie } });
-      assert.deepEqual(yield* theirs("ReadMachineSkills", {}), []);
+      assert.deepEqual(yield* theirs("ReadMachineSkills", {}), { machines: [], reports: [] });
+
+      const { machineId } = yield* hub.addMachine;
+      yield* hub.sql`update machines set owner=(select id from users where display_name='neighbour')
+        where id=${machineId}`;
+      assert.deepEqual(yield* theirs("ReadMachineSkills", {}), {
+        machines: [machineId],
+        reports: [],
+      });
+      assert.deepEqual((yield* read).machines, [hub.machineId]);
     }),
   ),
 );

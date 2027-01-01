@@ -48,7 +48,7 @@ test(
 
       assert.equal(yield* allows, null);
       assert.deepEqual(yield* wantedOn(machineId), { version: 1, checksum: "a".repeat(64) });
-      assert.deepEqual(yield* readMachineSkills(owner), []);
+      assert.deepEqual(yield* readMachineSkills(owner), { machines: [machineId], reports: [] });
 
       yield* store.recordPermissions(machineId, {
         allowedTiers: [],

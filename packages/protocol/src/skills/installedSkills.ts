@@ -51,3 +51,9 @@ export const MachineSkills = Schema.Struct({
   checkedAt: Schema.DateTimeUtcFromString,
 });
 export type MachineSkills = typeof MachineSkills.Type;
+
+export const OwnedMachineSkills = Schema.Struct({
+  machines: Schema.Array(MachineId),
+  reports: Schema.Array(MachineSkills),
+});
+export type OwnedMachineSkills = typeof OwnedMachineSkills.Type;
