@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +27,7 @@ import dev.fleetfrog.app.library.SavedFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.browserClosed()
+                launch { model.keepSavedCurrent() }
                 while (true) {
                     if (!model.busy) model.refresh()
                     delay(45000)
@@ -152,7 +155,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun openSaved(hub: Hub?) {
         saved?.close()
-        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, download = it::download) }
+        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, details = it::libraryItem, download = it::download) }
             ?.also { files ->
                 files.load()
                 hub.renewed = files::renewed
@@ -172,6 +175,14 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         val files = saved?.takeIf { !it.known } ?: return
         val signIn = hub.request("/sign-in")
         if (files === saved) files.confirm(signIn.getString("accountId"), requireNotNull(instant(signIn.getString("expiresAt"))))
+    }
+
+    suspend fun keepSavedCurrent() {
+        while (true) {
+            snapshotFlow { fleet != null && problem == null && !expired }.first { it }
+            saved?.updateAll()
+            delay(45000)
+        }
     }
 
     private fun restoreLibrary() {

@@ -1,5 +1,6 @@
 package dev.fleetfrog.app.library
 
+import dev.fleetfrog.app.HubProblem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -21,9 +22,11 @@ class SavedFilesTest {
     private val month = start + Duration.ofDays(30)
     private var clock = start
     private var connected = true
+    private var latest = item("note.txt")
+    private var checks = 0
 
     private fun CoroutineScope.saved(key: String = "key", body: (LibraryFile) -> String = { it.path }) =
-        SavedFiles(SavedFiles.home(folder.root, origin), key, this, { clock }) { file, place ->
+        SavedFiles(SavedFiles.home(folder.root, origin), key, this, { clock }, { checks++; if (!connected) throw IOException(); latest }) { file, place ->
             if (!connected) throw IOException()
             place.writeText(body(file))
         }
@@ -125,6 +128,60 @@ class SavedFilesTest {
         assertEquals(setOf("item.json", "a.txt"), stored())
     }
 
+    @Test fun everySavedItemIsCheckedAtMostEveryQuarterHour() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.updateAll()
+        assertEquals(0, checks)
+        saved.keep(item("note.txt"))
+        latest = item("more.txt")
+        connected = false
+        saved.updateAll()
+        assertEquals(listOf("note.txt"), saved.copies.getValue(sampleId).files.map { it.path })
+        connected = true
+        saved.updateAll()
+        assertEquals(listOf("more.txt"), saved.copies.getValue(sampleId).files.map { it.path })
+        clock += Duration.ofMinutes(14)
+        saved.updateAll()
+        assertEquals(2, checks)
+        clock += Duration.ofMinutes(1)
+        saved.updateAll()
+        assertEquals(3, checks)
+        clock = month
+        saved.updateAll()
+        assertEquals(3, checks)
+    }
+
+    @Test fun onlyAnUnavailableItemLosesItsCopyWhenChecked() = runBlocking {
+        for (refusal in listOf(HubProblem("Gone", missing = true), HubProblem("Ended", expired = true), HubProblem("Unavailable", itemUnavailable = true))) {
+            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { throw refusal }) { file, place -> place.writeText(file.path) }
+            saved.load()
+            saved.confirm("ari", month)
+            saved.keep(item("note.txt"))
+            saved.updateAll()
+            assertEquals(refusal.message, !refusal.itemUnavailable, saved.has(sampleId))
+        }
+        assertEquals(emptySet<String>(), stored())
+    }
+
+    @Test fun whatAnInterruptedUpdateLeftIsDeletedAtLaunch() = runBlocking {
+        saved().apply { load(); confirm("ari", month) }.keep(item("note.txt"))
+        val place = folder.root.walk().first { it.name == "item.json" }.parentFile
+        File(place, "download123.tmp").writeText("half")
+        File(place, "0".repeat(64)).apply { mkdirs() }.resolve("new.txt").writeText("new")
+        val later = saved().apply { load() }
+        assertEquals(setOf("item.json", "note.txt"), stored())
+        assertEquals("note.txt", requireNotNull(later.files(sampleId)).second.open("note.txt").readText())
+    }
+
+    @Test fun savedFilesAreFoundByNameAndType() {
+        val items = listOf("b tide.md" to "document", "Pond" to "website", "A tide" to "gallery").map { (name, kind) ->
+            LibraryItem(itemJson(listOf(fileJson("a.txt")), kind = kind).apply { getJSONObject("entry").put("name", name) })
+        }
+        assertEquals(listOf("A tide", "b tide.md", "Pond"), savedEntries(items, "", null).map { it.name })
+        assertEquals(listOf("A tide", "b tide.md"), savedEntries(items, " TIDE ", null).map { it.name })
+        assertEquals(listOf("A tide"), savedEntries(items, "tide", LibraryKind.Images).map { it.name })
+    }
+
     @Test fun aDamagedSavedFileIsDownloadedAgain() = runBlocking {
         val saved = saved().apply { load(); confirm("ari", month) }
         saved.keep(item("a.txt"))
@@ -199,7 +256,7 @@ class SavedFilesTest {
     @Test fun removingAndDisconnectingStopASaveAndDeleteItsFiles() = runBlocking {
         for (stop in listOf<suspend (SavedFiles) -> Unit>({ it.remove(sampleId) }, { it.clear() })) {
             val started = CompletableDeferred<Unit>()
-            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }) { file, place ->
+            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { latest }) { file, place ->
                 place.writeText(file.path)
                 if (file.path == "b.txt") { started.complete(Unit); awaitCancellation() }
             }

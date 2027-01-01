@@ -105,7 +105,7 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val context = LocalContext.current
     var retry by remember(open) { mutableIntStateOf(0) }
     val saved = LocalSavedFiles.current
-    LaunchedEffect(open, refresh, retry, saved?.has(open.id)) { open.refresh(context, hub, saved, expired) }
+    LaunchedEffect(open, refresh, retry, saved?.has(open.id), saved?.copies?.get(open.id)) { open.refresh(context, hub, saved, expired) }
     val item = open.item
     val files = open.files
     val problem = open.problem
@@ -118,7 +118,7 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
             problem?.let { Retry(it) { retry++ } }
             saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
-                else Retry("Couldn't save offline. $it") { saved.save(item, files) }
+                else Retry("Couldn't save ${item.entry.name} offline. $it") { saved.save(item, files) }
             }
             when (step.kind) {
                 LibraryStepKind.Contents -> ContentsList(item, path::open)

@@ -72,7 +72,9 @@ class OpenItem(val id: String) {
     suspend fun refresh(context: Context, hub: Hub, saved: SavedFiles?, expired: () -> Unit) {
         problem = null
         if (offline && saved?.has(id) != true) show(null, null)
-        if (item == null) saved?.files(id)?.let { (copy, files) -> show(copy, files, offline = true) }
+        saved?.files(id)?.let { (copy, files) ->
+            if (item == null || (offline && item?.sameFiles(copy) != true)) show(copy, files, offline = true)
+        }
         try {
             val latest = hub.libraryItem(id)
             val copy = saved?.update(latest)

@@ -28,6 +28,7 @@ private const val spareSpace = 1_000_000L
 internal const val lockedMessage = "Saved files are locked. Sign in again to open them."
 private const val noSpace = "There isn't enough space on this device."
 private val warningPeriod = Duration.ofDays(7)
+private val checkEvery = Duration.ofMinutes(15)
 
 private fun named(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
 
@@ -56,12 +57,15 @@ class SavedFiles(
     private val signInKey: String,
     private val scope: CoroutineScope,
     private val now: () -> Instant = Instant::now,
+    private val details: suspend (String) -> LibraryItem,
     private val download: suspend (LibraryFile, File) -> Unit,
 ) {
     private val signInPlace = File(home, "sign-in.json")
     private val jobs = mutableStateMapOf<String, Job>()
     @Volatile private var closed = false
     private var held by mutableStateOf(false)
+    private var checked: Instant? = null
+    private var checking = false
     private var signIn by mutableStateOf<SavedSignIn?>(null)
     val problems = mutableStateMapOf<String, String>()
     var copies by mutableStateOf<Map<String, LibraryItem>>(emptyMap())
@@ -128,16 +132,37 @@ class SavedFiles(
         jobs.values.toList().forEach { it.cancelAndJoin() }
     }
 
-    suspend fun update(latest: LibraryItem): Pair<LibraryItem, ItemFiles>? {
+    suspend fun updateAll() {
+        if (closed || checking || !open || copies.isEmpty() || checked?.let { now() < it + checkEvery } == true) return
+        checking = true
+        try {
+            for (id in copies.keys.toList()) {
+                try {
+                    update(details(id), quiet = true)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val refused = error as? HubProblem
+                    if (refused?.expired == true || (error is IOException && refused == null)) return
+                    if (refused?.itemUnavailable == true) remove(id)
+                }
+            }
+            checked = now()
+        } finally {
+            checking = false
+        }
+    }
+
+    suspend fun update(latest: LibraryItem, quiet: Boolean = false): Pair<LibraryItem, ItemFiles>? {
         val id = latest.entry.id
         val kept = copies[id]?.takeIf { open } ?: return null
         val merged = latest.keepingFiles(kept)
-        if (kept.source.toString() != merged.source.toString()) save(merged, null)
+        if (kept.source.toString() != merged.source.toString()) save(merged, null, quiet)
         jobs[id]?.join()
         return files(id)
     }
 
-    fun save(item: LibraryItem, opened: ItemFiles?) {
+    fun save(item: LibraryItem, opened: ItemFiles?, quiet: Boolean = false) {
         val id = item.entry.id
         if (closed || !open || id in jobs) return
         val folder = directory(id) ?: return
@@ -150,7 +175,7 @@ class SavedFiles(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                problems[id] = failure(error)
+                if (!quiet) problems[id] = failure(error)
             } finally {
                 jobs.remove(id)
             }
@@ -183,7 +208,11 @@ class SavedFiles(
         } catch (error: IOException) {
             throw if (error is HubProblem || fits()) error else HubProblem(noSpace)
         }
-        val current = files.mapNotNullTo(hashSetOf(manifest)) { it.sha256 }
+        keepOnlyFilesOf(item, folder)
+    }
+
+    private fun keepOnlyFilesOf(item: LibraryItem, folder: File) {
+        val current = item.files.filter { it.available }.mapNotNullTo(hashSetOf(manifest)) { it.sha256 }
         folder.listFiles().orEmpty().filter { it.name !in current }.forEach(File::deleteRecursively)
     }
 
@@ -203,6 +232,7 @@ class SavedFiles(
         folders.filter { !File(it, manifest).isFile }.forEach(File::deleteRecursively)
         copies = folders.mapNotNull { folder ->
             runCatching { LibraryItem(JSONObject(File(folder, manifest).readText())) }.getOrNull()?.takeIf { it.entry.id == folder.name }
+                ?.also { keepOnlyFilesOf(it, folder) }
         }.associateBy { it.entry.id }
         held = copies.isNotEmpty()
     }

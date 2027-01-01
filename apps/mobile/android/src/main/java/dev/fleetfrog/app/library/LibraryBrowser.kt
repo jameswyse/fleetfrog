@@ -1,6 +1,7 @@
 package dev.fleetfrog.app.library
 
 import android.text.format.DateUtils
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,18 +56,18 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-enum class LibraryView { Recent, Folders }
+enum class LibraryView { Recent, Folders, Offline }
 
 class LibraryTab(private val hub: Hub, expired: () -> Unit, view: LibraryView = LibraryView.Recent, val reader: LibraryPath = LibraryPath()) {
     fun belongsTo(other: Hub) = hub.signInKey == other.signInKey
     var view by mutableStateOf(view)
     var text by mutableStateOf<String?>(null)
     var kind by mutableStateOf<LibraryKind?>(null)
-    var savedOnly by mutableStateOf(false)
     var results by mutableStateOf<Pair<LibrarySearch, LibraryFolders>?>(null)
         private set
-    val search get() = if (savedOnly) null else LibrarySearch.from(text.orEmpty(), kind)
+    val search get() = if (view == LibraryView.Offline) null else LibrarySearch.from(text.orEmpty(), kind)
     val recent = RecentFiles()
+    val offlineScroll = LazyListState()
 
     private val request: suspend (String, JSONObject?) -> JSONObject = { path, body ->
         try {
@@ -95,6 +96,7 @@ class LibraryTab(private val hub: Hub, expired: () -> Unit, view: LibraryView = 
     suspend fun load(everything: Boolean) {
         val shown = if (search == null) folders else results?.takeIf { it.first == search }?.second
         when {
+            view == LibraryView.Offline -> return
             search == null && view == LibraryView.Recent -> recent.reload { request("/library/recent", null) }
             everything -> shown?.reload()
             else -> shown?.refresh()
@@ -118,7 +120,7 @@ private fun libraryTab(hub: Hub, model: FleetModel) = key(hub.signInKey) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
+fun LibraryBrowser(hub: Hub, model: FleetModel, signIn: (Uri) -> Unit, reading: (Boolean) -> Unit) {
     val tab = libraryTab(hub, model)
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -157,7 +159,7 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
             Row {
                 if (wide || !open) TopAppBar(modifier = if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth(), title = {
                     val text = tab.text
-                    if (text == null) Text("Library") else SearchField(text) { tab.text = it }
+                    if (text == null) Text("Library") else SearchField(text, if (tab.view == LibraryView.Offline) "Search saved files" else "Search files") { tab.text = it }
                 }, actions = {
                     IconButton({ tab.text = if (tab.text == null) "" else null }) {
                         if (tab.text == null) Icon(Icons.Default.Search, "Search") else Icon(Icons.Default.Close, "Close search")
@@ -174,7 +176,7 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
             PullToRefreshBox(loading, ::reload, Modifier.padding(padding)) {
                 Row(Modifier.fillMaxSize()) {
                     if (wide || !open) Box(if (wide) Modifier.width(sidebar) else Modifier.fillMaxWidth()) {
-                        LibraryList(hub, tab, wide, ::reload)
+                        LibraryList(hub, tab, wide, ::reload) { model.connect(hub.origin, signIn) }
                     }
                     if (wide) VerticalDivider()
                     if (open) Box(Modifier.weight(1f)) { ItemReader(hub, reader, refresh, model::reload) }
@@ -186,17 +188,16 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun SearchField(text: String, change: (String) -> Unit) {
+private fun SearchField(text: String, prompt: String, change: (String) -> Unit) {
     val focus = remember { FocusRequester() }
-    TextField(text, change, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, placeholder = { Text("Search files") },
+    TextField(text, change, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, placeholder = { Text(prompt) },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
     LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
 }
 
 @Composable
 private fun KindMenu(tab: LibraryTab) {
-    val chosen = if (tab.savedOnly) "Saved offline" else tab.kind?.label
-    val offersSaved = LocalSavedFiles.current?.known == true
+    val chosen = tab.kind?.label
     var showing by remember { mutableStateOf(false) }
     Box {
         IconButton({ showing = true }, Modifier.semantics { stateDescription = chosen ?: "All types" }) {
@@ -204,13 +205,8 @@ private fun KindMenu(tab: LibraryTab) {
         }
         DropdownMenu(showing, { showing = false }) {
             (listOf(null) + LibraryKind.entries).forEach { kind ->
-                DropdownMenuItem(text = { Text(kind?.label ?: "All types") }, onClick = { showing = false; tab.kind = kind; tab.savedOnly = false },
+                DropdownMenuItem(text = { Text(kind?.label ?: "All types") }, onClick = { showing = false; tab.kind = kind },
                     leadingIcon = { if (kind?.label == chosen) Icon(Icons.Default.Check, "Selected") })
-            }
-            if (offersSaved) {
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text("Saved offline") }, onClick = { showing = false; tab.kind = null; tab.savedOnly = true },
-                    leadingIcon = { if (tab.savedOnly) Icon(Icons.Default.Check, "Selected") })
             }
         }
     }
@@ -218,13 +214,10 @@ private fun KindMenu(tab: LibraryTab) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> Unit) {
+private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> Unit, signIn: () -> Unit) {
     val scope = rememberCoroutineScope()
     val shown = tab.reader.item?.id?.takeIf { wide }
     val saved = LocalSavedFiles.current
-    if (tab.savedOnly) return LibraryColumn(rememberLazyListState()) {
-        savedRows(hub, saved, shown, tab.text.orEmpty().trim(), tab.reader::show)
-    }
     if (tab.search != null) {
         val searching = tab.results?.first != tab.search
         if (searching) LoadingBar(Modifier.fillMaxWidth())
@@ -238,7 +231,6 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
         }
         return
     }
-    val unreachable = { rows: List<*>?, problem: String? -> rows == null && problem != null && saved != null && (saved.locked || saved.copies.isNotEmpty()) }
     val views: LazyListScope.() -> Unit = {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -250,26 +242,25 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
                 }
             }
         }
-        saved?.endsSoon?.let { ends ->
-            val day = DateTimeFormatter.ofPattern("d MMMM").format(ends.atZone(ZoneId.systemDefault()))
-            item { ListNote("Open FleetFrog while connected by $day to keep saved files available.") }
-        }
     }
-    if (tab.view == LibraryView.Folders) LibraryColumn(tab.folders.scroll) {
-        views()
-        folderRows(hub, tab.folders, scope, shown, "No files", tab.folders::toggle, tab.reader::show) { entry, _ ->
-            listOf(entry.kindName, entry.age.takeUnless { entry.opensAsFolder })
+    when (tab.view) {
+        LibraryView.Recent -> LibraryColumn(tab.recent.scroll) {
+            views()
+            recentRows(hub, tab.recent, shown, tab.reader::show, retry)
+            if (tab.recent.rows == null && tab.recent.problem != null && saved?.open == true && saved.copies.isNotEmpty()) {
+                item { SectionTitle("Saved offline") }
+                savedRows(hub, savedEntries(saved.copies.values, "", null), shown, tab.reader::show)
+            }
         }
-        if (unreachable(tab.folders.root.rows, tab.folders.root.problem)) {
-            item { SectionTitle("Saved offline") }
-            savedRows(hub, saved, shown, "", tab.reader::show)
+        LibraryView.Folders -> LibraryColumn(tab.folders.scroll) {
+            views()
+            folderRows(hub, tab.folders, scope, shown, "No files", tab.folders::toggle, tab.reader::show) { entry, _ ->
+                listOf(entry.kindName, entry.age.takeUnless { entry.opensAsFolder })
+            }
         }
-    } else LibraryColumn(tab.recent.scroll) {
-        views()
-        recentRows(hub, tab.recent, shown, tab.reader::show, retry)
-        if (unreachable(tab.recent.rows, tab.recent.problem)) {
-            item { SectionTitle("Saved offline") }
-            savedRows(hub, saved, shown, "", tab.reader::show)
+        LibraryView.Offline -> LibraryColumn(tab.offlineScroll) {
+            views()
+            offlineRows(hub, saved, tab, shown, signIn)
         }
     }
 }
@@ -283,15 +274,33 @@ private fun LibraryColumn(scroll: LazyListState, modifier: Modifier = Modifier, 
 @Composable
 private fun ListNote(text: String) = Box(Modifier.padding(horizontal = 14.dp)) { Note(text) }
 
-private fun LazyListScope.savedRows(hub: Hub, saved: SavedFiles?, shown: String?, words: String, open: (LibraryEntry) -> Unit) {
-    if (saved?.locked == true) return item { ListNote(lockedMessage) }
-    val rows = saved?.copies?.values.orEmpty().map { it.entry }.filter { it.name.contains(words, ignoreCase = true) }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-    if (rows.isEmpty()) return item { ListNote(if (words.isEmpty()) "No saved files" else "No matches") }
-    itemsIndexed(rows, key = { _, entry -> "saved/" + entry.id }) { index, entry ->
-        LibraryCard(index, rows.size) { FileRow(hub, entry, listOf(entry.place, entry.kindName), 0, shown, open) }
+private fun LazyListScope.offlineRows(hub: Hub, saved: SavedFiles?, tab: LibraryTab, shown: String?, signIn: () -> Unit) {
+    if (saved?.locked == true) return item {
+        ListMessage("Saved files are locked", "Sign in again to open them.") { TextButton(signIn) { Text("Sign in again") } }
+    }
+    val items = saved?.copies?.values.orEmpty()
+    if (items.isEmpty()) return item { ListMessage("No saved files", "Open a file and choose Save offline.") }
+    saved?.endsSoon?.let { ends ->
+        val day = DateTimeFormatter.ofPattern("d MMMM").format(ends.atZone(ZoneId.systemDefault()))
+        item { ListNote("These files lock on $day. Open FleetFrog while connected to keep them available.") }
+    }
+    val found = savedEntries(items, tab.text.orEmpty(), tab.kind)
+    if (found.isEmpty()) item { ListNote("No matches") } else savedRows(hub, found, shown, tab.reader::show)
+}
+
+@Composable
+private fun ListMessage(title: String, detail: String, action: @Composable () -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Note(detail)
+        action()
     }
 }
+
+private fun LazyListScope.savedRows(hub: Hub, entries: List<LibraryEntry>, shown: String?, open: (LibraryEntry) -> Unit) =
+    itemsIndexed(entries, key = { _, entry -> "saved/" + entry.id }) { index, entry ->
+        LibraryCard(index, entries.size) { FileRow(hub, entry, listOf(entry.place, entry.kindName), 0, shown, open) }
+    }
 
 private val LibraryEntry.place get() = path.joinToString(" / ")
 

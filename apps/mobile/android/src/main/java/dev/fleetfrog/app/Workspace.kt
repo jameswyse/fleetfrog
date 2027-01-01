@@ -96,7 +96,7 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
                 Box(Modifier.weight(1f)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
-                        else if (screen == Screen.Library) LibraryBrowser(hub, model) { readingSession = it }
+                        else if (screen == Screen.Library) LibraryBrowser(hub, model, open) { readingSession = it }
                         else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
                 }
