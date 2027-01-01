@@ -45,7 +45,7 @@ const ArchiveDialogs = UiSchema.TaggedEnum({
   Trash: { machine: Machine, label: Schema.String, checkout: Checkout },
   Forget: { reading: CheckoutReading },
   RestoreShared: { entry: SharedArchiveEntry },
-  DeleteShared: { ids: Schema.Array(Schema.String) },
+  DeleteShared: { entries: Schema.NonEmptyArray(SharedArchiveEntry) },
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -250,7 +250,7 @@ function sharedRow(
               opensDialog: true,
               disabled: !deletable,
               onPick: Message.OpenedDialog({
-                dialog: { _tag: "DeleteShared", ids: [record.id] },
+                dialog: { _tag: "DeleteShared", entries: [entry] },
               }),
             },
           ],
@@ -383,9 +383,11 @@ export const ArchivePage = Html.component({
         }),
       }));
 
-      const selected = chosen.filter((id) =>
-        entries.some(({ record }) => record.id === id && !deleting.includes(id)),
+      const selectedEntries = entries.filter(
+        ({ record }) => chosen.includes(record.id) && !deleting.includes(record.id),
       );
+
+      const selected = selectedEntries.map(({ record }) => record.id);
 
       const saved = entries.map((entry) => ({
         kind: "shared" as const,
@@ -437,19 +439,20 @@ export const ArchivePage = Html.component({
       const notice = describeShared();
       const hiddenCopies = selected.filter((id) => !shown.some(({ row }) => row.key === id)).length;
 
-      const copiesToDelete = (ids: ReadonlyArray<string>) =>
-        entries
-          .filter(({ record }) => ids.includes(record.id) && !deleting.includes(record.id))
-          .map((entry) => {
-            const { matchingIds, checkoutMachines } = archiveCopies(fleet, entries, entry);
+      const copiesToDelete = (chosenEntries: Array.NonEmptyReadonlyArray<SharedEntry>) => {
+        const ids = chosenEntries.map(({ record }) => record.id);
 
-            return {
-              record: entry.record,
-              sourceName: entry.sourceName,
-              checkoutMachines,
-              matchingCopy: matchingIds.some((id) => !ids.includes(id) && !deleting.includes(id)),
-            };
-          });
+        return Array.map(chosenEntries, (entry) => {
+          const { matchingIds, checkoutMachines } = archiveCopies(fleet, entries, entry);
+
+          return {
+            record: entry.record,
+            sourceName: entry.sourceName,
+            checkoutMachines,
+            matchingCopy: matchingIds.some((id) => !ids.includes(id) && !deleting.includes(id)),
+          };
+        });
+      };
 
       const close = () => Message.ClosedDialog();
       const started = () => Message.StartedDialog();
@@ -473,7 +476,7 @@ export const ArchivePage = Html.component({
           });
         }
 
-        if (!dialog || copies === null) {
+        if (!dialog) {
           return null;
         }
 
@@ -485,15 +488,17 @@ export const ArchivePage = Html.component({
           });
         }
 
-        const chosenCopies = copiesToDelete(dialog.ids);
+        const removedElsewhere =
+          copies !== null &&
+          dialog.entries.some(({ record }) => !copies.some((copy) => copy.record.id === record.id));
 
-        return Array.isArrayNonEmpty(chosenCopies) && chosenCopies.length === dialog.ids.length
-          ? DeleteArchivesDialog(h, {
+        return removedElsewhere
+          ? null
+          : DeleteArchivesDialog(h, {
               key: "delete",
-              props: { machines: deleters, copies: chosenCopies },
+              props: { machines: deleters, copies: copiesToDelete(dialog.entries) },
               onEmit: { Closed: close, Started: started },
-            })
-          : null;
+            });
       };
 
       return shelfPage(h, {
@@ -551,7 +556,7 @@ export const ArchivePage = Html.component({
             menu,
             onMenu: (change) => Message.ChangedMenu({ change }),
           }),
-          selected.length > 0 &&
+          Array.isArrayNonEmpty(selectedEntries) &&
             h.div
               .class(
                 "sticky bottom-2 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:[&_button]:min-h-11",
@@ -570,7 +575,7 @@ export const ArchivePage = Html.component({
                 Button(h, {
                   tone: "danger",
                   onPress: Message.OpenedDialog({
-                    dialog: { _tag: "DeleteShared", ids: selected },
+                    dialog: { _tag: "DeleteShared", entries: selectedEntries },
                   }),
                 }).children(`Delete ${plural(selected.length, "copy", "copies")}…`),
               ),

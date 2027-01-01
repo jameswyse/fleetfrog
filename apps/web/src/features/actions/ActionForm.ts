@@ -58,7 +58,10 @@ export function ActionForm<M, R>(
     dismissible: !options.pending,
     content: [
       container.class("space-y-4 text-sm").children(
-        options.body,
+        h.div
+          .attr("inert", options.pending ? "" : undefined)
+          .class("space-y-4")
+          .children(options.body),
         h.p
           .attr("role", "status")
           .class("text-danger")

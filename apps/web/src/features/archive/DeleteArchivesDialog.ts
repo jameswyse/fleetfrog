@@ -103,7 +103,6 @@ export const DeleteArchivesDialog = Html.component({
             label: "Delete using",
             machines,
             chosen: chosen?.id ?? null,
-            disabled: model.pending,
             onChoose: (machineId) => Message.ChoseMachine({ machineId }),
           }),
         ],

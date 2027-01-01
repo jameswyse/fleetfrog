@@ -107,7 +107,6 @@ export const RestoreArchiveDialog = Html.component({
             label: "Restore on",
             machines,
             chosen: machine?.id ?? null,
-            disabled: model.pending,
             onChoose: (machineId) => Message.ChoseMachine({ machineId }),
           }),
           machine &&

@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { keepTextMenu } from "#/ui/keepTextMenu.ts";
+import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -279,7 +280,7 @@ test(
           },
         },
       });
-      yield* play.expect(machineChoice("Restore on")).toHaveAttribute("disabled", "");
+      yield* play.expect(machineChoice("Restore on")).toBeAbsent();
       yield* play.expect(button("Starting…")).toHaveAttribute("disabled", "");
     }),
   ),
@@ -319,6 +320,37 @@ test(
       yield* play.expect(button("Cancel")).toHaveAttribute("disabled", "");
       yield* pressEscape.pipe(Effect.provide(context));
       yield* play.expect(dialog).toHaveCount(1);
+    }),
+  ),
+);
+
+test(
+  "a starting deletion keeps its dialog until the hub answers, even if the share drops out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { context, next, pick, play, update, write } = yield* openSaved(
+        [deleting],
+        [sharedEntry],
+      );
+
+      yield* pick("shop on studio", "Delete permanently");
+      yield* play.change(machineChoice("Delete using"), deleting.id);
+      yield* play.click(button("Delete 1 copy"));
+      const sent = yield* next;
+      assert(sent.tag === "StartBatch");
+      yield* update({
+        ...sharedFleet,
+        machines: [{ ...deleting, connection: { _tag: "Offline", lastSeenAt: at } }],
+      });
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      yield* play.expect(button("Starting…")).toExist();
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: sent.id,
+        exit: Exit.succeed({ batchId: BatchId.make("aaaaaaaa-0000-4000-8000-000000000077") }),
+      });
+      yield* play.expect(dialog).toBeAbsent();
     }),
   ),
 );
