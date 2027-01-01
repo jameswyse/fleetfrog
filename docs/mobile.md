@@ -12,6 +12,8 @@ To pin, edit, move, archive or trash something in your Library, touch and hold i
 
 On Android, open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
 
+On Android, a file saved more than once also shows its version. Tap it to open an earlier one, then tap **View latest** to return. **Save offline** always keeps the latest version.
+
 If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. The average uses stored readings. Peak also includes the last reading if it falls within the selected period. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.

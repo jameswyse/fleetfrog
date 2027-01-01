@@ -46,7 +46,7 @@ import java.time.Instant
 fun CommentsLine(comments: ItemComments, refresh: Int, open: () -> Unit) {
     LaunchedEffect(comments, refresh) { comments.load() }
     val count = comments.open.size
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 20.dp),
+    Row(Modifier.clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 20.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         ProjectGlyph("message-square", MaterialTheme.colorScheme.onSurfaceVariant, 18.dp)
         Text(when (count) { 0 -> "Comments"; 1 -> "1 comment"; else -> "$count comments" },

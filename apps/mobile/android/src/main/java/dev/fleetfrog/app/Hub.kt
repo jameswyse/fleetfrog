@@ -144,7 +144,8 @@ class Hub(val origin: String, private val token: String) {
         val answer = if (library && responseCode in 402..499) errorStream?.bufferedReader()?.use { it.readText() } else null
         return when (responseCode) {
             401 -> signInEnded().also { ended(it.disconnected) }
-            404 -> HubProblem(if (library || path.startsWith("/sessions/") || path.startsWith("/projects/"))
+            404 -> HubProblem(if (libraryRefusal(answer)?.getString("reason") == "LibraryVersionUnavailable") "This version is no longer available."
+                else if (library || path.startsWith("/sessions/") || path.startsWith("/projects/"))
                 "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true,
                 itemUnavailable = path.startsWith("/library/items/") && libraryItemUnavailable(answer),
                 status = 404, refusal = libraryRefusal(answer))
