@@ -79,10 +79,15 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
         guard (request.httpMethod ?? "GET") == "GET", let path = address.path(in: url) else { return missing }
         if path.isEmpty, let drawing, let source = address.url(for: drawing) {
             return Self.reply(url, status: 200, headers: ["Content-Type": "text/html; charset=utf-8"],
-                              body: Data(Self.page(showing: source).utf8))
+                              body: Data(Self.page(showing: source, named: drawing).utf8))
         }
-        guard let file = listed(path), let place = try? await files.open(file.path),
-              let data = try? Data(contentsOf: place, options: .mappedIfSafe), !Self.isPlaylist(file, data)
+        if files.file(at: path) == nil, !path.isEmpty, !path.hasSuffix("/"), index(of: path + "/") != nil,
+           let folder = address.url(for: path + "/") {
+            let page = "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=\(folder.absoluteString)\">"
+            return Self.reply(url, status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: Data(page.utf8))
+        }
+        guard let file = files.file(at: path) ?? index(of: path), let place = try? await files.open(file.path),
+              let data = try? Data(contentsOf: place, options: .mappedIfSafe), !isStreamingPlaylist(data)
         else { return missing }
         let text = file.mediaType.hasPrefix("text/") ? "; charset=utf-8" : ""
         var headers = ["Content-Type": file.mediaType + text, "Accept-Ranges": "bytes"]
@@ -93,9 +98,8 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
         return Self.reply(url, status: 206, headers: headers, body: data.subdata(in: range))
     }
 
-    private func listed(_ path: String) -> LibraryFile? {
-        if let file = files.file(at: path) { return file }
-        let folder = path.isEmpty || path.hasSuffix("/") ? path : path + "/"
+    private func index(of folder: String) -> LibraryFile? {
+        guard folder.isEmpty || folder.hasSuffix("/") else { return nil }
         return files.file(at: folder + "index.html") ?? files.file(at: folder + "index.htm")
     }
 
@@ -107,17 +111,12 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
         return start..<(min(last, size - 1) + 1)
     }
 
-    private static func isPlaylist(_ file: LibraryFile, _ data: Data) -> Bool {
-        file.mediaType.lowercased().contains("mpegurl") || String(decoding: data.prefix(64), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
-            .hasPrefix("#EXTM3U")
-    }
-
-    private static func page(showing source: URL) -> String {
-        """
+    private static func page(showing source: URL, named path: String) -> String {
+        let name = (path.split(separator: "/").last ?? "").replacing("&", with: "&amp;").replacing("\"", with: "&quot;").replacing("<", with: "&lt;")
+        return """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=8">
         <style>html,body{margin:0;min-height:100%;background:#fff}body{display:grid;place-items:center;min-height:100vh}\
-        img{width:100%;max-height:100vh;object-fit:contain}</style><img alt="" src="\(source.absoluteString)">
+        img{width:100%;max-height:100vh;object-fit:contain}</style><img alt="\(name)" src="\(source.absoluteString)">
         """
     }
 

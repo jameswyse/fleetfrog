@@ -92,7 +92,7 @@ private func hostilePage(_ outside: String) -> String {
 }
 
 @MainActor @Test func sitesServeOnlyTheirListedFiles() async throws {
-    let texts = ["index.html": "Home", "walk/index.html": "Walk", "maps/start #1 %.html": "Map", "clip.mp4": "0123456789", "list.mp4": "\n#EXTM3U\n"]
+    let texts = ["index.html": "Home", "walk/index.html": "Walk", "maps/start #1 %.html": "Map", "clip.mp4": "0123456789", "list.mp4": "# tide\n\0#EXTM3U\n"]
     let folder = scratchFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     let source = SiteFiles(files: ItemFiles(texts.map { listedFile($0.key, $0.value, type: $0.key.hasSuffix("mp4") ? "video/mp4" : "text/html") }, in: folder) {
@@ -107,11 +107,12 @@ private func hostilePage(_ outside: String) -> String {
         return (reply.response.statusCode, String(decoding: reply.body, as: UTF8.self), reply.response)
     }
 
-    for (path, text) in [("", "Home"), ("index.html?a=1#b", "Home"), ("walk/", "Walk"), ("walk", "Walk"), ("maps/start%20%231%20%25.html", "Map")] {
+    for (path, text) in [("", "Home"), ("index.html?a=1#b", "Home"), ("walk/", "Walk"), ("maps/start%20%231%20%25.html", "Map")] {
         let (code, body, response) = try await status(root + path)
         #expect(code == 200 && body == text)
         #expect(response.value(forHTTPHeaderField: "Content-Security-Policy") == SiteFiles.policy)
     }
+    #expect(try await status(root + "walk").1.contains("url=\(root)walk/\""))
     for path in ["../index.html", "walk/../../etc/hosts", "%2e%2e/index.html", "walk%2Findex.html", "walk%5Cindex.html", "secret.txt", "index.html%00", "//index.html", "list.mp4"] {
         #expect(try await status(root + path).0 == 404, "\(path)")
     }

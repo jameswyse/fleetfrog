@@ -105,7 +105,7 @@ struct VideoFile: View {
     init(url: URL) { _player = State(initialValue: AVPlayer(url: url)) }
 
     var body: some View {
-        VideoPlayer(player: player).onDisappear { player.pause() }
+        VideoPlayer(player: player)
     }
 }
 
@@ -119,7 +119,12 @@ struct WebsiteFile: View {
 
     var body: some View {
         ZStack {
-            if let viewer {
+            if viewer?.stopped == true {
+                FileProblem(problem: "This page stopped working.") {
+                    viewer = nil
+                    attempt += 1
+                }
+            } else if let viewer {
                 SiteView(viewer: viewer)
                 if viewer.loading { ProgressView() }
             } else if let problem {

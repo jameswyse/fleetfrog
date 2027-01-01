@@ -161,6 +161,7 @@ struct HubScreen: View {
                 }.allowsHitTesting(false).transition(.identity)
             }
         }
+        .onChange(of: hubs.first) { LibraryCache.clear() }
         .alert(
             "Couldn't sign out",
             isPresented: Binding(get: { unreachable != nil }, set: { if !$0 { unreachable = nil } }),
@@ -182,10 +183,7 @@ struct HubScreen: View {
         let previous = hubs.first
         do {
             try change()
-            if previous != hubs.first {
-                WeeklySnapshot.save([])
-                LibraryCache.clear()
-            }
+            if previous != hubs.first { WeeklySnapshot.save([]) }
             adding = false
         } catch { problem = HubError.storage.rawValue }
     }

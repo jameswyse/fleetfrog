@@ -20,6 +20,7 @@ final class LibraryPager {
 
     private let read: @MainActor (String?) async throws -> LibraryPage
     private var generation = 0
+    private var failed: String?
 
     init(_ read: @escaping @MainActor (String?) async throws -> LibraryPage) { self.read = read }
 
@@ -30,11 +31,14 @@ final class LibraryPager {
         await load(after: next)
     }
 
+    func retry() async { await load(after: failed) }
+
     private func load(after cursor: String?) async {
         generation += 1
         let current = generation
         loading = true
         problem = nil
+        failed = cursor
         defer { if current == generation { loading = false } }
         do {
             var start = cursor

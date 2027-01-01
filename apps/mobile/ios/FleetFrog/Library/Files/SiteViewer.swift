@@ -7,6 +7,8 @@ final class SiteViewer: NSObject, WKNavigationDelegate, WKUIDelegate {
     @ObservationIgnored let view: WKWebView
     private(set) var canGoBack = false
     private(set) var loading = true
+    private(set) var stopped = false
+    @ObservationIgnored private var reloaded = false
     @ObservationIgnored private let source: SiteFiles
     @ObservationIgnored private var observation: NSKeyValueObservation?
 
@@ -80,7 +82,12 @@ final class SiteViewer: NSObject, WKNavigationDelegate, WKUIDelegate {
         loading = false
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if reloaded { stopped = true } else {
+            reloaded = true
+            webView.reload()
+        }
+    }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

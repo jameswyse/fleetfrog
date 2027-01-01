@@ -209,7 +209,10 @@ private struct LibraryFileView: View {
         case .pdf: return PDFDocument(url: url).map { .pdf($0, url) } ?? .other(url)
         case .website: return .site(drawing: false, url)
         case .drawing: return .site(drawing: true, url)
-        case .video: return .video(url)
+        case .video:
+            let input = try FileHandle(forReadingFrom: url)
+            defer { try? input.close() }
+            return isStreamingPlaylist(try input.read(upToCount: 4096) ?? Data()) ? .other(url) : .video(url)
         case .unsupported: return .other(url)
         }
     }

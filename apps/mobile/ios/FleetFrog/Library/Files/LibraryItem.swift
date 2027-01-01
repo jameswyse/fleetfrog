@@ -94,6 +94,10 @@ func readableText(_ data: Data) -> String? {
     return text
 }
 
+func isStreamingPlaylist(_ data: Data) -> Bool {
+    data.prefix(4096).range(of: Data("#EXTM3U".utf8)) != nil
+}
+
 func libraryItemRemoved(status: Int, body: Data) -> Bool {
     struct Reply: Decodable { let reason: String }
     guard status == 404, let reply = try? JSONDecoder().decode(Reply.self, from: body) else { return false }

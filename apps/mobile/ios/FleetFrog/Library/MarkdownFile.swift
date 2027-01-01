@@ -22,9 +22,9 @@ struct MarkdownFile: View {
                                 Label(pictures[picture].text, systemImage: "photo").foregroundStyle(.secondary)
                             }
                         }
-                        let text = block.spans.filter { $0.style != "image" && !$0.text.allSatisfy(\.isWhitespace) }
-                        if !text.isEmpty {
-                            RichBlock(block: Conversation.Block(kind: block.kind, marker: block.marker, depth: block.depth, spans: text, rows: nil))
+                        let text = block.spans.filter { $0.style != "image" }
+                        if !text.allSatisfy({ $0.text.allSatisfy(\.isWhitespace) }) {
+                            RichBlock(block: Conversation.Block(kind: block.kind, marker: block.marker, depth: block.depth, spans: text, rows: nil, level: block.level))
                         }
                     }
                 }

@@ -46,13 +46,16 @@ struct LibraryPagerRows<Row: View>: View {
             ForEach(rows, content: row).listRowBackground(Color.card)
         }
         if let problem = pager.problem {
-            RefreshProblem(problem: problem) { pager.next == nil ? await pager.reload() : await pager.loadMore() }
+            RefreshProblem(problem: problem) { await pager.retry() }
                 .listRowBackground(Color.card)
         } else if pager.rows == nil {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
         } else if let next = pager.next {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
-                .id(next).onAppear { Task { await pager.loadMore() } }
+                .onChange(of: pager.loading, initial: true) { _, loading in
+                    if !loading { Task { await pager.loadMore() } }
+                }
+                .id(next)
         }
     }
 }

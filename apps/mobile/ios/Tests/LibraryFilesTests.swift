@@ -102,3 +102,72 @@ private actor Downloads {
     #expect(readableText(Data([0x50, 0x4B, 0, 4])) == nil)
     #expect(readableText(Data([0xFF, 0xFE])) == nil)
 }
+
+@Test func identicalFilesInDifferentFoldersOpenTogether() async throws {
+    let folder = scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let listed = (1...12).map { listedFile("page-\($0)/logo.png", "Frog") }
+    for _ in 1...60 {
+        try? FileManager.default.removeItem(at: folder)
+        let screens = (1...2).map { _ in
+            ItemFiles(listed, in: folder) { _ in
+                try await Task.sleep(for: .microseconds(Int.random(in: 0...200)))
+                return try received("Frog")
+            }
+        }
+        try await withThrowingTaskGroup(of: String.self) { group in
+            for files in screens { for file in listed { group.addTask { try String(contentsOf: await files.open(file.path), encoding: .utf8) } } }
+            for try await text in group { #expect(text == "Frog") }
+        }
+    }
+}
+
+@Test func downloadsStopOnlyWhenEveryReaderLeaves() async throws {
+    let folder = scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let files = ItemFiles([listedFile("tide.txt", "Tide")], in: folder) { _ in
+        try await Task.sleep(for: .milliseconds(120))
+        return try received("Tide")
+    }
+    let leaves = Task { try await files.open("tide.txt") }
+    let stays = Task { try await files.open("tide.txt") }
+    try await Task.sleep(for: .milliseconds(30))
+    leaves.cancel()
+    #expect(try String(contentsOf: await stays.value, encoding: .utf8) == "Tide")
+
+    let other = ItemFiles([listedFile("late.txt", "Late")], in: folder) { _ in
+        try await Task.sleep(for: .milliseconds(120))
+        return try received("Late")
+    }
+    let only = Task { try await other.open("late.txt") }
+    try await Task.sleep(for: .milliseconds(30))
+    only.cancel()
+    try FileManager.default.removeItem(at: folder)
+    await #expect(throws: CancellationError.self) { try await only.value }
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+}
+
+@Test func checkingALargeFileKeepsMemoryLow() async throws {
+    let folder = scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = scratchFolder()
+    _ = FileManager.default.createFile(atPath: source.path, contents: nil)
+    let output = try FileHandle(forWritingTo: source)
+    try output.truncate(atOffset: 300_000_000)
+    try output.close()
+    let sha = "0" + String(repeating: "0", count: 63)
+    let file = LibraryFile(path: "tide.mp4", size: 300_000_000, mediaType: "video/mp4", sha256: sha, missing: false, deleted: false, url: "/made-up")
+    let before = memoryInUse()
+    await #expect(throws: LibraryFileError.damaged) { try await ItemFiles([file], in: folder) { _ in source }.open("tide.mp4") }
+    #expect(memoryInUse() < before + 100_000_000)
+}
+
+private func memoryInUse() -> Int {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    _ = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return Int(info.phys_footprint)
+}

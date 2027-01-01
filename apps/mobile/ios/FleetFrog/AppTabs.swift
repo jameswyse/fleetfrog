@@ -14,8 +14,13 @@ private struct FullHeightReading: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { if width == .compact { readers.wrappedValue.insert(id) } }
+            .onAppear { update(width) }
+            .onChange(of: width) { _, width in update(width) }
             .onDisappear { readers.wrappedValue.remove(id) }
+    }
+
+    private func update(_ width: UserInterfaceSizeClass?) {
+        if width == .compact { readers.wrappedValue.insert(id) } else { readers.wrappedValue.remove(id) }
     }
 }
 

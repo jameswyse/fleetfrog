@@ -51,6 +51,27 @@ func madeUpEntry(_ id: String, folder: Bool = false) -> LibraryEntry {
     #expect(pager.rows?.map(\.id) == ["first", "second"] && pager.problem == nil)
 }
 
+@MainActor @Test func retryRepeatsTheRequestThatFailed() async {
+    var asked: [String?] = []
+    var online = true
+    let pager = LibraryPager { cursor in
+        asked.append(cursor)
+        guard online else { throw HubError.connection }
+        return LibraryPage(rows: [madeUpEntry(cursor ?? "first")], next: "more")
+    }
+    await pager.reload()
+    online = false
+    await pager.reload()
+    online = true
+    await pager.retry()
+    #expect(asked == [nil, nil, nil])
+    online = false
+    await pager.loadMore()
+    online = true
+    await pager.retry()
+    #expect(asked == [nil, nil, nil, "more", "more"])
+}
+
 @Test func documentLinksStayInsideTheItem() {
     let files = [listedFile("guide/map 1.png", "Map"), listedFile("cover.png", "Cover")]
     #expect(linkedFile("map%201.png", from: "guide/read.md", in: files)?.path == "guide/map 1.png")

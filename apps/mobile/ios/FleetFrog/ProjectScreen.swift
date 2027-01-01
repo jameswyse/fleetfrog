@@ -182,19 +182,18 @@ struct ProjectScreen: View {
     }
 
     private func load() async {
+        var hasLibrary = false
         await page.load {
             guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
             let discovery = Hub(origin: hub.origin, token: "")
             let version = try await discovery.read("", as: MobileVersion.self)
             try Task.checkCancellation()
             if version.features?.contains("projectPages") == true {
-                async let files = version.features?.contains("library") == true
-                    ? try? hub.read(path + "/library/recent", as: LibraryPage.self).rows : []
-                let overview = try await hub.read(path + "/overview", as: ProjectOverview.self)
-                if let files = await files { recentFiles = files }
-                return .overview(overview)
+                hasLibrary = version.features?.contains("library") == true
+                return .overview(try await hub.read(path + "/overview", as: ProjectOverview.self))
             }
             return .legacy(try await hub.read(path, as: Issues.self))
         }
+        if hasLibrary, let files = try? await hub.read(path + "/library/recent", as: LibraryPage.self) { recentFiles = files.rows }
     }
 }

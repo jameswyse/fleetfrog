@@ -15,7 +15,12 @@ actor ItemFiles {
     private let directory: URL
     private let download: Download
     private var ready: [String: URL] = [:]
-    private var loading: [String: Task<URL, Error>] = [:]
+    private var loading: [URL: Load] = [:]
+
+    private struct Load {
+        let task: Task<URL, Error>
+        var readers = 0
+    }
 
     init(_ files: [LibraryFile], in directory: URL, download: @escaping Download) {
         listed = Dictionary(files.map { ($0.path, $0) }) { first, _ in first }
@@ -30,19 +35,33 @@ actor ItemFiles {
         guard let file = listed[path], !file.missing, !file.deleted, file.url != nil,
               let place = Self.place(for: file, in: directory)
         else { throw LibraryFileError.unavailable }
-        let task = loading[path] ?? Task { [download] in
+        let task = loading[place]?.task ?? Task { [download] in
             if Self.matches(place, file) { return place }
             let received = try await download(file)
             defer { try? FileManager.default.removeItem(at: received) }
             guard Self.matches(received, file) else { throw LibraryFileError.damaged }
+            try Task.checkCancellation()
             try Self.keep(received, at: place)
             return place
         }
-        loading[path] = task
-        defer { loading[path] = nil }
-        let url = try await task.value
+        loading[place, default: Load(task: task)].readers += 1
+        defer { if loading[place]?.task == task { loading[place] = nil } }
+        let url = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            Task { await leave(place, task) }
+        }
         ready[path] = url
         return url
+    }
+
+    private func leave(_ place: URL, _ task: Task<URL, Error>) {
+        guard loading[place]?.task == task else { return }
+        loading[place]?.readers -= 1
+        if loading[place]?.readers == 0 {
+            loading[place] = nil
+            task.cancel()
+        }
     }
 
     private static func place(for file: LibraryFile, in directory: URL) -> URL? {
@@ -56,11 +75,10 @@ actor ItemFiles {
     private static func keep(_ received: URL, at place: URL) throws {
         let files = FileManager.default
         try files.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? files.removeItem(at: place)
-        try files.moveItem(at: received, to: place)
         #if os(iOS)
-        try files.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: place.path)
+        try files.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: received.path)
         #endif
+        guard rename(received.path, place.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
     private static func matches(_ url: URL, _ file: LibraryFile) -> Bool {
@@ -68,10 +86,12 @@ actor ItemFiles {
         defer { try? input.close() }
         var hash = SHA256()
         var size = 0
-        while let chunk = try? input.read(upToCount: 1 << 20), !chunk.isEmpty {
+        while autoreleasepool(invoking: {
+            guard let chunk = try? input.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
             size += chunk.count
             hash.update(data: chunk)
-        }
+            return true
+        }) {}
         return size == file.size && hash.finalize().map { String(format: "%02x", $0) }.joined() == file.sha256
     }
 }
