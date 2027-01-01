@@ -52,6 +52,7 @@ import { ReadItem, ReadNeighbours, ReadStatus, refreshItem, typedText } from "./
 import { OpenItemTab, standaloneAddress } from "./OpenItemTab.ts";
 import { barButton, FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { addressIn } from "./preview/fileVersions.ts";
+import { leaveFullscreen } from "./preview/fillScreen.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
 import { ReadingPosition, readPosition } from "./preview/readingPosition.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
@@ -106,6 +107,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedUnarchive: {},
   Unarchived: { outcome: ArchiveOutcome },
   ToggledHistory: { open: Schema.Boolean },
+  ChoseAdd: { saving: Saving.cases.Version },
   OpenedAdd: { saving: Saving.cases.Version },
   ClosedAdd: {},
   ChangedVersion: {},
@@ -387,7 +389,11 @@ export const LibraryItemPage = Html.component({
           Refused: ({ message }) => $.evolve({ problem: message }),
         }),
       ToggledHistory: ($, { open }) => $.evolve({ history: open }),
-      OpenedAdd: ($, { saving }) => $.evolve({ history: false, adding: saving }),
+      ChoseAdd: ($, { saving }) =>
+        $.evolve({ history: false }).run(
+          Command.map(leaveFullscreen.make({}), () => Message.OpenedAdd({ saving })),
+        ),
+      OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }).run(focusHistory),
       ChangedVersion: ($) => $.evolve({ restoring: null, problem: null, history: false }),
       LeftItem: ($) =>
@@ -493,7 +499,7 @@ export const LibraryItemPage = Html.component({
               size: "compact",
               tone: "quiet",
               disabled: !available,
-              onPress: Message.OpenedAdd({
+              onPress: Message.ChoseAdd({
                 saving: Saving.Version({
                   item: item.item,
                   expectedVersion: item.versions[0].version,

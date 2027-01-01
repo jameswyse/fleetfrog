@@ -131,6 +131,14 @@ testOwner(
     await expect(versions).toBeHidden();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(history).toBeFocused();
+
+    await button(screen, "Fill the screen").click();
+    await expect(button(screen, "Leave full screen")).toBeVisible();
+    await history.click();
+    await button(screen, "Add version").click();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(history).toBeFocused();
   },
 );
 

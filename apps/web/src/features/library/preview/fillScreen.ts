@@ -1,7 +1,15 @@
 import { Effect, Queue, Stream } from "effect";
-import { Mount } from "effect/ui";
+import { Command, Mount } from "effect/ui";
 
 export const previewFrame = "data-preview-frame";
+
+export const leaveFullscreen = Command.make("Library/leaveFullscreen", { args: {} }, () =>
+  Effect.promise(async () => {
+    if ("document" in globalThis && document.fullscreenElement !== null) {
+      await document.exitFullscreen();
+    }
+  }),
+);
 
 export const fillScreen = Mount.makeStream("FillScreen", { args: {} }, (button: HTMLElement) =>
   Stream.callback<boolean>(
