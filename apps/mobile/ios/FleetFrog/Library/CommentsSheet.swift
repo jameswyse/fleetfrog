@@ -16,6 +16,7 @@ struct CommentsLine: View {
     let entry: LibraryEntry
     let version: Int?
     let comments: LibraryComments
+    @Environment(LibraryEdits.self) private var edits
     @Environment(\.librarySheet) private var sheet
 
     var body: some View {
@@ -30,6 +31,7 @@ struct CommentsLine: View {
         }
         .buttonStyle(.plain).hoverEffect(.highlight)
         .accessibilityElement(children: .combine)
+        .disabled(!edits.connected).opacity(edits.connected ? 1 : 0.5)
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
@@ -39,7 +41,6 @@ struct CommentsSheet: View {
     let version: Int?
     @State private var comments: LibraryComments
     @State private var showsResolved = false
-    @FocusState private var writing: Bool
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.connectAgain) private var connectAgain
     @Environment(\.dismiss) private var dismiss
@@ -73,37 +74,64 @@ struct CommentsSheet: View {
                             }
                             .listRowBackground(Color.card)
                         }
-                    } else if comments.problem == nil {
+                    } else if comments.loadProblem == nil {
                         ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                     } else {
-                        Button("Try again") { Task { await comments.load() } }.listRowBackground(Color.card)
+                        Button("Try again") { Task { await load() } }.listRowBackground(Color.card)
                     }
                 }
-                .onChange(of: comments.added) { _, added in withAnimation { list.scrollTo(added, anchor: .bottom) } }
+                .onChange(of: comments.added) { _, added in if let added { Task { await show(added, in: list) } } }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
+            .contentMargins(.top, 8, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await comments.load() }
+            .refreshable { await load() }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .navigationTitle("Comments").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text("Comments").font(.headline)
+                        Text(entry.name).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large]).presentationBackground(Color.shore)
-        .task { await comments.load() }
-        .onChange(of: comments.problem) { _, problem in if let problem { AccessibilityNotification.Announcement(problem).post() } }
+        .task {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+        .onChange(of: shownProblem) { _, problem in if let problem { AccessibilityNotification.Announcement(problem).post() } }
         .onChange(of: comments.isReadOnly) { Task { await edits.check() } }
+    }
+
+    private var shownProblem: String? { comments.problem ?? comments.loadProblem }
+
+    private func load() async {
+        if !edits.connected { await edits.check() }
+        await comments.load()
+    }
+
+    private func show(_ added: String, in list: ScrollViewProxy) async {
+        try? await Task.sleep(for: .milliseconds(150))
+        withAnimation { list.scrollTo(added, anchor: .bottom) }
     }
 
     private func row(_ comment: LibraryComment) -> some View {
         let isResolved = comment.resolvedAt != nil
-        let action = isResolved ? "Reopen" : "Resolve", symbol = isResolved ? "arrow.uturn.backward" : "checkmark"
+        let action = isResolved ? "Reopen" : "Resolve", symbol = isResolved ? "checkmark.circle.fill" : "circle"
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(comment.by ?? "You").font(.subheadline.bold())
-                Text(details(of: comment)).font(.footnote).foregroundStyle(.secondary)
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    Text(details(of: comment)).font(.footnote).foregroundStyle(.secondary)
+                }
                 Text(comment.text).textSelection(.enabled).padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,11 +141,10 @@ struct CommentsSheet: View {
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                     .frame(width: 44, height: 44).contentShape(Rectangle()).hoverEffect(.highlight)
                     .padding(.trailing, -12).padding(.top, -8)
-                    .disabled(comments.sending)
+                    .disabled(comments.sending || !edits.connected)
             }
         }
         .padding(.vertical, 4)
-        .opacity(isResolved ? 0.7 : 1)
         .listRowBackground(Color.card)
     }
 
@@ -129,19 +156,19 @@ struct CommentsSheet: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let problem = comments.problem {
+            if let problem = shownProblem {
                 Label(problem, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red)
             }
             if edits.access == .allowed {
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Add a comment", text: Binding(get: { comments.draft.text }, set: comments.write), axis: .vertical)
-                        .lineLimit(1...6).focused($writing)
+                        .lineLimit(1...6)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
-                        .disabled(comments.sending)
+                        .disabled(comments.adding)
                     Button { Task { await comments.send(version: version) } } label: {
                         Group {
-                            if comments.sending { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                            if comments.adding { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.title) }
                         }
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
@@ -160,7 +187,8 @@ struct CommentsSheet: View {
                 .buttonStyle(.plain)
             }
         }
+        .disabled(!edits.connected)
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Color.shore)
+        .background(.regularMaterial)
     }
 }

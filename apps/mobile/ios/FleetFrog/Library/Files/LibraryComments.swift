@@ -48,19 +48,22 @@ final class LibraryComments {
 
     private(set) var rows: [LibraryComment]?
     private(set) var problem: String?
-    private(set) var sending = false
+    private(set) var loadProblem: String?
+    private(set) var adding = false
+    private(set) var resolving = false
     private(set) var isReadOnly = false
     private(set) var draft = CommentDraft()
     private(set) var added: String?
 
     @ObservationIgnored private let service: Service
-    @ObservationIgnored private var restored = false
+    @ObservationIgnored private var changes = 0
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
     init(_ service: Service) { self.service = service }
 
     var open: [LibraryComment] { (rows ?? []).filter { $0.resolvedAt == nil } }
     var resolved: [LibraryComment] { (rows ?? []).filter { $0.resolvedAt != nil } }
+    var sending: Bool { adding || resolving }
     var canSend: Bool { !sending && !trimmed.isEmpty }
 
     private var trimmed: String { draft.text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -75,13 +78,14 @@ final class LibraryComments {
     func load() async {
         await restoreDraft()
         guard !sending else { return }
-        switch await service.load() {
+        let before = changes, reply = await service.load()
+        guard before == changes else { return }
+        switch reply {
         case .comments(let latest):
-            guard !sending else { return }
             show(latest)
-            problem = nil
+            loadProblem = nil
         case .failed(let reply):
-            problem = switch reply {
+            loadProblem = switch reply {
             case .refused: HubError.missing.rawValue
             case .ended: HubError.expired.rawValue
             default: "Couldn't load the comments. Check your connection and try again."
@@ -96,8 +100,9 @@ final class LibraryComments {
             problem = "Enter a comment of up to 10,000 characters."
             return
         }
-        sending = true
-        defer { sending = false }
+        adding = true
+        changes += 1
+        defer { adding = false }
         problem = nil
         if let earlier = draft.unansweredText, earlier != text {
             let id = draft.id
@@ -124,8 +129,9 @@ final class LibraryComments {
 
     func resolve(_ comment: LibraryComment, _ resolved: Bool) async {
         guard !sending else { return }
-        sending = true
-        defer { sending = false }
+        resolving = true
+        changes += 1
+        defer { resolving = false }
         problem = nil
         let before = rows
         rows = rows?.map { row in
@@ -152,7 +158,12 @@ final class LibraryComments {
         case .readOnly: isReadOnly = true
         case .ended: problem = HubError.expired.rawValue
         case .lost: problem = "Couldn't \(action). Check your connection and try again."
-        case .refused(let refusal): problem = refusal.reason == "NotAllowed" ? refusal.message() : "Couldn't \(action). \(HubError.missing.rawValue)"
+        case .refused(let refusal):
+            problem = switch refusal.reason {
+            case "NotAllowed": refusal.message()
+            case "LibraryItemUnavailable": "Couldn't \(action). \(HubError.missing.rawValue)"
+            default: "Couldn't \(action)."
+            }
         }
     }
 
@@ -164,8 +175,8 @@ final class LibraryComments {
     }
 
     private func restoreDraft() async {
-        guard !restored else { return }
-        restored = true
+        guard draft.text.isEmpty else { return }
+        await keeping?.value
         if let kept = await service.draft(), draft.text.isEmpty { draft = kept }
     }
 

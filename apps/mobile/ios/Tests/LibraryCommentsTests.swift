@@ -14,10 +14,17 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     var keptWhenSent: [CommentDraft?] = []
     var failures: [LibraryReply] = []
     var arrivesAnyway = false
+    var heldList: [LibraryComment]?
 
     func comments() -> LibraryComments {
         LibraryComments(.init(
-            load: { self.failures.isEmpty ? .comments(self.rows) : .failed(self.failures.removeFirst()) },
+            load: {
+                if let old = self.heldList {
+                    while self.heldList != nil { await Task.yield() }
+                    return .comments(old)
+                }
+                return self.failures.isEmpty ? .comments(self.rows) : .failed(self.failures.removeFirst())
+            },
             add: { new in
                 self.sent.append(new)
                 self.keptWhenSent.append(self.kept)
@@ -137,4 +144,42 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     await store.heard(.disconnected, from: second)
     try await store.signedIn(second, account: "kit", until: .distantFuture)
     #expect(await store.draft(for: "f", second) == nil)
+}
+
+@MainActor @Test func aListReadBeforeAChangeDoesNotUndoIt() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.heldList = []
+    let loading = Task { await comments.load() }
+    await Task.yield()
+    comments.write("Check the scale")
+    await comments.send(version: 3)
+    notes.heldList = nil
+    await loading.value
+    #expect(comments.open.map(\.text) == ["Check the scale"])
+}
+
+@MainActor @Test func aDraftFromAnotherTabIsPickedUp() async {
+    let notes = Notes(), library = notes.comments(), project = notes.comments()
+    await library.load()
+    project.write("Check the")
+    while notes.kept?.text != "Check the" { await Task.yield() }
+    await library.load()
+    #expect(library.draft.text == "Check the")
+}
+
+@MainActor @Test func typingKeepsAFailedLoadOnScreen() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.failures = [.lost]
+    await comments.load()
+    comments.write("C")
+    #expect(comments.rows == nil && comments.loadProblem == "Couldn't load the comments. Check your connection and try again.")
+}
+
+@MainActor @Test(arguments: [("LibraryItemUnavailable", "Couldn't add the comment. This item is no longer available."), ("IdUsed", "Couldn't add the comment.")])
+func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
+    let notes = Notes(), comments = notes.comments()
+    comments.write("Check the scale")
+    notes.failures = [.refused(LibraryRefusal(reason: reason))]
+    await comments.send(version: 3)
+    #expect(comments.problem == problem)
 }
