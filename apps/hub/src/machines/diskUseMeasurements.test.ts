@@ -539,3 +539,36 @@ test(
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+test(
+  "names of large folders stay hidden once their machine stops showing repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const machines = yield* MachineStore;
+      const commands = yield* connectPump;
+
+      const allowRepositories = (repositories: boolean) =>
+        machines.recordPermissions(machineId, {
+          allowedTiers: [],
+          policyReadable: true,
+          permissions: { repositories },
+        });
+
+      const largeItems = {
+        items: [{ path: "/work-old", kind: "folder" as const, bytes: 90, incomplete: false }],
+      };
+
+      yield* measurements.measure(machineId);
+      yield* measurements.receive({
+        machineId,
+        requestId: yield* nextMeasuring(commands),
+        result: { _tag: "Measured", use: { ...diskUse(40), largeItems } },
+      });
+      assert.deepEqual((yield* measurements.latest(machineId))?.largeItems, largeItems);
+
+      yield* allowRepositories(false);
+      assert.deepEqual(yield* measurements.latest(machineId), diskUse(40));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
