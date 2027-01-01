@@ -46,6 +46,7 @@ struct CommentsSheet: View {
     @State private var showsResolved = false
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         NavigationStack {
@@ -56,7 +57,7 @@ struct CommentsSheet: View {
                         ForEach(comments.open, content: row)
                         if !comments.resolved.isEmpty {
                             Section {
-                                Button { withAnimation { showsResolved.toggle() } } label: {
+                                Button { withAnimation(reduce ? nil : .default) { showsResolved.toggle() } } label: {
                                     HStack {
                                         Text("\(comments.resolved.count.formatted()) resolved")
                                         Spacer()
@@ -111,7 +112,7 @@ struct CommentsSheet: View {
 
     private func show(_ added: String, in list: ScrollViewProxy) async {
         try? await Task.sleep(for: .milliseconds(150))
-        withAnimation { list.scrollTo(added, anchor: .bottom) }
+        withAnimation(reduce ? nil : .default) { list.scrollTo(added, anchor: .bottom) }
     }
 
     private func row(_ comment: LibraryComment) -> some View {

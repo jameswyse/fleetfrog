@@ -125,11 +125,12 @@ private struct FollowsLibraryEdits: ViewModifier {
     let apply: (LibraryEdit) -> Void
     let reread: (LibraryEdit?) async -> Void
     @Environment(LibraryEdits.self) private var edits
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     func body(content: Content) -> some View {
         content.onChange(of: edits.update) { _, update in
             guard let update else { return }
-            if let edit = update.edit { withAnimation { apply(edit) } }
+            if let edit = update.edit { withAnimation(reduce ? nil : .default) { apply(edit) } }
             if update.settled { Task { await reread(update.edit) } }
         }
     }
