@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{BufRead, BufReader, Read};
 use std::ops::ControlFlow;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,20 @@ fn artifact(bucket: &str, name: &str) -> bool {
         && name.len() == 66
         && name.as_bytes()[..64].iter().all(u8::is_ascii_hexdigit)
         && (name.ends_with("-a") || name.ends_with("-d"))
+}
+
+fn go_log(file: &Path) -> std::io::Result<bool> {
+    let mut first = String::new();
+    BufReader::new(fs::File::open(file)?.take(256)).read_line(&mut first)?;
+    let mut words = first.split_whitespace();
+    Ok(first.is_empty()
+        || words
+            .next()
+            .is_some_and(|time| time.bytes().all(|byte| byte.is_ascii_digit()))
+            && matches!(words.next(), Some("get" | "put" | "miss"))
+            && words.next().is_some_and(|id| {
+                id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }))
 }
 
 fn private_marker(tmp: &Path, folder: &Path, name: &std::ffi::OsStr) -> bool {
@@ -217,6 +232,14 @@ fn walk(
                                 || (tool == Tool::Go && name.to_str().is_some_and(bucket)))
                         {
                             valid = false;
+                        } else if tool == Tool::Go && top && name == "log.txt" {
+                            match go_log(&current.join(&name)) {
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    blocked.get_or_insert_with(|| move_log(&current));
+                                }
+                                Err(_) => valid = false,
+                            }
                         }
                         if tool == Tool::Go && !top {
                             if executable {
@@ -316,6 +339,13 @@ pub(super) fn safe(program: &Program) -> bool {
                 })
         }
     }
+}
+
+fn move_log(folder: &Path) -> String {
+    format!(
+        "Cleaning the Go cache would delete {}, which Go didn't write. Move it, then scan again.",
+        folder.join("log.txt").display()
+    )
 }
 
 fn move_checkout(path: &Path) -> String {
