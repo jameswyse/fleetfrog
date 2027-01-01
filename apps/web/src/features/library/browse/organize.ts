@@ -28,6 +28,7 @@ export const Confirmation = Schema.Struct({
 export const RestoreTarget = Schema.Struct({
   _tag: Schema.Literals(["Restore", "Unarchive"]),
   id: Schema.String,
+  unavailableFolder: Schema.optionalKey(Schema.String),
 });
 
 export const Outcome = UiSchema.TaggedEnum({
@@ -195,7 +196,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
                 const restore =
                   reason._tag === "FolderGone" &&
                   (step?._tag === "Restore" || step?._tag === "Unarchive")
-                    ? { _tag: step._tag, id: step.id }
+                    ? { _tag: step._tag, id: step.id, unavailableFolder: reason.id }
                     : null;
 
                 return Effect.succeed(

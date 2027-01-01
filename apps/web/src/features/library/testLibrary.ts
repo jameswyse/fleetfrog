@@ -329,6 +329,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 ) {
   const requests: Array<LibraryRead["Items"]> = [];
   const undoRefusal = yield* Ref.make<LibraryRefusal | null>(null);
+  const archivedFolder = yield* Ref.make<{ id: string; name: string } | null>(null);
   const undoPreviews: boolean[] = [];
   const undone = new Set<string>();
   const undoReplyLost = yield* Ref.make(false);
@@ -763,6 +764,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     OrganizeLibrary: ({ change, preview = false, steps }) =>
       Effect.gen(function* () {
         yield* organizing.await;
+        const inside = yield* Ref.get(archivedFolder);
+
+        if (inside && steps.some((step) => step._tag === "Unarchive" && !step.to)) {
+          return yield* new LibraryRefused({ reason: { _tag: "FolderGone", id: inside.id } });
+        }
+
         const results: Array<LibraryChanged["results"][number]> = [];
 
         for (const step of steps) {
@@ -834,10 +841,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     LibraryAuthors: () => Effect.succeed([]),
     MarkLibraryOpened: () => Effect.void,
     LibraryFolders: () =>
-      Effect.map(Ref.get(undoRefusal), (refused) => [
+      Effect.map(Effect.all([Ref.get(undoRefusal), Ref.get(archivedFolder)]), ([refused, put]) => [
         testFolder(999, "Unsorted", null, null),
         ...(refused || nested.length > 0 ? [testFolder(998, "Orchard", null, orchard)] : []),
         ...nested.map((name, i) => testFolder(997 - i, name, itemId(998 - i), orchard)),
+        ...(put ? [{ ...testFolder(990, put.name, null, null), id: put.id, archived: true }] : []),
       ]),
     OpenFromLibrary: ({ id }) =>
       Effect.gen(function* () {
@@ -1047,6 +1055,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     listed: requests,
     folderReads,
     undoRefusal,
+    archivedFolder,
     undoPreviews,
     undoReplyLost,
     versionReader,
