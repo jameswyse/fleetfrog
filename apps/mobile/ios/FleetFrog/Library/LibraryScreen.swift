@@ -28,12 +28,7 @@ struct LibraryScreen: View {
     init(hub: Hub, reconnect: @escaping () -> Void) {
         self.hub = hub
         self.reconnect = reconnect
-        _folders = State(initialValue: LibraryFolders { try await Self.page(of: $0, after: $1, hub: hub) })
-    }
-
-    private static func page(of folder: String?, after cursor: String?, hub: Hub) async throws -> LibraryPage {
-        let path = "/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor)
-        return try await hub.read(path, as: LibraryPage.self)
+        _folders = State(initialValue: LibraryFolders { try await hub.libraryFolder($0, after: $1) })
     }
 
     private var search: LibrarySearch? { view == .offline ? nil : LibrarySearch(text: text, kind: kind) }
@@ -104,13 +99,23 @@ struct LibraryScreen: View {
             guard searching else { return }
             if !text.isEmpty { do { try await Task.sleep(for: .milliseconds(280)) } catch { return } }
             let found = LibraryFolders { folder, cursor in
-                if let folder { return try await Self.page(of: folder, after: cursor, hub: hub) }
+                if let folder { return try await hub.libraryFolder(folder, after: cursor) }
                 var page = search
                 page.after = cursor
                 return try await hub.searchLibrary(page)
             }
             await found.reload()
             if !Task.isCancelled { results = Results(search: search, files: found) }
+        }
+        .onLibraryUpdate { edit in
+            if let value = recent.value { recent.show(value.applying(edit)) }
+            folders.apply(edit)
+            results?.files.apply(edit)
+            selection = selection.flatMap(edit.applied)
+        } reread: {
+            await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
+            if folders.root.rows != nil { await folders.reread() }
+            await results?.files.reread()
         }
         .task(id: Refresh(mode: view, active: phase == .active, listed: search == nil)) { if phase == .active { await load() } }
     }
@@ -206,6 +211,7 @@ struct LibraryScreen: View {
                         } label: {
                             LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset)
                         }
+                        .libraryActions(entry)
                     } else {
                         row(entry) { LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset) }
                     }
@@ -230,7 +236,11 @@ struct LibraryScreen: View {
         }
     }
 
-    @ViewBuilder private func row(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
+    private func row(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
+        opening(entry, label: label).libraryActions(entry)
+    }
+
+    @ViewBuilder private func opening(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
         if entry.contents == nil {
             label().listRowBackground(Color.card)
         } else if width == .regular {

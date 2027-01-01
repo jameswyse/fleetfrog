@@ -1,0 +1,218 @@
+import Foundation
+import Testing
+@testable import MobileNavigation
+
+private let coast = LibraryEntry(id: "f", name: "Coast.pdf", project: nil, path: ["Tidebook", "Maps"], pinned: false,
+                                 changedAt: "2026-12-31T00:00:00.000Z", folder: nil, contents: nil, previewUrl: nil, parent: "d")
+
+private func edit(_ action: LibraryEdit.Action, of entry: LibraryEntry = coast) -> LibraryEdit { LibraryEdit(entry: entry, action: action) }
+
+private func refusal(_ json: String, status: Int = 409) -> LibraryReply { LibraryReply(status: status, body: Data(json.utf8)) }
+
+@MainActor private final class Pond {
+    let place = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    var access = LibraryEditAccess.allowed
+    var online = true
+    var replies: [LibraryReply] = []
+    var sent: [LibraryRequest] = []
+    var savedWhenSent: [[LibraryRequest]] = []
+    var changed: [LibraryRequest] = []
+    var latest: LibraryEntry?
+
+    func edits(signIn: String = "first") -> LibraryEdits {
+        let unanswered = UnansweredEdits(place: place, signIn: signIn)
+        return LibraryEdits(access: .hidden, unanswered: unanswered, service: .init(
+            access: {
+                guard self.online else { throw HubError.connection }
+                return self.access
+            },
+            send: { request in
+                self.sent.append(request)
+                self.savedWhenSent.append(unanswered.waiting())
+                return self.replies.isEmpty ? .changed : self.replies.removeFirst()
+            },
+            latest: { _, _ in self.latest },
+            changed: { self.changed.append($0) }))
+    }
+
+    func leave(_ request: LibraryRequest, signIn: String = "first") { UnansweredEdits(place: place, signIn: signIn).add(request) }
+    func waiting(signIn: String = "first") -> [LibraryRequest] { UnansweredEdits(place: place, signIn: signIn).waiting() }
+}
+
+private func sentBody(_ request: LibraryRequest) throws -> NSDictionary {
+    try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request.body)) as? NSDictionary)
+}
+
+private func expected(_ json: String) throws -> NSDictionary {
+    try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? NSDictionary)
+}
+
+@Test(arguments: [
+    (LibraryEdit.Action.pin(true), #"{"_tag":"Pin","id":"f","pinned":true}"#),
+    (.details(name: "Shore.pdf", description: nil), #"{"_tag":"Rename","id":"f","name":"Shore.pdf","was":"Coast.pdf"}"#),
+    (.details(name: "Coast.pdf", description: "2026 survey"), #"{"_tag":"Describe","id":"f","description":"2026 survey","was":null}"#),
+    (.move(to: .folder("d2"), name: "Charts"), #"{"_tag":"Move","id":"f","to":{"folder":"d2"},"was":"d"}"#),
+    (.move(to: .project("p2"), name: "Reef"), #"{"_tag":"Move","id":"f","to":{"project":"p2"},"was":"d"}"#),
+    (.move(to: .top, name: ""), #"{"_tag":"Move","id":"f","to":null,"was":"d"}"#),
+    (.archive, #"{"_tag":"Archive","id":"f"}"#),
+    (.restore, #"{"_tag":"Unarchive","id":"f"}"#),
+    (.trash, #"{"_tag":"Trash","id":"f"}"#),
+]) func editsAreSentInTheHubsWords(action: LibraryEdit.Action, step: String) throws {
+    let request = LibraryRequest(edit: edit(action))
+    #expect(try sentBody(request) == expected(#"{"change":"\#(request.id)","steps":[\#(step)]}"#))
+    #expect(request.id == request.id.lowercased())
+}
+
+@Test func clearingADescriptionSendsNull() throws {
+    var described = coast
+    described.description = "2026 survey"
+    let request = LibraryRequest(id: "c", edit: edit(.details(name: "Shore.pdf", description: nil), of: described))
+    #expect(try sentBody(request) == expected("""
+    {"change":"c","steps":[{"_tag":"Rename","id":"f","name":"Shore.pdf","was":"Coast.pdf"},
+     {"_tag":"Describe","id":"f","description":null,"was":"2026 survey"}]}
+    """))
+}
+
+@MainActor @Test func aSuccessfulEditOffersUndoWithTheSameChange() async throws {
+    let pond = Pond(), edits = pond.edits()
+    await edits.run(edit(.trash))
+    let notice = try #require(edits.notice)
+    #expect(notice.text == "Moved to Trash" && notice.fades)
+    #expect(edits.update?.settled == true && edits.update?.edit?.applied(to: coast) == nil)
+    #expect(pond.savedWhenSent == [pond.sent] && pond.waiting().isEmpty)
+    pond.replies = [.lost]
+    await edits.press(notice)
+    let retry = try #require(edits.notice)
+    #expect(retry.button?.label == "Try again" && !retry.fades)
+    await edits.press(retry)
+    #expect(pond.sent.count == 3 && pond.sent[1] == pond.sent[2] && pond.sent[1].id != pond.sent[0].id)
+    #expect(try sentBody(pond.sent[2]) == expected(#"{"change":"\#(pond.sent[1].id)","undo":"\#(pond.sent[0].id)"}"#))
+    #expect(edits.notice == nil && edits.update?.edit == nil)
+}
+
+@MainActor @Test func tryingTheSameEditAgainReusesItsID() async {
+    let pond = Pond(), edits = pond.edits()
+    pond.replies = [.lost, .lost]
+    _ = await edits.perform(edit(.details(name: "Shore.pdf", description: nil)))
+    _ = await edits.perform(edit(.details(name: "Shore.pdf", description: nil)))
+    _ = await edits.perform(edit(.details(name: "Reef.pdf", description: nil)))
+    #expect(pond.sent[0].id == pond.sent[1].id)
+    #expect(pond.sent[1].id != pond.sent[2].id)
+    #expect(pond.waiting().isEmpty)
+}
+
+@MainActor @Test func pinsShowStraightAwayAndGoBackWhenRefused() async {
+    let pond = Pond(), edits = pond.edits()
+    pond.replies = [.changed, refusal(#"{"reason":"Strange"}"#)]
+    await edits.run(edit(.pin(true)))
+    #expect(edits.update?.edit?.applied(to: coast)?.pinned == true && edits.notice == nil)
+    await edits.run(edit(.pin(true)))
+    #expect(edits.update?.edit?.applied(to: coast)?.pinned == false)
+    #expect(edits.notice?.text == "Couldn't change the Library.")
+}
+
+@MainActor @Test func sharingIsAskedOnceAndSentWithEveryClient() async throws {
+    let pond = Pond(), edits = pond.edits()
+    pond.replies = [refusal(#"{"reason":"ConfirmSharing","items":[{"id":"f","name":"Coast.pdf"}],"clients":[{"id":"g1","label":"Barn helper"},{"id":"g2","label":null}]}"#)]
+    guard case .sharing(let question) = await edits.perform(edit(.move(to: .project("p2"), name: "Reef"))) else {
+        Issue.record("Expected a question")
+        return
+    }
+    #expect(question.message == "Barn helper, Unnamed client will gain access to Coast.pdf.")
+    #expect(pond.sent[0].accepted == nil && edits.notice == nil)
+    #expect(await edits.agree(to: question) == .done)
+    #expect(pond.sent[1].id == pond.sent[0].id && pond.sent[1].accepted == ["g1", "g2"])
+    #expect(edits.notice?.text == "Moved to Reef")
+}
+
+@MainActor @Test func aReadOnlySignInOffersToConnectAgain() async {
+    let pond = Pond(), edits = pond.edits()
+    await edits.check()
+    #expect(edits.ready)
+    pond.replies = [refusal(#"{"reason":"SignInAgain"}"#, status: 403)]
+    await edits.run(edit(.archive))
+    #expect(edits.access == .readOnly && !edits.ready)
+    #expect(edits.notice?.button == .connect("Connect again"))
+}
+
+@MainActor @Test func losingTheHubTurnsEditsOffUntilItAnswers() async {
+    let pond = Pond(), edits = pond.edits()
+    await edits.check()
+    pond.online = false
+    await edits.check()
+    #expect(edits.access == .allowed && !edits.ready)
+    pond.online = true
+    await edits.check()
+    #expect(edits.ready)
+}
+
+@MainActor @Test func anEditCutOffByClosingTheAppIsSentAgainOnce() async {
+    let pond = Pond()
+    let cutOff = LibraryRequest(edit: edit(.move(to: .folder("d2"), name: "Charts")))
+    pond.leave(cutOff)
+    let edits = pond.edits()
+    pond.replies = [.lost]
+    await edits.check()
+    #expect(edits.notice == nil && pond.waiting() == [cutOff])
+    pond.replies = [refusal(#"{"reason":"NameTaken","name":"Coast.pdf"}"#)]
+    let reopened = pond.edits()
+    await reopened.check()
+    await reopened.check()
+    #expect(pond.sent == [cutOff, cutOff] && pond.waiting().isEmpty)
+    #expect(reopened.notice?.text == "Couldn't move Coast.pdf to Charts. This folder already contains \"Coast.pdf\". Choose a different name or location.")
+}
+
+@MainActor @Test func anEditFromAnotherSignInIsNeverSent() async {
+    let pond = Pond()
+    pond.leave(LibraryRequest(edit: edit(.trash)))
+    let edits = pond.edits(signIn: "second")
+    await edits.check()
+    #expect(pond.sent.isEmpty && edits.notice == nil)
+    #expect(pond.waiting().isEmpty)
+}
+
+@MainActor @Test func undoingIntoAnotherProjectOffersToMoveBack() async throws {
+    let pond = Pond(), edits = pond.edits()
+    await edits.run(edit(.move(to: .project("p2"), name: "Reef")))
+    pond.replies = [refusal(#"{"reason":"InAnotherProject","entries":[{"id":"f","name":"Coast.pdf","project":"Tidebook","to":{"folder":"d","path":["Tidebook","Maps"]}}]}"#)]
+    await edits.press(try #require(edits.notice))
+    let notice = try #require(edits.notice)
+    #expect(notice.text == "Undo can't move Coast.pdf back to Tidebook. Move it there yourself to check who can open it.")
+    var moved = coast
+    moved.parent = "reef"
+    pond.latest = moved
+    await edits.press(notice)
+    #expect(pond.sent.last?.edit.steps == [.move("f", .folder("d"), was: "reef")])
+    #expect(edits.notice?.text == "Moved to Maps")
+}
+
+@Test(arguments: [(200, "", "changed"), (401, "", "ended"), (503, "busy", "lost"), (400, "", "refused"), (404, "", "refused"), (403, #"{"reason":"NotAllowed"}"#, "refused")])
+func repliesAreSortedByWhatTheyMean(status: Int, body: String, meaning: String) {
+    #expect("\(LibraryReply(status: status, body: Data(body.utf8)))".hasPrefix(meaning))
+}
+
+@MainActor @Test func rereadingKeepsEveryPageThatWasOpen() async {
+    var names = ["a", "b", "c", "d", "e"]
+    let pager = LibraryPager { cursor in
+        let start = cursor.flatMap(Int.init) ?? 0
+        let end = min(start + 2, names.count)
+        return LibraryPage(rows: names[start..<end].map { madeUpEntry($0) }, next: end < names.count ? String(end) : nil)
+    }
+    await pager.reload()
+    await pager.loadMore()
+    names.insert("aa", at: 1)
+    await pager.reread()
+    #expect(pager.rows?.map(\.id) == ["a", "aa", "b", "c"] && pager.next == "4")
+    pager.apply(edit(.trash, of: madeUpEntry("b")))
+    #expect(pager.rows?.map(\.id) == ["a", "aa", "c"])
+}
+
+@Test func onlyAProjectsOwnFolderIsFixed() {
+    func entry(path: [String], project: String?) -> LibraryEntry {
+        LibraryEntry(id: "d", name: "Tidebook", project: project, path: path, pinned: false, changedAt: "",
+                     folder: .init(keepTogether: false, files: 1), contents: nil, previewUrl: nil)
+    }
+    #expect(entry(path: [], project: "p").isProjectFolder)
+    #expect(!entry(path: ["Tidebook"], project: "p").isProjectFolder)
+    #expect(!entry(path: [], project: nil).isProjectFolder)
+}

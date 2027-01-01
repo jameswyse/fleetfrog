@@ -10,6 +10,7 @@ struct ProjectFileLink: View {
         } label: {
             LibraryRow(hub: hub, entry: entry, detail: [entry.kindName, entry.changed])
         }
+        .libraryActions(entry)
     }
 }
 
@@ -32,6 +33,7 @@ struct ProjectFiles: View {
         .navigationTitle("Files")
         .task { if pager.rows == nil { await pager.reload() } }
         .refreshable { await pager.reload() }
+        .onLibraryUpdate { edit in pager.apply(edit) } reread: { await pager.reread() }
     }
 }
 

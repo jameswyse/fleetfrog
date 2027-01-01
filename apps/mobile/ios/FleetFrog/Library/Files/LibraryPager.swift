@@ -27,6 +27,10 @@ final class LibraryPager {
 
     func reload() async { await load(after: nil) }
 
+    func reread() async { await load(after: nil, atLeast: rows?.count ?? 0) }
+
+    func apply(_ edit: LibraryEdit) { rows = rows?.compactMap(edit.applied) }
+
     func loadMore() async {
         guard !loading, let next else { return }
         await load(after: next)
@@ -34,7 +38,7 @@ final class LibraryPager {
 
     func retry() async { await load(after: failed) }
 
-    private func load(after cursor: String?) async {
+    private func load(after cursor: String?, atLeast wanted: Int = 0) async {
         generation += 1
         let current = generation
         loading = true
@@ -43,7 +47,7 @@ final class LibraryPager {
         defer { if current == generation { loading = false } }
         do {
             var start = cursor
-            let page: LibraryPage
+            var page: LibraryPage
             do { page = try await read(cursor) } catch HubError.cursor where cursor != nil {
                 guard current == generation else { return }
                 start = nil
@@ -53,7 +57,16 @@ final class LibraryPager {
             guard current == generation else { return }
             let earlier = start == nil ? [] : rows ?? []
             let known = Set(earlier.map(\.id))
-            rows = earlier + page.rows.filter { !known.contains($0.id) }
+            var found = earlier + page.rows.filter { !known.contains($0.id) }
+            while let following = page.next, found.count < wanted {
+                start = following
+                page = try await read(following)
+                try Task.checkCancellation()
+                guard current == generation else { return }
+                let known = Set(found.map(\.id))
+                found += page.rows.filter { !known.contains($0.id) }
+            }
+            rows = found
             next = page.next
             hasLaterPages = start != nil
         } catch {

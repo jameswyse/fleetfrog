@@ -82,6 +82,14 @@ final class OfflineLibrary {
         return await files.item(saved.entry.id, hub.signIn) ?? item
     }
 
+    func recheck(_ entry: LibraryEntry) async {
+        if entry.opensAsFolder {
+            if !items.isEmpty { await refresh(straightAway: true) }
+        } else if let saved = items.first(where: { $0.entry.id == entry.id }) {
+            _ = try? await update(saved)
+        }
+    }
+
     private func latest(_ saved: LibraryItem) async throws -> LibraryItem {
         do { return try await hub.libraryItem(saved.entry.id).keepingFiles(from: saved) } catch HubError.removed {
             await remove(saved.entry.id)
@@ -136,16 +144,19 @@ final class OfflineLibrary {
 struct OfflineScope<Content: View>: View {
     @State private var offline: OfflineLibrary
     @Environment(\.scenePhase) private var phase
+    private let hub: Hub
+    private let reconnect: () -> Void
     private let content: Content
 
-    init(hub: Hub, @ViewBuilder content: () -> Content) {
+    init(hub: Hub, reconnect: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         _offline = State(initialValue: OfflineLibrary(hub: hub))
+        self.hub = hub
+        self.reconnect = reconnect
         self.content = content()
     }
 
     var body: some View {
-        content
-            .id(offline.timesLocked)
+        LibraryEditScope(hub: hub, offline: offline, reconnect: reconnect) { content.id(offline.timesLocked) }
             .environment(offline)
             .task(id: phase) { if phase == .active { await offline.refresh() } }
             .onReceive(NotificationCenter.default.publisher(for: OfflineStore.changed).receive(on: RunLoop.main)) { _ in

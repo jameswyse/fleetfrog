@@ -86,7 +86,7 @@ struct HubScreen: View {
                     address = hub.origin
                     connect()
                 }
-                OfflineScope(hub: hub) { tabs(hub, reconnect: reconnect) }
+                OfflineScope(hub: hub, reconnect: reconnect) { tabs(hub, reconnect: reconnect) }
                 .task(id: phase) { if phase == .active { await findLibrary(hub) } }
                 .environment(\.accountOpen, $accountOpen)
                 .sheet(isPresented: $accountOpen) {

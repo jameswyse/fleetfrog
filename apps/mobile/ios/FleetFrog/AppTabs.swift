@@ -96,15 +96,18 @@ struct AppTabs<FleetContent: View, WorkContent: View, LibraryContent: View>: Vie
                 .environment(\.tabBarHeight, showBar ? barHeight : 0)
                 .contentMargins(.bottom, showBar ? barHeight + 8 : nil, for: .scrollContent)
                 .overlay(alignment: .bottom) {
-                    if showBar {
-                        HStack(spacing: 0) { destinations(wide: false) }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 5)
-                            .background(.regularMaterial, in: Capsule())
-                            .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 4)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                    VStack(spacing: 4) {
+                        LibraryNoticeBar()
+                        if showBar {
+                            HStack(spacing: 0) { destinations(wide: false) }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 5)
+                                .background(.regularMaterial, in: Capsule())
+                                .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 4)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                        }
                     }
                 }
             }
