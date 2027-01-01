@@ -21,6 +21,7 @@ import {
   readTree,
   refusalOf,
   save,
+  saveItem,
   treeLibrary,
   undo,
 } from "./testTree.ts";
@@ -80,7 +81,7 @@ for (const { title, remove, goes } of [
 
         yield* remove(outer);
         assert.deepEqual(yield* readArchive, ["Orchard/Outer/Plans/Old.md"]);
-        assert.match(yield* readTrash(), [{ item: outer, folder: { files: 1 } }]);
+        assert.match(yield* readTrash(), [{ item: outer, folder: { files: 1, archived: 1 } }]);
 
         yield* goes(outer);
         assert.deepEqual(yield* readArchive, ["Orchard/Old.md"]);
@@ -234,6 +235,34 @@ test(
       yield* expire;
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(yield* sql`select id from library_items`, []);
+    }),
+  ),
+);
+
+test(
+  "saving a folder again keeps an archived file in its project when its own folder is in the Trash",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      yield* fileIn(site, "index.html");
+      const assets = yield* newFolder("assets", { in: { folder: site } });
+      const images = yield* newFolder("img", { in: { folder: assets } });
+      const logo = yield* fileIn(images, "logo.svg");
+      yield* organize({ _tag: "Archive", id: logo });
+      yield* trashStep(images);
+      assert.deepEqual(yield* readArchive, ["Orchard/Site/assets/img/logo.svg"]);
+
+      const { version } = yield* openFromLibrary({ id: site }).pipe(
+        Effect.map(({ versions: [latest] }) => latest ?? assert.fail("The site has a version.")),
+      );
+
+      yield* saveItem(
+        { "index.html": "New home" },
+        { _tag: "Version", item: site, expectedVersion: version },
+      );
+
+      const { entry } = yield* openFromLibrary({ id: logo }).pipe(limitedTo(orchard));
+      assert.deepEqual(entry.path, ["Orchard", "Site", "img"]);
     }),
   ),
 );

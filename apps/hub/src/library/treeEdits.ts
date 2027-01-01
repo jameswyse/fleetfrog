@@ -168,7 +168,7 @@ export const removeEmptyFolders = Effect.fnUntraced(function* (tree: LibraryTree
       children.every((child) => tree.stateOf(child.id) === "Trashed")
     ) {
       for (const child of children) {
-        tree.change(child, { parent: null });
+        tree.change(child, { parent: child.isFolder ? base : null });
       }
 
       tree.removeFolder(folder);
