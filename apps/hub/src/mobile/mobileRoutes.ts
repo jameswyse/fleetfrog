@@ -28,6 +28,7 @@ import { httpStorage } from "../persistence/storageFailure.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
 import { MobileLibraryRoutes } from "./mobileLibraryRoutes.ts";
+import { MobileMachineIconRoute } from "./mobileMachineIcons.ts";
 import { projectProblems, repositories } from "./mobileProjects.ts";
 import { readMobileJson as read } from "./mobileRead.ts";
 import { mobileSandboxes } from "./mobileSandboxes.ts";
@@ -121,6 +122,7 @@ const signOut = Effect.gen(function* () {
 }).pipe(httpStorage);
 
 export const MobileRoutes = Layer.mergeAll(
+  MobileMachineIconRoute,
   MobileLibraryRoutes,
   HttpRouter.add(
     "GET",
