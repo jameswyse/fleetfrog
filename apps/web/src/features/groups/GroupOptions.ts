@@ -2,6 +2,7 @@ import { Equal, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { focusTrigger, focusBack } from "#/ui/LazyIconPicker.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import {
   FleetView,
@@ -73,6 +74,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
     Add: {},
     Select: { id: Schema.String },
     Back: {},
+    ToggleIcons: {},
     Tab: { tab: Tab },
     StartedReading: {},
     FailedImage: { error: Schema.String },
@@ -97,6 +99,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
       tab: Tab,
       pending: Schema.Boolean,
       reading: Schema.Boolean,
+      picking: Schema.Boolean,
       error: Schema.String,
     }),
     message: Message,
@@ -108,6 +111,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
       tab: props.dialog._tag === "Display" ? "display" : "groups",
       pending: false,
       reading: false,
+      picking: false,
       error: "",
     }),
     onPropsChange: ({ builtIn }, previous) =>
@@ -127,7 +131,8 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
               },
             });
       },
-      Tab: ($, { tab }) => ($.model.reading || $.model.pending ? $.model : $.evolve({ tab })),
+      Tab: ($, { tab }) =>
+        $.model.reading || $.model.pending ? $.model : $.evolve({ tab, picking: false }),
       GroupEdit: ($, { groups }) => {
         const next = $.evolve({ groups, reading: false, error: "" });
 
@@ -135,9 +140,13 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
           ? next.run(HtmlCommand.focus(newGroup, () => Component.noop))
           : next;
       },
-      Add: ($) => $.evolve({ groups: addGroup($.model.groups), error: "" }).run(focusName),
+      ToggleIcons: ($) =>
+        $.evolve({ picking: !$.model.picking }).run($.model.picking ? focusTrigger : focusBack),
+      Add: ($) =>
+        $.evolve({ picking: false, groups: addGroup($.model.groups), error: "" }).run(focusName),
       Select: ($, { id }) =>
         $.evolve({
+          picking: false,
           groups: { ...$.model.groups, selected: id, editing: true, search: "" },
           error: "",
         }).run(focusName),
@@ -167,6 +176,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
         if (!result.next) {
           return $.evolve({
             tab: "groups",
+            picking: false,
             groups: { ...groups, selected: result.id, editing: true },
             error: result.error,
           }).run(focusName);
@@ -189,6 +199,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
         if (!result.next) {
           return $.evolve({
             tab: "groups",
+            picking: false,
             groups: { ...groups, selected: result.id, editing: true },
             error: result.error,
           }).run(focusName);
@@ -219,7 +230,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
         return $.emit(applied(view, $.props.view, $.model.draft, $.props.phoneDetails));
       },
     },
-    view: (h, { groups, tab, draft, pending, reading, error }) => {
+    view: (h, { groups, tab, draft, pending, reading, picking, error }) => {
       const busy = pending || reading;
 
       return overviewOptions(h, {
@@ -242,6 +253,8 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
           error,
           content: [
             GroupPanel(h, {
+              picking,
+              onToggleIcons: Message.ToggleIcons(),
               draft: groups,
               kind,
               members: h.props.members,

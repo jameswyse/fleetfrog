@@ -280,6 +280,7 @@ testOwner(
     await expect(screen.getByText("Choose an image", { exact: true })).toBeVisible();
     await tab("Symbols").click();
     await leaf.press("Space");
+    await button(screen, "Back to project").click();
     await button(screen, "Save changes").click();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
     await expect(screen.getByText("Changes saved.", { exact: true })).toBeVisible();
@@ -296,6 +297,7 @@ testOwner(
     await button(screen, "Edit project details").click();
     await icons.click();
     await expect(leaf).toBeChecked();
+    await button(screen, "Back to project").click();
     await button(screen, "Delete project").click();
     await screen
       .getByRole("dialog", { name: "Delete project?" })

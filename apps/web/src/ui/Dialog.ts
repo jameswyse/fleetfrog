@@ -14,6 +14,7 @@ export function Dialog<M, R>(
     title: string;
     heading?: Renderer.Ref<HTMLHeadingElement>;
     editor?: boolean;
+    fill?: boolean;
     subject?: string | undefined;
     open: boolean;
     onClose: M;
@@ -37,7 +38,7 @@ export function Dialog<M, R>(
     ? h.h2.ref(options.heading).attrs({ tabindex: "-1", autofocus: "" })
     : h.h2;
 
-  const body = h.div.class("px-5 py-4 max-xs:px-3");
+  const body = h.div.class("px-5 py-4 max-xs:px-3", options.fill && "flex min-h-0 flex-1 flex-col");
 
   return DialogFrame(h, {
     key: options.key,
@@ -46,11 +47,14 @@ export function Dialog<M, R>(
     closesOnPressOutside: options.editor === true,
     returnFocus: options.returnFocus,
     describedBy: options.describedBy,
-    className: "scroll-pt-17 overflow-y-auto overscroll-contain " + position,
+    className:
+      "scroll-pt-17 overflow-y-auto overscroll-contain " +
+      position +
+      (options.fill ? " flex h-[38rem] flex-col short:block" : ""),
     content: (p) => [
       h.div
         .class(
-          "sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 max-md:py-3 max-xs:gap-1 max-xs:px-3",
+          "sticky top-0 z-10 flex shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 max-md:py-3 max-xs:gap-1 max-xs:px-3",
         )
         .children(
           p

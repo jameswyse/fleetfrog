@@ -138,7 +138,7 @@ export const IconPicker = Html.component({
   view: (h) => {
     const { icon, fallback, disabled } = h.props;
 
-    return h.div.class("min-w-0").children(
+    return h.div.class("flex min-h-0 min-w-0 flex-1 flex-col items-start [&>div]:w-full").children(
       IconTabs(h, {
         props: {
           current: namedChoice(icon),
@@ -159,7 +159,7 @@ export const IconPicker = Html.component({
       icon !== null &&
         Button(h, {
           disabled,
-          className: "mt-4",
+          className: "mt-3 shrink-0",
           onPress: Message.ChangedIcon({ icon: null }),
         }).children("Reset icon"),
     );
