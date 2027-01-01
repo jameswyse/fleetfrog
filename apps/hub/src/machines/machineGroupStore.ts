@@ -3,103 +3,14 @@ import { SqlClient } from "effect/sql";
 
 import { MachineGroupChanged, MachineGroupNameTaken } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
-import { iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 
+import { displayedGroup, restoreGroupIcon, type GroupIconMode } from "../icons/dashboardIcons.ts";
 import { knownIcon } from "../icons/iconPictures.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
-
-const fixedNames = new Set([
-  "logo:arch-linux",
-  "logo:boat",
-  "logo:debian-linux",
-  "logo:docker",
-  "logo:fedora",
-  "logo:git",
-  "logo:grafana",
-  "logo:hetzner",
-  "logo:home-assistant",
-  "logo:immich",
-  "logo:jellyfin",
-  "logo:kubernetes",
-  "logo:linux",
-  "logo:microsoft-windows",
-  "logo:nixos",
-  "logo:nvidia",
-  "logo:opnsense",
-  "logo:pi-hole",
-  "logo:plex",
-  "logo:postgresql",
-  "logo:proxmox",
-  "logo:qnap",
-  "logo:raspberry-pi",
-  "logo:synology",
-  "logo:tailscale",
-  "logo:truenas",
-  "logo:ubiquiti-unifi",
-  "logo:ubuntu-linux",
-  "logo:unraid",
-  "device:macbook",
-  "device:laptop",
-  "device:mac-mini",
-  "device:mac-studio",
-  "device:mac-pro",
-  "device:imac",
-  "device:desktop",
-  "device:gaming",
-  "device:mini-pc",
-  "device:sbc",
-  "device:nas-2",
-  "device:nas-4",
-  "device:server",
-  "device:shelf",
-  "device:cabinet",
-  "device:gpu",
-  "device:router",
-  "device:switch",
-  "device:vm",
-  "device:container",
-  "device:cloud",
-  "device:sandbox",
-  "device:handheld",
-  "device:tv-box",
-  "device:phone",
-  "device:tablet",
-  "device:printer",
-]);
-
-export function groupIconMode(version: string | undefined) {
-  return version === iconVersion ? "open" : version === "1" ? "fixed" : "symbols";
-}
-
-export type GroupIconMode = ReturnType<typeof groupIconMode>;
-
-export function displayedGroup(group: MachineGroup, mode: GroupIconMode) {
-  const { icon } = group;
-
-  if (
-    !icon?.includes(":") ||
-    mode === "open" ||
-    (mode === "fixed" && (icon.startsWith("data:") || fixedNames.has(icon)))
-  ) {
-    return group;
-  }
-
-  return { ...group, icon: null };
-}
-
-export function keepHiddenIcon(
-  group: MachineGroup,
-  current: MachineGroup | undefined,
-  mode: GroupIconMode,
-) {
-  return group.icon === null && current?.icon && displayedGroup(current, mode).icon === null
-    ? { ...group, icon: current.icon }
-    : group;
-}
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineGroup));
 
@@ -160,7 +71,7 @@ export class MachineGroupStore extends Context.Service<
               }
 
               if (iconMode !== "open") {
-                saved = keepHiddenIcon(group, current, iconMode);
+                saved = restoreGroupIcon(group, current, iconMode);
               }
 
               if (

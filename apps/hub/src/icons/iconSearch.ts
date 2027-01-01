@@ -1,6 +1,6 @@
 import { Array as Arrays } from "effect";
 
-import { devices } from "@fleetfrog/protocol/domain/iconCatalogue";
+import { searchDevices } from "@fleetfrog/protocol/domain/deviceSearch";
 import { logos, searchLogos } from "@fleetfrog/protocol/domain/logoSearch";
 
 function distance(input: string, word: string) {
@@ -24,7 +24,7 @@ function distance(input: string, word: string) {
   return Arrays.getUnsafe(row, word.length);
 }
 
-const hardware = Object.entries(devices).map(([name, label]) => ({ name, label }));
+const hardware = searchDevices("");
 
 type Choice = { readonly name: string; readonly label: string };
 
@@ -41,10 +41,7 @@ function closest(query: string, choices: ReadonlyArray<Choice>, limit = Infinity
 export function iconMatches(query: string) {
   const needle = query.trim().toLowerCase();
 
-  const devicesFound = hardware.filter(
-    ({ name, label }) =>
-      name.includes(needle) || label.toLowerCase().includes(needle) || needle === "devices",
-  );
+  const devicesFound = searchDevices(needle);
 
   const logosFound = searchLogos(needle);
   const typo = needle.replaceAll(" ", "-");

@@ -22,10 +22,13 @@ test("existing choices round trip through a dashboard that only knows pictures",
     "logo:apple",
     "logo:docker",
     "device:mac-mini",
+    "device:apple-tv",
+    "device:nas-8",
     "logo:ubuntu-linux",
     "logo:postgresql",
     "logo:ubiquiti-unifi",
   ]) {
+    assert(knownIcon(key));
     const icon = pictureIcon(key);
     assert(icon?.startsWith("data:image/png;base64,"));
     assert.equal(fromEarlierDashboard({ icon }).icon, key);

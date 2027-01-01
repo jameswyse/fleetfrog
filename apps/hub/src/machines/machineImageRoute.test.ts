@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { displayedMachineIcon } from "../icons/dashboardIcons.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { MachineImageRoute } from "./machineImageRoute.ts";
 import { MachineStore } from "./machineStore.ts";
@@ -60,6 +61,17 @@ test(
           ),
           Effect.map((response) => HttpServerResponse.toWeb(response)),
         );
+
+      const device = displayedMachineIcon({ _tag: "Device", name: "apple-tv" });
+      assert(device?._tag === "Image");
+      const picture = yield* get(device.id);
+      const bytes = yield* Effect.promise(() => picture.arrayBuffer());
+
+      assert.equal(picture.headers.get("content-type"), "image/png");
+      assert.equal(device.id, "device:apple-tv");
+      assert.equal(new DataView(bytes).getUint32(16), 64);
+      assert.equal(new DataView(bytes).getUint32(20), 64);
+      assert.equal((yield* get("device:missing")).status, 404);
 
       const first = yield* upload(png(1));
       const served = yield* get(first);

@@ -26,6 +26,7 @@ import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { withDevicePicture } from "../icons/dashboardIcons.ts";
 import { withPicture, fromEarlierDashboard } from "../icons/iconPictures.ts";
 import { ContainerControls } from "../machines/containerControl.ts";
 import { ContainerLogs } from "../machines/containerLogs.ts";
@@ -325,6 +326,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             const caller = yield* CurrentCaller;
             const { owner, role } = caller;
 
+            const picture = headers[iconHeader] === "2" ? withDevicePicture : withPicture;
             const subscription = yield* PubSub.subscribe(changes);
 
             const updates = Stream.fromSubscription(subscription).pipe(
@@ -343,8 +345,8 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
                       directory && headers[iconHeader] !== iconVersion
                         ? {
                             ...directory,
-                            groups: directory.groups.map(withPicture),
-                            appearances: directory.appearances.map(withPicture),
+                            groups: directory.groups.map(picture),
+                            appearances: directory.appearances.map(picture),
                           }
                         : directory,
                   };

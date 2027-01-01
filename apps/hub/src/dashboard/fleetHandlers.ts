@@ -31,6 +31,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { localWork } from "../catalogue/localWork.ts";
 import { folderSessions, withFolderSessions } from "../history/folderSessions.ts";
 import { TraceControl } from "../hubTracing.ts";
+import { displayedGroup, displayedMachineIcon, groupIconMode } from "../icons/dashboardIcons.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { ContainerControls, refused } from "../machines/containerControl.ts";
@@ -39,7 +40,6 @@ import { checkContainerUpdates, watchContainers } from "../machines/containers.t
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
-import { displayedGroup, groupIconMode } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
@@ -125,23 +125,25 @@ export const FleetHandlers = FleetRpcs.toLayer(
               view === "overview" ? "overview" : "full",
             );
 
-            const visible = isSignedInAdmin(viewer)
-              ? changes
-              : Stream.map(changes, (change) => ({
-                  ...change,
-                  changedMachines: change.changedMachines.map((changed) => ({
-                    ...changed,
-                    machine: { ...changed.machine, tailscale: null },
-                  })),
-                }));
-
+            const admin = isSignedInAdmin(viewer);
             const iconMode = groupIconMode(headers[iconHeader]);
 
             const supported =
-              iconMode === "open"
-                ? visible
-                : Stream.map(visible, (change) => ({
+              admin && iconMode === "open"
+                ? changes
+                : Stream.map(changes, (change) => ({
                     ...change,
+                    changedMachines: change.changedMachines.map(({ machine, ...changed }) => ({
+                      ...changed,
+                      machine: {
+                        ...machine,
+                        tailscale: admin ? machine.tailscale : null,
+                        customIcon:
+                          iconMode === "open"
+                            ? machine.customIcon
+                            : displayedMachineIcon(machine.customIcon),
+                      },
+                    })),
                     groups: change.groups.map((group) => displayedGroup(group, iconMode)),
                   }));
 
