@@ -17,6 +17,7 @@ import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 import {
   copiesBytes,
   diskUseBreakdown,
+  diskUseLabels,
   measuredCopies,
   unchangedCopies,
 } from "@fleetfrog/protocol/domain/diskUseSummary";
@@ -24,7 +25,6 @@ import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { describeDiskPlace } from "./diskNames.ts";
 import { ChangeMeasuring, LiveDiskUse } from "./diskUse.ts";
-import { diskUseLabels } from "./diskUseLabels.ts";
 import { formatDiskSize } from "./systemFormat.ts";
 
 import type {

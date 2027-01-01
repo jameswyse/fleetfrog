@@ -1,0 +1,145 @@
+import { DateTime } from "effect";
+import { assert, test } from "ubqtest";
+
+import { diskGrowth } from "./diskGrowth.ts";
+
+import type { CheckoutDiskUse, DiskUse, LargeItem } from "@fleetfrog/protocol/domain/diskUse";
+
+const before = DateTime.makeUnsafe("2026-12-30T00:00:00.000Z");
+const after = DateTime.makeUnsafe("2027-01-10T00:00:00.000Z");
+
+interface Scan {
+  readonly usedGB: number;
+  readonly containers?: number;
+  readonly containersIncomplete?: boolean;
+  readonly repositories?: number;
+  readonly checkouts?: ReadonlyArray<CheckoutDiskUse>;
+  readonly items?: ReadonlyArray<LargeItem>;
+  readonly largeItemsMeasured?: boolean;
+  readonly diskName?: string;
+}
+
+const scan = (
+  measuredAt: DateTime.Utc,
+  {
+    usedGB,
+    containers = 20,
+    containersIncomplete = false,
+    repositories = 40,
+    checkouts = [],
+    items = [],
+    largeItemsMeasured = true,
+    diskName = "/",
+  }: Scan,
+): DiskUse => ({
+  measuredAt,
+  disk: {
+    name: diskName,
+    holdsHome: true,
+    totalBytes: 500e9,
+    freeBytes: (500 - usedGB) * 1e9,
+    purgeableBytes: 0,
+  },
+  sharesBlocks: false,
+  groups: [
+    {
+      kind: "containers",
+      bytes: containers * 1e9,
+      incomplete: containersIncomplete,
+      parts: [],
+    },
+    { kind: "repositories", bytes: repositories * 1e9, incomplete: false, parts: [] },
+  ],
+  checkouts,
+  ...(largeItemsMeasured && { largeItems: { items, completeAboveBytes: 1e9 } }),
+});
+
+const item = (path: string, gigabytes: number, incomplete = false): LargeItem => ({
+  path,
+  kind: "folder",
+  bytes: gigabytes * 1e9,
+  incomplete,
+});
+
+const checkout = (path: string, changedAt: DateTime.Utc | null): CheckoutDiskUse => ({
+  path,
+  bytes: 30e9,
+  rebuildableBytes: 0,
+  changedAt,
+  incomplete: false,
+});
+
+const growth = (previous: Scan, latest: Scan) => {
+  const found = diskGrowth(scan(before, previous), scan(after, latest));
+
+  return (
+    found && [
+      found.grew._tag === "Group" ? found.grew.kind : found.grew.path,
+      found.bytes / 1e9,
+      found.atLeast,
+    ]
+  );
+};
+
+test("names whichever category or folder grew most since the earlier scan", () => {
+  assert.deepEqual(
+    growth(
+      { usedGB: 400, items: [item("/home/kit/models", 10)] },
+      { usedGB: 460, containers: 35, items: [item("/home/kit/models", 50)] },
+    ),
+    ["/home/kit/models", 40, false],
+  );
+  assert.deepEqual(growth({ usedGB: 400 }, { usedGB: 460, containers: 70 }), [
+    "containers",
+    50,
+    false,
+  ]);
+  assert.deepEqual(diskGrowth(scan(before, { usedGB: 400 }), scan(after, { usedGB: 460 })), null);
+});
+
+test("a folder that wasn't large before grew by at least what it holds past the listing limit", () => {
+  assert.deepEqual(
+    growth({ usedGB: 400 }, { usedGB: 430, items: [item("/home/kit/old/target", 24)] }),
+    ["/home/kit/old/target", 23, true],
+  );
+});
+
+test("says nothing when the earlier scan can't show what a folder or category held", () => {
+  const latest = { usedGB: 460, items: [item("/home/kit/models", 50)] };
+
+  assert.equal(growth({ usedGB: 400, largeItemsMeasured: false }, latest), null);
+  assert.equal(growth({ usedGB: 400, items: [item("/home/kit/models", 9, true)] }, latest), null);
+  assert.equal(growth({ usedGB: 400, items: [item("/home/kit/models/old", 45)] }, latest), null);
+  assert.equal(
+    growth({ usedGB: 400, checkouts: [checkout("/home/kit/models/pump", before)] }, latest),
+    null,
+  );
+  assert.equal(
+    growth({ usedGB: 400, containersIncomplete: true }, { usedGB: 460, containers: 70 }),
+    null,
+  );
+});
+
+test("a repository the earlier scan missed isn't growth, but a new clone is", () => {
+  const latest = (changedAt: DateTime.Utc | null) => ({
+    usedGB: 440,
+    repositories: 75,
+    checkouts: [checkout("/home/kit/pump", changedAt)],
+  });
+
+  assert.equal(growth({ usedGB: 400 }, latest(DateTime.subtract(before, { days: 9 }))), null);
+  assert.equal(growth({ usedGB: 400 }, latest(null)), null);
+  assert.deepEqual(growth({ usedGB: 400 }, latest(DateTime.add(before, { days: 2 }))), [
+    "repositories",
+    35,
+    false,
+  ]);
+});
+
+test("says nothing about growth that doesn't explain the disk's", () => {
+  assert.equal(growth({ usedGB: 400 }, { usedGB: 390, containers: 50 }), null);
+  assert.equal(growth({ usedGB: 400 }, { usedGB: 410, containers: 50 }), null);
+  assert.equal(growth({ usedGB: 300 }, { usedGB: 460, containers: 30 }), null);
+  assert.equal(growth({ usedGB: 400 }, { usedGB: 400.9, containers: 20.9 }), null);
+  assert.equal(growth({ usedGB: 400, diskName: "/old" }, { usedGB: 460, containers: 70 }), null);
+});

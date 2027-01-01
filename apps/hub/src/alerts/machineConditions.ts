@@ -13,17 +13,23 @@ import {
   isDiskPast,
   nearlyFullDisk,
 } from "@fleetfrog/protocol/domain/disk";
+import { diskUseLabels } from "@fleetfrog/protocol/domain/diskUseSummary";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { clear, describeDay, easing, expiresSoon, holding, unknown } from "./alertAnswer.ts";
 
+import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
+import type { DiskUseKind } from "@fleetfrog/protocol/domain/diskUse";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import type { DiskGrowth } from "../machines/diskGrowth.ts";
 import type { AlertAnswer } from "./alertAnswer.ts";
 
 const brieflyFull = Duration.minutes(5);
 const brieflyOffline = Duration.minutes(5);
+const longestPath = 60;
 
 export const machinePath = ({ id }: Machine, tab?: "disk" | "settings") =>
   `/fleet/${id}${tab === undefined ? "" : `?tab=${tab}`}`;
@@ -40,10 +46,51 @@ function homeDiskPath(machine: Machine) {
     : machinePath(machine, supports(machine, "disk-use") ? "disk" : undefined);
 }
 
-function diskAnswer(machine: Machine, disk: Disk): AlertAnswer {
+function describePath(path: string, home: string) {
+  const shown = path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+
+  return shown.length > longestPath ? `…/${shown.split("/").slice(-2).join("/")}` : shown;
+}
+
+function describeGrowth({ grew, bytes, atLeast, since }: DiskGrowth, { info }: Machine) {
+  const name =
+    grew._tag === "Group" ? diskUseLabels[grew.kind] : describePath(grew.path, info.homeDirectory);
+
+  return `${name} grew ${atLeast ? "over " : ""}${describeSize(bytes)} since ${describeDay(since)}`;
+}
+
+const cleanUpShows: ReadonlyArray<DiskUseKind> = ["repositories", "rebuildable", "package-caches"];
+
+function growthPath({ grew }: DiskGrowth, machine: Machine) {
+  return grew._tag === "Group" && cleanUpShows.includes(grew.kind)
+    ? homeDiskPath(machine)
+    : machinePath(machine, "disk");
+}
+
+const diskSubject = (machine: Pick<Machine, "id">, disk: Disk) => `${machine.id}/${disk.name}`;
+
+export function openHomeDiskAlerts(
+  open: ReadonlyArray<ActiveAlert>,
+  { machines }: Pick<Fleet, "machines">,
+) {
+  return machines.flatMap((machine) => {
+    const homeDisk = machine.usage?.disks.find(({ holdsHome }) => holdsHome);
+
+    const alert =
+      homeDisk &&
+      open.find(
+        ({ condition, subject }) =>
+          condition === "disk-nearly-full" && subject === diskSubject(machine, homeDisk),
+      );
+
+    return alert ? [{ machineId: machine.id, startedAt: alert.startedAt }] : [];
+  });
+}
+
+function diskAnswer(machine: Machine, disk: Disk, measured: DiskGrowth | undefined): AlertAnswer {
   const asked = {
     condition: "disk-nearly-full",
-    subject: `${machine.id}/${disk.name}`,
+    subject: diskSubject(machine, disk),
   } as const;
 
   if (machine.connection._tag === "Offline") {
@@ -57,10 +104,14 @@ function diskAnswer(machine: Machine, disk: Disk): AlertAnswer {
   const percent = Math.round(100 * (diskShare(disk) ?? 0));
   const available = describeSize(disk.totalBytes - diskUsedBytes(disk));
 
+  const growth = disk.holdsHome ? measured : undefined;
+  const space = `${diskLabel(disk)} is ${percent}% full, ${available} free`;
+  const homePath = growth ? growthPath(growth, machine) : homeDiskPath(machine);
+
   const wording = {
     title: `Disk nearly full on ${machineLabel(machine)}`,
-    detail: `${diskLabel(disk)} is ${percent}% full, ${available} free`,
-    fixPath: disk.holdsHome ? homeDiskPath(machine) : machinePath(machine),
+    detail: growth ? `${space}. ${describeGrowth(growth, machine)}` : space,
+    fixPath: disk.holdsHome ? homePath : machinePath(machine),
     machineId: machine.id,
   };
 
@@ -175,10 +226,13 @@ export function machineAnswers(
     readonly now: DateTime.Utc;
     readonly hubStartedAt: DateTime.Utc;
     readonly tailscaleCurrent: boolean;
+    readonly diskGrowth: ReadonlyMap<MachineId, DiskGrowth>;
   },
 ): ReadonlyArray<AlertAnswer> {
   return fleet.machines.flatMap((machine) => [
-    ...(machine.usage?.disks ?? []).map((disk) => diskAnswer(machine, disk)),
+    ...(machine.usage?.disks ?? []).map((disk) =>
+      diskAnswer(machine, disk, reading.diskGrowth.get(machine.id)),
+    ),
     offlineAnswer(machine, reading.hubStartedAt),
     ...keyAnswers(machine, reading),
     updateAnswer(machine, fleet),

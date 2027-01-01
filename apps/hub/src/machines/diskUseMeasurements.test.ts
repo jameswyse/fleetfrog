@@ -539,3 +539,101 @@ test(
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+const containersOn = (
+  day: string,
+  { freeGB, containersGB }: { readonly freeGB: number; readonly containersGB: number },
+): DiskUse => ({
+  measuredAt: DateTime.makeUnsafe(day),
+  disk: {
+    name: "/",
+    holdsHome: true,
+    totalBytes: 500e9,
+    freeBytes: freeGB * 1e9,
+    purgeableBytes: 0,
+  },
+  sharesBlocks: false,
+  groups: [{ kind: "containers", bytes: containersGB * 1e9, incomplete: false, parts: [] }],
+  checkouts: [],
+});
+
+test(
+  "compares a nearly full disk with the last scan before it filled, until it has space again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+
+      const growthAfter = Effect.fnUntraced(function* (use: DiskUse) {
+        yield* measurements.measure(machineId);
+        const requestId = yield* nextMeasuring(commands);
+        yield* measurements.receive({
+          machineId,
+          requestId,
+          result: { _tag: "Measured", use },
+        });
+
+        const growth = (yield* measurements.growth).get(machineId);
+
+        return growth ? [growth.bytes / 1e9, DateTime.formatIsoDateUtc(growth.since)] : null;
+      });
+
+      const full = { freeGB: 30, containersGB: 120 };
+
+      assert.equal(
+        yield* growthAfter(containersOn("2026-12-01", { freeGB: 200, containersGB: 10 })),
+        null,
+      );
+      assert.equal(
+        yield* growthAfter(containersOn("2026-12-02", { freeGB: 120, containersGB: 60 })),
+        null,
+      );
+      assert.deepEqual(yield* growthAfter(containersOn("2026-12-03", full)), [60, "2026-12-02"]);
+      assert.deepEqual(yield* growthAfter(containersOn("2026-12-04", full)), [60, "2026-12-02"]);
+      assert.equal(
+        yield* growthAfter(containersOn("2026-12-05", { freeGB: 130, containersGB: 20 })),
+        null,
+      );
+      assert.deepEqual(yield* growthAfter(containersOn("2026-12-06", full)), [100, "2026-12-05"]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);
+
+test(
+  "a low disk is measured once for each alert, unless a scan is already recent",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const commands = yield* connectPump;
+
+      const lowSince = (time: string) =>
+        measurements.measureSince(machineId, DateTime.makeUnsafe(time));
+
+      const waiting = Queue.size(commands);
+
+      yield* lowSince("2026-12-01T00:00:00Z");
+      yield* lowSince("2026-12-01T00:00:00Z");
+      const requestId = yield* nextMeasuring(commands);
+      yield* measurements.receive({
+        machineId,
+        requestId,
+        result: { _tag: "Failed", message: "Stopped" },
+      });
+      yield* lowSince("2026-12-01T00:00:00Z");
+      assert.equal(yield* waiting, 0);
+
+      yield* lowSince("2026-12-05T00:00:00Z");
+      const use = containersOn("2026-12-05T00:03:00Z", { freeGB: 30, containersGB: 60 });
+      yield* measurements.receive({
+        machineId,
+        requestId: yield* nextMeasuring(commands),
+        result: { _tag: "Measured", use },
+      });
+
+      yield* lowSince("2026-12-05T00:10:00Z");
+      assert.equal(yield* waiting, 0);
+      yield* lowSince("2026-12-05T04:00:00Z");
+      yield* nextMeasuring(commands);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);

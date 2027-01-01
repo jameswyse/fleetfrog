@@ -12,6 +12,8 @@ import type { AutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
+import type { DiskGrowth } from "../machines/diskGrowth.ts";
+
 const now = DateTime.makeUnsafe("2027-01-10T00:00:00Z");
 const daysFromNow = (days: number) => DateTime.add(now, { days });
 
@@ -28,10 +30,12 @@ const answersFor = (
     hubStartedAt = DateTime.makeUnsafe(0),
     tailscaleCurrent = true,
     automation = defaultAutomationSettings,
+    growth,
   }: {
     readonly hubStartedAt?: DateTime.Utc;
     readonly tailscaleCurrent?: boolean;
     readonly automation?: AutomationSettings;
+    readonly growth?: DiskGrowth;
   } = {},
 ) =>
   machineAnswers(
@@ -40,7 +44,7 @@ const answersFor = (
       automation,
       machines: [{ ...testMachine(laptop, "Atlas"), connection: online, ...changes }],
     },
-    { now, hubStartedAt, tailscaleCurrent },
+    { now, hubStartedAt, tailscaleCurrent, diskGrowth: new Map(growth && [[laptop, growth]]) },
   ).filter((answer) => answer.condition === condition);
 
 const withDisk = (disk: Partial<Disk>): Partial<Machine> => ({
@@ -105,6 +109,44 @@ test("a full disk says how much is free and leads to Clean up, its Disk tab or i
 
   const [spare] = answersFor("disk-nearly-full", withDisk({ ...full, holdsHome: false }));
   assert.match(spare, { fixPath: `/fleet/${laptop}` });
+});
+
+test("a full home disk says what grew most and leads to where that can be dealt with", () => {
+  const since = DateTime.makeUnsafe("2026-12-30T00:00:00Z");
+  const { homeDirectory } = testMachine(laptop, "Atlas").info;
+
+  const grown = (grew: DiskGrowth["grew"], { atLeast = false, holdsHome = true } = {}) => {
+    const [answer] = answersFor("disk-nearly-full", withDisk({ freeBytes: 30e9, holdsHome }), {
+      growth: { grew, bytes: 30e9, atLeast, since },
+    });
+
+    return answer?.state === "holds" ? [answer.detail, answer.fixPath] : null;
+  };
+
+  const cleanUp = `/repos/clean-up?machine=${laptop}`;
+  const diskTab = `/fleet/${laptop}?tab=disk`;
+  const folder = (path: string) => ({ _tag: "Item" as const, path: `${homeDirectory}${path}` });
+
+  assert.deepEqual(grown({ _tag: "Group", kind: "rebuildable" }), [
+    "Root is 97% full, 30 GB free. Dependencies and build output grew 30 GB since 30 Dec 2026",
+    cleanUp,
+  ]);
+  assert.deepEqual(grown({ _tag: "Group", kind: "containers" }), [
+    "Root is 97% full, 30 GB free. Containers grew 30 GB since 30 Dec 2026",
+    diskTab,
+  ]);
+  assert.deepEqual(grown(folder("/old/pump/target"), { atLeast: true }), [
+    "Root is 97% full, 30 GB free. ~/old/pump/target grew over 30 GB since 30 Dec 2026",
+    diskTab,
+  ]);
+  assert.deepEqual(
+    grown(folder("/a-folder-with-a-long-name/and-another-inside-it/irrigation/target"))?.[0],
+    "Root is 97% full, 30 GB free. …/irrigation/target grew 30 GB since 30 Dec 2026",
+  );
+  assert.deepEqual(grown({ _tag: "Group", kind: "containers" }, { holdsHome: false }), [
+    "Root is 97% full, 30 GB free",
+    `/fleet/${laptop}`,
+  ]);
 });
 
 test("a machine that is offline leaves its disk alert as it was", () => {
