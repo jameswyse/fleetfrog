@@ -20,7 +20,7 @@ Drag across a machine's history to compare processor, memory and graphics readin
 
 On iPhone and iPad, Usage shows what your agents used over the dates you choose, in your device's time zone, with the change since the period before. Group it by provider, project or model, and tap a row to see that one on its own. Tap a bar to see one day, and tap it again to return to the whole period. Estimated costs are in US dollars. A + after a cost means some prices are missing, so the real cost is higher.
 
-Limits shows how much of each plan is left and when it resets. The mark on a bar shows how much of the time is left. If the bar ends before the mark, the plan will run out before it resets at the rate you're using it. The hub checks limits every 10 minutes, so refreshing shows its latest reading.
+Limits shows how much of each plan is left and when it resets. The mark on a bar shows how much of the time is left. If the bar ends before the mark, the plan will run out before it resets at the rate you're using it. The hub checks Grok every hour and the other providers every 10 minutes, so refreshing shows its latest reading.
 
 On Android, or with an older hub, Usage shows the last seven days and weekly limits together. A ≥ there marks a minimum when some prices are missing.
 

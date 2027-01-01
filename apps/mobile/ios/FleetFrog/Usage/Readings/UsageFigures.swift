@@ -47,8 +47,11 @@ enum UsageFigures {
 
 struct UsageDates {
     var locale = Locale.current
+    var today = UsageDays.day(.now)
 
     private func style() -> Date.FormatStyle { Date.FormatStyle(locale: locale, timeZone: .gmt) }
+
+    private func isThisYear(_ day: String) -> Bool { day.prefix(4) == today.prefix(4) }
 
     private func date(_ start: String) -> Date? {
         switch start.count {
@@ -64,7 +67,9 @@ struct UsageDates {
         guard let date = date(start) else { return start }
         switch start.count {
         case 7: return date.formatted(style().month(.wide).year())
-        case 10: return date.formatted(style().weekday(.abbreviated).day().month(.abbreviated))
+        case 10:
+            let day = style().weekday(.abbreviated).day().month(.abbreviated)
+            return date.formatted(isThisYear(start) ? day : day.year())
         default: return date.formatted(style().hour())
         }
     }
@@ -82,6 +87,7 @@ struct UsageDates {
         guard days.from != days.to, let from = UsageDays.midnight(days.from), let to = UsageDays.midnight(days.to) else {
             return full(days.from)
         }
-        return (from..<to).formatted(Date.IntervalFormatStyle(locale: locale, timeZone: .gmt).day().month(.abbreviated))
+        let span = Date.IntervalFormatStyle(locale: locale, timeZone: .gmt).day().month(.abbreviated)
+        return (from..<to).formatted(isThisYear(days.to) ? span : span.year())
     }
 }

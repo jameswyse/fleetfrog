@@ -1,5 +1,20 @@
 import SwiftUI
 
+struct GroupingPicker: View {
+    @Binding var grouping: UsageGrouping
+
+    var body: some View {
+        Section {
+            Picker("Group by", selection: $grouping) {
+                ForEach(UsageGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        } header: {
+            Text("Group by").font(.headline).foregroundStyle(Color.ink).textCase(nil)
+        }
+    }
+}
+
 struct SpendingSections: View {
     let report: UsageReport
     let by: UsageGrouping
@@ -26,14 +41,7 @@ struct SpendingSections: View {
                 SpendingChart(report: report, slots: slots, total: total, colors: colors, only: nil,
                               comparison: comparison(shown), measure: $measure, selected: $selected)
             }.listRowBackground(Color.card)
-            Section {
-                Picker("Group by", selection: $grouping) {
-                    ForEach(UsageGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-            } header: {
-                Text("Group by").font(.headline).foregroundStyle(Color.ink).textCase(nil)
-            }
+            GroupingPicker(grouping: $grouping)
             Section {
                 ForEach(groups, id: \.id) { group in
                     NavigationLink(value: group) {

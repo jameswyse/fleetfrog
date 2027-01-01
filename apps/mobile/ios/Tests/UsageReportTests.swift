@@ -100,12 +100,13 @@ private func report(_ changes: [String: Any] = [:]) throws -> UsageReport {
 }
 
 @Test func costsSayWhenTheyAreAtLeastThatMuch() {
-    #expect(UsageFigures.cost(UsageAmount(cost: 12.349)).hasSuffix("12.35"))
-    #expect(UsageFigures.cost(UsageAmount(cost: 12.349, unpriced: 2)).hasSuffix("12.34+"))
+    let dollars = { (cost: Double) in cost.formatted(.currency(code: "USD").presentation(.narrow)) }
+    #expect(UsageFigures.cost(UsageAmount(cost: 12.349)) == dollars(12.35))
+    #expect(UsageFigures.cost(UsageAmount(cost: 12.349, unpriced: 2)) == dollars(12.34) + "+")
     #expect(UsageFigures.spoken(UsageAmount(cost: 12.349, unpriced: 2), .cost).hasPrefix("At least"))
     #expect(UsageFigures.cost(UsageAmount(unpriced: 2)) == "Unpriced")
     #expect(UsageFigures.cost(UsageAmount(cost: 0.002)).hasPrefix("<"))
-    #expect(UsageFigures.cost(UsageAmount(cost: 0.004, unpriced: 2)).hasSuffix("0.00+"))
+    #expect(UsageFigures.cost(UsageAmount(cost: 0.004, unpriced: 2)) == dollars(0) + "+")
 }
 
 @Test func anUnpricedGroupHasNoShareOfTheCost() {
@@ -124,13 +125,16 @@ private func report(_ changes: [String: Any] = [:]) throws -> UsageReport {
 }
 
 @Test func datesReadInTheReadersLanguage() {
-    let dates = UsageDates(locale: Locale(identifier: "en_AU"))
+    let dates = UsageDates(locale: Locale(identifier: "en_AU"), today: "2027-01-02")
     #expect(dates.full("2027-01-02") == "Sat, 2 Jan")
     #expect(dates.axis("2027-01-02", among: 7) == "Sat")
     #expect(dates.axis("2027-01-02", among: 30) == "2 Jan")
     #expect(dates.full("2026-12") == "December 2026")
     #expect(dates.full("2027-01-02T09:00").contains("9"))
     #expect(dates.span(UsageDays(from: "2026-12-27", to: "2027-01-02")).contains("27 Dec"))
+    #expect(!dates.span(UsageDays(from: "2027-01-01", to: "2027-01-02")).contains("2027"))
+    #expect(dates.span(UsageDays(from: "2026-01-01", to: "2026-01-31")).hasSuffix("Jan 2026"))
+    #expect(dates.full("2026-01-31") == "Sat, 31 Jan 2026")
 }
 
 @Test func providersAndModelsKeepTheirBrandColours() {

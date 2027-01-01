@@ -153,6 +153,8 @@ private struct UsageAndLimits: View {
                     .allowsHitTesting(current != nil)
             } else if spending.problem == nil {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            } else if spending.value != nil {
+                GroupingPicker(grouping: $grouping)
             }
         }
         .usageList()
