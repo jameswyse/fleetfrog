@@ -41,12 +41,6 @@ class LibraryPath(saved: List<String> = emptyList()) {
         if (left?.kind == LibraryStepKind.Item) items.remove(left.target)
     }
 
-    fun clear() {
-        steps.clear()
-        items.clear()
-        pagers.clear()
-    }
-
     fun pager(key: String, read: suspend (String?) -> LibraryPage) = pagers.getOrPut(key) { LibraryPager(read) }
 
     fun saved() = ArrayList(steps.flatMap { listOf(it.kind.name, it.target, it.title) })

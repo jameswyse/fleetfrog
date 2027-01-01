@@ -17,6 +17,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 private class Listener : AutoCloseable {
@@ -77,6 +78,20 @@ class HostileSiteTest {
     private fun file(path: String, text: String, type: String) = LibraryFile(JSONObject().put("path", path)
         .put("size", text.toByteArray().size).put("mediaType", type).put("missing", false).put("deleted", false).put("url", "/$path")
         .put("sha256", hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))))
+
+    @Test fun missingPagesAreReportedInsteadOfShownEmpty() {
+        val source = SiteFiles(ItemFiles(listOf(file("index.html", "Home", "text/html")), folder) { _, place -> place.writeText("Home") })
+        for ((path, missing) in listOf("index.html" to false, "walk.html" to true)) {
+            val finished = CountDownLatch(1)
+            val unavailable = AtomicBoolean()
+            val client = SiteClient(source, finished = finished::countDown, unavailable = { unavailable.set(true) })
+            val view = onMain { isolatedWebView(instrumentation.targetContext, client).apply { loadUrl(source.address.url(path)) } }
+            assertTrue(finished.await(15, TimeUnit.SECONDS))
+            assertEquals(path, missing, unavailable.get())
+            onMain { view.destroy() }
+        }
+        source.close()
+    }
 
     @Test fun hostileSitesCannotReachTheNetwork() {
         useOrdinaryNetwork()

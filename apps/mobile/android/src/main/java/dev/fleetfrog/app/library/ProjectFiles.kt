@@ -18,6 +18,7 @@ import dev.fleetfrog.app.LoadingBar
 import dev.fleetfrog.app.Note
 import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.projectPadding
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 fun LazyListScope.libraryRows(hub: Hub, rows: List<LibraryEntry>, details: (LibraryEntry) -> List<String?>, open: (LibraryEntry) -> Unit) {
@@ -30,7 +31,8 @@ fun LazyListScope.libraryRows(hub: Hub, rows: List<LibraryEntry>, details: (Libr
     }
 }
 
-fun LazyListScope.pagerRows(hub: Hub, pager: LibraryPager, empty: String, details: (LibraryEntry) -> List<String?>, open: (LibraryEntry) -> Unit) {
+fun LazyListScope.pagerRows(hub: Hub, pager: LibraryPager, empty: String, scope: CoroutineScope, details: (LibraryEntry) -> List<String?>,
+                            open: (LibraryEntry) -> Unit) {
     val rows = pager.rows
     if (rows != null) {
         if (rows.isEmpty() && pager.problem == null) item { Note(empty) }
@@ -40,12 +42,11 @@ fun LazyListScope.pagerRows(hub: Hub, pager: LibraryPager, empty: String, detail
     val next = pager.next
     when {
         problem != null -> item {
-            val scope = rememberCoroutineScope()
             Retry(problem) { scope.launch { if (pager.next == null) pager.reload() else pager.more() } }
         }
         rows == null -> item { LoadingBar(Modifier.fillMaxWidth()) }
         next != null -> item(key = next) {
-            LaunchedEffect(next) { pager.more() }
+            LaunchedEffect(rows) { pager.more() }
             LoadingBar(Modifier.fillMaxWidth().padding(16.dp))
         }
     }
@@ -63,8 +64,9 @@ fun ProjectFiles(hub: Hub, project: String, path: LibraryPath, refresh: Int, exp
             throw error
         }
     }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(pager, refresh) { pager.refresh(refresh) }
     LazyColumn(Modifier.fillMaxSize(), pager.scroll, contentPadding = projectPadding()) {
-        pagerRows(hub, pager, "No files", ::projectFileDetails, path::open)
+        pagerRows(hub, pager, "No files", scope, ::projectFileDetails, path::open)
     }
 }

@@ -76,6 +76,9 @@ fun projectNavigation(owner: String, model: FleetModel? = null) = key(owner) {
 @Composable
 fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refresh: Int, wide: Boolean,
                    open: (Uri) -> Unit, expired: () -> Unit, project: Project? = null, group: FleetGroup? = null, showFiles: Boolean = false) {
+    var overview by remember(root) { mutableStateOf<ProjectOverview?>(null) }
+    var files by remember(root) { mutableStateOf(emptyList<LibraryEntry>()) }
+    val overviewScroll = rememberLazyListState()
     val library = navigation.library
     when (library.step?.kind) {
         null -> Unit
@@ -85,13 +88,10 @@ fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refres
     val section = navigation.section
     val page = navigation.page
     val path = root + (section?.page(page) ?: "/overview")
-    var overview by remember(root) { mutableStateOf<ProjectOverview?>(null) }
-    var files by remember(root) { mutableStateOf(emptyList<LibraryEntry>()) }
     var results by remember(root, section) { mutableStateOf<ProjectPage?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember(path) { mutableStateOf(true) }
-    val overviewScroll = rememberLazyListState()
     val pageScroll = rememberLazyListState()
     LaunchedEffect(path, refresh, showFiles) {
         if (!showFiles || section != null) return@LaunchedEffect

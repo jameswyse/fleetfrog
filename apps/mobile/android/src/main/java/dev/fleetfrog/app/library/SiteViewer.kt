@@ -22,6 +22,7 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import dev.fleetfrog.app.HubProblem
 import dev.fleetfrog.app.LoadingBar
+import dev.fleetfrog.app.failure
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -40,6 +41,7 @@ class SiteClient(
     private val source: SiteFiles,
     private val moved: (WebView, String?) -> Unit = { _, _ -> },
     private val finished: () -> Unit = {},
+    private val unavailable: () -> Unit = {},
     private val stopped: () -> Unit = {},
 ) : WebViewClient() {
     override fun onPageFinished(view: WebView, url: String?) = finished()
@@ -52,6 +54,10 @@ class SiteClient(
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = !source.address.contains(request.url.toString())
+
+    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+        if (request.isForMainFrame) unavailable()
+    }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = moved(view, url)
 
@@ -86,7 +92,7 @@ fun isolatedWebView(context: Context, client: SiteClient) = WebView(context).app
 }
 
 @Composable
-fun WebsiteView(files: ItemFiles, file: LibraryFile) {
+fun WebsiteView(files: ItemFiles, file: LibraryFile, reread: () -> Unit) {
     val drawing = file.viewer == Viewer.Drawing
     var page by rememberSaveable { mutableStateOf(if (drawing) "" else file.path) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -107,15 +113,27 @@ fun WebsiteView(files: ItemFiles, file: LibraryFile) {
     }
     BackHandler(back) { view?.goBack() }
     val issue = problem
-    if (issue != null) return FileProblem(issue) { attempt++ }
+    if (issue != null) return FileProblem(issue) {
+        reread()
+        attempt++
+    }
     if (!blocked) return LoadingBar(Modifier.fillMaxWidth())
     Box(Modifier.fillMaxSize()) {
         key(source) {
             AndroidView(factory = { context ->
-                isolatedWebView(context, SiteClient(source, { web, url ->
-                    back = web.canGoBack()
-                    url?.let(source.address::path)?.let { page = it }
-                }, { loading = false }, { problem = "The website stopped. Try again." })).also {
+                var visited = page
+                val client = SiteClient(source,
+                    moved = { web, url ->
+                        back = web.canGoBack()
+                        url?.let(source.address::path)?.let { visited = it }
+                    },
+                    finished = {
+                        loading = false
+                        if (problem == null) page = visited
+                    },
+                    unavailable = { problem = source.failure?.let(::failure) ?: "This file is missing from the Library." },
+                    stopped = { problem = "The website stopped." })
+                isolatedWebView(context, client).also {
                     view = it
                     it.loadUrl(source.address.url(page))
                 }

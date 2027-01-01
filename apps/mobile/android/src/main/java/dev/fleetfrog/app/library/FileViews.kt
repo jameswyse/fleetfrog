@@ -148,7 +148,8 @@ fun FilePicture(files: ItemFiles, file: LibraryFile, label: String?) {
     }
     val shown = picture
     when {
-        shown != null -> Image(shown.asImageBitmap(), label, Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.FillWidth)
+        shown != null -> Image(shown.asImageBitmap(), label, Modifier.fillMaxWidth().heightIn(max = 2000.dp).clip(RoundedCornerShape(10.dp)),
+            alignment = Alignment.CenterStart)
         failed -> PictureLabel(label.orEmpty())
         else -> Box(Modifier.fillMaxWidth().height(120.dp)) { LoadingBar(Modifier.fillMaxWidth()) }
     }
@@ -185,12 +186,20 @@ class PdfPages(place: File) {
         try { PdfRenderer(descriptor) } catch (error: Exception) { descriptor.close(); throw error }
     }
     private var closed = false
-    val ratios = List(renderer.pageCount) { index -> renderer.openPage(index).use { it.height.toFloat() / it.width } }
+    val ratios = try {
+        List(renderer.pageCount) { index ->
+            renderer.openPage(index).use { it.height.toFloat() / it.width }.also { require(it in 0.05f..20f) }
+        }
+    } catch (error: Exception) {
+        renderer.close()
+        throw error
+    }
 
     class Page(val picture: Bitmap, val text: String?)
 
-    @Synchronized fun page(index: Int, width: Int): Page? {
-        if (closed) return null
+    @Synchronized fun page(index: Int, width: Int): Page? = if (closed) null else runCatching { draw(index, width) }.getOrNull()
+
+    private fun draw(index: Int, width: Int): Page {
         return renderer.openPage(index).use { page ->
             val scale = minOf(1f, largestPage / (width * maxOf(1f, ratios[index])))
             val picture = Bitmap.createBitmap((width * scale).roundToInt().coerceAtLeast(1),

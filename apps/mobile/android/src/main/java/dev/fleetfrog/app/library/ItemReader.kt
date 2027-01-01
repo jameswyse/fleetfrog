@@ -183,7 +183,7 @@ private fun FileReader(open: OpenItem, file: LibraryFile, files: ItemFiles, rere
         is Shown.Text -> TextFile(view.text)
         is Shown.Picture -> ImageFile(view.bitmap, file.name)
         is Shown.Pdf -> PdfFile(view.pages)
-        Shown.Site -> WebsiteView(files, file)
+        Shown.Site -> WebsiteView(files, file, reread)
         Shown.Video -> open.downloaded[file]?.let { place -> VideoFile(place) { shown = Shown.Other } }
         Shown.Other -> FileMessage(file.name, "FleetFrog can't show this type of file.") {
             val place = open.downloaded[file]

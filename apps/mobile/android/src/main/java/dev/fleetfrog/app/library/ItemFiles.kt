@@ -41,7 +41,7 @@ class ItemFiles(files: List<LibraryFile>, private val directory: File, private v
     fun listed(path: String) = listed[path]
 
     suspend fun open(path: String): File {
-        ready[path]?.let { return it }
+        ready[path]?.takeIf(File::isFile)?.let { return it }
         val file = listed[path]?.takeIf { it.available }
         val place = file?.let(::place) ?: throw HubProblem("This file is missing from the Library.")
         return turns.getOrPut(place.path) { Mutex() }.withLock {

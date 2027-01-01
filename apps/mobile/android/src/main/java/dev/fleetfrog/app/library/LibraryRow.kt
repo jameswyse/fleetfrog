@@ -52,7 +52,9 @@ private fun InputStream.copyTo(output: ByteArrayOutputStream, limit: Int) {
 }
 
 object LibraryPictures {
-    private val cache = LruCache<String, Bitmap>(300)
+    private val cache = object : LruCache<String, Bitmap>(32_000_000) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
 
     fun clear() = cache.evictAll()
 

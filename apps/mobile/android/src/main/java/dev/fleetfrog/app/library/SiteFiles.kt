@@ -56,6 +56,8 @@ private class Limited(private val input: InputStream, private var left: Long) : 
 
 class SiteFiles(private val files: ItemFiles, private val drawing: String? = null) {
     val address = SiteAddress()
+    @Volatile var failure: Exception? = null
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val policy = listOf("default-src 'none'", "script-src 'none'", "object-src 'none'", "form-action 'none'",
@@ -72,11 +74,13 @@ class SiteFiles(private val files: ItemFiles, private val drawing: String? = nul
             val page = drawingPage(address.url(drawing)).toByteArray()
             return reply(200, "text/html", page.size.toLong(), ByteArrayInputStream(page))
         }
+        failure = null
         val file = find(path) ?: return missing()
         return try {
             val place = runBlocking(scope.coroutineContext) { files.open(file.path) }
             if (isPlaylist(file, place)) missing() else serve(file, place, range)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            failure = error
             missing()
         }
     }
