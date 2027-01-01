@@ -169,7 +169,12 @@ export const TablePreview = Html.component({
                                     (sort?.column === column ? "text-ink" : "text-ink-muted"),
                                 )
                                 .children(
-                                  heading.trim() === "" ? `Column ${column + 1}` : heading,
+                                  heading.trim() === ""
+                                    ? `Column ${column + 1}`
+                                    : h.span
+                                        .attr("title", heading)
+                                        .class("line-clamp-3")
+                                        .children(heading),
                                   sort?.column === column &&
                                     Icon(h, sort.ascending ? ArrowUp : ArrowDown, "size-3.25"),
                                 ),

@@ -73,10 +73,17 @@ test("a column of numbers sorts by value and other columns as words, with empty 
     ["$2,000.00"],
   ]);
 
-  const ids = readTable("Id\n9007199254740993\n9007199254740992\n", csv);
+  const ids = readTable(
+    "Id\n9007199254740993\n-9007199254740992\n9007199254740992\n-9007199254740993\n",
+    csv,
+  );
 
   assert.deepEqual(sortRows(ids, { column: 0, ascending: true }), [
+    ["-9007199254740993"],
+    ["-9007199254740992"],
     ["9007199254740992"],
     ["9007199254740993"],
   ]);
+
+  assert.deepEqual(readTable("Part\n1E9\n2E3\n0x1F\n", csv).numeric, [false]);
 });

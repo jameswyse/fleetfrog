@@ -81,10 +81,9 @@ const isFilled = (cell: string) => cell.trim() !== "";
 const writtenNumber = /^([-+]?)[$€£¥]?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%?$/u;
 
 function numberIn(cell: string) {
-  const text = cell.trim();
-  const [, sign = "", whole = "", fraction = ""] = writtenNumber.exec(text) ?? [];
+  const [, sign = "", whole = "", fraction = ""] = writtenNumber.exec(cell.trim()) ?? [];
 
-  return whole === "" ? Number(text) : Number(sign + whole.replaceAll(",", "") + fraction);
+  return whole === "" ? Number.NaN : Number(sign + whole.replaceAll(",", "") + fraction);
 }
 
 export function readTable(
@@ -125,21 +124,36 @@ export function sortRows({ rows, numeric }: SavedTable, sort: TableSort | null) 
   }
 
   const { column, ascending } = sort;
-  const cellOf = (row: ReadonlyArray<string>) => row[column] ?? "";
+  const isNumeric = numeric[column] === true;
 
-  const compare = numeric[column]
-    ? (left: string, right: string) =>
-        numberIn(left) - numberIn(right) || byText.compare(left, right)
-    : byText.compare;
+  const keyed = rows.map((row) => {
+    const cell = row[column] ?? "";
 
-  return rows.toSorted((left, right) => {
-    const [first, second] = [cellOf(left), cellOf(right)];
-    const [firstEmpty, secondEmpty] = [!isFilled(first), !isFilled(second)];
+    return { row, cell, isEmpty: !isFilled(cell), value: isNumeric ? numberIn(cell) : 0 };
+  });
 
-    if (firstEmpty || secondEmpty) {
-      return Number(firstEmpty) - Number(secondEmpty);
+  const byValue = (left: (typeof keyed)[number], right: (typeof keyed)[number]) => {
+    if (left.value !== right.value || Number.isSafeInteger(left.value)) {
+      return left.value - right.value;
     }
 
-    return ascending ? compare(first, second) : compare(second, first);
-  });
+    return left.value < 0
+      ? byText.compare(right.cell, left.cell)
+      : byText.compare(left.cell, right.cell);
+  };
+
+  const compare = isNumeric
+    ? byValue
+    : (left: (typeof keyed)[number], right: (typeof keyed)[number]) =>
+        byText.compare(left.cell, right.cell);
+
+  return keyed
+    .toSorted((left, right) => {
+      if (left.isEmpty || right.isEmpty) {
+        return Number(left.isEmpty) - Number(right.isEmpty);
+      }
+
+      return ascending ? compare(left, right) : compare(right, left);
+    })
+    .map(({ row }) => row);
 }
