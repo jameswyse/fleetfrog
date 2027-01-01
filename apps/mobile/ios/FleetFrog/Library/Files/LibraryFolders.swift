@@ -92,7 +92,8 @@ final class LibraryFolders {
                          where stale: (String?) -> Bool) async {
         readAt = [:]
         guard await load(nil, reading: read, where: stale) else { return }
-        folders = folders.filter { expanded.contains($0.key) || onScreen.contains($0.key) }
+        folders = folders.filter { expanded.contains($0.key) || onScreen.contains($0.key) || reading[$0.key] != nil }
+        readAhead(onScreen.filter { folders[$0]?.rows == nil })
     }
 
     @discardableResult

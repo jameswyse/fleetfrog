@@ -236,6 +236,45 @@ import Testing
     #expect(shown(folders) == ["Maps", "-new", "Plans", "-new"])
 }
 
+@MainActor @Test func refreshingReadsAheadTheFoldersOnScreenThatHoldNothing() async {
+    var asked: [String?] = []
+    var online = false
+    let folders = LibraryFolders { folder, _ in
+        asked.append(folder)
+        if folder != nil && !online { throw HubError.connection }
+        return LibraryPage(rows: folder == nil ? ["Maps", "Plans", "Tides"].map { madeUpEntry($0, folder: true) } : [madeUpEntry("a")], next: nil)
+    }
+    await folders.reload()
+    for name in ["Maps", "Plans", "Tides"] { folders.appeared(madeUpEntry(name, folder: true)) }
+    await settle()
+    online = true
+    asked = []
+    await folders.refresh()
+    await settle()
+    #expect(asked.count == 4)
+    asked = []
+    await folders.refresh()
+    await settle()
+    #expect(asked == [nil])
+}
+
+@MainActor @Test func aFolderStillBeingReadWhenARefreshLandsOpensWithItsRows() async {
+    let reads = HeldReads()
+    let folders = await heldFolders(reads)
+    let maps = madeUpEntry("Maps", folder: true)
+    folders.appeared(maps)
+    await settle()
+    folders.disappeared(maps)
+    await folders.refresh()
+    folders.appeared(maps)
+    let tap = Task { await folders.toggle(maps) }
+    await settle()
+    await reads.answer("Maps")
+    await tap.value
+    #expect(reads.asked == [nil, "Maps", nil])
+    #expect(shown(folders) == ["Maps", "-in Maps", "Plans", "Tides"])
+}
+
 @MainActor @Test func aFolderWaitingToBeReadAgainOpensWithWhatItHeldAndIsReadOnce() async {
     let reads = HeldReads()
     var time = Date(timeIntervalSince1970: 0)
