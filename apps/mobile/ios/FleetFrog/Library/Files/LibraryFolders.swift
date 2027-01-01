@@ -38,12 +38,13 @@ final class LibraryFolders {
     func refresh() async { await load { !$0.hasLaterPages } }
 
     private func load(where stale: (LibraryPager) -> Bool) async {
-        if stale(root) { await root.reload() }
-        var open = openFolders(in: root)
-        while let folder = open.popLast() {
-            let pager = pager(for: folder)
-            if stale(pager) { await pager.reload() }
-            open += openFolders(in: pager)
+        var pagers = [root]
+        while let pager = pagers.popLast() {
+            if stale(pager) {
+                await pager.reload()
+                if let problem = pager.problem, problem != HubError.missing.rawValue { return }
+            }
+            pagers += openFolders(in: pager).map(pager(for:))
         }
     }
 

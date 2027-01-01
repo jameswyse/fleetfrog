@@ -45,6 +45,30 @@ import Testing
     #expect(Set(folders.rows.map(\.id)).count == folders.rows.count)
 }
 
+@MainActor @Test func refreshingStopsAtTheFirstLostConnection() async {
+    var online = true
+    var asked: [String?] = []
+    var missing: String?
+    let folders = LibraryFolders { folder, _ in
+        asked.append(folder)
+        guard online else { throw HubError.connection }
+        if folder != nil && folder == missing { throw HubError.missing }
+        return LibraryPage(rows: folder == nil ? [madeUpEntry("Maps", folder: true), madeUpEntry("Plans", folder: true)] : [], next: nil)
+    }
+    await folders.reload()
+    await folders.toggle(madeUpEntry("Maps", folder: true))
+    await folders.toggle(madeUpEntry("Plans", folder: true))
+    asked = []
+    missing = "Plans"
+    await folders.reload()
+    #expect(asked.count == 3)
+    asked = []
+    online = false
+    await folders.reload()
+    #expect(asked == [nil])
+    #expect(shown(folders) == ["Maps", "-(empty)", "Plans", "-(problem)", "(problem)"])
+}
+
 @MainActor @Test func searchResultsMayRepeatWhatAFolderHolds() async {
     let results = LibraryFolders { folder, _ in
         LibraryPage(rows: folder == nil ? [madeUpEntry("Maps", folder: true), madeUpEntry("a")] : [madeUpEntry("a")], next: nil)

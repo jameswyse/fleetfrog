@@ -9,7 +9,7 @@ struct LibraryScreen: View {
     @AppStorage("libraryView") private var view = Mode.recent
     @State private var recent = PageLoad<LibraryRecent>()
     @State private var folders: LibraryFolders
-    @State private var results: LibraryFolders?
+    @State private var results: Results?
     @State private var text = ""
     @State private var kind: LibrarySearch.Kind?
     @State private var selection: LibraryEntry?
@@ -17,6 +17,11 @@ struct LibraryScreen: View {
 
     private enum Mode: String, CaseIterable {
         case recent = "Recent", folders = "Folders"
+    }
+
+    private struct Results {
+        let search: LibrarySearch
+        let files: LibraryFolders
     }
 
     init(hub: Hub, reconnect: @escaping () -> Void) {
@@ -31,14 +36,13 @@ struct LibraryScreen: View {
     }
 
     private var search: LibrarySearch? { LibrarySearch(text: text, kind: kind) }
+    private var searching: Bool { search != nil && results?.search != search }
 
     var body: some View {
         NavigationSplitView {
             List(selection: width == .regular ? nil : $selection) {
-                if let results, search != nil {
-                    found(results)
-                } else if search != nil {
-                    ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                if search != nil {
+                    if let results { found(results.files).opacity(searching ? 0.4 : 1) }
                 } else {
                     Picker("View", selection: $view) {
                         ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
@@ -50,6 +54,7 @@ struct LibraryScreen: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .overlay { if searching { ProgressView() } }
             .scrollContentBackground(.hidden).background(Color.shore)
             .contentMargins(.top, 0, for: .scrollContent)
             .listSectionSpacing(16)
@@ -91,6 +96,7 @@ struct LibraryScreen: View {
                 results = nil
                 return
             }
+            guard searching else { return }
             if !text.isEmpty { do { try await Task.sleep(for: .milliseconds(280)) } catch { return } }
             let found = LibraryFolders { folder, cursor in
                 if let folder { return try await Self.page(of: folder, after: cursor, hub: hub) }
@@ -99,20 +105,21 @@ struct LibraryScreen: View {
                 return try await hub.searchLibrary(page)
             }
             await found.reload()
-            if !Task.isCancelled { results = found }
+            if !Task.isCancelled { results = Results(search: search, files: found) }
         }
-        .task(id: Refresh(mode: view, active: phase == .active)) { if phase == .active { await load() } }
+        .task(id: Refresh(mode: view, active: phase == .active, listed: search == nil)) { if phase == .active { await load() } }
     }
 
     private struct Refresh: Equatable {
         let mode: Mode
         let active: Bool
+        let listed: Bool
     }
 
     private func load(pulled: Bool = false) async {
         if search != nil {
-            if pulled { await results?.reload() } else { await results?.refresh() }
-            return
+            guard !searching, let files = results?.files else { return }
+            return pulled ? await files.reload() : await files.refresh()
         }
         switch view {
         case .recent:
@@ -126,7 +133,9 @@ struct LibraryScreen: View {
 
     @ViewBuilder private func found(_ results: LibraryFolders) -> some View {
         if results.root.rows?.isEmpty == true && results.root.problem == nil {
-            if text.trimmingCharacters(in: .whitespaces).isEmpty {
+            if searching {
+                EmptyView()
+            } else if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView("No \(kind?.rawValue.lowercased() ?? "files")", systemImage: "books.vertical").listRowBackground(Color.clear)
             } else {
                 ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
