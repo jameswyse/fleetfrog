@@ -365,6 +365,40 @@ test(
 );
 
 test(
+  "revoking a client stops the transfer it started",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, owner, selection, sql, starts } = yield* setup;
+
+      const review = yield* client("TransferFiles", {
+        request: { ...selection.request, names: ["Previous builds"] },
+      });
+
+      assert(review._tag === "Review");
+      const { id } = review;
+
+      const sent = yield* client("TransferFiles", {
+        request: { _tag: "Send", id, replace: false },
+      });
+
+      assert.equal(sent._tag, "Running");
+      yield* sql`delete from project_grants where label='Build runner'`;
+
+      const final = yield* owner("TransferFiles", { request: { _tag: "Status", id } }).pipe(
+        Effect.repeat({
+          while: ({ _tag }) => _tag === "Running" || _tag === "Cancelling",
+          schedule: Schedule.spaced("100 millis"),
+        }),
+        Effect.timeout("15 seconds"),
+      );
+
+      assert.equal(starts.length, 2);
+      assert.equal(final._tag, "Cancelled");
+    }),
+  ),
+);
+
+test(
   "only the requesting client's admin can approve the reviewed replacements once",
   liveEffect(() =>
     Effect.gen(function* () {

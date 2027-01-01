@@ -8,7 +8,9 @@ import { adminClient } from "../client/testFleetClient.ts";
 import { demoContainers } from "../demo/demoContainers.ts";
 import { approvalPage, receiptOf, waiting } from "./testApprovals.ts";
 
-const setup = Effect.fnUntraced(function* (allowed = true) {
+import type { ServiceReview } from "@fleetfrog/protocol/domain/serviceUpdate";
+
+const setup = Effect.fnUntraced(function* (allowed = true, reviewed: Partial<ServiceReview> = {}) {
   const client = yield* adminClient({
     reportsContainers: true,
     controlsContainers: true,
@@ -47,6 +49,7 @@ const setup = Effect.fnUntraced(function* (allowed = true) {
     changes: ["Cmd"],
     volumes: ["records"],
     shared: [],
+    ...reviewed,
   };
 
   const ask = () => grant.client("RequestServiceUpdate", { machine: machineId, container: c.id });
@@ -95,6 +98,43 @@ test(
       assert.match(done, { _tag: "Finished", outcome: null, done: 1 });
       assert.deepEqual(yield* approve(), done);
       assert.match((yield* list("requests", id)).current, [{ state: "Done" }]);
+    }),
+  ),
+);
+
+test(
+  "a review marks hidden characters and still updates exactly what was reviewed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const files = (path: string, runtime: string) => ({
+        count: 1,
+        paths: [path],
+        fingerprint: "one",
+        runtime: { count: 1, paths: [runtime] },
+      });
+
+      const { hub, access, request, page, next, review } = yield* setup(true, {
+        volumes: ["records\u{200B}"],
+        files: files("/app/\u{202E}gnp.sdrocer", "/run/\u{2066}lock"),
+      });
+
+      yield* access(2, true);
+      const { requestId: id } = yield* request();
+      const shown = waiting(yield* page.show(id));
+      assert(shown.findings?._tag === "UpdateService");
+      assert.deepEqual(shown.findings.review, {
+        ...review,
+        volumes: ["records\u{FFFD}"],
+        files: files("/app/\u{FFFD}gnp.sdrocer", "/run/\u{FFFD}lock"),
+      });
+      const approving = yield* page.approve(id, shown.revision).pipe(Effect.forkScoped);
+      const command = yield* next("UpdateService").pipe(Effect.timeout("5 seconds"));
+      assert.deepEqual(command.request, { action: "update", review });
+      yield* hub.agent.ReportContainerControl(
+        { requestId: command.requestId, result: { changed: [review.name], problem: null } },
+        hub.asMachine,
+      );
+      assert.match(yield* Fiber.join(approving), { _tag: "Finished", outcome: null });
     }),
   ),
 );
