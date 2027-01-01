@@ -72,8 +72,8 @@ const openAtShownVersion = Mount.make("OpenAtShownVersion", {}, (list: HTMLOList
   ).pipe(Effect.as(Component.noop)),
 );
 
-export const isLatest = ({ versions, shown }: LibraryItem) =>
-  versions.every(({ version }) => version <= shown.version);
+export const isLatest = ({ versions, shown, trashedVersion }: LibraryItem) =>
+  trashedVersion === undefined && versions.every(({ version }) => version <= shown.version);
 
 const mark = "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap";
 

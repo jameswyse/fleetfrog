@@ -2511,25 +2511,30 @@ test(
   ),
 );
 
-test(
-  "a deleted version opens from its own address, says it's in the trash and can be restored there",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, hub, visit } = yield* openPage(latest(2));
-      yield* Ref.set(hub.trashed, [{ item: itemId(1), version: 3 }]);
-      yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 3 } }));
-      yield* play.expect(Locator.text("· Version 3")).toExist();
-      yield* play.expect(link("View latest")).toExist();
-      yield* play.expect(Locator.text("Version 3 is in the ")).toExist();
-      yield* play.expect(button(/^Delete/u)).toHaveCount(0);
+for (const { place, version } of [
+  { place: "an older", version: 3 },
+  { place: "the newest", version: 7 },
+]) {
+  test(
+    `${place} version opens from its own address once deleted, and can be restored there`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub, visit } = yield* openPage(latest(2));
+        yield* Ref.set(hub.trashed, [{ item: itemId(1), version }]);
+        yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version } }));
+        yield* play.expect(Locator.text(`· Version ${version}`)).toExist();
+        yield* play.expect(link("View latest")).toExist();
+        yield* play.expect(Locator.text(`Version ${version} is in the `)).toExist();
+        yield* play.expect(button(/^Delete/u)).toHaveCount(0);
 
-      yield* play.click(button("Restore"));
-      yield* TestHost.settle;
-      assert.deepEqual(yield* Ref.get(hub.trashed), []);
-      yield* play.expect(button("Move version 3 to the trash")).toExist();
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        yield* play.click(button("Restore"));
+        yield* TestHost.settle;
+        assert.deepEqual(yield* Ref.get(hub.trashed), []);
+        yield* play.expect(button(`Move version ${version} to the trash`)).toExist();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "restoring a version from its page checks access again before sharing",
