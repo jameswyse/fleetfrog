@@ -8,6 +8,7 @@ import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { ProjectTab } from "#/features/projects/projectTabs.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
+import { SkillFilter, SkillGroup, SkillSort } from "#/features/skills/skillFilters.ts";
 import { syncToT3Code } from "#/features/t3Projects/t3ProjectCopy.ts";
 import { approvalPath } from "@fleetfrog/protocol/dashboard/approvals";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
@@ -47,6 +48,7 @@ import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryFolderPath, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import { pairingPagePath, PairingRequest } from "@fleetfrog/protocol/pairing/browserPairing";
 import { ClosedAs, ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
+import { ItemName, SkillFilePath } from "@fleetfrog/protocol/skills/skillSet";
 
 const auditLog = {
   kinds: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ActivityKind))),
@@ -147,6 +149,8 @@ const reportFilters = {
   model: Schema.optionalKey(orNone(identifier)),
   agent: Schema.optionalKey(HistoryTool),
 };
+
+const comparison = { view: Schema.optionalKey(Schema.Literal("formatted")) };
 
 const usageOptions = {
   by: Schema.optionalKey(UsageGrouping),
@@ -359,6 +363,35 @@ export const AppRoute = Route.union({
       project: shownItem.project,
     },
   }),
+  Skills: Route.make("/skills", {
+    search: {
+      q: Schema.optionalKey(searchText),
+      show: Schema.optionalKey(SkillFilter),
+      sort: Schema.optionalKey(SkillSort),
+      all: Schema.optionalKey(Schema.fromJsonString(Schema.Array(SkillGroup))),
+    },
+  }),
+  SkillsDraft: Route.make("/skills/draft", { search: comparison }),
+  SkillsReview: Route.make("/skills/draft/publish", { search: comparison }),
+  SkillsMachines: Route.make("/skills/machines", {
+    search: {
+      show: Schema.optionalKey(Schema.Literal("attention")),
+      machine: Schema.optionalKey(MachineId),
+    },
+  }),
+  SkillsVersions: Route.make("/skills/versions"),
+  SkillsVersion: Route.make("/skills/versions/:version", {
+    params: { version: Schema.requiredKey(version) },
+    search: comparison,
+  }),
+  Skill: Route.make("/skills/set/:name", {
+    params: { name: ItemName },
+    search: {
+      file: Schema.optionalKey(SkillFilePath),
+      version: Schema.optionalKey(version),
+      edit: Schema.optionalKey(Schema.Literal(true)),
+    },
+  }),
   Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
     search: {
@@ -499,6 +532,13 @@ export const titles = {
   LibraryItem: "Library item",
   LibraryVersion: "Library item",
   LibraryCompare: "Compare versions",
+  Skills: "Skills",
+  SkillsDraft: "Skills draft",
+  SkillsReview: "Publish skills",
+  SkillsMachines: "Skills on machines",
+  SkillsVersions: "Skill versions",
+  SkillsVersion: "Skill version",
+  Skill: "Skill",
   Usage: "Usage",
   Limits: "Limits",
   Insights: "Insights",

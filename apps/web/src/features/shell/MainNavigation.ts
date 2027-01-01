@@ -40,6 +40,7 @@ export const MainNavigation = Html.component({
         account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
         signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
         signedIn && { href: AppRoute.Library.href(), label: "Library" },
+        signedIn && { href: AppRoute.Skills.href(), label: "Skills" },
       ],
       [
         { href: AppRoute.Repositories.href(), label: "Repos" },
