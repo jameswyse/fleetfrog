@@ -9,9 +9,13 @@ enum LibraryCache {
         LibraryPictures.clear()
     }
 
-    static func files(of item: LibraryItem, hub: Hub) -> ItemFiles {
+    static func files(of item: LibraryItem, hub: Hub, savedOffline: Bool = false) -> ItemFiles {
         let signIn = SHA256.hash(data: Data((hub.origin + "\n" + hub.token).utf8)).map { String(format: "%02x", $0) }.joined()
         let directory = root.appending(path: signIn).appending(path: item.entry.id)
-        return ItemFiles(item.files, in: directory) { try await hub.download($0) }
+        let id = item.entry.id
+        return ItemFiles(item.files, in: directory, savedOffline: savedOffline) { file in
+            if let copy = await OfflineStore.shared.copy(of: file, in: id, hub.signIn) { return copy }
+            return try await hub.download(file)
+        }
     }
 }

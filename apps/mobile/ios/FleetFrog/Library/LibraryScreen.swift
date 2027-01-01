@@ -14,9 +14,10 @@ struct LibraryScreen: View {
     @State private var kind: LibrarySearch.Kind?
     @State private var selection: LibraryEntry?
     @State private var openGroups: Set<String> = []
+    @Environment(OfflineLibrary.self) private var offline
 
     private enum Mode: String, CaseIterable {
-        case recent = "Recent", folders = "Folders"
+        case recent = "Recent", folders = "Folders", offline = "Offline"
     }
 
     private struct Results {
@@ -35,7 +36,7 @@ struct LibraryScreen: View {
         return try await hub.read(path, as: LibraryPage.self)
     }
 
-    private var search: LibrarySearch? { LibrarySearch(text: text, kind: kind) }
+    private var search: LibrarySearch? { view == .offline ? nil : LibrarySearch(text: text, kind: kind) }
     private var searching: Bool { search != nil && results?.search != search }
 
     var body: some View {
@@ -48,8 +49,12 @@ struct LibraryScreen: View {
                         ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                    if view == .recent { activity } else {
-                        tree(folders) { entry, _ in [entry.kindName, entry.opensAsFolder ? nil : entry.changed] }
+                    switch view {
+                    case .recent: activity
+                    case .folders: tree(folders) { entry, _ in [entry.kindName, entry.opensAsFolder ? nil : entry.changed] }
+                    case .offline: OfflineFiles(text: text, kinds: kind?.kinds, reconnect: reconnect) { entry in
+                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
+                    }
                     }
                 }
             }
@@ -58,7 +63,7 @@ struct LibraryScreen: View {
             .scrollContentBackground(.hidden).background(Color.shore)
             .contentMargins(.top, 0, for: .scrollContent)
             .listSectionSpacing(16)
-            .searchable(text: $text, prompt: "Search files")
+            .searchable(text: $text, prompt: view == .offline ? "Search saved files" : "Search files")
             .navigationTitle("Library")
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar(removing: .sidebarToggle)
@@ -127,6 +132,7 @@ struct LibraryScreen: View {
             if width == .regular && selection == nil {
                 selection = recent.value?.rows.lazy.flatMap(\.entries).first { $0.contents != nil }
             }
+        case .offline: await offline.read()
         case .folders: if pulled { await folders.reload() } else { await folders.refresh() }
         }
     }
@@ -148,6 +154,15 @@ struct LibraryScreen: View {
     @ViewBuilder private var activity: some View {
         if let problem = recent.problem {
             ListProblem(problem: problem, reconnect: reconnect) { await load() }
+        }
+        if recent.value == nil && recent.problem != nil && !offline.items.isEmpty {
+            Section {
+                ForEach(offline.items, id: \.entry.id) { item in
+                    row(item.entry) { LibraryRow(hub: hub, entry: item.entry, detail: [place(item.entry), item.entry.kindName]) }
+                }
+            } header: {
+                Text("Saved offline").font(.headline).textCase(nil)
+            }
         }
         if let value = recent.value {
             if value.rows.isEmpty { Text("No recent files").foregroundStyle(.secondary).listRowBackground(Color.card) }
@@ -229,6 +244,51 @@ struct LibraryScreen: View {
             .listRowBackground(SelectionBackground(selected: chosen))
         } else {
             NavigationLink(value: entry, label: label).listRowBackground(Color.card)
+        }
+    }
+}
+
+private struct OfflineFiles<Row: View>: View {
+    let text: String
+    let kinds: [String]?
+    let reconnect: () -> Void
+    @ViewBuilder let row: (LibraryEntry) -> Row
+    @Environment(OfflineLibrary.self) private var offline
+
+    private var found: [LibraryEntry] {
+        let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return offline.items.map(\.entry).filter { entry in
+            (term.isEmpty || entry.name.localizedStandardContains(term))
+                && (kinds == nil || kinds?.contains(entry.contents?.kind ?? "file") == true)
+        }
+    }
+
+    var body: some View {
+        if offline.access == .locked {
+            ContentUnavailableView {
+                Label("Saved files are locked", systemImage: "lock")
+            } description: {
+                Text("Sign in again to open them.")
+            } actions: {
+                Button("Sign in again", action: reconnect)
+            }.listRowBackground(Color.clear)
+        } else if !offline.ready {
+            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+        } else if offline.items.isEmpty {
+            ContentUnavailableView("No saved files", systemImage: "arrow.down.circle", description: Text("Open a file and choose Save offline."))
+                .listRowBackground(Color.clear)
+        } else if found.isEmpty && text.isEmpty {
+            ContentUnavailableView.search.listRowBackground(Color.clear)
+        } else if found.isEmpty {
+            ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
+        } else {
+            Section {
+                if case .open(let until) = offline.access, until.timeIntervalSinceNow < 7 * 86_400 {
+                    Label("These files lock on \(until.formatted(.dateTime.day().month(.wide))). Open FleetFrog while connected to keep them available.",
+                          systemImage: "lock").font(.subheadline).listRowBackground(Color.card)
+                }
+                ForEach(found) { row($0) }
+            }
         }
     }
 }

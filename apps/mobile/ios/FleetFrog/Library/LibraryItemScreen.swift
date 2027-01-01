@@ -6,6 +6,7 @@ struct LibraryItemScreen: View {
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
     @State private var attempt = 0
+    @Environment(OfflineLibrary.self) private var offline
 
     private struct Opened {
         let item: LibraryItem
@@ -34,6 +35,11 @@ struct LibraryItemScreen: View {
                         Label("Files", systemImage: "list.bullet")
                     }
                 }
+            }
+        }
+        .toolbar {
+            if let opened = page.value, offline.access != .locked {
+                ToolbarItem(placement: .topBarTrailing) { SaveOfflineButton(item: opened.item) }
             }
         }
         .hidesTabsWhileReading()
@@ -65,10 +71,18 @@ struct LibraryItemScreen: View {
     }
 
     private func load() async {
+        let saved = await OfflineStore.shared.item(entry.id, hub.signIn)
+        if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
         await page.load {
-            let item = try await hub.libraryItem(entry.id)
-            return Opened(item: item, files: LibraryCache.files(of: item, hub: hub))
+            guard let saved else { return opened(try await hub.libraryItem(entry.id)) }
+            let item = try await offline.update(entry.id, from: saved)
+            return opened(item, savedOffline: item.files == saved.files)
         }
+    }
+
+    private func opened(_ item: LibraryItem, savedOffline: Bool = false) -> Opened {
+        if let value = page.value, value.item == item, value.files.savedOffline == savedOffline { return value }
+        return Opened(item: item, files: LibraryCache.files(of: item, hub: hub, savedOffline: savedOffline))
     }
 }
 
@@ -191,7 +205,7 @@ private struct LibraryFileView: View {
 
     private var isPartOfSite: Bool { file.viewer == .website && listed.count > 1 }
 
-    private var waits: Bool { file.isLarge || file.viewer == .unsupported }
+    private var waits: Bool { !files.savedOffline && (file.isLarge || file.viewer == .unsupported) }
 
     private func load() async {
         await page.load { try await Self.show(file, at: files.open(file.path)) }

@@ -11,6 +11,7 @@ enum LibraryFileError: String, LocalizedError {
 actor ItemFiles {
     typealias Download = @Sendable (LibraryFile) async throws -> URL
 
+    nonisolated let savedOffline: Bool
     private let listed: [String: LibraryFile]
     private let directory: URL
     private let download: Download
@@ -22,7 +23,8 @@ actor ItemFiles {
         var readers = 0
     }
 
-    init(_ files: [LibraryFile], in directory: URL, download: @escaping Download) {
+    init(_ files: [LibraryFile], in directory: URL, savedOffline: Bool = false, download: @escaping Download) {
+        self.savedOffline = savedOffline
         listed = Dictionary(files.map { ($0.path, $0) }) { first, _ in first }
         self.directory = directory
         self.download = download

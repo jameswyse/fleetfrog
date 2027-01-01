@@ -1,0 +1,131 @@
+import SwiftUI
+
+extension OfflineStore {
+    static let shared = OfflineStore(root: URL.applicationSupportDirectory.appending(path: "Offline Library", directoryHint: .isDirectory))
+}
+
+extension Hub {
+    var signIn: HubSignIn { HubSignIn(origin: origin, token: token) }
+
+    func identify() async throws {
+        struct Account: Decodable { let accountId, expiresAt: String }
+        let account = try await read("/sign-in", as: Account.self)
+        guard let until = instant(account.expiresAt) else { throw HubError.reply }
+        try await OfflineStore.shared.signedIn(signIn, account: account.accountId, until: until)
+    }
+}
+
+@MainActor @Observable
+final class OfflineLibrary {
+    struct Failure {
+        let name, problem: String
+    }
+
+    let hub: Hub
+    private(set) var items: [LibraryItem] = []
+    private(set) var access = OfflineAccess.unknown
+    private(set) var saving: Set<String> = []
+    private(set) var ready = false
+    var failure: Failure?
+    @ObservationIgnored private var checked: Date?
+    private let store = OfflineStore.shared
+
+    init(hub: Hub) { self.hub = hub }
+
+    func holds(_ id: String) -> Bool { items.contains { $0.entry.id == id } }
+
+    func read() async {
+        access = await store.access(hub.signIn)
+        items = await store.items(hub.signIn)
+        ready = true
+    }
+
+    func refresh() async {
+        if await store.access(hub.signIn) == .unknown { try? await hub.identify() }
+        await read()
+        if let checked, checked.timeIntervalSinceNow > -900 { return }
+        for saved in items {
+            do { try await update(saved.entry.id, from: saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
+                continue
+            } catch { return }
+        }
+        if !items.isEmpty { checked = .now }
+    }
+
+    @discardableResult
+    func update(_ id: String, from saved: LibraryItem) async throws -> LibraryItem {
+        do {
+            let item = try await hub.libraryItem(id)
+            if item != saved { Task { await save(item, quietly: true) } }
+            return item
+        } catch HubError.removed {
+            await remove(id)
+            throw HubError.removed
+        }
+    }
+
+    func save(_ item: LibraryItem, quietly: Bool = false) async {
+        let id = item.entry.id
+        guard saving.insert(id).inserted else { return }
+        defer { saving.remove(id) }
+        do {
+            if await store.access(hub.signIn) == .unknown { try await hub.identify() }
+            let opened = LibraryCache.files(of: item, hub: hub)
+            try await store.save(item, hub.signIn) { file in
+                let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                try FileManager.default.copyItem(at: try await opened.open(file.path), to: copy)
+                return copy
+            }
+        } catch {
+            if !quietly { failure = Failure(name: item.entry.name, problem: error.localizedDescription) }
+        }
+        await read()
+    }
+
+    func remove(_ id: String) async {
+        await store.remove(id, hub.signIn)
+        await read()
+    }
+}
+
+struct OfflineScope<Content: View>: View {
+    @State private var offline: OfflineLibrary
+    @Environment(\.scenePhase) private var phase
+    private let content: Content
+
+    init(hub: Hub, @ViewBuilder content: () -> Content) {
+        _offline = State(initialValue: OfflineLibrary(hub: hub))
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .environment(offline)
+            .task(id: phase) { if phase == .active { await offline.refresh() } }
+            .alert("Couldn't save \(offline.failure?.name ?? "this file") offline",
+                   isPresented: Binding(get: { offline.failure != nil }, set: { if !$0 { offline.failure = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(offline.failure?.problem ?? "") }
+    }
+}
+
+struct SaveOfflineButton: View {
+    let item: LibraryItem
+    @Environment(OfflineLibrary.self) private var offline
+
+    var body: some View {
+        if offline.saving.contains(item.entry.id) {
+            ProgressView().accessibilityLabel("Saving offline")
+        } else if offline.holds(item.entry.id) {
+            Menu {
+                Button("Remove offline copy", systemImage: "trash", role: .destructive) {
+                    Task { await offline.remove(item.entry.id) }
+                }
+            } label: {
+                Label("Saved offline", systemImage: "arrow.down.circle.fill")
+            }
+        } else {
+            Button("Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } }
+        }
+    }
+}

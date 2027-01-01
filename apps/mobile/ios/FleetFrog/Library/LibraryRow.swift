@@ -52,6 +52,7 @@ struct LibraryRow: View {
     var title: String?
     let detail: [String?]
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(OfflineLibrary.self) private var offline
 
     var body: some View {
         HStack(spacing: 12) {
@@ -61,6 +62,9 @@ struct LibraryRow: View {
                     Text(title ?? entry.name).font(.headline).foregroundStyle(Color.ink).lineLimit(2)
                     if entry.pinned && title == nil {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Pinned")
+                    }
+                    if title == nil && offline.holds(entry.id) {
+                        Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Saved offline")
                     }
                 }
                 let parts = detail.compactMap { $0 }.filter { !$0.isEmpty }

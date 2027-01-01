@@ -33,7 +33,7 @@ struct LibraryEntry: Codable, Identifiable, Hashable, Sendable {
     var opensAsFolder: Bool { folder?.keepTogether == false }
 }
 
-struct LibraryItem: Codable, Sendable {
+struct LibraryItem: Codable, Equatable, Sendable {
     let entry: LibraryEntry
     let version: Int?
     let lead: String?
