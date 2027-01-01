@@ -17,7 +17,6 @@ import { lucideNames } from "@fleetfrog/protocol/domain/iconCatalogue";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
-import { artNames } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -38,6 +37,7 @@ import { GithubStore, saveIgnoredOwners, type GithubSettings } from "../github/g
 import { collectionCounts } from "../history/manageHistory.ts";
 import { hubVersion } from "../hubBuild.ts";
 import { TraceControl } from "../hubTracing.ts";
+import { knownIcon } from "../icons/iconPictures.ts";
 import { readInstallation } from "../installation/readInstallation.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { libraryEditor } from "../library/libraryAccess.ts";
@@ -127,6 +127,28 @@ function canonicalIcon<T extends { readonly icon?: string | null }>(value: T) {
   return icon ? { ...value, icon } : undefined;
 }
 
+const iconSearch = Effect.promise(() => import("../icons/iconSearch.ts"));
+
+function chosenArt(action: SettingAction) {
+  if (action._tag === "SetProjectAppearance") {
+    return action.input.icon;
+  }
+
+  if (action._tag === "SaveMachineGroup" || action._tag === "SaveProjectGroup") {
+    return action.input.group.icon;
+  }
+
+  if (action._tag === "SetMachineIcon") {
+    const { icon } = action.input;
+
+    return icon?._tag === "Device" || icon?._tag === "Logo"
+      ? icon._tag.toLowerCase() + ":" + icon.name
+      : null;
+  }
+
+  return null;
+}
+
 function canonicalAction(action: SettingAction): SettingAction | undefined {
   if (action._tag === "SetMachineIcon" && action.input.icon?._tag === "Symbol") {
     const name = canonicalName(action.input.icon.name);
@@ -181,8 +203,7 @@ function invalidInput({ issue }: Schema.SchemaError, action?: string) {
 
   if (field === "input.icon" || field === "input.group.icon") {
     return invalid(
-      "Choose a Lucide symbol, a 64×64 PNG data URL or a name from this list. " +
-        artNames.join(", "),
+      "Choose a Lucide symbol, a 64×64 PNG data URL, logo:docker or device:mac-mini. Search with actions-list, area icons.",
     );
   }
 
@@ -706,6 +727,12 @@ export const ActionHandlers = ActionRpcs.toLayer(
           detail: {},
         });
 
+      const icon = chosenArt(requested);
+
+      if (icon && !knownIcon(icon)) {
+        return yield* invalid((yield* iconSearch).unknownIcon(icon));
+      }
+
       const action = canonicalAction(requested);
 
       if (!action) {
@@ -1110,25 +1137,6 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 return yield* edit.SetMachinePurpose(action.input);
 
               case "SetMachineIcon": {
-                const { icon } = action.input;
-
-                if (icon && (icon._tag === "Device" || icon._tag === "Logo")) {
-                  const prefix = icon._tag.toLowerCase() + ":";
-
-                  if (!artNames.includes(prefix + icon.name)) {
-                    return yield* invalid(
-                      "Choose a " +
-                        icon._tag +
-                        " name from " +
-                        artNames
-                          .filter((name) => name.startsWith(prefix))
-                          .map((name) => name.slice(prefix.length))
-                          .join(", ") +
-                        ".",
-                    );
-                  }
-                }
-
                 yield* edit.SetMachineIcon(action.input);
 
                 return yield* note("icon");
@@ -1263,8 +1271,21 @@ export const ActionHandlers = ActionRpcs.toLayer(
               ? deletionAreas.filter((area) => area !== "delete-session" || sessionsAllowed)
               : []),
             ...(fleet && caller.role === "admin" ? [syncToT3CodeArea] : []),
+            ...(canChangeSettings || editing ? ["icons"] : []),
             requestsArea,
           ];
+
+          if (requested === "icons" && available.includes(requested)) {
+            const { current, help } = (yield* iconSearch).iconMatches(target ?? "");
+
+            return {
+              areas: available,
+              current,
+              help:
+                help +
+                " Pass a search term as target. Use the key for a group or project. For a machine, use the name after the colon.",
+            };
+          }
 
           if (requested === requestsArea) {
             return {

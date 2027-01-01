@@ -38,7 +38,10 @@ export function Dialog<M, R>(
     ? h.h2.ref(options.heading).attrs({ tabindex: "-1", autofocus: "" })
     : h.h2;
 
-  const body = h.div.class("px-5 py-4 max-xs:px-3", options.fill && "flex min-h-0 flex-1 flex-col");
+  const body = h.div.class(
+    "px-5 py-4 max-xs:px-3",
+    options.fill && "flex min-h-0 flex-1 flex-col short:py-1",
+  );
 
   return DialogFrame(h, {
     key: options.key,
@@ -50,11 +53,12 @@ export function Dialog<M, R>(
     className:
       "scroll-pt-17 overflow-y-auto overscroll-contain " +
       position +
-      (options.fill ? " flex h-[38rem] flex-col short:block" : ""),
+      (options.fill ? " flex h-[38rem] flex-col" : ""),
     content: (p) => [
       h.div
         .class(
           "sticky top-0 z-10 flex shrink-0 items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4 max-md:py-3 max-xs:gap-1 max-xs:px-3",
+          options.fill && "short:py-1",
         )
         .children(
           p

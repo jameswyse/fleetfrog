@@ -2,7 +2,7 @@ import { Effect, Stream } from "effect";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { T3ProjectRpcs } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
-import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
+import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { requesterOf } from "../activity/auditLog.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
@@ -26,7 +26,7 @@ export const T3ProjectHandlers = T3ProjectRpcs.toLayer(
         requireAdmin.pipe(
           Effect.flatMap(({ owner }) => plan(owner)),
           Effect.map((result) =>
-            headers[iconHeader]
+            headers[iconHeader] === iconVersion
               ? result
               : { ...result, projects: result.projects.map(withPicture) },
           ),

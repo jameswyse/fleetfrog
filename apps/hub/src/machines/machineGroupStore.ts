@@ -3,38 +3,124 @@ import { SqlClient } from "effect/sql";
 
 import { MachineGroupChanged, MachineGroupNameTaken } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
+import { iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
+
+import { knownIcon } from "../icons/iconPictures.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
-export function earlierGroup(group: MachineGroup) {
-  return group.icon?.includes(":") ? { ...group, icon: null } : group;
+const fixedNames = new Set([
+  "logo:arch-linux",
+  "logo:boat",
+  "logo:debian-linux",
+  "logo:docker",
+  "logo:fedora",
+  "logo:git",
+  "logo:grafana",
+  "logo:hetzner",
+  "logo:home-assistant",
+  "logo:immich",
+  "logo:jellyfin",
+  "logo:kubernetes",
+  "logo:linux",
+  "logo:microsoft-windows",
+  "logo:nixos",
+  "logo:nvidia",
+  "logo:opnsense",
+  "logo:pi-hole",
+  "logo:plex",
+  "logo:postgresql",
+  "logo:proxmox",
+  "logo:qnap",
+  "logo:raspberry-pi",
+  "logo:synology",
+  "logo:tailscale",
+  "logo:truenas",
+  "logo:ubiquiti-unifi",
+  "logo:ubuntu-linux",
+  "logo:unraid",
+  "device:macbook",
+  "device:laptop",
+  "device:mac-mini",
+  "device:mac-studio",
+  "device:mac-pro",
+  "device:imac",
+  "device:desktop",
+  "device:gaming",
+  "device:mini-pc",
+  "device:sbc",
+  "device:nas-2",
+  "device:nas-4",
+  "device:server",
+  "device:shelf",
+  "device:cabinet",
+  "device:gpu",
+  "device:router",
+  "device:switch",
+  "device:vm",
+  "device:container",
+  "device:cloud",
+  "device:sandbox",
+  "device:handheld",
+  "device:tv-box",
+  "device:phone",
+  "device:tablet",
+  "device:printer",
+]);
+
+export function groupIconMode(version: string | undefined) {
+  return version === iconVersion ? "open" : version === "1" ? "fixed" : "symbols";
 }
 
-export function keepHiddenIcon(group: MachineGroup, current: MachineGroup | undefined) {
-  return group.icon === null && current?.icon?.includes(":")
+export type GroupIconMode = ReturnType<typeof groupIconMode>;
+
+export function displayedGroup(group: MachineGroup, mode: GroupIconMode) {
+  const { icon } = group;
+
+  if (
+    !icon?.includes(":") ||
+    mode === "open" ||
+    (mode === "fixed" && (icon.startsWith("data:") || fixedNames.has(icon)))
+  ) {
+    return group;
+  }
+
+  return { ...group, icon: null };
+}
+
+export function keepHiddenIcon(
+  group: MachineGroup,
+  current: MachineGroup | undefined,
+  mode: GroupIconMode,
+) {
+  return group.icon === null && current?.icon && displayedGroup(current, mode).icon === null
     ? { ...group, icon: current.icon }
     : group;
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineGroup));
 
+type SaveGroup = {
+  readonly group: MachineGroup;
+  readonly expected?: MachineGroup;
+  readonly iconMode?: GroupIconMode;
+  readonly membershipChanges?: ReadonlyArray<{
+    readonly machineId: MachineId;
+    readonly groupId: MachineGroupId | null;
+  }>;
+  readonly machines: ReadonlyArray<MachineId>;
+};
+
 export class MachineGroupStore extends Context.Service<
   MachineGroupStore,
   {
     readonly all: Effect.Effect<ReadonlyArray<MachineGroup>, StorageError>;
-    readonly save: (group: {
-      readonly group: MachineGroup;
-      readonly expected?: MachineGroup;
-      readonly legacyIcons?: boolean;
-      readonly membershipChanges?: ReadonlyArray<{
-        readonly machineId: MachineId;
-        readonly groupId: MachineGroupId | null;
-      }>;
-      readonly machines: ReadonlyArray<MachineId>;
-    }) => Effect.Effect<void, StorageError | MachineGroupNameTaken | MachineGroupChanged>;
+    readonly save: (
+      group: SaveGroup,
+    ) => Effect.Effect<void, StorageError | MachineGroupNameTaken | MachineGroupChanged>;
     readonly arrange: (
       groupIds: ReadonlyArray<MachineGroupId>,
     ) => Effect.Effect<void, StorageError>;
@@ -50,12 +136,18 @@ export class MachineGroupStore extends Context.Service<
           Effect.flatMap(decodeRows),
         ),
         save: Effect.fn("MachineGroupStore.save")(
-          function* ({ group, machines, expected, membershipChanges, legacyIcons }) {
+          function* ({
+            group,
+            machines,
+            expected,
+            membershipChanges,
+            iconMode = "open",
+          }: SaveGroup) {
             const { id, name } = group;
 
             let saved = group;
 
-            if (expected || legacyIcons) {
+            if (expected || iconMode !== "open" || !knownIcon(group.icon)) {
               yield* sql`lock table machine_groups in row exclusive mode`;
 
               const [current] =
@@ -63,13 +155,17 @@ export class MachineGroupStore extends Context.Service<
                   Effect.flatMap(decodeRows),
                 );
 
-              if (legacyIcons) {
-                saved = keepHiddenIcon(group, current);
+              if (!knownIcon(group.icon) && group.icon !== current?.icon) {
+                return yield* new MachineGroupChanged();
+              }
+
+              if (iconMode !== "open") {
+                saved = keepHiddenIcon(group, current, iconMode);
               }
 
               if (
                 expected &&
-                !Equal.equals(legacyIcons && current ? earlierGroup(current) : current, expected)
+                !Equal.equals(current ? displayedGroup(current, iconMode) : current, expected)
               ) {
                 return yield* new MachineGroupChanged();
               }

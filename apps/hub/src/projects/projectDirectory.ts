@@ -5,11 +5,15 @@ import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryReceipt, ProjectDirectory } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 import { traceDatabase } from "../hubTracing.ts";
+import { fromEarlierDashboard, knownIcon } from "../icons/iconPictures.ts";
 import { selectedProjectsExist } from "./projectAccess.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { saveAppearance } from "./saveAppearance.ts";
 
-import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import type {
+  DirectoryChange,
+  DirectoryGroup,
+} from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { Owner } from "../client/clientAuthenticationLive.ts";
@@ -32,15 +36,58 @@ export const readDirectory = Effect.fn("Directory.read")(function* (owner: UserI
   return row ? yield* Schema.decodeUnknownEffect(ProjectDirectory)(row) : null;
 });
 
+function restoreIcons(input: DirectoryChange, directory: ProjectDirectory | null): DirectoryChange {
+  const groupIcon = (group: DirectoryGroup) =>
+    fromEarlierDashboard(group, directory?.groups.find(({ id }) => id === group.id)?.icon);
+
+  switch (input._tag) {
+    case "SaveGroups":
+      return { ...input, groups: input.groups.map(groupIcon) };
+    case "SaveGroup":
+      return { ...input, group: groupIcon(input.group) };
+    case "SetAppearance":
+      return fromEarlierDashboard(
+        input,
+        directory?.appearances.find(({ projectId }) => projectId === input.projectId)?.icon,
+      );
+    case "ArrangeGroups":
+    case "DeleteGroup":
+      return input;
+
+    default: {
+      const exhaustive: never = input;
+
+      return exhaustive;
+    }
+  }
+}
+
 export const changeDirectory = Effect.fn("Directory.change")(function* (
   owner: UserId,
-  input: DirectoryChange,
+  requested: DirectoryChange,
+  legacyIcons = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   const [updated] =
     yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
     returning directory_revision as revision`;
+
+  const input = legacyIcons ? restoreIcons(requested, yield* readDirectory(owner)) : requested;
+
+  const groupsToCheck =
+    input._tag === "SaveGroups" ? input.groups : input._tag === "SaveGroup" ? [input.group] : [];
+
+  for (const { id, icon } of groupsToCheck) {
+    if (!knownIcon(icon)) {
+      const [unchanged] =
+        yield* sql`select 1 from directory_groups where owner=${owner} and id=${id} and icon=${icon}`;
+
+      if (!unchanged) {
+        return yield* conflict;
+      }
+    }
+  }
 
   switch (input._tag) {
     case "SaveGroups": {
@@ -150,6 +197,7 @@ export const changeDirectory = Effect.fn("Directory.change")(function* (
 export const manageDirectory = Effect.fnUntraced(function* (
   { owner, write }: Owner,
   input: DirectoryChange,
+  legacyIcons = false,
 ) {
   if (input._tag === "SetAppearance" || input._tag === "SaveGroup" || input._tag === "SaveGroups") {
     yield* ProjectStore.use((store) => store.available);
@@ -157,5 +205,7 @@ export const manageDirectory = Effect.fnUntraced(function* (
 
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql.withTransaction(Effect.andThen(write, changeDirectory(owner, input)));
+  return yield* sql.withTransaction(
+    Effect.andThen(write, changeDirectory(owner, input, legacyIcons)),
+  );
 }, traceDatabase);

@@ -135,7 +135,7 @@ export const ProjectEditor = Html.component({
     const creating = page._tag === "Create" && !page.created;
 
     if (model.picking) {
-      return h.div.class("flex min-h-0 flex-1 flex-col gap-2").children(
+      return h.div.class("relative flex min-h-0 flex-1 flex-col gap-2 short:gap-0").children(
         iconPickerBack(h, {
           label: "Back to project",
           onPress: Message.ToggledIcons(),

@@ -50,13 +50,11 @@ test("a machine without a chosen icon gets the drawing for its hardware", () => 
   );
 });
 
-test("a chosen icon this version doesn't have falls back to the hardware's drawing", () => {
+test("a chosen device this version doesn't have falls back to the hardware's drawing", () => {
   const laptop = info("linux", { kind: "laptop" });
 
-  for (const _tag of ["Device", "Logo"] as const) {
-    assert.deepEqual(
-      shownIcon({ customIcon: { _tag, name: "from-another-version" }, info: laptop }),
-      { _tag: "Device", name: "laptop" },
-    );
-  }
+  assert.deepEqual(
+    shownIcon({ customIcon: { _tag: "Device", name: "from-another-version" }, info: laptop }),
+    { _tag: "Device", name: "laptop" },
+  );
 });

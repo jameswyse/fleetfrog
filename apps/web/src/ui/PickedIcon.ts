@@ -1,11 +1,13 @@
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { Box, Folder } from "lucide";
 
-import { isDeviceName, isLogoName } from "@fleetfrog/protocol/domain/iconCatalogue";
+import { isDeviceName } from "@fleetfrog/protocol/domain/iconCatalogue";
+import { IconName } from "@fleetfrog/protocol/domain/machineIcon";
 
 import { Icon } from "./Icon.ts";
 import { LucideSymbol } from "./machineIcons/MachineIcon.ts";
-
-import type { Html } from "effect/ui/html";
 
 export function namedChoice(icon: string | null) {
   if (icon === null || icon.startsWith("data:")) {
@@ -21,13 +23,39 @@ export function namedChoice(icon: string | null) {
   if (icon.startsWith("logo:")) {
     const name = icon.slice(5);
 
-    return isLogoName(name) ? ({ _tag: "Logo", name } as const) : null;
+    return Schema.is(IconName)(name) ? ({ _tag: "Logo", name } as const) : null;
   }
 
   return { _tag: "Symbol", name: icon } as const;
 }
 
 const fallbacks = { group: Folder, project: Box };
+
+const Message = UiSchema.TaggedEnum({ Failed: {} });
+
+const LogoImage = Html.component({
+  name: "LogoImage",
+  props: Schema.Struct({
+    name: Schema.String,
+    className: Schema.String,
+    fallback: Schema.Literals(["group", "project"]),
+  }),
+  model: Schema.Boolean,
+  message: Message,
+}).make({
+  init: () => false,
+  update: () => true,
+  view: (h, failed) => {
+    const { name, className, fallback } = h.props;
+
+    return failed
+      ? Icon(h, fallbacks[fallback], className)
+      : h.img
+          .attrs({ src: "/icons/logos/" + name + ".svg", alt: "", draggable: "false" })
+          .class("shrink-0 rounded-[20%] bg-logo-tile object-contain p-px " + className)
+          .on("error", Message.Failed());
+  },
+});
 
 export function PickedIcon<M>(
   h: Html.H<M>,
@@ -56,13 +84,18 @@ export function PickedIcon<M>(
     return LucideSymbol(h, { key, name: choice.name, className });
   }
 
-  const logo = choice._tag === "Logo";
+  if (choice._tag === "Logo") {
+    return LogoImage(h, {
+      key: key + "-" + choice.name,
+      props: { name: choice.name, className, fallback },
+    });
+  }
 
   return h.img
     .attrs({
-      src: "/icons/" + (logo ? "logos" : "devices") + "/" + choice.name + ".svg",
+      src: "/icons/devices/" + choice.name + ".svg",
       alt: "",
       draggable: "false",
     })
-    .class("shrink-0 object-contain " + className, logo && "rounded-[20%] bg-logo-tile p-px");
+    .class("shrink-0 object-contain " + className);
 }

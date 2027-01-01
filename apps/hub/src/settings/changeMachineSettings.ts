@@ -13,6 +13,7 @@ import { archiveFolderProblem } from "@fleetfrog/protocol/domain/archiveFolder";
 import { changeRoots, collectionTargets, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { knownIcon } from "../icons/iconPictures.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -43,6 +44,15 @@ export const changeMachineSettings = Effect.gen(function* () {
       });
     }),
     SetMachineIcon: Effect.fnUntraced(function* (update: typeof machineInputs.SetMachineIcon.Type) {
+      const { icon } = update;
+
+      if (
+        (icon?._tag === "Logo" || icon?._tag === "Device") &&
+        !knownIcon(icon._tag.toLowerCase() + ":" + icon.name)
+      ) {
+        return yield* new InvalidImage();
+      }
+
       if (update.icon?._tag === "Upload" && !isSupportedImage(update.icon.image)) {
         return yield* new InvalidImage();
       }

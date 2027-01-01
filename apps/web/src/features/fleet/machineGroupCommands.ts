@@ -5,7 +5,7 @@ import { save } from "#/ui/SaveState.ts";
 import { MachineGroups } from "@fleetfrog/protocol/dashboard/rpcs";
 import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
-import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
+import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { ArrangeGroups, SaveGroups, type GroupSet } from "../groups/groupCommands.ts";
 import { splitArrangement } from "./sandboxGroup.ts";
@@ -35,7 +35,7 @@ export const machineGroupCommands = Layer.mergeAll(
                   expected: machineGroups(expected),
                   next: machineGroups(next),
                 },
-                { headers: { [iconHeader]: "1" } },
+                { headers: { [iconHeader]: iconVersion } },
               ),
             ),
           ),
