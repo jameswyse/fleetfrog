@@ -40,8 +40,8 @@ private func reading(_ window: [String: Any], readAt: Double = -2, stale: Bool =
 @Test func aFastLimitSaysWhenItRunsOut() throws {
     func ends(_ minutes: Double) -> [String: Any] { ["passed": 0.5, "difference": 16, "runsOutAt": iso(minutes)] }
     let ahead = try reading(window(["remaining": 34, "pace": ends(150)]))
-    #expect(ahead.note == "Runs out in about 2.5 hours" && ahead.tone == .ahead)
-    #expect(try reading(window(["pace": ends(25)])).note == "Runs out in about 20 minutes")
+    #expect(ahead.note == "Runs out in about 2.5h" && ahead.tone == .ahead)
+    #expect(try reading(window(["pace": ends(25)])).note == "Runs out in about 20m")
     #expect(try reading(window(["pace": ends(5)])).note == "Runs out soon")
     #expect(try reading(window(["pace": ends(-5)])).note == "May have run out")
     #expect(try reading(window(["pace": ends(2 * 1440)])).note?.hasPrefix("Runs out about Sun") == true)
@@ -75,7 +75,7 @@ private func reading(_ window: [String: Any], readAt: Double = -2, stale: Bool =
 
 @Test func nearResetsCountDownAndFarOnesGiveTheDate() throws {
     #expect(try reading(window(["resetsAt": iso(0.5)])).resets == "Resets now")
-    #expect(try reading(window(["resetsAt": iso(185)])).resets == "Resets in 3 hours, 5 minutes")
+    #expect(try reading(window(["resetsAt": iso(185)])).resets == "Resets in 3h 5m")
     #expect(try reading(window(["resetsAt": iso(20 * 1440)])).resets == "Resets 21 Jan")
     #expect(try reading(window(["resetsAt": NSNull()])).resets == nil)
 }

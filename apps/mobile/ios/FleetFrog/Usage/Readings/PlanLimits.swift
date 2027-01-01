@@ -109,6 +109,10 @@ private struct LimitTimes {
     private static let hour = 3600.0
     private static let day = 86400.0
 
+    private var unit: Measurement<UnitDuration>.FormatStyle {
+        .measurement(width: .narrow, usage: .asProvided).locale(locale)
+    }
+
     private func day(_ date: Date, minutes: Bool) -> String {
         let style = Date.FormatStyle(locale: locale, timeZone: zone)
         if date.timeIntervalSince(now) >= 6 * Self.day { return date.formatted(style.day().month(.abbreviated)) }
@@ -120,7 +124,7 @@ private struct LimitTimes {
         if left < 60 { return "Resets now" }
         if left >= Self.day { return "Resets " + day(date, minutes: true) }
         let minutes = Int(left / 60)
-        return "Resets in " + Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide).locale(locale))
+        return "Resets in " + Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .narrow).locale(locale))
     }
 
     func runsOut(_ date: Date) -> String {
@@ -131,9 +135,9 @@ private struct LimitTimes {
         }
         if left >= Self.hour {
             let hours = (left / Self.hour * 2).rounded(.down) / 2
-            return "Runs out in about " + hours.formatted(.number.locale(locale)) + (hours == 1 ? " hour" : " hours")
+            return "Runs out in about " + Measurement(value: hours, unit: UnitDuration.hours).formatted(unit)
         }
-        if left >= 600 { return "Runs out in about \(Int(left / 600) * 10) minutes" }
+        if left >= 600 { return "Runs out in about " + Measurement(value: (left / 600).rounded(.down) * 10, unit: UnitDuration.minutes).formatted(unit) }
         return "Runs out soon"
     }
 }

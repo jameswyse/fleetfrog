@@ -36,7 +36,7 @@ struct SpendingChart: View {
             let layout = textSize >= .accessibility1 ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
             layout { ForEach(UsageMeasure.allCases, id: \.self, content: figure) }
                 .padding(.horizontal, -8)
-            detail.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            ZStack { detail }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             chart
         }
         .padding(.vertical, 8)
@@ -98,6 +98,7 @@ struct SpendingChart: View {
     private var chart: some View {
         let bars = bars
         let top = slots.starts.map { slots.total(at: $0, of: only).value(shown) }.max() ?? 0
+        let labelled = Set(slots.labelled(fitting: labels))
         return Chart {
             ForEach(bars) { bar in
                 BarMark(x: .value("Date", bar.start), y: .value(shown.title, bar.value), width: .ratio(0.7))
@@ -108,8 +109,8 @@ struct SpendingChart: View {
         .chartXScale(domain: slots.starts)
         .chartYScale(domain: 0...max(1e-10, top))
         .chartXAxis {
-            AxisMarks(values: slots.labelled(fitting: labels)) { tick in
-                if let start = tick.as(String.self) {
+            AxisMarks(values: slots.starts) { tick in
+                if let start = tick.as(String.self), labelled.contains(start) {
                     AxisValueLabel { Text(dates.axis(start, among: slots.starts.count)).lineLimit(1).fixedSize() }
                 }
             }
@@ -120,15 +121,12 @@ struct SpendingChart: View {
                 if let value = tick.as(Double.self) { AxisValueLabel { Text(UsageFigures.axis(value, shown)) } }
             }
         }
+        .chartXSelection(value: $selected)
         .chartGesture { proxy in
-            LongPressGesture(minimumDuration: 0.2).sequenced(before: DragGesture(minimumDistance: 0))
-                .onChanged { held in
-                    if case .second(true, let drag?) = held, let start: String = proxy.value(atX: drag.location.x) { selected = start }
-                }
-                .exclusively(before: SpatialTapGesture().onEnded { tap in
-                    let start: String? = proxy.value(atX: tap.location.x)
-                    selected = start == selected ? nil : start
-                })
+            SpatialTapGesture().onEnded { tap in
+                let start: String? = proxy.value(atX: tap.location.x)
+                selected = start == selected ? nil : start
+            }
         }
         .frame(height: 170)
         .onGeometryChange(for: Int.self) { [labelWidth] in max(1, Int(($0.size.width - 48) / labelWidth)) } action: { labels = $0 }

@@ -45,7 +45,7 @@ private struct UsageAndLimits: View {
         let by: UsageGrouping
     }
 
-    private static let paneWidth: CGFloat = 340
+    nonisolated private static let paneWidth: CGFloat = 340
 
     let hub: Hub
     let reconnect: () -> Void
@@ -159,7 +159,7 @@ private struct UsageAndLimits: View {
     private var limitsPane: some View {
         ListWithoutLines {
             switcher
-            LoadProblem(problem: limits.problem, reconnect: reconnect, retry: loadLimits)
+            LoadProblem(problem: sideBySide && limits.problem == spending.problem ? nil : limits.problem, reconnect: reconnect, retry: loadLimits)
             if let plans = limits.value {
                 LimitsSections(limits: plans, titled: sideBySide)
             } else if limits.problem == nil {
@@ -234,7 +234,8 @@ extension View {
         listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
             .contentMargins(.top, 0, for: .scrollContent)
-            .listSectionSpacing(16)
+            .listSectionSpacing(12)
+            .navigationLinkIndicatorVisibility(.hidden)
     }
 }
 

@@ -3,12 +3,11 @@ import SwiftUI
 
 struct AgentMark: View {
     let tool: String
-    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        let names = ["codex": "openai", "claude-code": "anthropic", "deepseek": "deepseek", "grok-build": "xai", "pi": "pi", "opencode": "opencode", "kimi-code": "kimi", "antigravity": "google", "zcode": "zai"]
-        if let mark = names[tool] {
-            Art("agent_" + mark + (scheme == .dark ? "_night" : "_day"))
-                .frame(width: 25, height: 25)
+        if let brand = Brand.of(tool: tool), let mark = Art.image("agent_\(brand)_day") {
+            Image(uiImage: mark).renderingMode(.template).resizable().scaledToFit()
+                .foregroundStyle(Self.color(tool)).frame(width: 25, height: 25).accessibilityHidden(true)
         }
     }
 
