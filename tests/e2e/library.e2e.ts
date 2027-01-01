@@ -2497,6 +2497,13 @@ testOwner(
     await expect
       .poll(() => browser.evaluate<number>(`document.querySelector("audio")?.duration ?? 0`))
       .toBe(2);
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(
+          `(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(document.querySelector("audio").getBoundingClientRect())`,
+        ),
+      )
+      .toBe(true);
     await browser.evaluate(`document.querySelector("audio").currentTime = 1.5`);
     await expect
       .poll(() => browser.evaluate<number>(`document.querySelector("audio").currentTime`))

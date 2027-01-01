@@ -66,10 +66,11 @@ export const barButton =
 
 const insetClass = "rounded-xl border";
 
-function previewSpace<M, R>(h: Html.H<M>, preview: View.Content<M, R>) {
-  return h.div
-    .class("h-[60dvh] min-h-80 min-w-0 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]")
-    .children(preview);
+const tallSpace = "h-[60dvh] min-h-80 min-w-0 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]";
+const playerSpace = "h-60 min-w-0";
+
+function previewSpace<M, R>(h: Html.H<M>, preview: View.Content<M, R>, spaceClass = tallSpace) {
+  return h.div.class(spaceClass).children(preview);
 }
 
 export function loadingFrame<M>(h: Html.H<M>, mark: View.Content<M>) {
@@ -306,6 +307,10 @@ export const FilePreview = Html.component({
       const images = files.filter((other) => previewKind(other) === "image");
       const showsSource = sourceOf === file.path;
       const isPage = available && !file.missing && previewKind(file) === "page";
+
+      const isPlayer =
+        available && files.length === 1 && !file.missing && previewKind(file) === "audio";
+
       const other = available ? otherView(file, { showsText: showsSource }) : null;
       const position = images.findIndex((image) => image.path === file.path);
 
@@ -475,7 +480,11 @@ export const FilePreview = Html.component({
           available && position !== -1 && images.length > 1 && imageStrip(h, images, file.path),
         );
 
-      return standalone ? h.div.class("h-dvh min-w-0").children(frame) : previewSpace(h, frame);
+      if (standalone) {
+        return h.div.class("h-dvh min-w-0").children(frame);
+      }
+
+      return previewSpace(h, frame, isPlayer ? playerSpace : tallSpace);
     },
   })
   .pipe(
