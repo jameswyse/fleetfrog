@@ -44,7 +44,7 @@ Filter by type, pins, project, date or who saved the file, or search names, desc
 
 If FleetFrog can't link a session to a save, the app supplies its own name and uses the machine the CLI identified at sign-in, when known.
 
-Open a file to view it. Next to it you can see its project, its versions and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open.
+Open a file to view it. Next to it you can see its project and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open.
 
 Use **Open in new tab** to give a file or a folder with **Keep together** the whole tab. Web pages use the same scripts and saved page data as they do in the dashboard. If a long text preview ends early, choose **Open in Library** to download the full file.
 
@@ -101,13 +101,13 @@ Drag a file or folder to another folder to move it, or change its location in **
 
 ## Versions
 
-Each file has its own versions. Saving a change to a file adds a new version and leaves earlier ones in place. To add one yourself, open the file and choose **Add** beside **Versions**.
+Each file has its own versions. Saving a change to a file adds a new version and leaves earlier ones in place. To add one yourself, open the file and choose **History**, then **Add version**.
 
 An open file follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
 
-To read an earlier version, choose it under **Versions**, which lists saves newest first. The page stays on it when a new one arrives. **Follow the latest** takes you back.
+A label by the title says whether you're reading the latest version. To read an earlier one, choose it in **History**, which lists saves newest first. The page stays on it when a new one arrives. **View latest** takes you back.
 
-To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. For Markdown, choose **Formatted** to see the changes marked in the formatted document. Other files are listed as added, removed or changed.
+To see what changed, open **History** and choose the compare button beside a version. It compares that version with the one you're reading, and you can then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. For Markdown, choose **Formatted** to see the changes marked in the formatted document. Other files are listed as added, removed or changed.
 
 You can edit a Markdown or plain text file of up to 512 KB on its page. Choose **Edit** to start near the passage you were reading. Use **Find** or press Ctrl+F (Command+F on Mac) to search your draft. **Save** adds a new version. You can also tick tasks in a Markdown document without opening the editor.
 

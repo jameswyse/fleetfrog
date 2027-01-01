@@ -54,7 +54,7 @@ const reports = (address: string) =>
 const options = { items: [third], text: reports };
 
 test(
-  "an item's versions open a comparison with the one before, and Back returns to the item",
+  "a version in History compares with the one shown, and Back returns to the item",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, follow, address } = yield* openPage(
@@ -62,7 +62,8 @@ test(
         options,
       );
 
-      yield* follow(link("Compare versions"));
+      yield* play.click(button("History"));
+      yield* follow(link("Compare version 1 with version 2"));
       assert.equal(address(), `/library/${itemId(1)}/compare?from=1&to=2`);
 
       yield* play

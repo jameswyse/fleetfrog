@@ -6,6 +6,9 @@ import type { Html } from "effect/ui/html";
 export const menuItemClass =
   "flex w-full items-center gap-2.5 rounded px-3 py-2 text-start text-sm text-ink pointer-coarse:min-h-11 not-aria-disabled:hover:bg-surface-raised aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
+const menuPopup =
+  "w-max max-w-[min(20rem,var(--available-width,100vw))] min-w-[min(16rem,var(--available-width,100vw))] overflow-y-auto overscroll-contain p-1";
+
 export function Menu<M, R>(
   h: Html.H<M>,
   options: {
@@ -19,6 +22,7 @@ export function Menu<M, R>(
     align?: "start" | "end";
     trigger: View.Children<M, R>;
     triggerClass: string;
+    popupClass?: string;
     content: View.Children<M, R>;
   },
 ) {
@@ -63,7 +67,8 @@ export function Menu<M, R>(
                 p
                   .popup(
                     part.class(
-                      "max-h-(--available-height) w-max max-w-[min(20rem,var(--available-width,100vw))] min-w-[min(16rem,var(--available-width,100vw))] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 text-ink shadow-xl",
+                      "max-h-(--available-height) rounded-lg border border-line bg-surface text-ink shadow-xl",
+                      options.popupClass ?? menuPopup,
                     ),
                   )
                   .children(
