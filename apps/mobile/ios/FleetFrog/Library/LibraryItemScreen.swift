@@ -105,7 +105,7 @@ private struct LibraryFileList: View {
     let recheck: () async -> Void
 
     var body: some View {
-        List {
+        ListWithoutLines {
             ForEach(opened.item.files.filter { !$0.deleted }) { file in
                 NavigationLink {
                     LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: recheck)

@@ -36,7 +36,7 @@ struct WorkScreen: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: width == .regular ? nil : $selection) {
+            ListWithoutLines(selection: width == .regular ? nil : $selection) {
                 if detailedPulls {
                     Picker("Pull requests", selection: Binding(get: { pullQuery.filter }, set: { filter in
                         changeQuery(PullQuery(search: search, filter: filter))
@@ -345,7 +345,7 @@ struct WorkScreen: View {
         switch page {
         case .usage(let usage):
             if let agent = usage.agents.first(where: { $0.id == selection || (selection == nil && width == .regular) }) {
-                List {
+                ListWithoutLines {
                     RefreshProblem(problem: problem, retry: load)
                     Section("Last 7 days") {
                         WeeklyChart(usage: usage, agent: agent, cost: $cost, selected: $day)
@@ -361,7 +361,7 @@ struct WorkScreen: View {
                     .refreshable { await load() }
                     .task(id: "\(agent.id)/\(generation)") { await loadSessions(agent.tool) }
             } else if let plan = selected(usage.plans) {
-                List {
+                ListWithoutLines {
                     RefreshProblem(problem: problem, retry: load)
                     Section {
                         ForEach(plan.windows.indices, id: \.self) { index in

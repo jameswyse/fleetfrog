@@ -41,7 +41,7 @@ struct LibraryScreen: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: width == .regular ? nil : $selection) {
+            ListWithoutLines(selection: width == .regular ? nil : $selection) {
                 if search != nil {
                     if let results { found(results.files).opacity(searching ? 0.4 : 1) }
                 } else {
