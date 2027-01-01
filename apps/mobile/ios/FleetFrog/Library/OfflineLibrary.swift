@@ -27,9 +27,10 @@ final class OfflineLibrary {
     private(set) var saving: Set<String> = []
     private(set) var ready = false
     private(set) var timesLocked = 0
+    private(set) var problem: String?
     var failure: Failure?
     @ObservationIgnored private var checked: Date?
-    private let store = OfflineStore.shared
+    private let files = OfflineStore.shared
 
     init(hub: Hub) { self.hub = hub }
 
@@ -38,25 +39,31 @@ final class OfflineLibrary {
     func read() async {
         guard UIApplication.shared.isProtectedDataAvailable else { return }
         let earlier = access
-        access = await store.access(hub.signIn)
+        access = await files.access(hub.signIn)
         if case .open = earlier, [.locked, .unknown].contains(access) {
             LibraryCache.clear()
             timesLocked += 1
         }
-        items = await store.items(hub.signIn)
+        items = await files.items(hub.signIn)
         ready = true
     }
 
     func refresh(straightAway: Bool = false) async {
-        if await store.access(hub.signIn) == .unknown { try? await hub.identify() }
+        if await files.access(hub.signIn) == .unknown { try? await hub.identify() }
         await read()
         if !straightAway, let checked, checked.timeIntervalSinceNow > -900 { return }
+        var failure: (any Error)?
         for saved in items {
             do { try await update(saved.entry.id, from: saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
                 continue
-            } catch { return }
+            } catch {
+                failure = error
+                if !(error is LibraryFileError) { break }
+            }
         }
-        if !items.isEmpty { checked = .now }
+        if Task.isCancelled { return }
+        if failure == nil || straightAway { problem = failure?.localizedDescription }
+        if failure == nil && !items.isEmpty { checked = .now }
     }
 
     @discardableResult
@@ -64,34 +71,41 @@ final class OfflineLibrary {
         do {
             let item = try await hub.libraryItem(id).keepingFiles(from: saved)
             guard item != saved else { return saved }
-            await Task { await save(item, updating: true) }.value
-            return await store.item(id, hub.signIn) ?? item
+            try await Task { try await store(item, updating: true) }.value
+            return await files.item(id, hub.signIn) ?? item
         } catch HubError.removed {
             await remove(id)
             throw HubError.removed
         }
     }
 
-    func save(_ item: LibraryItem, updating: Bool = false) async {
+    func save(_ item: LibraryItem) async {
+        do { try await store(item, updating: false) } catch {
+            failure = Failure(name: item.entry.name, problem: error.localizedDescription)
+        }
+    }
+
+    private func store(_ item: LibraryItem, updating: Bool) async throws {
         let id = item.entry.id
         guard saving.insert(id).inserted else { return }
         defer { saving.remove(id) }
         do {
-            if await store.access(hub.signIn) == .unknown { try await hub.identify() }
+            if await files.access(hub.signIn) == .unknown { try await hub.identify() }
             let opened = LibraryCache.files(of: item, hub: hub)
-            try await store.save(item, hub.signIn, updating: updating) { file in
+            try await files.save(item, hub.signIn, updating: updating) { file in
                 let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
                 try FileManager.default.copyItem(at: try await opened.open(file.path), to: copy)
                 return copy
             }
         } catch {
-            if !updating { failure = Failure(name: item.entry.name, problem: error.localizedDescription) }
+            await read()
+            throw error
         }
         await read()
     }
 
     func remove(_ id: String) async {
-        await store.remove(id, hub.signIn)
+        await files.remove(id, hub.signIn)
         await read()
     }
 }

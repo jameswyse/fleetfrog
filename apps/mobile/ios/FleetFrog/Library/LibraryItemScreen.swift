@@ -45,7 +45,7 @@ struct LibraryItemScreen: View {
         .hidesTabsWhileReading()
         .task(id: attempt) { if page.value == nil || page.problem != nil { await load() } }
         .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
-            if let saved, let shown = page.value, shown.item != saved { page.show(opened(saved, savedOffline: true)) }
+            if let saved { page.show(opened(saved, savedOffline: true)) } else { Task { await load() } }
         }
     }
 
@@ -203,7 +203,7 @@ private struct LibraryFileView: View {
                 ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) }
             }
         }
-        .task(id: attempt) { if page.value == nil && (attempt > 0 || !waits) { await load() } }
+        .task(id: "\(attempt)/\(waits)") { if page.value == nil && (attempt > 0 || !waits) { await load() } }
     }
 
     private var isPartOfSite: Bool { file.viewer == .website && listed.count > 1 }
