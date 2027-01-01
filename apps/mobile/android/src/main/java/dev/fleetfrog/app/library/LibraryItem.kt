@@ -80,6 +80,7 @@ private const val largestImage = 50_000_000
 private val textTypes = setOf("application/json", "application/toml", "application/xml", "application/yaml")
 
 class LibraryFile(json: JSONObject) {
+    val id = json.text("id")
     val path = json.getString("path")
     val size = json.getLong("size")
     val mediaType = json.getString("mediaType")
@@ -118,7 +119,8 @@ class LibraryItem(val source: JSONObject) {
         val merged = source.items("files") { it }.map { json ->
             val file = LibraryFile(json)
             val held = if (file.deleted || file.available) null
-                else kept.firstOrNull { (held) -> held.sha256 == file.sha256 } ?: kept.firstOrNull { (held) -> held.path == file.path }
+                else kept.firstOrNull { (held) -> held.sha256 == file.sha256 }
+                    ?: kept.firstOrNull { (held) -> if (held.id != null && file.id != null) held.id == file.id else held.path == file.path }
             held?.let { (_, heldJson) -> JSONObject(heldJson.toString()).put("path", file.path) } ?: json
         }
         return LibraryItem(JSONObject(source.toString()).put("files", JSONArray(merged)))

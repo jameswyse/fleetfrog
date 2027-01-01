@@ -132,8 +132,9 @@ class SavedFiles(
         jobs.values.toList().forEach { it.cancelAndJoin() }
     }
 
-    suspend fun updateAll() {
-        if (closed || checking || !open || copies.isEmpty() || checked?.let { now() < it + checkEvery } == true) return
+    suspend fun updateAll(early: Boolean = false) {
+        if (closed || checking || !open || copies.isEmpty()) return
+        if (!early && checked?.let { now() < it + checkEvery } == true) return
         checking = true
         try {
             for (id in copies.keys.toList()) {
@@ -157,15 +158,20 @@ class SavedFiles(
         val id = latest.entry.id
         val kept = copies[id]?.takeIf { open } ?: return null
         val merged = latest.keepingFiles(kept)
-        if (kept.source.toString() != merged.source.toString()) save(merged, null, quiet)
-        jobs[id]?.join()
+        val started = if (kept.source.toString() != merged.source.toString()) save(merged, null, quiet) else null
+        try {
+            jobs[id]?.join()
+        } catch (cancelled: CancellationException) {
+            if (quiet) started?.cancel()
+            throw cancelled
+        }
         return files(id)
     }
 
-    fun save(item: LibraryItem, opened: ItemFiles?, quiet: Boolean = false) {
+    fun save(item: LibraryItem, opened: ItemFiles?, quiet: Boolean = false): Job? {
         val id = item.entry.id
-        if (closed || !open || id in jobs) return
-        val folder = directory(id) ?: return
+        if (closed || !open || id in jobs) return null
+        val folder = directory(id) ?: return null
         problems.remove(id)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -182,6 +188,7 @@ class SavedFiles(
         }
         jobs[id] = job
         job.start()
+        return job
     }
 
     suspend fun remove(id: String) {

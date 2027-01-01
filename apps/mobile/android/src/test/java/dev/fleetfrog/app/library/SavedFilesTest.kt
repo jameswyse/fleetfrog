@@ -4,6 +4,8 @@ import dev.fleetfrog.app.HubProblem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.*
@@ -119,6 +121,42 @@ class SavedFilesTest {
         }
     }
 
+    @Test fun aLostFileIsMatchedByItsIdBeforeItsPath() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(LibraryItem(itemJson(listOf(fileJson("a.txt").put("id", "1"), fileJson("b.txt").put("id", "2")), "a.txt")))
+        val renamed = lost("renamed.txt", "edited").put("id", "2")
+        val unrelated = lost("b.txt", "unrelated").put("id", "3")
+        val (copy, files) = requireNotNull(saved.update(LibraryItem(itemJson(listOf(fileJson("a.txt").put("id", "1"), renamed, unrelated), "a.txt"))))
+        assertEquals(listOf("a.txt" to true, "renamed.txt" to true, "b.txt" to false), copy.files.map { it.path to it.available })
+        assertEquals("b.txt", files.open("renamed.txt").readText())
+    }
+
+    @Test fun leavingTheAppStopsAnAutomaticUpdateButNotASave() = runBlocking {
+        val started = List(2) { CompletableDeferred<Unit>() }
+        var slow = false
+        latest = item("big.txt")
+        val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { latest }) { file, place ->
+            if (slow) { started.first { !it.isCompleted }.complete(Unit); awaitCancellation() }
+            place.writeText(file.path)
+        }
+        saved.load()
+        saved.confirm("ari", month)
+        saved.keep(item("note.txt"))
+        slow = true
+        val sweep = launch { saved.updateAll() }
+        started[0].await()
+        sweep.cancelAndJoin()
+        saved.finish()
+        assertEquals(listOf("note.txt"), requireNotNull(saved.files(sampleId)).first.files.map { it.path })
+        assertTrue("note.txt" in stored())
+        saved.save(latest, null)
+        val joined = launch { saved.updateAll() }
+        started[1].await()
+        joined.cancelAndJoin()
+        assertTrue(saved.saving(sampleId))
+        saved.remove(sampleId)
+    }
+
     @Test fun anEditTheHubLostKeepsTheSavedText() = runBlocking {
         val saved = saved().apply { load(); confirm("ari", month) }
         saved.keep(item("a.txt", "b.txt"))
@@ -146,9 +184,11 @@ class SavedFilesTest {
         clock += Duration.ofMinutes(1)
         saved.updateAll()
         assertEquals(3, checks)
+        saved.updateAll(early = true)
+        assertEquals(4, checks)
         clock = month
-        saved.updateAll()
-        assertEquals(3, checks)
+        saved.updateAll(early = true)
+        assertEquals(4, checks)
     }
 
     @Test fun onlyAnUnavailableItemLosesItsCopyWhenChecked() = runBlocking {

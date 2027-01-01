@@ -127,6 +127,7 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, signIn: (Uri) -> Unit, reading: 
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     val search = tab.search
+    val saved = LocalSavedFiles.current
 
     LaunchedEffect(tab, search) { tab.find(search) }
     LaunchedEffect(tab, tab.view, search == null, lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) tab.load(everything = false) }
@@ -138,7 +139,7 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, signIn: (Uri) -> Unit, reading: 
         scope.launch {
             loading = true
             try {
-                tab.load(everything = true)
+                if (tab.view == LibraryView.Offline) saved?.updateAll(early = true) else tab.load(everything = true)
             } finally {
                 loading = false
             }
