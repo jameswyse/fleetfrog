@@ -11,7 +11,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { readRecent } from "../library/browseLibrary.ts";
+import { readFolder, readRecent } from "../library/browseLibrary.ts";
 import { eraseFromLibrary } from "../library/eraseItems.ts";
 import { libraryReader } from "../library/libraryAccess.ts";
 import { commentOnLibrary } from "../library/libraryComments.ts";
@@ -191,6 +191,46 @@ test(
       assert.equal(
         (yield* request(`${library}/search`, postJson({ kinds: ["wrong"] }))).status,
         400,
+      );
+    }),
+  ),
+);
+
+test(
+  "a folder lists pinned files first, then folders and other files, across pages",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Maps", { in: { project: orchard } });
+      yield* newFolder("Tides", { in: { folder } });
+      const names = Array.from({ length: 60 }, (_, index) => `coast-${index + 10}.md`);
+
+      const { files } = yield* save(
+        Object.fromEntries(names.map((name) => [name, "A coastal survey"])),
+        { into: { folder } },
+      );
+
+      const pinned = names.slice(5);
+
+      for (const { id, name } of files) {
+        if (pinned.includes(name)) {
+          yield* organize({ _tag: "Pin", id, pinned: true });
+        }
+      }
+
+      const first = yield* page(yield* request(folderPage(folder)));
+      assert(first.next);
+      const last = yield* page(yield* request(atCursor(folderPage(folder), first.next)));
+      assert.equal(last.next, null);
+      assert.deepEqual(
+        [first.rows, last.rows].map((rows) => rows.map(({ name }) => name)),
+        [pinned.slice(0, 50), [...pinned.slice(50), "Tides", ...names.slice(0, 5)]],
+      );
+
+      const web = yield* readFolder({ in: { folder }, sort: { by: "name", descending: false } });
+      assert.deepEqual(
+        [...first.rows, ...last.rows].map(({ id }) => id),
+        web.entries.map(({ id }) => id),
       );
     }),
   ),

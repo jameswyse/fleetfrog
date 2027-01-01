@@ -60,17 +60,17 @@ export const readFolders = Effect.fn("Library.folders")(function* () {
 
 export const readFolder = Effect.fn("Library.folder")(function* (
   input: LibraryTreeRead["Folder"],
-  mode: "full" | "activeByName" = "full",
+  mode: "full" | "activeOnly" = "full",
 ) {
   const reader = yield* libraryReader;
-  const activeByName = mode === "activeByName";
+  const activeOnly = mode === "activeOnly";
   const folder = input.in && (yield* findFolder(reader, input.in));
 
   if (folder === null) {
     return { folder: null, entries: [], archived: 0, next: null };
   }
 
-  if (activeByName && folder?.archived) {
+  if (activeOnly && folder?.archived) {
     return yield* new LibraryItemMissing();
   }
 
@@ -90,9 +90,7 @@ export const readFolder = Effect.fn("Library.folder")(function* (
     ? sql`i.is_folder and not i.keep_together`
     : sql`i.is_folder`;
 
-  const rank = activeByName
-    ? sql`0`
-    : sql`case when i.pinned then 0 when ${ordinaryFolder} then 1 else 2 end`;
+  const rank = sql`case when i.pinned then 0 when ${ordinaryFolder} then 1 else 2 end`;
 
   const { page, next } = yield* readPage(
     tables,
@@ -103,7 +101,7 @@ export const readFolder = Effect.fn("Library.folder")(function* (
     sort,
   );
 
-  const [{ count }] = activeByName
+  const [{ count }] = activeOnly
     ? [{ count: 0 }]
     : yield* sql`with ${tables}
         select count(*)::integer as count from items i where ${inside} and ${asArchived}`.pipe(

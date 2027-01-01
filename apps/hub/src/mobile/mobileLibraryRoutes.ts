@@ -225,7 +225,7 @@ const folders = (root: boolean) =>
         ...(after && { after }),
         limit: pageSize,
       },
-      "activeByName",
+      "activeOnly",
     );
 
     return yield* encodePage({ rows: entries.map(row), next: nextCursor(next, scope) });
