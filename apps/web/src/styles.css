@@ -670,6 +670,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 
 [data-repository-open="fullscreen"] > aside,
+#root:has([data-preview-frame]:popover-open) :popover-open:has([aria-modal="true"]),
 #root:has([data-repository-open="fullscreen"]) :popover-open:has([aria-modal="true"]) {
   visibility: visible;
 }

@@ -38,11 +38,9 @@ import { Entry, nameOf } from "./browse/entry.ts";
 import { EntryActions } from "./browse/EntryActions.ts";
 import { CopyLink } from "./CopyLink.ts";
 import {
-  comparedVersions,
   downloadAddress,
   itemFacts,
   itemFiles,
-  itemVersions,
   privateNote,
   type ItemVersion,
 } from "./itemDetails.ts";
@@ -51,7 +49,7 @@ import { kindLabel, saverName } from "./libraryLabels.ts";
 import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem, typedText } from "./libraryQueries.ts";
 import { OpenItemTab, standaloneAddress } from "./OpenItemTab.ts";
-import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
+import { barButton, FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { addressIn } from "./preview/fileVersions.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
 import { ReadingPosition, readPosition } from "./preview/readingPosition.ts";
@@ -59,6 +57,7 @@ import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { DeleteItem } from "./trash/DeleteItem.ts";
 import { RestoreItem } from "./trash/RestoreItem.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
+import { isLatest, versionHistory, versionMark } from "./versionHistory.ts";
 
 import type { View } from "effect/ui";
 
@@ -105,8 +104,10 @@ const Message = UiSchema.TaggedEnum({
   Archived: {},
   RequestedUnarchive: {},
   Unarchived: { outcome: ArchiveOutcome },
+  ToggledHistory: { open: Schema.Boolean },
   OpenedAdd: { saving: Saving.cases.Version },
   ClosedAdd: {},
+  ChangedVersion: {},
   LeftItem: {},
   Added: {},
 });
@@ -124,40 +125,34 @@ const heading = Html.ref("Library item title", "h1");
 
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
+const historyButton = Html.ref("Library item history", "button");
+
+const focusHistory = HtmlCommand.focus(historyButton, () => Component.noop);
+
 const body =
   "mx-auto grid w-full max-w-repositories gap-5 px-4 pt-5 pb-10 text-sm sm:px-8 lg:grid-cols-[minmax(0,1fr)_21rem]";
 
-function versionLine(
-  h: Html.H<Message>,
-  { item, versions }: LibraryItem,
-  { shown, search }: { readonly shown: ItemVersion; readonly search: OpenedFrom },
-): View.Children<Message, never> {
+function versionLine(h: Html.H<Message>, shown: ItemVersion): View.Children<Message, never> {
   const saved = instant(shown.savedAt);
-  const latest = Math.max(...versions.map(({ version }) => version));
 
   return [
-    h.span
-      .key("version")
-      .class("lg:truncate")
-      .children(
-        `${kindLabel(shown)} · Version ${shown.version}`,
-        saved !== null && " · saved ",
-        saved !== null && RelativeTime(h, { key: "saved", props: { at: saved } }),
-      ),
-    shown.version !== latest &&
-      h.span
-        .key("latest")
-        .class("shrink-0 whitespace-pre")
-        .children(
-          " · ",
-          h.a
-            .attr("href", AppRoute.LibraryItem.href({ params: { item }, search }))
-            .class(
-              "relative -my-1 inline-block rounded-md bg-accent-soft px-2 py-1 font-medium text-accent-text after:absolute after:inset-x-0 after:-inset-y-2 hover:underline",
-            )
-            .children("Follow the latest"),
-        ),
+    `${kindLabel(shown)} · Version ${shown.version}`,
+    saved !== null && " · saved ",
+    saved !== null && RelativeTime(h, { key: "saved", props: { at: saved } }),
   ];
+}
+
+function latestLink(h: Html.H<Message>, item: LibraryItem, search: OpenedFrom) {
+  return (
+    !isLatest(item) &&
+    h.a
+      .key("view-latest")
+      .attr("href", AppRoute.LibraryItem.href({ params: { item: item.item }, search }))
+      .class(
+        "relative shrink-0 max-lg:ms-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-accent-text after:absolute after:-inset-x-1 after:-inset-y-3 hover:underline",
+      )
+      .children("View latest")
+  );
 }
 
 function step(
@@ -243,6 +238,7 @@ export const LibraryItemPage = Html.component({
     deleted: Schema.NullOr(LibraryTarget),
     restoring: Schema.NullOr(LibraryTarget),
     problem: Schema.NullOr(Schema.String),
+    history: Schema.Boolean,
     adding: Schema.NullOr(Saving.cases.Version),
     position: ReadingPosition,
     editing: Schema.NullOr(
@@ -306,6 +302,7 @@ export const LibraryItemPage = Html.component({
       deleted: null,
       restoring: null,
       problem: null,
+      history: false,
       adding: null,
       position: atStart,
       editing: null,
@@ -317,7 +314,7 @@ export const LibraryItemPage = Html.component({
 
       return AppRoute.printPath(route) === AppRoute.printPath(previous.route)
         ? undefined
-        : Message.ClosedRestore({ problem: null });
+        : Message.ChangedVersion();
     },
     update: {
       Opened: ($) => {
@@ -387,10 +384,18 @@ export const LibraryItemPage = Html.component({
           Changed: () => $.run(focusHeading),
           Refused: ({ message }) => $.evolve({ problem: message }),
         }),
-      OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
-      ClosedAdd: ($) => $.evolve({ adding: null }),
+      ToggledHistory: ($, { open }) => $.evolve({ history: open }),
+      OpenedAdd: ($, { saving }) => $.evolve({ history: false, adding: saving }),
+      ClosedAdd: ($) => $.evolve({ adding: null }).run(focusHistory),
+      ChangedVersion: ($) => $.evolve({ restoring: null, problem: null, history: false }),
       LeftItem: ($) =>
-        $.evolve({ restoring: null, adding: null, position: atStart, editing: null }),
+        $.evolve({
+          restoring: null,
+          history: false,
+          adding: null,
+          position: atStart,
+          editing: null,
+        }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -409,7 +414,9 @@ export const LibraryItemPage = Html.component({
 
       return [Head.title(props.route.search.standalone ? item.title : item.title + " · FleetFrog")];
     },
-    view: (h, { opened, deleted, restoring, problem, adding, editing, position: reading }) => {
+    view: (h, model) => {
+      const { opened, deleted, restoring, problem, history, adding, editing } = model;
+      const { position: reading } = model;
       const { owner, route, overview } = h.props;
       const { standalone, ...normalSearch } = route.search;
       const { project } = normalSearch;
@@ -456,6 +463,45 @@ export const LibraryItemPage = Html.component({
           ? null
           : `${around.position.toLocaleString()} of ${around.total.toLocaleString()}`;
 
+      const inTrash = Boolean(item?.trashedAt ?? item?.trashedVersion);
+      const current = item !== null && !inTrash && item.archived === undefined;
+
+      const editedPath =
+        editing === null ||
+        item === null ||
+        route._tag === "LibraryVersion" ||
+        (editing.saved !== null && item.shown.version >= editing.saved)
+          ? null
+          : editing.path;
+
+      const historyOf = (opensFrom: { readonly compact: boolean; readonly triggerClass: string }) =>
+        item !== null &&
+        editedPath === null &&
+        versionHistory(h, {
+          ...opensFrom,
+          triggerRef: historyButton,
+          item,
+          search,
+          open: history,
+          comparable: !inTrash,
+          onOpenChange: (open) => Message.ToggledHistory({ open }),
+          action:
+            current &&
+            Button(h, {
+              size: "compact",
+              tone: "quiet",
+              disabled: !available,
+              onPress: Message.OpenedAdd({
+                saving: Saving.Version({
+                  item: item.item,
+                  expectedVersion: item.versions[0].version,
+                  severalFiles: item.versions[0].files > 1,
+                  inFolders: item.shown.files.some((other) => other.path.includes("/")),
+                }),
+              }),
+            }).children(Icon(h, Plus), "Add version"),
+        });
+
       const header =
         !standalone &&
         (h.props.inFolder
@@ -484,30 +530,33 @@ export const LibraryItemPage = Html.component({
                           .onMount(backToList())
                           .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
                         h.div.class("max-w-full min-w-0").children(
-                          h.h1
-                            .ref(heading)
-                            .attrs({
-                              tabindex: "-1",
-                              autofocus: "",
-                              dir: "auto",
-                              title: item?.title,
-                            })
-                            .class(
-                              "text-lg leading-snug font-semibold max-lg:wrap-anywhere max-xs:wrap-break-word lg:truncate",
-                            )
-                            .children(
-                              (h.props.entry ? nameOf(h.props.entry) : item?.title) ?? [
-                                h.span.class("sr-only").children("Library item"),
-                                "\u00a0",
+                          h.div.class("lg:flex lg:items-center lg:gap-2.5").children(
+                            h.h1
+                              .ref(heading)
+                              .attrs({
+                                tabindex: "-1",
+                                autofocus: "",
+                                dir: "auto",
+                                title: item?.title,
+                              })
+                              .class(
+                                "text-lg leading-snug font-semibold max-lg:me-2.5 max-lg:inline max-lg:wrap-anywhere max-xs:wrap-break-word lg:truncate",
+                              )
+                              .children(
+                                (h.props.entry ? nameOf(h.props.entry) : item?.title) ?? [
+                                  h.span.class("sr-only").children("Library item"),
+                                  "\u00a0",
+                                ],
+                              ),
+                            item !== null &&
+                              shown !== undefined && [
+                                versionMark(h, item),
+                                latestLink(h, item, search),
                               ],
-                            ),
+                          ),
                           h.p
-                            .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
-                            .children(
-                              item === null || shown === undefined
-                                ? "\u00a0"
-                                : versionLine(h, item, { shown, search }),
-                            ),
+                            .class("text-[0.8125rem] text-ink-muted tabular-nums lg:truncate")
+                            .children(shown === undefined ? "\u00a0" : versionLine(h, shown)),
                         ),
                       ),
                     h.div.class("flex flex-wrap items-center gap-2 max-sm:w-full").children(
@@ -524,7 +573,7 @@ export const LibraryItemPage = Html.component({
                             }),
                             h.span
                               .class(
-                                "w-24 text-center max-xs:w-auto text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
+                                "w-24 text-center max-sm:w-auto text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
                               )
                               .children(position),
                             step(h, {
@@ -535,6 +584,11 @@ export const LibraryItemPage = Html.component({
                             }),
                           ),
                       failure === undefined && [
+                        historyOf({
+                          compact: false,
+                          triggerClass:
+                            "inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium whitespace-nowrap hover:bg-surface-raised",
+                        }),
                         CopyLink(h, {
                           key: AppRoute.printPath(route),
                           props: {
@@ -629,8 +683,6 @@ export const LibraryItemPage = Html.component({
         );
       }
 
-      const inTrash = item.trashedAt !== null || item.trashedVersion !== undefined;
-
       const trashed = inTrash
         ? { item: item.item, version: item.trashedAt === null ? shown.version : null }
         : deleted !== null &&
@@ -640,7 +692,6 @@ export const LibraryItemPage = Html.component({
           : null;
 
       const archived = inTrash ? undefined : item.archived;
-      const current = !inTrash && archived === undefined;
 
       const filePreview = FilePreview(h, {
         key: AppRoute.printPath(route),
@@ -663,6 +714,12 @@ export const LibraryItemPage = Html.component({
           wantsPicture:
             !standalone && !item.shown.preview && !inTrash && path === item.shown.lead.path,
         },
+        ...(h.props.inFolder && {
+          slots: {
+            status: versionMark(h, item),
+            actions: historyOf({ compact: true, triggerClass: barButton }),
+          },
+        }),
         onEmit: {
           ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }),
           Edited: (edited) => Message.Edited({ path: edited.path }),
@@ -676,13 +733,6 @@ export const LibraryItemPage = Html.component({
       if (standalone) {
         return filePreview;
       }
-
-      const editedPath =
-        editing === null ||
-        route._tag === "LibraryVersion" ||
-        (editing.saved !== null && item.shown.version >= editing.saved)
-          ? null
-          : editing.path;
 
       const editorFile = addressIn(item.item, item.shown.version, new Map());
 
@@ -790,30 +840,6 @@ export const LibraryItemPage = Html.component({
                     path,
                     available,
                     onChoose: (chosen) => Message.ChoseFile({ path: chosen }),
-                  }),
-                  itemVersions(h, {
-                    item,
-                    search,
-                    requestedVersion: route._tag === "LibraryVersion" ? route.params.version : null,
-                    compared: inTrash ? null : comparedVersions(item),
-                    action:
-                      current &&
-                      Button(h, {
-                        size: "compact",
-                        tone: "quiet",
-                        disabled: !available,
-                        onPress: Message.OpenedAdd({
-                          saving: Saving.Version({
-                            item: item.item,
-                            expectedVersion: item.versions[0].version,
-                            severalFiles: item.versions[0].files > 1,
-                            inFolders: item.shown.files.some((other) => other.path.includes("/")),
-                          }),
-                        }),
-                      }).children(
-                        Icon(h, Plus),
-                        h.span.children("Add", h.span.class("sr-only").children(" version")),
-                      ),
                   }),
                   privateNote(h),
                   h.div

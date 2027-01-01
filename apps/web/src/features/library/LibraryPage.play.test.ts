@@ -43,6 +43,8 @@ const shelfSearch = (shelf: "Archive" | "Trash") =>
 
 const menuItem = (name: string) => HtmlLocator.role("menuitem", { name });
 
+const versionList = HtmlLocator.role("list", { name: "Versions" });
+
 const latest = (index: number) => AppRoute.LibraryItem({ params: { item: itemId(index) } });
 
 const twoVersions = [
@@ -630,6 +632,7 @@ test(
       yield* SubscriptionRef.update(preferences.state, oldestFirst);
       yield* TestHost.settle;
       yield* follow(link("Next item"));
+      yield* play.click(button("History"));
       yield* follow(link(/Version 3/));
       yield* visit(AppRoute.Library.href());
       yield* play.type(searchBox, "lid");
@@ -649,11 +652,12 @@ test(
     Effect.gen(function* () {
       const { play, follow, address } = yield* openPage(latest(1));
       yield* play.expect(Locator.text("Version 7")).toExist();
+      yield* play.click(button("History"));
       yield* follow(link(/Version 3/));
       const exact = AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 3 } });
       assert.equal(address(), exact);
       yield* play.expect(Locator.text("Version 3")).toExist();
-      yield* follow(link(/Version 7/));
+      yield* follow(link("View latest"));
       assert.equal(address(), `/library/${itemId(1)}`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -935,19 +939,19 @@ test(
 );
 
 test(
-  "an item opened at one version stays there and offers to follow the latest",
+  "an item opened at one version stays there and offers the latest",
   testEffect(() =>
     Effect.gen(function* () {
       const { items, text, newer } = twoReports();
       const exact = AppRoute.LibraryVersion({ params: { item: itemId(1), version: 2 } });
       const { play, change, follow, address } = yield* openPage(exact, { items, text });
-      yield* play.expect(link("Follow the latest")).toHaveCount(0);
+      yield* play.expect(link("View latest")).toHaveCount(0);
 
       yield* change([newer]);
       yield* play.expect(Locator.text("The spare pump works.")).toExist();
       yield* play.expect(marked).toHaveCount(0);
 
-      yield* follow(link("Follow the latest"));
+      yield* follow(link("View latest"));
       yield* play.expect(Locator.text("The spare pump is broken.")).toExist();
       assert.equal(address(), `/library/${itemId(1)}`);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -955,27 +959,35 @@ test(
 );
 
 test(
-  "versions saved close together each have a link",
+  "every version has a link and a comparison in History, which closes once one is chosen",
   testEffect(() =>
     Effect.gen(function* () {
       const { newer } = twoReports();
 
-      const { play, visit } = yield* openPage(latest(1), {
+      const { play, follow, address } = yield* openPage(latest(1), {
         items: [withVersion(withVersion(newer, newer.files), newer.files)],
       });
 
-      const versions = HtmlLocator.role("region", { name: /^Versions/u });
-      const rows = HtmlLocator.role("link", { name: /^Version/u }).pipe(Locator.inside(versions));
+      const inHistory = Locator.inside(versionList);
+      const rows = HtmlLocator.role("link", { name: /^Version/u }).pipe(inHistory);
 
+      yield* play.expect(Locator.text("Latest")).toExist();
+      yield* play.expect(versionList).toHaveCount(0);
+
+      yield* play.click(button("History"));
       assert.equal(play.root.all(rows).length, 5);
 
-      const older = AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 4 } });
+      yield* follow(link(/^Version 4/u));
+      yield* play.expect(versionList).toHaveCount(0);
+      yield* play.expect(Locator.text("Older version")).toExist();
 
-      yield* visit(older);
-      assert.equal(play.root.all(rows).length, 5);
+      yield* play.click(button("History"));
       yield* play
-        .expect(Locator.attr("href", older).pipe(Locator.inside(versions)))
-        .toHaveAttribute("aria-current", "page");
+        .expect(Locator.attr("aria-current", "page").pipe(inHistory))
+        .toHaveAttribute("href", address());
+
+      yield* follow(link("Compare version 2 with version 4"));
+      assert.match(address(), /\/compare\?from=2&to=4$/u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -2268,6 +2280,7 @@ test(
         AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
       );
 
+      yield* play.click(button("History"));
       yield* play.click(button("Add version"));
       yield* play.change(fileInput, { files: [chosenFile("lid.stl", 20)] });
       yield* play.submit(versionForm);
@@ -2289,6 +2302,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(1));
+      yield* play.click(button("History"));
       yield* play.click(button("Add version"));
       yield* play.change(fileInput, { files: [chosenFile("lid.stl", 20)] });
 
@@ -2315,6 +2329,7 @@ test(
     Effect.gen(function* () {
       const { play, visit } = yield* openPage(latest(1));
       yield* visit(AppRoute.print(latest(2)));
+      yield* play.click(button("History"));
       yield* play.click(button("Add version"));
       yield* play.expect(versionForm).toExist();
       yield* visit(AppRoute.print(latest(1)));
@@ -2333,9 +2348,11 @@ test(
     Effect.gen(function* () {
       const { play, visit } = yield* openPage(latest(2));
       const wholeFolder = Locator.text("Choose the whole folder").pipe(inDialog("Add version"));
+      yield* play.click(button("History"));
       yield* play.click(button("Add version"));
       assert(play.root.query(wholeFolder));
       yield* visit(AppRoute.print(latest(1)));
+      yield* play.click(button("History"));
       yield* play.click(button("Add version"));
       assert(play.root.query(versionForm));
       assert(!play.root.query(wholeFolder));
@@ -2486,6 +2503,8 @@ test(
       yield* TestHost.settle;
       yield* play.expect(button("Undo")).toExist();
       yield* play.expect(Locator.text("The lid changed.")).toExist();
+      yield* play.click(button("History"));
+      yield* play.expect(versionList).toExist();
       yield* play.expect(button("Add version")).toHaveCount(0);
       assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: 3 }]);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -2500,7 +2519,7 @@ test(
       yield* Ref.set(hub.trashed, [{ item: itemId(1), version: 3 }]);
       yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 3 } }));
       yield* play.expect(Locator.text("· Version 3")).toExist();
-      yield* play.expect(link("Follow the latest")).toExist();
+      yield* play.expect(link("View latest")).toExist();
       yield* play.expect(Locator.text("Version 3 is in the ")).toExist();
       yield* play.expect(button(/^Delete/u)).toHaveCount(0);
 
@@ -2602,6 +2621,8 @@ test(
         play.root.get(link("Connector lid")).attrs?.href,
         AppRoute.LibraryItem.href({ params: { item: itemId(1) } }),
       );
+      yield* play.click(button("History"));
+      yield* play.expect(versionList).toExist();
       yield* play.expect(button("Add version")).toHaveCount(0);
 
       yield* visit("/library");

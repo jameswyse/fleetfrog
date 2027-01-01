@@ -1047,7 +1047,10 @@ testOwner(
     }
 
     await browser.goto(`${fleet.url}/library/${item}/versions/2`);
-    const versions = screen.getByRole("region", { name: "Versions 24" });
+    const openHistory = () => screen.getByRole("button", { name: "History" }).click();
+    const versions = screen.getByRole("list", { name: "Versions" });
+    await expect(screen.getByText("Older version")).toBeVisible();
+    await openHistory();
     await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toHaveAttribute(
       "aria-current",
       "page",
@@ -1066,7 +1069,7 @@ testOwner(
     await expect(versions.getByRole("listitem").last()).toContainText("v1");
 
     const currentVersionInList = await browser.evaluate<boolean>(`(() => {
-      const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+      const list = document.querySelector('ol[aria-label="Versions"]');
       const selected = list.querySelector('[aria-current="page"]').getBoundingClientRect();
       const bounds = list.getBoundingClientRect();
       return selected.top >= bounds.top && selected.bottom <= bounds.bottom;
@@ -1075,6 +1078,8 @@ testOwner(
     assert.ok(currentVersionInList, "The selected version is visible within its list");
 
     await browser.goto(`${fleet.url}/library/${item}`);
+    await expect(screen.getByText("Latest", { exact: true })).toBeVisible();
+    await openHistory();
     await expect(screen.getByRole("link", { name: /^Version 24\b/u })).toHaveAttribute(
       "aria-current",
       "page",
@@ -1082,7 +1087,7 @@ testOwner(
 
     const olderRowTop = (scroll: boolean) =>
       browser.evaluate<number>(`(() => {
-        const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+        const list = document.querySelector('ol[aria-label="Versions"]');
         const row = list.querySelector('a[href$="/versions/14"]').closest("li");
         if (${scroll}) list.scrollTop = row.offsetTop;
         return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
@@ -1575,7 +1580,8 @@ testOwner(
       assert(Math.abs((await placeOf(read)) - before) <= 2);
     }
 
-    const versions = screen.getByRole("region", { name: "Versions 7" });
+    await screen.getByRole("button", { name: "History" }).click();
+    const versions = screen.getByRole("list", { name: "Versions" });
     await expect(versions.getByRole("link", { name: /^Version /u })).toHaveCount(7);
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
     await expect(screen.getByText("Edition 392.")).toBeInViewport();
@@ -2691,7 +2697,8 @@ testOwner(
     await saveVersion(browser, item, { file, text: "Use cold tank water.\n", after: 2 });
 
     await browser.goto(`${fleet.url}/library/${item}`);
-    await link(screen, "Compare versions").click();
+    await screen.getByRole("button", { name: "History" }).click();
+    await link(screen, "Compare version 2 with version 3").click();
     await expect(screen.getByRole("heading", { name: "Compare versions" })).toBeFocused();
     await expect(screen.getByText("tank", { exact: true })).toBeVisible();
 
