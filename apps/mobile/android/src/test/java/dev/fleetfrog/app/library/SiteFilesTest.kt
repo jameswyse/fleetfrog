@@ -27,6 +27,14 @@ class SiteFilesTest {
         assertEquals("Map", site.reply("GET", site.address.url("maps/start #1 %+.html")).text())
     }
 
+    @Test fun folderLinksGainTheirSlashSoRelativeAddressesWork() {
+        val site = site()
+        val root = site.address.origin + "/"
+        assertEquals(root + "walk/?a=1#b", site.folderAddress(root + "walk?a=1#b"))
+        for (path in listOf("", "walk/", "walk/index.html", "index.html", "maps", "gone")) assertNull(path, site.folderAddress(root + path))
+        assertNull(site.folderAddress("https://other.invalid/walk"))
+    }
+
     @Test fun everythingElseIsRefused() {
         val site = site()
         val host = site.address.host

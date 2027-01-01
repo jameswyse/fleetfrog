@@ -85,6 +85,13 @@ class SiteFiles(private val files: ItemFiles, private val drawing: String? = nul
         }
     }
 
+    fun folderAddress(url: String): String? {
+        val path = address.path(url)?.takeIf { it.isNotEmpty() && !it.endsWith("/") && files.listed(it) == null } ?: return null
+        if (find(path) == null) return null
+        val parts = URI(url)
+        return address.origin + parts.rawPath + "/" + parts.rawQuery?.let { "?$it" }.orEmpty() + parts.rawFragment?.let { "#$it" }.orEmpty()
+    }
+
     private fun find(path: String): LibraryFile? {
         files.listed(path)?.let { return it }
         val folder = if (path.isEmpty() || path.endsWith("/")) path else "$path/"
