@@ -2654,6 +2654,49 @@ flowchart LR
   },
 );
 
+testOwner(
+  "[deterministic] a list draws the picture of a model's new version, and a phone leaves it to the item's page",
+  async ({ fleet, browser, screen }) => {
+    const lid = (width: number) => `v 0 0 0\nv ${width} 0 0\nv 0 20 0\nf 1 2 3\n`;
+
+    await addItem({ fleet, browser, screen }, "Pump lid", { "Pump lid.obj": lid(10) });
+    await expect(screen.getByRole("img", { name: "Pump lid.obj, 10 × 0 × 20" })).toBeVisible();
+    const item = await itemIdFromAddress(browser);
+
+    const picture = (version: number) =>
+      browser.evaluate<string>(`fetch("/library-previews/${item}/${version}").then(
+        async (response) => response.ok ? new Uint8Array(await response.arrayBuffer()).join() : "none",
+      )`);
+
+    const listed = () =>
+      browser.evaluate<ReadonlyArray<string>>(`Array.from(
+        document.querySelectorAll('a[href="/library/${item}"] img'),
+        ({ src }) => new URL(src).pathname,
+      )`);
+
+    await expect.poll(() => picture(1)).not.toBe("none");
+    await saveVersion(browser, item, { file: "Pump lid.obj", text: lid(30), after: 1 });
+    assert.equal(await picture(2), "none");
+
+    await browser.goto(`${fleet.url}/library`);
+    await expect(link(screen, "Pump lid")).toBeVisible();
+
+    if (await browser.evaluate<boolean>(`matchMedia("(width < 47rem)").matches`)) {
+      assert.deepEqual(await listed(), []);
+      assert.equal(await picture(2), "none");
+
+      await link(screen, "Pump lid").click();
+      await expect(screen.getByRole("img", { name: "Pump lid.obj, 30 × 0 × 20" })).toBeVisible();
+      await expect.poll(() => picture(2)).not.toBe("none");
+    } else {
+      await chooseLayout(screen, "Big grid");
+      await expect.poll(listed).toEqual([`/library-previews/${item}/2`]);
+    }
+
+    assert.notEqual(await picture(2), await picture(1));
+  },
+);
+
 const intrusion = (otherSite: string) => `
 const blocked = (name, attempt) => {
   try {
