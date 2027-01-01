@@ -349,12 +349,13 @@ func repliesAreSortedByWhatTheyMean(status: Int, body: String, meaning: String) 
         return LibraryPage(rows: inside[place] ?? [], next: nil)
     }
     await folders.reload()
+    folders.appeared(folder("A", in: nil))
     await folders.toggle(folder("A", in: nil))
     await folders.toggle(folder("A", in: nil))
     inside = [nil: [folder("B", in: nil)], "A": [], "B": [folder("A", in: "B")]]
+    held = "A"
     await folders.reload()
     await folders.toggle(folder("B", in: nil))
-    held = "A"
     let opening = Task { await folders.toggle(folder("A", in: "B")) }
     while !folders.expanded.contains("A") { await Task.yield() }
     #expect(folders.rows.map(\.id) == ["/B", "/B/A"])

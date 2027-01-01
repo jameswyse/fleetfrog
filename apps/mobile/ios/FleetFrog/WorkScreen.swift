@@ -57,12 +57,9 @@ struct WorkScreen: View {
                         }
                     }.listRowBackground(Color.card)
                 }
-                if let page {
-                    rows(page)
-                } else if problem == nil {
-                    ProgressView()
-                }
+                if let page { rows(page) }
             }
+            .overlay { if page == nil && problem == nil { ProgressView() } }
             .id(loadedQuery)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if detailedPulls {

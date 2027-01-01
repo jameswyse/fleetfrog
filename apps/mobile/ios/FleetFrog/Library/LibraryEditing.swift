@@ -51,6 +51,7 @@ private enum LibrarySheet: Identifiable {
 }
 
 extension EnvironmentValues {
+    @Entry var lowDataMode = false
     @Entry fileprivate var librarySheet: Binding<LibrarySheet?> = .constant(nil)
     @Entry fileprivate var connectAgain: () -> Void = {}
 }
@@ -63,6 +64,7 @@ struct LibraryEditScope<Content: View>: View {
     @State private var edits: LibraryEdits
     @State private var comments: CommentsByItem
     @State private var sheet: LibrarySheet?
+    @State private var network: NWPath?
     @Environment(\.scenePhase) private var phase
 
     init(hub: Hub, offline: OfflineLibrary, reconnect: @escaping () -> Void, @ViewBuilder content: () -> Content) {
@@ -78,6 +80,7 @@ struct LibraryEditScope<Content: View>: View {
         content
             .environment(\.librarySheet, $sheet)
             .environment(\.connectAgain, reconnect)
+            .environment(\.lowDataMode, network?.isConstrained ?? true)
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .edit(let entry): EditEntrySheet(entry: entry)
@@ -94,6 +97,7 @@ struct LibraryEditScope<Content: View>: View {
             .task(id: phase) {
                 guard phase == .active else { return }
                 for await network in NWPathMonitor() {
+                    self.network = network
                     if network.status == .satisfied { await edits.check() } else { edits.disconnected() }
                 }
             }
@@ -121,11 +125,12 @@ private struct FollowsLibraryEdits: ViewModifier {
     let apply: (LibraryEdit) -> Void
     let reread: (LibraryEdit?) async -> Void
     @Environment(LibraryEdits.self) private var edits
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     func body(content: Content) -> some View {
         content.onChange(of: edits.update) { _, update in
             guard let update else { return }
-            if let edit = update.edit { withAnimation { apply(edit) } }
+            if let edit = update.edit { withAnimation(reduce ? nil : .default) { apply(edit) } }
             if update.settled { Task { await reread(update.edit) } }
         }
     }
