@@ -116,23 +116,25 @@ impl Visited {
     }
 
     pub fn has_moved_since(&self, file: &SessionFile) -> io::Result<bool> {
-        let now = file.reread()?;
+        self.has_moved_in(&file.reread()?)
+    }
 
-        if !self.includes(&recorded_workspace(&now)?) {
+    fn has_moved_in(&self, now: &SessionFile) -> io::Result<bool> {
+        if !self.includes(&recorded_workspace(now)?) {
             return Ok(true);
         }
-        if !records_command_folders(file) {
+        if !records_command_folders(now) {
             return Ok(false);
         }
-        let same = self.grok_revision == grok_revision(&now)
+        let same = self.grok_revision == grok_revision(now)
             && sources::matches_log(
-                &file.path,
+                &now.path,
                 self.inode,
                 self.size,
                 self.modified,
                 self.changed,
             );
-        self.log_has_moved(file, same)
+        self.log_has_moved(now, same)
     }
 
     fn log_has_moved(&self, file: &SessionFile, same_metadata: bool) -> io::Result<bool> {
@@ -937,6 +939,51 @@ mod tests {
             private.visit(&file).unwrap();
             assert!(private.facts.unplaced.contains("/hidden"), "{change}");
         }
+    }
+
+    #[test]
+    fn a_pending_grok_batch_notices_a_new_run_that_only_the_index_records() {
+        use crate::history::grok;
+
+        let home = Sandbox::new();
+        let agent = "agent-11111111-1111-4111-8111-111111111111";
+        let transcripts = home.path(&format!("work/agent-transcripts/{agent}"));
+        let store = home.path("work/sdk-agent-store/local");
+        std::fs::create_dir_all(&transcripts).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(
+            format!("{transcripts}/{agent}.jsonl"),
+            include_str!("../../tests/fixtures/activity/grok-build.jsonl"),
+        )
+        .unwrap();
+        let index = rusqlite::Connection::open(format!("{store}/index.db")).unwrap();
+        index
+            .execute_batch(include_str!("../../tests/fixtures/activity/grok-build.sql"))
+            .unwrap();
+        let listed = || {
+            grok::list(std::path::Path::new(&home.path("")))
+                .pop()
+                .unwrap()
+        };
+        let mut private = PrivateSessions::default();
+        let file = listed();
+        private.visit(&file).unwrap();
+        let checked = private.last_visit(&file).unwrap();
+        let add_run = |id: &str, folder: &str| {
+            index
+                .execute_batch(&format!(
+                    "insert into runs(agent_id,run_id,turn_number) values('{agent}','{id}',3);
+                     insert into run_events values('{id}',1,json_object('message',json_object(
+                       'type','tool_call','args',json_object('workingDirectory',{folder}))),null);"
+                ))
+                .unwrap();
+        };
+
+        assert!(!checked.has_moved_in(&listed()).unwrap());
+        add_run("run-3", "null");
+        assert!(!checked.has_moved_in(&listed()).unwrap());
+        add_run("run-4", "'/hidden'");
+        assert!(checked.has_moved_in(&listed()).unwrap());
     }
 
     #[test]
