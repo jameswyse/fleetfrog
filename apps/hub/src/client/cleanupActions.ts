@@ -2,6 +2,7 @@ import {
   Array as Arr,
   Cache,
   Deferred,
+  Duration,
   Effect,
   Equal,
   Option,
@@ -58,6 +59,7 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SharedArchivePage, SharedRecord } from "@fleetfrog/protocol/domain/sharedArchive";
 import type { Inspection, InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
+import type { InspectionRequests } from "../agents/inspectionRequests.ts";
 import type { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import type { Grant } from "../approvals/approvalRequests.ts";
 import type { Identities, Reviewed } from "./gitActions.ts";
@@ -357,12 +359,14 @@ const replaced = "The copy at this path isn't the one you inspected any more. In
 
 const noStashes = { total: 0, items: [] };
 
+const longestCloneLookup = Duration.seconds(5);
+
 const scanDisagrees =
   "The last scan and this inspection found different stashes or linked worktrees, so they can't all be named. Rescan the machine, then inspect the copy again.";
 
-const clonesHelp = ({ borrowingClones }: Inspection, until: string) =>
+const clonesHelp = (borrowingClones: Inspection["borrowingClones"], until: string) =>
   borrowingClones
-    ? ` The borrowingClones get Git history from this copy, and break ${until}. Tell your person about them first. To keep them working, finish any merge, rebase, cherry-pick or revert in them, then run git repack -a in every one, without -d, which can lose commits. Once every repack succeeds, delete their .git/objects/info/alternates files.`
+    ? ` The borrowingClones get Git history from the copy, and break ${until}. Tell your person about them first. To keep them working, do this before the copy moves: finish any merge, rebase, cherry-pick or revert in them, then run git repack -a in every one, without -d, which can lose commits. Once every repack succeeds, delete their .git/objects/info/alternates files.`
     : "";
 
 function trashPage(
@@ -390,7 +394,7 @@ function trashPage(
   const page = pageOf(
     "Trash",
     id,
-    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Caches move with the copy by default. Set removeCaches to true to ask your person to delete them for good when moving it. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.${clonesHelp(inspection, "until you restore it")}`,
+    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Caches move with the copy by default. Set removeCaches to true to ask your person to delete them for good when moving it. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.${clonesHelp(inspection.borrowingClones, "until you restore it")}`,
     [
       {
         key: location(machineId, path),
@@ -433,7 +437,7 @@ function deleteCopyPage(fleet: Fleet, held: HeldInspection, inspection: Inspecti
   return pageOf(
     "Delete",
     id,
-    `Give inspectionId to ask your person to delete this copy for good, skipping the Trash. They see what only this copy has on a page and approve it there, and it can't be put back afterwards. To keep it for a while instead, use the trash area without removeCaches. Give a short reason for them to read, without secrets.${clonesHelp(inspection, "for good")}`,
+    `Give inspectionId to ask your person to delete this copy for good, skipping the Trash. They see what only this copy has on a page and approve it there, and it can't be put back afterwards. To keep it for a while instead, use the trash area without removeCaches. Give a short reason for them to read, without secrets.${clonesHelp(inspection.borrowingClones, "for good")}`,
     [
       {
         key: location(copy.machineId, copy.path),
@@ -516,7 +520,15 @@ function targetPage(fleet: Fleet, area: keyof typeof choose, target: string) {
 
 type Available = Extract<SharedArchivePage, { _tag: "Available" }>;
 
-function sharePage(fleet: Fleet, held: HeldInspection, page: Available) {
+const cloneLookupHelp =
+  "Other clones can borrow Git history from a copy, and break when it moves. Give a repo key as target to see each copy's borrowingClones.";
+
+function sharePage(
+  fleet: Fleet,
+  held: HeldInspection,
+  page: Available,
+  borrowingClones: Inspection["borrowingClones"],
+) {
   const { machineId, path } = held.copy;
   const machine = fleet.machines.find((m) => m.id === machineId);
 
@@ -528,13 +540,15 @@ function sharePage(fleet: Fleet, held: HeldInspection, page: Available) {
     "ShareArchive",
     held.id,
     "Give inspectionId to save the files and a separate Git bundle. Anyone with share access can read them. The original, including excluded files, moves to Trash. " +
-      trashDeadline(fleet),
+      trashDeadline(fleet) +
+      clonesHelp(borrowingClones, "until you restore it from the Trash"),
     [
       {
         key: location(machineId, path),
         current: {
           ...held.copy,
           ...page.review,
+          ...(borrowingClones && { borrowingClones }),
           blocked: machineProblem(machine),
           inspectionId: held.id,
         },
@@ -628,7 +642,45 @@ export function cleanupActions(
   { find }: Pick<Effect.Success<typeof checkoutInspections>, "find">,
   shared: Effect.Success<typeof inspectSharedArchive>,
   reviews: Cache.Cache<string, Available, ActionChanged>,
+  findBorrowingClones: InspectionRequests["Service"]["borrowingClones"],
 ) {
+  const withBorrowingClones = Effect.fnUntraced(function* (
+    fleet: Fleet,
+    page: NonNullable<ReturnType<typeof placePage>>,
+  ) {
+    const able = new Set(
+      fleet.machines.flatMap(({ id, connection }) =>
+        connection._tag === "Online" && connection.capabilities.findsBorrowingClones ? [id] : [],
+      ),
+    );
+
+    const copies = yield* Effect.forEach(
+      page.current,
+      (copy) =>
+        copy.blocked === null && able.has(copy.machineId)
+          ? findBorrowingClones(copy.machineId, copy.path).pipe(
+              Effect.timeoutOrElse({
+                duration: longestCloneLookup,
+                orElse: () => Effect.succeed(null),
+              }),
+              Effect.map((clones) => ({ copy, clones })),
+            )
+          : Effect.succeed({ copy, clones: null }),
+      { concurrency: "unbounded" },
+    );
+
+    const breaking = copies.find(({ clones }) => clones)?.clones ?? undefined;
+
+    return {
+      ...page,
+      current: copies.map(({ copy, clones }) => ({
+        ...copy,
+        ...(clones && { borrowingClones: clones }),
+      })),
+      help: page.help + clonesHelp(breaking, "until you unarchive it"),
+    };
+  });
+
   const reviewKey = (caller: Grant, area: string, target: string) =>
     JSON.stringify([caller.owner, caller.id, area, target]);
 
@@ -702,7 +754,8 @@ export function cleanupActions(
         };
       }
 
-      const held = area === "share-archive" ? (yield* inspectedCopy(caller, target)).held : null;
+      const reviewed = area === "share-archive" ? yield* inspectedCopy(caller, target) : null;
+      const held = reviewed?.held;
       const machineId = held?.copy.machineId ?? fleet.machines.find((m) => m.id === target)?.id;
       const machine = fleet.machines.find((m) => m.id === machineId);
 
@@ -726,8 +779,8 @@ export function cleanupActions(
 
       yield* Cache.set(reviews, reviewKey(caller, area, target), page);
 
-      const result = held
-        ? sharePage(fleet, held, page)
+      const result = reviewed
+        ? sharePage(fleet, reviewed.held, page, reviewed.inspection.borrowingClones)
         : area === "delete-archive"
           ? deleteArchivePage(fleet, machine.id, page)
           : restorePage(fleet, machine.id, page);
@@ -772,6 +825,14 @@ export function cleanupActions(
       return { current: [...repositories.values()], help: choose[area] };
     }
 
+    if (area === "archive") {
+      const page = placePage(fleet, "Archive", target) ?? (yield* invalid(nothing[area]));
+
+      return fleet.repositories.some(({ key }) => key === target)
+        ? yield* withBorrowingClones(fleet, page)
+        : { ...page, help: `${page.help} ${cloneLookupHelp}` };
+    }
+
     return targetPage(fleet, area, target) ?? (yield* invalid(nothing[area]));
   });
 
@@ -781,7 +842,7 @@ export function cleanupActions(
     current: Fleet,
   ) {
     if (action._tag === "ShareArchive") {
-      const { held } = yield* inspectedCopy(caller, action.input.inspectionId);
+      const { held, inspection } = yield* inspectedCopy(caller, action.input.inspectionId);
       const page = yield* Cache.get(reviews, reviewKey(caller, "share-archive", held.id));
 
       if (!page.review) {
@@ -797,7 +858,7 @@ export function cleanupActions(
             fingerprint: page.review.fingerprint,
           },
         }),
-        pageIn: (fleet: Fleet) => sharePage(fleet, held, page),
+        pageIn: (fleet: Fleet) => sharePage(fleet, held, page, inspection.borrowingClones),
       };
     }
 

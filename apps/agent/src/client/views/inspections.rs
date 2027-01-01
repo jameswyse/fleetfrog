@@ -116,9 +116,30 @@ pub struct Found {
 }
 
 #[derive(Deserialize)]
-struct BorrowingClones {
+pub struct BorrowingClones {
     items: Vec<String>,
     total: u64,
+}
+
+impl BorrowingClones {
+    pub fn breaking(&self, action: &str) -> String {
+        let named: Vec<_> = self.items.iter().take(5).cloned().collect();
+        let more = self.total - named.len() as u64;
+        format!(
+            "{} Git history from this copy, and breaks if you {action} it: {}{}",
+            if self.total == 1 {
+                "Another clone borrows".into()
+            } else {
+                format!("Each of {} other clones borrows", self.total)
+            },
+            named.join(", "),
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            }
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -307,24 +328,7 @@ pub fn contents(page: &mut Page, found: Found) {
         },
         found
             .borrowing_clones
-            .map(|clones| {
-                let named: Vec<_> = clones.items.iter().take(5).cloned().collect();
-                let more = clones.total - named.len() as u64;
-                format!(
-                    "{} Git history from this copy, and breaks if you move or delete it: {}{}",
-                    if clones.total == 1 {
-                        "Another clone borrows".into()
-                    } else {
-                        format!("Each of {} other clones borrows", clones.total)
-                    },
-                    named.join(", "),
-                    if more > 0 {
-                        format!(" and {more} more")
-                    } else {
-                        String::new()
-                    }
-                )
-            })
+            .map(|clones| clones.breaking("move or delete"))
             .unwrap_or_default(),
         found.deletion_problem.unwrap_or_default(),
     ];

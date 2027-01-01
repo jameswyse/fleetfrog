@@ -1289,6 +1289,18 @@ Put it back later with fleetfrog actions unarchive --target orchard
 }
 
 #[test]
+fn archiving_names_the_clones_it_would_break() {
+    let mut copy = stored("orchard", Value::Null);
+    copy["borrowingClones"] = json!({"items": ["/shed"], "total": 1});
+    let input = json!({"area": "archive", "target": "orchard"});
+    let shown = at(200, "actions-list", &json!({"current": [copy]}), input);
+    assert!(
+        shown.contains("Another clone borrows Git history from this copy, and breaks if you archive it: /shed\n"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn archiving_several_repos_groups_the_ones_that_cannot_move() {
     let offline = json!("potting-shed is offline. Reconnect it first.");
     let mut unread = stored("greenhouse", Value::Null);

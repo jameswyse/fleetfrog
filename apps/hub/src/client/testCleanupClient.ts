@@ -4,7 +4,7 @@ import { assert } from "ubqtest";
 import { hubVersion } from "../hubBuild.ts";
 import { adminClient, startInspection } from "./testFleetClient.ts";
 
-import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
+import type { ActionOutcome, AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
@@ -49,7 +49,9 @@ export const inspected: InspectionResult = {
   },
 };
 
-export const cleanupClient = Effect.gen(function* () {
+export const makeCleanupClient = Effect.fnUntraced(function* (
+  extra: Partial<AgentCapabilities> = {},
+) {
   const client = yield* adminClient({
     allowedTiers: ["git", "cleanup"],
     measuresDiskUse: true,
@@ -57,6 +59,7 @@ export const cleanupClient = Effect.gen(function* () {
     clearsRebuildable: true,
     sharedArchive: true,
     deletesArchives: true,
+    ...extra,
   });
 
   const { hub, machineId, setRoots, next } = client;
@@ -148,6 +151,8 @@ export const cleanupClient = Effect.gen(function* () {
 
   return { ...client, git, copy, sibling, report, finish, inspect, setAgentVersion };
 });
+
+export const cleanupClient = makeCleanupClient();
 
 export const batchOf = Effect.fnUntraced(function* (
   { list }: Pick<Effect.Success<typeof cleanupClient>, "list">,

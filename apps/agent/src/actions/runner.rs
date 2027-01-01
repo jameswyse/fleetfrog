@@ -1103,6 +1103,36 @@ impl ActionRunner {
         }
     }
 
+    pub async fn find_borrowing_clones(&self, path: &str) -> InspectionResult {
+        let failed = |message: &str| InspectionResult::Failed {
+            message: message.into(),
+        };
+        if policy_refusal(Tier::Cleanup).is_some() {
+            return failed("“Clean up repos and package caches” is turned off on this machine.");
+        }
+        let scanner = &self.0.scanner;
+        let found = unless_cancelled(&self.0.ending, async {
+            if !self.wait_for_discovery().await {
+                return Err(NOT_DISCOVERED);
+            }
+            let location = scanner
+                .locate(path)
+                .ok_or("Rescan this machine and choose a checkout.")?;
+            if !scanner
+                .action_available(&location.common_directory, None)
+                .await
+            {
+                return Err(NOT_ANSWERING);
+            }
+            Ok(borrowing_clones(&location, &scanner.locations()).await)
+        });
+        match found.await {
+            Some(Ok(clones)) => InspectionResult::BorrowingClones { clones },
+            Some(Err(message)) => failed(message),
+            None => failed("The inspection was stopped."),
+        }
+    }
+
     async fn inspect_now(
         &self,
         path: &str,

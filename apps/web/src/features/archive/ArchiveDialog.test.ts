@@ -13,6 +13,7 @@ import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { checkout, featureCheckout, machine, repository } from "../actions/testActionTargets.ts";
 import { button, batchId, connectedHub, pressEscape } from "../cleanup/testCleanupDialog.ts";
 import { ArchiveDialog } from "./ArchiveDialog.ts";
+import { FindBorrowingClones } from "./FindBorrowingClones.ts";
 import { ReviewSharedArchive } from "./SharedArchive.ts";
 
 const props = {
@@ -25,6 +26,78 @@ const props = {
 
 const configured = { ...props, machine: { ...machine, archiveFolder: "~/Archive" } };
 const archive = button("Archive");
+
+function archivingWith(capabilities: {
+  readonly findsBorrowingClones: true;
+  readonly sharedArchive?: true;
+}) {
+  const { connection } = machine;
+  assert(connection._tag === "Online");
+
+  return {
+    ...configured,
+    machine: {
+      ...configured.machine,
+      connection: {
+        ...connection,
+        capabilities: { ...connection.capabilities, ...capabilities },
+      },
+    },
+  };
+}
+
+test("archiving names the clones it breaks", () => {
+  const scene = HtmlScene.start(
+    ArchiveDialog,
+    archivingWith({ findsBorrowingClones: true }),
+  ).resolve(FindBorrowingClones, { items: ["/shop/stall", "/shop/van"], total: 2 });
+
+  assert(
+    scene.query(
+      Locator.text(
+        "This breaks 2 other clones that borrow its Git history, until you unarchive it: /shop/stall and /shop/van",
+      ),
+    ),
+  );
+  scene.click(archive).keepPending(StartBatch);
+});
+
+test("archiving doesn't wait for the check for clones", () => {
+  HtmlScene.start(ArchiveDialog, archivingWith({ findsBorrowingClones: true }))
+    .keepPending(FindBorrowingClones)
+    .click(archive)
+    .keepPending(StartBatch);
+});
+
+test("saving to the shared archive names the clones that moving the original breaks", () => {
+  const scene = HtmlScene.start(
+    ArchiveDialog,
+    archivingWith({ findsBorrowingClones: true, sharedArchive: true }),
+  )
+    .resolve(FindBorrowingClones, { items: ["/shop/stall"], total: 1 })
+    .resolve(ReviewSharedArchive, {
+      _tag: "Available",
+      share: "aaaaaaaa-0000-4000-8000-000000000001",
+      review: {
+        beforeBytes: 100,
+        keptBytes: 45,
+        files: 3,
+        excluded: [],
+        kept: [],
+        fingerprint: "a".repeat(64),
+      },
+      entries: [],
+    });
+
+  assert(
+    scene.query(
+      Locator.text(
+        "This breaks another clone that borrows its Git history, until you restore it: /shop/stall",
+      ),
+    ),
+  );
+  assert(!scene.get(button("Save to shared archive")).attrs?.disabled);
+});
 
 test("a failed shared review still offers first-time local setup", () => {
   const { connection } = machine;

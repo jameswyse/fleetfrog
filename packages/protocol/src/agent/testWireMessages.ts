@@ -223,6 +223,7 @@ const capabilities = {
   clearsRebuildable: true,
   sendsProjectFiles: true,
   sharedArchive: true,
+  findsBorrowingClones: true,
   deletesArchives: true,
   menuBarVisible: true,
   linkGroup: "q7Yt2v0d3yB0mO1kq9Jp5u6rN8sX4wZaCeFgHiLbKjE",
@@ -468,6 +469,7 @@ const stream = [
   tag("Inspect", { requestId, path, worktree: null, localOnly: true }),
   tag("Inspect", { requestId, path, worktree }),
   tag("Inspect", { requestId, path, worktree: null, sharedArchive: true }),
+  tag("Inspect", { requestId, path, worktree: null, borrowingClones: true }),
   tag("MeasurePackageCaches", { requestId }),
   tag("StopMeasuringPackageCaches", { requestId }),
   ...["pnpm", "go"].map((tool) =>
@@ -1265,6 +1267,7 @@ export const wireMessages = {
   ReportInspection: rpc([
     { requestId, result: tag("SharedArchive", { share: secondId, review: sharedReview }) },
     { requestId, result: tag("SharedArchive", { share: secondId, review: null }) },
+    { requestId, result: tag("BorrowingClones", { clones: { items: [path], total: 1 } }) },
     ...inspectionCases.map((fields) => ({
       requestId,
       result: tag("Inspected", { inspection: { ...inspection, ...fields } }),
