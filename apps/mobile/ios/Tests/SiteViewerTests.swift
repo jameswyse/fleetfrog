@@ -112,7 +112,7 @@ private func hostilePage(_ outside: String) -> String {
         #expect(code == 200 && body == text)
         #expect(response.value(forHTTPHeaderField: "Content-Security-Policy") == SiteFiles.policy)
     }
-    #expect(try await status(root + "walk").1.contains("url=\(root)walk/\""))
+    #expect(try await status(root + "walk").1 == "Walk")
     for path in ["../index.html", "walk/../../etc/hosts", "%2e%2e/index.html", "walk%2Findex.html", "walk%5Cindex.html", "secret.txt", "index.html%00", "//index.html", "list.mp4"] {
         #expect(try await status(root + path).0 == 404, "\(path)")
     }
@@ -127,4 +127,46 @@ private func hostilePage(_ outside: String) -> String {
     #expect(SiteFiles.range("bytes=2-99", size: 10) == 2..<10)
     #expect(SiteFiles.range("bytes=10-", size: 10) == nil)
     #expect(SiteFiles.range("bytes=5-2", size: 10) == nil)
+}
+
+@MainActor @Test func linksToFoldersLoadTheirOwnFiles() async throws {
+    let texts = ["index.html": "<title>Home</title>", "walk/index.html": "<title>Walk</title><link rel=stylesheet href=walk.css>", "walk/walk.css": "p{}"]
+    let folder = scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = SiteFiles(files: ItemFiles(texts.map { listedFile($0.key, $0.value, type: $0.key.hasSuffix("css") ? "text/css" : "text/html") }, in: folder) {
+        try received(texts[$0.path] ?? "")
+    })
+    let viewer = try await SiteViewer.open(source, at: "index.html")
+    let link = try #require(URL(string: "\(SiteAddress.scheme)://\(source.address.host)/walk#map"))
+    for _ in 0..<50 where viewer.view.title != "Home" { try await settle(100) }
+    viewer.view.load(URLRequest(url: link))
+    for _ in 0..<50 where viewer.view.title != "Walk" || viewer.view.isLoading { try await settle(100) }
+    #expect(viewer.view.title == "Walk")
+    #expect(viewer.view.url?.absoluteString == "\(SiteAddress.scheme)://\(source.address.host)/walk/#map")
+    let style = try #require(listedFile("walk/walk.css", "p{}", type: "text/css").sha256)
+    #expect(FileManager.default.fileExists(atPath: folder.appending(path: style).path))
+    viewer.view.goBack()
+    for _ in 0..<50 where viewer.view.title != "Home" { try await settle(100) }
+    #expect(viewer.view.title == "Home")
+}
+
+@MainActor @Test func closingASiteStopsItsDownloads() async throws {
+    let folder = scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (events, report) = AsyncStream.makeStream(of: String.self)
+    let source = SiteFiles(files: ItemFiles([listedFile("index.html", "Home", type: "text/html")], in: folder) { _ in
+        report.yield("started")
+        do { try await Task.sleep(for: .seconds(5)) } catch {
+            report.yield("stopped")
+            throw error
+        }
+        report.yield("finished")
+        return try received("Home")
+    })
+    var viewer: SiteViewer? = try await SiteViewer.open(source, at: "index.html")
+    var seen = events.makeAsyncIterator()
+    #expect(await seen.next() == "started")
+    #expect(viewer != nil)
+    viewer = nil
+    #expect(await seen.next() == "stopped")
 }

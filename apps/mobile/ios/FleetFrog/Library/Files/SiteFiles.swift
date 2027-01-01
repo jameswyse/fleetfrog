@@ -68,6 +68,19 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
         tasks.removeValue(forKey: ObjectIdentifier(task))?.cancel()
     }
 
+    func stopAll() {
+        tasks.values.forEach { $0.cancel() }
+        tasks = [:]
+    }
+
+    func folder(at url: URL) -> URL? {
+        guard let path = address.path(in: url), !path.isEmpty, !path.hasSuffix("/"),
+              files.file(at: path) == nil, index(of: path + "/") != nil,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.percentEncodedPath += "/"
+        return parts.url
+    }
+
     struct Reply {
         let response: HTTPURLResponse
         let body: Data
@@ -81,12 +94,7 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
             return Self.reply(url, status: 200, headers: ["Content-Type": "text/html; charset=utf-8"],
                               body: Data(Self.page(showing: source, named: drawing).utf8))
         }
-        if files.file(at: path) == nil, !path.isEmpty, !path.hasSuffix("/"), index(of: path + "/") != nil,
-           let folder = address.url(for: path + "/") {
-            let page = "<!doctype html><meta http-equiv=\"refresh\" content=\"0;url=\(folder.absoluteString)\">"
-            return Self.reply(url, status: 200, headers: ["Content-Type": "text/html; charset=utf-8"], body: Data(page.utf8))
-        }
-        guard let file = files.file(at: path) ?? index(of: path), let place = try? await files.open(file.path),
+        guard let file = files.file(at: path) ?? index(of: path) ?? index(of: path + "/"), let place = try? await files.open(file.path),
               let data = try? Data(contentsOf: place, options: .mappedIfSafe), !isStreamingPlaylist(data)
         else { return missing }
         let text = file.mediaType.hasPrefix("text/") ? "; charset=utf-8" : ""

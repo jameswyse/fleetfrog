@@ -58,10 +58,16 @@ final class SiteViewer: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    deinit { Task { @MainActor [source] in source.stopAll() } }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         preferences.allowsContentJavaScript = false
         guard let url = action.request.url, !action.shouldPerformDownload else { return (.cancel, preferences) }
+        if action.targetFrame?.isMainFrame == true, let folder = source.folder(at: url) {
+            webView.load(URLRequest(url: folder))
+            return (.cancel, preferences)
+        }
         return (allows(url, inFrame: action.targetFrame?.isMainFrame == false) ? .allow : .cancel, preferences)
     }
 
