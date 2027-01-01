@@ -39,13 +39,13 @@ fn setting<'a>(settings: &'a [String], name: &str) -> Option<&'a str> {
         })
 }
 
-fn holds_only_git(folder: &str) -> Result<bool, Silent> {
+fn holds_only_hidden_entries(folder: &str) -> Result<bool, Silent> {
     let entries = answered(Path::new(folder).read_dir())?;
 
-    Ok(entries.is_some_and(|entries| {
-        entries
-            .take(2)
-            .all(|entry| entry.is_ok_and(|entry| entry.file_name() == ".git"))
+    Ok(entries.is_some_and(|mut entries| {
+        entries.all(|entry| {
+            entry.is_ok_and(|entry| entry.file_name().as_encoded_bytes().starts_with(b"."))
+        })
     }))
 }
 
@@ -65,7 +65,9 @@ fn main_checkout(common: &str) -> Result<MainCheckout, Silent> {
         setting(&settings, "bare").is_some_and(|value| value.eq_ignore_ascii_case("true"));
 
     Ok(match around {
-        Some(folder) if is_bare || !holds_only_git(folder)? => MainCheckout::At(folder.to_string()),
+        Some(folder) if is_bare || !holds_only_hidden_entries(folder)? => {
+            MainCheckout::At(folder.to_string())
+        }
         None if is_bare => MainCheckout::At(common.to_string()),
         _ => MainCheckout::Unknown,
     })
@@ -78,19 +80,42 @@ fn common_directory(git_directory: &str) -> Option<&str> {
         .map(|(common, _)| common)
 }
 
-pub fn had_unknown_main_checkout(remembered: &BTreeSet<String>) -> Result<bool, Silent> {
+fn remembered_main_checkouts(remembered: &BTreeSet<String>) -> Result<Option<Vec<String>>, Silent> {
+    let mut found = Vec::new();
+
     for common in remembered
         .iter()
         .filter_map(|place| common_directory(place))
     {
-        let is_git_directory = answered(std::fs::metadata(paths::join(common, "HEAD")))?.is_some();
-
-        if is_git_directory && matches!(main_checkout(common)?, MainCheckout::Unknown) {
-            return Ok(true);
+        if answered(std::fs::metadata(paths::join(common, "HEAD")))?.is_none() {
+            continue;
+        }
+        match main_checkout(common)? {
+            MainCheckout::At(main) => found.push(main),
+            MainCheckout::Unknown => return Ok(None),
         }
     }
 
-    Ok(false)
+    Ok(Some(found))
+}
+
+pub fn places_of_remembered(
+    folder: &str,
+    remembered: &BTreeSet<String>,
+    was_silent: bool,
+) -> Result<Places, Silent> {
+    if was_silent && answered(std::fs::metadata(folder))?.is_none() {
+        return Err(Silent);
+    }
+
+    let Some(main_checkouts) = remembered_main_checkouts(remembered)? else {
+        return Ok(Places::Unclear);
+    };
+
+    Ok(match places_of(folder)? {
+        Places::Known(places) => Places::Known([places, main_checkouts].concat()),
+        unplaced => unplaced,
+    })
 }
 
 fn linked_places(checkout: &str, folder: &str) -> Result<Option<Vec<String>>, Silent> {

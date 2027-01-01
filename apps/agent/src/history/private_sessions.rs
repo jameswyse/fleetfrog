@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::antigravity::Workspace;
-use super::folder_places::{Places, had_unknown_main_checkout, places_of};
+use super::folder_places::{Places, places_of_remembered};
 use super::origin::recorded_workspace;
 use super::record::state_folder;
 use super::sources::{self, Listing, SessionFile};
@@ -245,6 +245,7 @@ impl PrivateSessions {
             Err(error) => return Err(named(&path, error)),
         };
 
+        let saved_unplaced = facts.unplaced.clone();
         let unsaved = !facts.checked_progress || !facts.checked_main_checkouts;
         if !facts.checked_main_checkouts {
             facts.unplaced.extend(facts.places.keys().cloned());
@@ -264,7 +265,7 @@ impl PrivateSessions {
 
         Ok(Self {
             unsaved,
-            saved_unplaced: facts.unplaced.clone(),
+            saved_unplaced,
             facts,
             ..Self::default()
         })
@@ -372,26 +373,24 @@ impl PrivateSessions {
     }
 
     async fn find_places(&mut self) {
-        let unplaced: Vec<(String, BTreeSet<String>)> = self
+        let unplaced: Vec<(String, BTreeSet<String>, bool)> = self
             .facts
             .unplaced
             .iter()
             .map(|folder| {
                 let remembered = self.facts.places.get(folder).cloned();
 
-                (folder.clone(), remembered.unwrap_or_default())
+                (
+                    folder.clone(),
+                    remembered.unwrap_or_default(),
+                    self.saved_unplaced.contains(folder),
+                )
             })
             .collect();
         let mut asked = stream::iter(unplaced)
-            .map(|(folder, remembered)| async move {
+            .map(|(folder, remembered, was_silent)| async move {
                 let wanted = folder.clone();
-                let find = move || {
-                    if had_unknown_main_checkout(&remembered)? {
-                        Ok(Places::Unclear)
-                    } else {
-                        places_of(&wanted)
-                    }
-                };
+                let find = move || places_of_remembered(&wanted, &remembered, was_silent);
                 let found = ask(&folder, find).await.flatten();
 
                 (folder, found)

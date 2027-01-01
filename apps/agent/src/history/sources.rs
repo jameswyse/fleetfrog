@@ -56,22 +56,23 @@ impl SessionFile {
     }
 
     pub(super) fn reread(&self) -> io::Result<SessionFile> {
-        let listing = match &self.source {
-            Source::Log | Source::AntigravityTasks(_) => return Ok(self.clone()),
-            Source::Opencode(session) => opencode_database::sessions_in(&session.database),
-            Source::Zcode(session) => zcode_database::sessions_in(&session.database),
-            Source::GrokBuild(_) => list(&[self.key.tool]),
+        let source = match &self.source {
+            Source::Opencode(session) => Source::Opencode(session.reread()?),
+            Source::Zcode(session) => Source::Zcode(session.reread()?),
+            Source::GrokBuild(_) => {
+                return list(&[self.key.tool])
+                    .files
+                    .into_iter()
+                    .find(|file| file.path == self.path)
+                    .ok_or_else(|| io::ErrorKind::NotFound.into());
+            }
+            source => source.clone(),
         };
 
-        if listing.out_of_date.contains(&self.key.tool) {
-            return Err(io::ErrorKind::ResourceBusy.into());
-        }
-
-        listing
-            .files
-            .into_iter()
-            .find(|file| file.path == self.path)
-            .ok_or_else(|| io::ErrorKind::NotFound.into())
+        Ok(SessionFile {
+            source,
+            ..self.clone()
+        })
     }
 
     pub fn is_compressed(&self) -> bool {
