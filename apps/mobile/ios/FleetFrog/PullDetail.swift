@@ -84,7 +84,7 @@ struct PullRow: View {
 
     var body: some View {
         let compact = height == .compact
-        VStack(alignment: .leading, spacing: compact ? 3 : 6) {
+        VStack(alignment: .leading, spacing: compact ? 3 : 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(pull.reference).layoutPriority(1).fixedSize(horizontal: false, vertical: true)
                 if let opened = instant(pull.openedAt) {
@@ -109,7 +109,7 @@ struct PullRow: View {
                 }
             }.font(height.detail)
         }
-        .padding(.vertical, compact ? 0 : 3)
+        .padding(.vertical, compact ? 0 : 6)
         .accessibilityElement(children: .combine)
     }
 }

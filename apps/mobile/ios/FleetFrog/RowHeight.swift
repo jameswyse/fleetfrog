@@ -8,7 +8,7 @@ enum RowHeight: String {
     var name: String { self == .compact ? "Compact" : "Comfortable" }
 
     var insets: EdgeInsets {
-        let vertical: CGFloat = self == .compact ? 5 : 12
+        let vertical: CGFloat = self == .compact ? 5 : 10
         return EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16)
     }
 
@@ -39,10 +39,6 @@ private struct FollowsRowHeight: ViewModifier {
         content
             .environment(\.defaultMinListRowHeight, enabled && height == .compact ? 44 : shortest)
             .environment(\.rowHeight, enabled ? height : .comfortable)
-            .simultaneousGesture(MagnifyGesture().onEnded { pinch in
-                if pinch.magnification < 0.8 { height = .compact }
-                if pinch.magnification > 1.25 { height = .comfortable }
-            }, isEnabled: enabled)
     }
 }
 

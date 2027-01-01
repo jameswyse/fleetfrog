@@ -6,7 +6,7 @@ Start sign-in in the FleetFrog app. The browser opens your hub so you can sign i
 
 The app can read machines, alerts, requests, usage, plan limits, session conversations, projects, pull requests and your Library. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
 
-On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. In Library, Projects and Pull requests, tap the button beside the frog or pinch the list to fit more rows on the screen. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
+On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. In Library, Projects and Pull requests, tap the button beside the frog to fit more rows on the screen. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
 
 To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. On iPhone and iPad, touching and holding a file also shows a preview. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
 

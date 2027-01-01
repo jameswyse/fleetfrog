@@ -142,6 +142,7 @@ private struct LibraryRowActions: ViewModifier {
     let entry: LibraryEntry
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.libraryHub) private var hub
+    @Environment(\.lowDataMode) private var lowData
 
     func body(content: Content) -> some View {
         if edits.access == .hidden {
@@ -161,7 +162,7 @@ private struct LibraryRowActions: ViewModifier {
 
     @ViewBuilder private func menu(_ content: Content) -> some View {
         if let hub, entry.contents != nil, !entry.opensAsFolder {
-            content.contextMenu { LibraryActions(entry: entry) } preview: { LibraryPeek(hub: hub, entry: entry) }
+            content.contextMenu { LibraryActions(entry: entry) } preview: { LibraryPeek(hub: hub, entry: entry, fetches: !lowData) }
         } else {
             content.contextMenu { LibraryActions(entry: entry) }
         }

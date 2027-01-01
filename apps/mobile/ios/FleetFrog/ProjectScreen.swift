@@ -7,12 +7,12 @@ struct ProjectRow: View {
 
     var body: some View {
         let compact = height == .compact
-        let side: CGFloat = compact ? 30 : 40
+        let side: CGFloat = compact ? 30 : 42
         HStack(spacing: 12) {
-            ProjectGlyph(icon: project.icon, color: color, picture: compact ? 20 : 28, symbol: compact ? 18 : 24)
+            ProjectGlyph(icon: project.icon, color: color, picture: compact ? 20 : 30, symbol: compact ? 18 : 24)
                 .frame(width: side, height: side)
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: compact ? 9 : 12))
-            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+            VStack(alignment: .leading, spacing: compact ? 1 : 5) {
                 Text(project.name).font(height.title).foregroundStyle(Color.ink)
                 let repos = project.repositories == 1 ? "1 repo" : "\(project.repositories) repos"
                 let problems = project.problems == 1 ? "1 open problem" : "\(project.problems) open problems"
@@ -20,7 +20,7 @@ struct ProjectRow: View {
                     .font(height.detail).foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, compact ? 0 : 3)
+        .padding(.vertical, compact ? 0 : 5)
         .accessibilityElement(children: .combine)
     }
 }

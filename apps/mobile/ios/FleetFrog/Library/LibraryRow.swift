@@ -69,7 +69,7 @@ struct LibraryRow: View {
         let lines = compact && !size.isAccessibilitySize ? 1 : 2
         HStack(spacing: 12) {
             if !size.isAccessibilitySize { LibraryIcon(hub: hub, entry: entry, scale: compact ? 0.72 : 1) }
-            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+            VStack(alignment: .leading, spacing: compact ? 1 : 4) {
                 HStack(spacing: 6) {
                     Text(title ?? entry.name).font(height.title).foregroundStyle(Color.ink).lineLimit(lines)
                     if entry.pinned && title == nil {
@@ -85,7 +85,7 @@ struct LibraryRow: View {
                 }
             }
         }
-        .padding(.vertical, compact ? 0 : 3)
+        .padding(.vertical, compact ? 0 : 5)
         .accessibilityElement(children: .combine)
     }
 }
