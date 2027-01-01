@@ -80,7 +80,7 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
         }
     }
     if (model.expired) {
-        FleetBrowser(model, open)
+        Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) { FleetBrowser(model, open) }
         return
     }
     val tabs = rememberSaveableStateHolder()
@@ -106,7 +106,7 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
             Column(Modifier.weight(1f)) {
                 val bar = !rail && !readingSession
                 Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.navigationBars.only(if (rail) WindowInsetsSides.End else WindowInsetsSides.Horizontal))
-                    .consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).then(if (bar) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).add(WindowInsets(bottom = barHeight))) else Modifier)) {
+                    .then(if (rail) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)) else Modifier).then(if (bar) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).add(WindowInsets(bottom = barHeight))) else Modifier)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
                         else if (screen == Screen.Library) LibraryBrowser(hub, model, open) { readingSession = it }
