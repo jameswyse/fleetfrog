@@ -56,6 +56,11 @@ if (image === undefined || earlierImage === undefined || earlierCheckout === und
   );
 }
 
+assert(
+  process.platform !== "darwin",
+  "Run this on Linux. On a Mac, the install command installs the app, so two releases can't run side by side.",
+);
+
 const composeFile = path.resolve(earlierCheckout, "compose.yaml");
 const earlierAgent = path.resolve(earlierCheckout, "apps/agent/dist/fleetfrog");
 const earlierOrchard = pathToFileURL(path.resolve(earlierCheckout, "tests/compose/orchard.ts"));
