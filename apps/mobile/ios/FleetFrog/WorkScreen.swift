@@ -89,7 +89,7 @@ struct WorkScreen: View {
             if let page {
                 NavigationStack {
                     detail(page).frame(maxWidth: 800).frame(maxWidth: .infinity).background(Color.shore)
-                }.id(selection ?? page.firstID)
+                }.id(width == .compact ? selection : selection ?? page.firstID)
             } else if work == .pulls && width == .regular {
                 if let problem {
                     ContentUnavailableView("Couldn't load pull requests", systemImage: "arrow.triangle.branch", description: Text(problem))
