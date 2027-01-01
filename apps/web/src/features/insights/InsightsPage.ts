@@ -326,16 +326,37 @@ export const InsightsView = Html.component({
 
     const page = h.div
       .class(
-        `${clearsAppHeader} @container/page w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6 @max-[36rem]/page:[&_[aria-label=Period]_button]:min-w-[44px]`,
+        `${clearsAppHeader} @container/page w-full space-y-3 px-4 pt-1 pb-5 text-sm sm:px-6 @max-[36rem]/page:[&_[aria-label=Period]_button]:min-w-[44px]`,
       )
       .children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children(title),
+        h.div.class("flex items-center gap-3 pb-px text-base").children(
+          PageTabs(h, {
+            label: "Insights",
+            tabs: [
+              { label: "Overview", href: href(), current: !tab },
+              ...InsightSection.literals.map((section) => ({
+                label: insightNames[section],
+                href: href(section),
+                current: tab === section,
+              })),
+            ],
+          }).class("min-w-0"),
+        ),
         FilterBar(h, {
           key: "insights-filters",
           shown: true,
           filters,
           onClear: clear,
-          actions: [],
+          actions: [
+            h.span
+              .attr("role", "status")
+              .class("ml-auto flex w-6 shrink-0 items-center justify-end text-ink-muted")
+              .children(
+                refreshing && Spinner(h, "", "size-3.5"),
+                refreshing && h.span.class("sr-only").children("Refreshing insights"),
+              ),
+          ],
           status: {
             text: null,
             hint: null,
@@ -351,29 +372,6 @@ export const InsightsView = Html.component({
             onDays: (days) => Message.ChoseDays(days),
           }),
         }),
-        h.div.class("flex border-b border-line").children(
-          PageTabs(h, {
-            label: "Insights",
-            tabs: [
-              { label: "Overview", href: href(), current: !tab },
-              ...InsightSection.literals.map((section) => ({
-                label: insightNames[section],
-                href: href(section),
-                current: tab === section,
-              })),
-            ],
-          }).class(
-            "max-md:flex-wrap max-md:[&_a]:min-w-[44px] max-md:[&_a]:max-w-full max-md:[&_a]:whitespace-normal",
-            "@max-[22rem]/page:-mx-1 @max-[22rem]/page:gap-0 @max-[22rem]/page:text-[0.8125rem] @max-[22rem]/page:[&_a]:px-1 @max-[22rem]/page:[&_[aria-current]]:after:inset-x-1",
-          ),
-          h.span
-            .attr("role", "status")
-            .class("ml-auto flex w-6 shrink-0 items-center justify-end text-ink-muted")
-            .children(
-              refreshing && Spinner(h, "", "size-3.5"),
-              refreshing && h.span.class("sr-only").children("Refreshing insights"),
-            ),
-        ),
         RefreshNotice(h, {
           subject: "insights",
           results: reads,

@@ -721,7 +721,6 @@ export const ProjectProblems = Html.component({
       return h.section.class("@container space-y-2 text-sm").children(
         h.h3.ref(heading).attr("tabindex", "-1").class("sr-only scroll-mt-20").children("Problems"),
         problemStatusBar(h, {
-          label: "Show problems",
           choices: Struct.keys(lists).map((selection) => ({
             selection,
             label: lists[selection],

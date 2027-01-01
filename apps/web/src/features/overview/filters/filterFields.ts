@@ -53,6 +53,7 @@ export const FieldId = Schema.Literals([
   "repository",
   "saved",
   "state",
+  "status",
   "type",
   "updates",
 ]);
@@ -83,6 +84,7 @@ export const fieldNames = {
   repository: { label: "Repository", icon: FolderGit2 },
   saved: { label: "Saved", icon: CalendarDays },
   state: { label: "State", icon: GitBranch },
+  status: { label: "Status", icon: CircleAlert },
   type: { label: "Type", icon: Shapes },
 } satisfies Record<FieldId, { readonly label: string; readonly icon: IconNode }>;
 

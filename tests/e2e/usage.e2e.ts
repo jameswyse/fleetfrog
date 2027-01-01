@@ -72,6 +72,16 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect.poll(sidewaysScroll).toBe(0);
     await expect.poll(overlappingDates).toBe(0);
 
+    const clipped = await browser.evaluate<string[]>(`(() => {
+      const period = document.querySelector('main [aria-label="Period"]');
+      const {left, right} = period.getBoundingClientRect();
+      return [...period.querySelectorAll('button')].filter(b => {
+        const box = b.getBoundingClientRect();
+        return box.left < left || box.right > right;
+      }).map(b => b.textContent);
+    })()`);
+
+    expect(clipped).toEqual([]);
     await grouping.selectOption("Model");
 
     for (const [name, opened] of [

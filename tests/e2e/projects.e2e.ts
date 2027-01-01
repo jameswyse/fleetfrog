@@ -6,6 +6,7 @@ import {
   createProject,
   link,
   linkRepository,
+  projectReposTab,
   showProjectList,
   testOwner,
 } from "./testOwner.ts";
@@ -126,18 +127,35 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] an empty Repos tab keeps the project search shortcut",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await projectReposTab(screen, 0).click();
+    await button(screen, "Link repos").press("/");
+    await expect(screen.getByRole("searchbox", { name: "Search projects" })).toBeFocused();
+  },
+);
+
+testOwner(
   "[deterministic] Projects links an inventory repository and shows both machines' copies",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clone-project");
-    const repos = screen.getByRole("link", { name: /^Repos\s*1$/ });
+    const repos = projectReposTab(screen, 1);
     const search = screen.getByRole("searchbox", { name: "Search repositories" });
     await repos.click();
+    await button(screen, "Search repositories").press("/");
+    await expect(search).toBeFocused();
     await search.fill("clone");
+    await search.press("Tab");
+    await expect(button(screen, "Clear the search")).toBeFocused();
+    await browser.keyboard.press("Tab");
 
     if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
       const actions = button(screen, "Actions");
+      await expect(actions).toBeVisible();
       await actions.click();
       await expect(button(screen, "Fetch 1 repo")).toBeVisible();
       await button(screen, "Pull 1 repo…").press("Escape");
@@ -175,13 +193,7 @@ testOwner(
       screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }),
     ).toBeFocused();
 
-    const sections = screen.getByRole("button", { name: /, project sections$/ });
-
     const openTab = async (name: string) => {
-      if (await sections.isVisible()) {
-        await sections.click();
-      }
-
       await screen
         .getByRole("navigation", { name: "Project", exact: true })
         .getByRole("link", { name, exact: true })
@@ -190,7 +202,7 @@ testOwner(
 
     await openTab("Overview");
 
-    if (await sections.isVisible()) {
+    if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
       await repos.click();
       await screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }).click();
     } else {
@@ -200,15 +212,15 @@ testOwner(
     await expect(screen.getByRole("heading", { name: "clone-project" })).toBeFocused();
 
     await browser.setViewport({ width: 390, height: 500 });
-    await expect(sections).toBeVisible();
+    await expect(screen.getByRole("navigation", { name: "Project", exact: true })).toBeVisible();
     await openTab("Overview");
     await openTab("Resources");
     await expect(screen.getByRole("region", { name: "Resources" })).toBeFocused();
-    await expect(button(screen, "Resources, project sections")).toBeInViewport();
+    await expect(link(screen, "Resources")).toBeInViewport();
     await browser.setViewport({ width: 1440, height: 900 });
     await expect(link(screen, "Overview")).toBeInViewport();
     await browser.setViewport({ width: 375, height: 800 });
-    await expect(button(screen, "Resources, project sections")).toBeInViewport();
+    await expect(link(screen, "Resources")).toBeInViewport();
 
     const projects = button(screen, "Project list");
     const picker = screen.getByRole("searchbox", { name: "Search projects" });

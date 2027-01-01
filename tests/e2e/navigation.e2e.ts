@@ -448,3 +448,102 @@ test("[deterministic] an incompatible dashboard reloads at the same place when t
     .toBe("reload");
   await expect.poll(() => browser.evaluate<number>("() => Math.round(scrollY)")).toBe(150);
 });
+
+test("[deterministic] Containers remembers Summary separately from Grid across all resource tabs", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(75000) });
+
+  try {
+    await browser.setViewport({ width: 1280, height: 680 });
+    await browser.goto(hub.url + "/containers");
+    const toggle = screen.getByRole("button", { name: "Summary", exact: true });
+    const summary = screen.getByRole("heading", { name: "Summary", exact: true });
+    const tabs = screen.getByRole("navigation", { name: "Docker resources" });
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(summary).toBeVisible();
+    const service = screen.getByRole("link", { name: /^lilypad-api-1/ }).first();
+    const initial = (await service.boundingBox())?.width ?? 0;
+    expect(initial).toBeGreaterThan(0);
+    await toggle.click();
+    await expect(summary).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect((await service.boundingBox())?.width ?? 0).toBeGreaterThan(initial);
+    await service.click();
+
+    const back = screen
+      .getByRole("complementary")
+      .getByRole("link", { name: "Containers", exact: true });
+
+    await expect(back).toBeFocused();
+    await back.click();
+    await expect(summary).toBeHidden();
+    await browser.reload();
+
+    for (const name of ["Images", "Volumes", "Networks", "Containers"]) {
+      await tabs.getByRole("link", { name }).click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(summary).toBeHidden();
+    }
+
+    await browser.goto(hub.url + "/repos/grid");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await browser.goto(hub.url + "/containers");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await browser.setViewport({ width: 390, height: 844 });
+    await screen.getByRole("link", { name: "Summary", exact: true }).click();
+    await expect(summary).toBeVisible();
+    await screen.getByRole("link", { name: "Close summary" }).click();
+    await browser.setViewport({ width: 1440, height: 789 });
+    await toggle.click();
+    await expect(summary).toBeVisible();
+    await service.click();
+    await back.click();
+    await expect(summary).toBeVisible();
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] project tabs give the search shortcut to the current list", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60000) });
+
+  try {
+    await browser.goto(hub.url + "/projects");
+    await screen.getByRole("main").getByRole("link", { name: "Lilypad" }).first().click();
+    const tabs = screen.getByRole("navigation", { name: "Project", exact: true });
+
+    for (const [tab, label] of [
+      [/^Library 7$/, "Search the Library"],
+      [/^Sessions$/, "Search sessions"],
+      [/^Repos 4$/, "Search repositories"],
+    ] as const) {
+      await tabs.getByRole("link", { name: tab }).click();
+      const open = screen.getByRole("button", { name: label, exact: true });
+      await expect(open).toBeVisible();
+      await browser.keyboard.press("/");
+      const input = screen.getByRole("searchbox", { name: label, exact: true });
+      await expect(input).toBeFocused();
+      await input.fill("api");
+      await input.press("Escape");
+      await expect(input).toHaveValue("");
+      await input.press("Escape");
+      await expect(open).toBeFocused();
+      await open.click();
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(input).toBeHidden();
+    }
+
+    await tabs.getByRole("link", { name: "Overview" }).click();
+    await expect(screen.getByRole("button", { name: "Search repositories" })).toBeHidden();
+    await browser.keyboard.press("/");
+    await expect(screen.getByRole("searchbox", { name: "Search projects" })).toBeFocused();
+  } finally {
+    await hub.close();
+  }
+});

@@ -58,6 +58,14 @@ export function projectChildren(
           owner,
           overviewUrl: AppRoute.print(overview),
           blocked: busy,
+          detailSearch:
+            route._tag === "Project" &&
+            (route.search.tab === "sessions" ||
+              route.search.tab === "library" ||
+              (route.search.tab === "repositories" &&
+                !route.search.repo &&
+                snapshot !== null &&
+                snapshot.projects.some((p) => p.projectId === projectId && p.links.length > 0))),
         },
         onEmit: fromList,
       }),

@@ -140,6 +140,7 @@ export const ProjectSidebar = Html.component({
     projectId: Schema.String,
     owner: Schema.String,
     overviewUrl: Schema.String,
+    detailSearch: Schema.optionalKey(Schema.Boolean),
     blocked: Schema.Boolean,
   }),
   model: Schema.Struct({
@@ -291,9 +292,10 @@ export const ProjectSidebar = Html.component({
         return $.evolve({ folded: revealGroup(groupOf(snapshot, projectId)) });
       },
     },
-    subscriptions: () => [
+    subscriptions: ({ props }) => [
       HtmlSubscription.onMediaQuery(phoneWidth, (phone) => Message.Resized({ phone })),
-      HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      !props.detailSearch &&
+        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { phone, savedFolds, search, listed, folded, menu, drag, dialog, viewing }) => {
       const { snapshot: source, projectId, overviewUrl, blocked } = h.props;
@@ -388,6 +390,7 @@ export const ProjectSidebar = Html.component({
           listed,
           search,
           searchRef,
+          shortcut: !h.props.detailSearch,
           onSearch: (text) => Message.Searched({ search: text }),
           onClearSearch: Message.ClearedSearch(),
           onToggleList: Message.ToggledList(),

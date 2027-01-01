@@ -108,7 +108,6 @@ export function shelfPage<M, Listed, Opened>(
         opensPage: true,
       }),
       FilterBar(h, {
-        toolbar: true,
         key: "filters",
         shown: true,
         status: {

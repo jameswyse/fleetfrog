@@ -935,3 +935,83 @@ test("[deterministic] Back restores the Containers list after switching resource
     await hub.close();
   }
 });
+
+test("[deterministic] collapsed toolbars keep every control in reach at 175% and 200% text", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(145_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(hub.url + "/projects");
+    const project = screen.getByRole("main").getByRole("link", { name: "Lilypad" }).first();
+    await expect(project).toBeVisible();
+    const path = new URL((await project.getAttribute("href")) ?? "", hub.url).pathname;
+    const issues: string[] = [];
+
+    for (const route of [
+      "/repos/pull-requests",
+      "/repos/clean-up",
+      "/repos/grid",
+      "/repos/local-work",
+      "/containers",
+      "/containers?kind=images",
+      "/containers?kind=volumes",
+      "/containers?kind=networks",
+      "/fleet",
+      "/projects",
+      "/projects?tab=problems",
+      "/sessions",
+      "/library",
+      "/library?browse=folders",
+      "/usage",
+      "/usage?source=actions",
+      "/insights",
+      ...["repositories", "library", "sessions", "problems", "usage"].map(
+        (tab) => path + "?tab=" + tab,
+      ),
+    ]) {
+      await browser.goto(hub.url + route);
+
+      if (route.endsWith("clean-up")) {
+        await screen.getByRole("checkbox", { name: /^MacBook Pro/ }).check();
+        await screen.getByRole("button", { name: "Measure 1 machine" }).click();
+      }
+
+      if (route.endsWith("pull-requests")) {
+        await expect(screen.getByRole("link", { name: /^All open/ })).toBeVisible();
+      }
+
+      await expect
+        .poll(() => browser.evaluate<boolean>('!!document.querySelector(".page-toolbar")'))
+        .toBe(true);
+
+      for (const percent of [175, 200]) {
+        await browser.evaluate(`document.documentElement.style.fontSize="${percent}%"`);
+
+        await browser.evaluate("() => document.fonts.ready.then(() => true)");
+
+        const blocked = await browser.evaluate<string[]>(`(() => {
+          const row=document.querySelector(".page-toolbar");
+          const controls=[...row.querySelectorAll("button, a, select")].filter(c => !c.closest("[inert]") && c.checkVisibility({visibilityProperty:true}) && c.getBoundingClientRect().width>1);
+          return controls.filter((c,i) => {
+            const a=c.getBoundingClientRect();
+            return a.left < -1 || a.right>innerWidth+1 || controls.slice(i+1).some(other=>{
+              const b=other.getBoundingClientRect();
+              return Math.min(a.right,b.right)-Math.max(a.left,b.left)>1 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;
+            });
+          }).map(c=>c.getAttribute("aria-label")??c.textContent.trim());
+        })()`);
+
+        if (blocked.length) {
+          issues.push(route + " " + String(percent) + "% " + blocked.join(", "));
+        }
+      }
+    }
+
+    expect(issues).toEqual([]);
+  } finally {
+    await hub.close();
+  }
+});

@@ -12,10 +12,10 @@ import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
-import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import {
   UsageMeasure,
   UsageRange,
@@ -102,7 +102,7 @@ const Message = UiSchema.TaggedEnum({
 const headingRef = Html.ref("Usage heading", "h1");
 const focusHeading = HtmlCommand.focus(headingRef, () => Component.noop);
 
-const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`;
+const pageClass = `${clearsAppHeader} w-full space-y-3 px-4 pt-1 pb-5 text-sm sm:px-6`;
 
 const rowsAtOnce = 100;
 
@@ -427,17 +427,17 @@ export const UsageView = Html.component({
     const showing = visible && requested;
 
     const navigation = visible
-      ? ViewSwitch(h, {
+      ? PageTabs(h, {
           label: "Usage view",
-          views: [
+          tabs: [
             {
               label: "Coding agents",
-              isShown: !showing,
+              current: !showing,
               href: AppRoute.Usage.href({ search: Struct.omit(route.search, ["source"]) }),
             },
             {
               label: "GitHub Actions",
-              isShown: Boolean(showing),
+              current: Boolean(showing),
               href: AppRoute.Usage.href({ search: { ...route.search, source: "actions" } }),
             },
           ],
@@ -458,7 +458,7 @@ export const UsageView = Html.component({
         .attrs({ tabindex: "-1", autofocus: project === null ? "" : undefined })
         .class("sr-only")
         .children("Usage"),
-      phone && navigation ? navigation : null,
+      navigation && h.div.class("pb-px text-base").children(navigation),
     );
 
     if (requested && AsyncResult.isInitial(h.queries.billing)) {
@@ -478,7 +478,6 @@ export const UsageView = Html.component({
         FilterBar(h, {
           key: "actions",
           shown: true,
-          ...(!phone && { navigation }),
           period: picker,
           filters: [],
           search: null,
@@ -496,7 +495,6 @@ export const UsageView = Html.component({
 
     const agents = page.children(
       UsageToolbar(h, {
-        navigation: phone ? undefined : navigation,
         summary: period && `${plural(period.total.sessions, "session")} · ${describeDates(period)}`,
         period: picker,
         outdated: usage.waiting && !isCurrent,

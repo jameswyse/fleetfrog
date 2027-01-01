@@ -20,7 +20,7 @@ import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { trashEntries } from "@fleetfrog/protocol/domain/trashEntries";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
-import { viewCopy } from "../preferences/preferenceCopy.ts";
+import { summaryPreference } from "../overview/SummaryButton.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -42,18 +42,7 @@ import type { View } from "effect/ui";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-const summaryPreference = viewCopy("fleetfrog.gridSummary", Schema.NullOr(Schema.Boolean), null);
-
-const rememberSummary = Command.make(
-  "web/RememberGridSummary",
-  { args: { open: Schema.Boolean } },
-  ({ open }) =>
-    Effect.sync(() => {
-      summaryPreference.save(open);
-
-      return Component.noop;
-    }),
-);
+const gridSummary = summaryPreference("grid");
 
 const pageHeading = Html.ref("Repos", "h1");
 
@@ -197,7 +186,7 @@ export const RepositoriesPage = Html.component({
       preview: null,
       narrow: false,
       summarySection: null,
-      summaryOpen: summaryPreference.load(),
+      summaryOpen: gridSummary.load(),
       tallRows: false,
     }),
     onPropsChange: ({ route }, previous) => {
@@ -293,7 +282,7 @@ export const RepositoriesPage = Html.component({
         if (!$.model.narrow) {
           const open = !$.model.summaryOpen;
 
-          return $.evolve({ summaryOpen: open }).run(rememberSummary.make({ open }));
+          return $.evolve({ summaryOpen: open }).run(gridSummary.save(open));
         }
 
         return $.run(
@@ -457,7 +446,7 @@ export const RepositoriesPage = Html.component({
         )
         .children(
           measure("summary", gridWidth + 30, (overflow) =>
-            Message.MeasuredSummary({ open: summaryPreference.load() ?? !overflow }),
+            Message.MeasuredSummary({ open: gridSummary.load() ?? !overflow }),
           ),
           measure("rows", fullWidth, (overflow) => Message.MeasuredRows({ tall: !overflow })),
           h.span

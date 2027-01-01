@@ -15,7 +15,7 @@ import {
   stateFilter,
   switchBranch,
 } from "./testFleet.ts";
-import { createProject, linkRepository, testOwner } from "./testOwner.ts";
+import { createProject, linkRepository, projectReposTab, testOwner } from "./testOwner.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
@@ -483,7 +483,7 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "dirty-project");
-    await expect(screen.getByRole("link", { name: /^Repos\s*1$/ })).toBeVisible();
+    await expect(projectReposTab(screen, 1)).toBeVisible();
     const project = new URL(await browser.url()).pathname.split("/").at(-1);
     const width = await browser.evaluate<number>("window.innerWidth");
     await browser.setViewport({ width, height: 280 });

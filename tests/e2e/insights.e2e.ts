@@ -28,14 +28,18 @@ test("[deterministic] phone Insights keeps sessions and reports in reach with to
     await expect
       .poll(() => browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"))
       .toBe(0);
-    await expect
-      .poll(() =>
-        browser.evaluate<boolean>(`(() => {
-      const reports = document.querySelector('main nav[aria-label="Insights"]');
-      return reports.scrollWidth === reports.clientWidth;
-    })()`),
-      )
-      .toBe(true);
+    const reports = screen.getByRole("navigation", { name: "Insights" });
+    const overview = reports.getByRole("link", { name: "Overview" });
+    await expect(overview).toBeInViewport({ ratio: 1 });
+    await overview.press("Tab");
+
+    for (const label of ["Turns & models", "Tools", "Skills"]) {
+      const link = reports.getByRole("link", { name: label, exact: true });
+      await expect(link).toBeFocused();
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await link.press("Tab");
+    }
+
     await toggle.press("Enter");
     await expect(calls).toBeHidden();
     await browser.evaluate('document.documentElement.style.fontSize = "100%"');
@@ -143,7 +147,8 @@ test("[deterministic] Insights leads from a provider's failures to the call in i
           const editor = document.querySelector('main [aria-label="Filter by"], main form[aria-label="Custom dates"]');
           const tabs = document.querySelector('main nav[aria-label="Insights"]').getBoundingClientRect();
           const figures = document.querySelector("main h2").getBoundingClientRect();
-          return editor.getBoundingClientRect().bottom <= tabs.top && tabs.bottom <= figures.top;
+          const panel = editor.getBoundingClientRect();
+          return tabs.bottom <= panel.top && panel.bottom <= figures.top;
         })()`);
 
     await expect.poll(sidewaysScroll).toBe(0);
