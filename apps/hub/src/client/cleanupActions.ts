@@ -360,6 +360,10 @@ const replaced = "The copy at this path isn't the one you inspected any more. In
 const noStashes = { total: 0, items: [] };
 
 const longestCloneLookup = Duration.seconds(5);
+const cloneLookupsAtOnce = 8;
+
+const clonesUnchecked =
+  " Some machines didn't say in time which clones borrow Git history from their copies. Inspect a copy to find out before you archive it.";
 
 const scanDisagrees =
   "The last scan and this inspection found different stashes or linked worktrees, so they can't all be named. Rescan the machine, then inspect the copy again.";
@@ -520,9 +524,6 @@ function targetPage(fleet: Fleet, area: keyof typeof choose, target: string) {
 
 type Available = Extract<SharedArchivePage, { _tag: "Available" }>;
 
-const cloneLookupHelp =
-  "Other clones can borrow Git history from a copy, and break when it moves. Give a repo key as target to see each copy's borrowingClones.";
-
 function sharePage(
   fleet: Fleet,
   held: HeldInspection,
@@ -654,30 +655,34 @@ export function cleanupActions(
       ),
     );
 
-    const copies = yield* Effect.forEach(
-      page.current,
-      (copy) =>
-        copy.blocked === null && able.has(copy.machineId)
-          ? findBorrowingClones(copy.machineId, copy.path).pipe(
-              Effect.timeoutOrElse({
-                duration: longestCloneLookup,
-                orElse: () => Effect.succeed(null),
-              }),
-              Effect.map((clones) => ({ copy, clones })),
-            )
-          : Effect.succeed({ copy, clones: null }),
-      { concurrency: "unbounded" },
+    const copies = page.current.filter(
+      ({ blocked, machineId }) => blocked === null && able.has(machineId),
     );
 
-    const breaking = copies.find(({ clones }) => clones)?.clones ?? undefined;
+    const found = new Map<string, Inspection["borrowingClones"]>();
+
+    yield* Effect.forEach(
+      copies,
+      ({ machineId, path }) =>
+        findBorrowingClones(machineId, path).pipe(
+          Effect.map((clones) => found.set(location(machineId, path), clones ?? undefined)),
+        ),
+      { concurrency: cloneLookupsAtOnce, discard: true },
+    ).pipe(Effect.timeoutOption(longestCloneLookup));
+
+    const breaking = [...found.values()].find((clones) => clones !== undefined);
 
     return {
       ...page,
-      current: copies.map(({ copy, clones }) => ({
-        ...copy,
-        ...(clones && { borrowingClones: clones }),
-      })),
-      help: page.help + clonesHelp(breaking, "until you unarchive it"),
+      current: page.current.map((copy) => {
+        const borrowingClones = found.get(location(copy.machineId, copy.path));
+
+        return { ...copy, ...(borrowingClones && { borrowingClones }) };
+      }),
+      help:
+        page.help +
+        clonesHelp(breaking, "until you unarchive it") +
+        (found.size < copies.length ? clonesUnchecked : ""),
     };
   });
 
@@ -828,9 +833,7 @@ export function cleanupActions(
     if (area === "archive") {
       const page = placePage(fleet, "Archive", target) ?? (yield* invalid(nothing[area]));
 
-      return fleet.repositories.some(({ key }) => key === target)
-        ? yield* withBorrowingClones(fleet, page)
-        : { ...page, help: `${page.help} ${cloneLookupHelp}` };
+      return yield* withBorrowingClones(fleet, page);
     }
 
     return targetPage(fleet, area, target) ?? (yield* invalid(nothing[area]));

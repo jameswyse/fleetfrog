@@ -1298,6 +1298,16 @@ fn archiving_names_the_clones_it_would_break() {
         shown.contains("Another clone borrows Git history from this copy, and breaks if you archive it: /shed\n"),
         "{shown}"
     );
+
+    let shared = json!({"current": [{"inspectionId": "i", "path": "/orchard",
+        "beforeBytes": 9, "keptBytes": 4, "files": 1, "excluded": [], "kept": [],
+        "borrowingClones": {"items": ["/shed"], "total": 1}}]});
+    let input = json!({"area": "share-archive", "target": "i"});
+    let shown = at(200, "actions-list", &shared, input);
+    assert!(
+        shown.contains("breaks if you archive it: /shed\n"),
+        "{shown}"
+    );
 }
 
 #[test]

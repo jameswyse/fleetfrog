@@ -73,8 +73,11 @@ test(
 
       const copies = [{ machineId, path: checkoutPath }];
 
-      const archivePage = Effect.fnUntraced(function* (...items: ReadonlyArray<string>) {
-        const listing = yield* list("archive", orchard).pipe(Effect.forkChild);
+      const archivePage = Effect.fnUntraced(function* (
+        target: string,
+        ...items: ReadonlyArray<string>
+      ) {
+        const listing = yield* list("archive", target).pipe(Effect.forkChild);
         const command = yield* next("Inspect");
         assert.match(command, { path: checkoutPath, borrowingClones: true });
 
@@ -89,10 +92,14 @@ test(
         return yield* Fiber.join(listing);
       });
 
-      const plain = yield* archivePage();
+      const plain = yield* archivePage(orchard);
       assert(!JSON.stringify(plain).includes("borrowingClones"));
 
-      const warned = yield* archivePage("/src/shed");
+      for (const target of ["all", machineId]) {
+        assert.contains(JSON.stringify(yield* archivePage(target, "/src/shed")), "/src/shed");
+      }
+
+      const warned = yield* archivePage(orchard, "/src/shed");
       assert.match(warned.current, [
         { path: checkoutPath, blocked: null, borrowingClones: { items: ["/src/shed"], total: 1 } },
       ]);
@@ -101,6 +108,27 @@ test(
       assert(warned.revision);
 
       yield* act("Archive", { target: orchard, copies }, warned.revision);
+      assert.deepEqual(yield* finish(done), { _tag: "Archive", path: checkoutPath });
+    }),
+  ),
+);
+
+test(
+  "a machine that doesn't say which clones borrow history doesn't stop an archive",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { list, act, next, finish, machineId } = yield* makeCleanupClient({
+        findsBorrowingClones: true,
+      });
+
+      const listing = yield* list("archive", orchard).pipe(Effect.forkChild);
+      yield* next("Inspect");
+      const page = yield* Fiber.join(listing);
+      assert.contains(JSON.stringify(page.help), "Inspect a copy to find out");
+      assert(page.revision);
+
+      const copies = [{ machineId, path: checkoutPath }];
+      yield* act("Archive", { target: orchard, copies }, page.revision);
       assert.deepEqual(yield* finish(done), { _tag: "Archive", path: checkoutPath });
     }),
   ),

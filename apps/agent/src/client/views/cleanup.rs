@@ -972,6 +972,14 @@ pub fn shared(page: &mut Page, current: &Value, selection: Option<&Value>) -> Op
                 }
             }
             page.prose(0,Tone::Warning,"Anyone with access to the share can read the files. The original moves to Trash after verification.",None);
+            if let Some(clones) = read::<BorrowingClones>(&copy["borrowingClones"]) {
+                page.prose(
+                    0,
+                    Tone::Warning,
+                    &one_line(&clones.breaking("archive")),
+                    None,
+                );
+            }
             if selection.is_none() {
                 page.hint(
                     "Archive with",
