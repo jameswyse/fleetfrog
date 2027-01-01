@@ -89,6 +89,17 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library?browse=projects`);
     const crumbs = screen.getByRole("navigation", { name: "Folder path" });
+    const tabs = screen.getByRole("navigation", { name: "Library", exact: true });
+
+    await expect(tabs.getByRole("link", { name: "Folders" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await browser.keyboard.press("/");
+    await expect(screen.getByRole("searchbox", { name: "Search the Library" })).toBeFocused();
+    await expect(crumbs.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await browser.keyboard.press("Escape");
+    await expect(button(screen, "Search the Library")).toBeFocused();
 
     for (const layout of ["Small grid", "Compact"]) {
       await chooseLayout(screen, layout);
@@ -436,6 +447,7 @@ testOwner(
     await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeHidden();
     await browser.setViewport({ width: 880, height: 800 });
     await chooseLayout(screen, "Regular");
+    await button(screen, "Search the Library").click();
     await screen.getByRole("searchbox").fill("lid");
     await expect(screen.getByText(/· Check the lid\./)).toBeVisible();
     await button(screen, "Show 1 archived item").click();

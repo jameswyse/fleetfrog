@@ -1,7 +1,7 @@
 import { Array as Arr, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Archive, Grid2x2, Grid3x3, Plus, Trash2, FolderPlus, Upload } from "lucide";
 
@@ -13,6 +13,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { notice } from "#/ui/notice.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
@@ -27,7 +28,12 @@ import {
   sortControl,
   DisplayOptions,
 } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import {
+  focusToolbarSearch,
+  overviewSearch,
+  toolbarSearch,
+  type OverviewSearch,
+} from "../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
 import { editView, preview, viewDraft, type ViewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -83,7 +89,6 @@ const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
   Resized: PhoneView.fields,
   Toggled: { id: Schema.String },
-  RequestedSearch: {},
   FocusSearch: {},
   ClearedSearch: {},
   Filtered: { patch: LibraryPatch },
@@ -108,7 +113,7 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const searchRef = Html.ref("Library search", "input");
+const searchRef = Html.ref("Project library search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
 
 const narrowTo = (search: LibraryPatch) => Events.Narrowed({ search });
@@ -343,21 +348,24 @@ export const LibraryOverview = Html.component({
             : $.evolve({ grid: null });
       },
       GridLoaded: ($, { directory }) => $.evolve({ grid: { directory, projects: false } }),
-      FocusSearch: ($) => $.evolve({ grid: null }).run(focusSearch),
+      FocusSearch: ($) =>
+        $.evolve({ grid: null }).run($.props.project === null ? focusToolbarSearch : focusSearch),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       Toggled: ($, { id }) =>
         $.evolve({
           expanded: (ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]),
         }),
-      RequestedSearch: ($) =>
-        $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
-      ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
+      ClearedSearch: ($) => {
+        const cleared = $.emit(Events.Searched({ text: noText }));
+
+        return $.props.project === null ? cleared : cleared.run(focusSearch);
+      },
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
           .emit(narrowTo(noFilters))
-          .run(focusSearch),
+          .run($.props.project === null ? focusToolbarSearch : focusSearch),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) => {
         const { viewing, details: current } = $.model;
@@ -526,12 +534,7 @@ export const LibraryOverview = Html.component({
           ).pipe(Command.asNoop),
         ),
     },
-    subscriptions: ({ props }) => [
-      watchPhoneView("library", Message.Resized),
-      props.shown &&
-        props.project === null &&
-        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-    ],
+    subscriptions: () => [watchPhoneView("library", Message.Resized)],
 
     view: (
       h,
@@ -646,53 +649,74 @@ export const LibraryOverview = Html.component({
         .onMount(trackDrops({}).pipe(Mount.map((drop) => Message.Dropped({ drop }))))
         .class(
           project === null
-            ? "mx-auto w-full max-w-repositories space-y-3 px-4 pt-4 max-xs:px-1 sm:px-8"
+            ? "mx-auto w-full max-w-repositories space-y-3 px-4 pt-1 max-xs:px-3 sm:px-8"
             : "space-y-3",
           h.props.preview ? "pb-3" : "flex-1 pb-16",
           clearsAppHeader,
         );
 
-      const navigation = h.nav
-        .attr("aria-label", "Library")
-        .class("flex rounded-md bg-fill-hover p-0.5")
-        .children(
-          ["Recent", "Folders"].map((name, index) => {
-            const active =
-              Number(Boolean(search.browse || search.directory || search.archived)) === index;
+      const folders = Boolean(search.browse || search.directory);
 
-            return h.a
-              .key(name)
-              .attrs({
-                href: AppRoute.Library.href({ search: index ? { browse: "folders" } : {} }),
-                "aria-current": active ? "page" : undefined,
-              })
-              .class(
-                "inline-flex min-h-8 items-center rounded border border-transparent px-3 max-xs:px-1 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-[current]:border-line aria-[current]:bg-surface aria-[current]:text-ink aria-[current]:shadow-xs pointer-coarse:min-h-11",
-              )
-              .children(name);
+      const navigation =
+        project === null &&
+        h.div.class("pb-px").children(
+          PageTabs(h, {
+            label: "Library",
+            tabs: [
+              { label: "Recent", href: AppRoute.Library.href(), current: !folders },
+              {
+                label: "Folders",
+                href: AppRoute.Library.href({ search: { browse: "folders" } }),
+                current: folders,
+              },
+            ],
           }),
         );
+
+      const searchOptions: OverviewSearch<Message> = {
+        shortcut: project === null,
+        inputRef: searchRef,
+        label: search.directory ? "Search this folder" : "Search the Library",
+        ...(search.directory && { placeholder: "Search this folder" }),
+        value: Redacted.value(text),
+        maxLength: longestTitle,
+        onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
+        onClear: Message.ClearedSearch(),
+      };
 
       const projectChoices = [...places.projects].map(([id, { name }]) => ({ id, name }));
 
       return page.children(
+        navigation,
+        projectsOnly && !visiblePlace && projectsHeader(h),
+        directory?.folder &&
+          h.div.attr("inert", pending ? "" : undefined).children(
+            FolderHeader(h, {
+              key: directory.id,
+              props: {
+                entry: directory,
+                ancestors: folderAncestors(directory, ancestors),
+                preview: Boolean(h.props.preview),
+                trashed: Boolean(opened?.trashedAt),
+                canDownload,
+                file: h.props.file ?? null,
+                draft: opened?.draft ?? null,
+                download: h.props.download ?? null,
+              },
+              onEmit: (event) => event,
+            }),
+          ),
         FilterBar(h, {
+          toolbar: project === null,
           key: "filters",
           shown: h.props.shown,
           status: { text: null, hint: null, note: null, searching },
           filters,
-          ...(!project && { navigation }),
           onClear: Message.Filtered({ patch: noFilters }),
-          search: overviewSearch(h, {
-            shortcut: project === null,
-            inputRef: searchRef,
-            label: search.directory ? "Search this folder" : "Search the Library",
-            ...(search.directory && { placeholder: "Search this folder" }),
-            value: Redacted.value(text),
-            maxLength: longestTitle,
-            onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
-            onClear: Message.ClearedSearch(),
-          }),
+          search:
+            project === null
+              ? toolbarSearch(h, { ...searchOptions, shown: h.props.shown })
+              : overviewSearch(h, searchOptions),
           actions: [
             LayoutButtons(h, {
               label: "Layout",
@@ -771,24 +795,6 @@ export const LibraryOverview = Html.component({
                 .class("text-accent-text underline")
                 .children("Open Trash"),
             ),
-        projectsOnly && !visiblePlace && projectsHeader(h),
-        directory?.folder &&
-          h.div.attr("inert", pending ? "" : undefined).children(
-            FolderHeader(h, {
-              key: directory.id,
-              props: {
-                entry: directory,
-                ancestors: folderAncestors(directory, ancestors),
-                preview: Boolean(h.props.preview),
-                trashed: Boolean(opened?.trashedAt),
-                canDownload,
-                file: h.props.file ?? null,
-                draft: opened?.draft ?? null,
-                download: h.props.download ?? null,
-              },
-              onEmit: (event) => event,
-            }),
-          ),
         confirmation &&
           h.div
             .class(

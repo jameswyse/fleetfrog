@@ -28,7 +28,9 @@ You and agents with edit access can resolve and reopen comments. Only the author
 
 The Library opens on **Recent**, which shows the newest 100 rows across every project, grouped by date. Files saved in the same session fold into one row, and each file appears once however often it changes. Recent includes what changed and what was opened in the dashboard or an app, or shown to you in a chat. An agent reading a file for its own work doesn't count.
 
-Search and filters cover the whole Library from Recent and the top level of Folders. Choose **Folders** to browse everything. Use **View options** to change the layout, sort order and list columns. In lists, choose which columns to show and drag them into another order. Changes to the layout and columns apply on all your devices.
+Press `/` to search. Search and filters cover the whole Library in **Recent**, **Folders** and the **Projects** list. Open an individual project or folder to search just its contents. On a phone, tap outside the search field to use filters without clearing your search.
+
+Use **View options** to change the layout, sort order and list columns. In lists, choose which columns to show and drag them into another order. Changes to the layout and columns apply on all your devices.
 
 In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
 
