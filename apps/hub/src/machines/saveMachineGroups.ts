@@ -5,14 +5,10 @@ import { MachineGroupChanged, MachineGroupNameTaken } from "@fleetfrog/protocol/
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
+import { displayedGroup, restoreGroupIcon, type GroupIconMode } from "../icons/dashboardIcons.ts";
 import { knownIcon } from "../icons/iconPictures.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
-import {
-  displayedGroup,
-  keepHiddenIcon,
-  MachineGroupStore,
-  type GroupIconMode,
-} from "./machineGroupStore.ts";
+import { MachineGroupStore } from "./machineGroupStore.ts";
 
 import type { MachineGroups } from "@fleetfrog/protocol/dashboard/rpcs";
 
@@ -82,7 +78,7 @@ export const saveMachineGroups = Effect.gen(function* () {
 
       const saved =
         iconMode !== "open"
-          ? next.groups.map((group) => keepHiddenIcon(group, byId.get(group.id), iconMode))
+          ? next.groups.map((group) => restoreGroupIcon(group, byId.get(group.id), iconMode))
           : next.groups;
 
       if (Array.isReadonlyArrayNonEmpty(saved)) {

@@ -7,7 +7,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { IconArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { SymbolGrid } from "#/ui/SymbolGrid.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
-import { devices, isDeviceName } from "@fleetfrog/protocol/domain/iconCatalogue";
+import { searchDevices } from "@fleetfrog/protocol/domain/deviceSearch";
 import { MachineIcon, NamedMachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 
 import { openingIconPicker } from "./LazyIconPicker.ts";
@@ -38,10 +38,6 @@ const LogoGrid = Component.lazy("LogoGrid", () =>
   import("./LogoGrid.ts").then((module) => module.LogoGrid),
 );
 
-const pictures = Object.keys(devices)
-  .filter(isDeviceName)
-  .map((name) => ({ icon: { _tag: "Device", name } as const, label: devices[name] }));
-
 export const IconTabs = Html.component({
   name: "IconTabs",
   props: Schema.Struct({
@@ -67,10 +63,9 @@ export const IconTabs = Html.component({
   },
   view: (h, { source, query }) => {
     const { current, image, suggestions, disabled } = h.props;
-    const needle = query.trim().toLowerCase();
 
     const pictureGrid = (from: "Devices" | "Logos") => {
-      const matches = pictures.filter(({ label }) => label.toLowerCase().includes(needle));
+      const matches = from === "Devices" ? searchDevices(query) : [];
 
       return [
         h.label
@@ -109,8 +104,10 @@ export const IconTabs = Html.component({
               )
               .children(
                 h.legend.class("sr-only").children(from),
-                matches.map(({ icon, label }) =>
-                  h.label
+                matches.map(({ name, label }) => {
+                  const icon = { _tag: "Device", name } as const;
+
+                  return h.label
                     .key(icon.name)
                     .class(
                       "relative grid cursor-pointer content-center justify-items-center gap-1.5 rounded-lg border border-transparent px-1.5 pt-2.5 pb-2 text-center text-xs text-ink-muted hover:bg-fill has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent-text has-focus-visible:outline-2 has-focus-visible:outline-accent",
@@ -124,8 +121,8 @@ export const IconTabs = Html.component({
                         .on("change", () => Message.Chose({ icon })),
                       IconArt(h, { key: icon.name, icon, className: "w-15" }),
                       label,
-                    ),
-                ),
+                    );
+                }),
                 h.p
                   .attr("role", "status")
                   .class("col-span-full text-ink-muted not-empty:p-3")

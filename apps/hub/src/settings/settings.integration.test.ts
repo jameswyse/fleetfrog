@@ -12,6 +12,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { HubServices } from "../hubServices.ts";
+import { pictureIcon } from "../icons/iconPictures.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AutomationStore } from "./automationStore.ts";
 import { PollingStore } from "./pollingStore.ts";
@@ -40,6 +41,61 @@ const dashboards = Effect.gen(function* () {
 
   return { first, second, before, current: fleet(second), events };
 });
+
+test(
+  "older Fleet tabs can see new devices and rename a group without replacing its device with a PNG",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second } = yield* dashboards;
+
+      const group = {
+        id: MachineGroupId.make("01000000-0000-4000-8000-000000000000"),
+        name: "Studio",
+        color: null,
+        icon: "device:apple-tv",
+      };
+
+      const current = { headers: { [iconHeader]: iconVersion } };
+      const picture = pictureIcon(group.icon);
+      assert(picture?.startsWith("data:image/png;base64,"));
+
+      for (const version of ["1", "2"]) {
+        yield* first.SaveMachineGroup({ group, machines: [] }, current);
+        const old = { headers: { [iconHeader]: version } };
+
+        const before = yield* second
+          .WatchFleet(undefined, old)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+        assert.deepEqual(before.groups, [{ ...group, icon: picture }]);
+        const renamed = { ...group, name: "Cinema", icon: picture };
+        yield* second.SaveMachineGroups(
+          {
+            expected: { groups: before.groups, members: {} },
+            next: { groups: [renamed], members: {} },
+          },
+          old,
+        );
+
+        const after = yield* first
+          .WatchFleet(undefined, current)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+        assert.deepEqual(after.groups, [{ ...group, name: "Cinema" }]);
+        yield* second.SaveMachineGroup(
+          { expected: renamed, group: { ...renamed, icon: null }, machines: [] },
+          old,
+        );
+
+        const cleared = yield* first
+          .WatchFleet(undefined, current)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+        assert.deepEqual(cleared.groups, [{ ...renamed, icon: null }]);
+      }
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
 
 test(
   "a dashboard left open keeps the Fleet list when another chooses a logo",

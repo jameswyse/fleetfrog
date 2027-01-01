@@ -2,7 +2,7 @@
 
 From the repository root, run `pnpm install --frozen-lockfile` and `pnpm demo --mobile`. The demo uses port 57420 on loopback and a temporary PostgreSQL database. It signs you in as Kit. Don't expose it on the network. Restart the demo for a new request to approve or decline.
 
-Both builds bundle the dashboard's Lucide icons and tool names. Xcode uses the Node version installed by `pnpm install`. Make sure Android Studio can find `pnpm` on its path. The hub supplies uploaded pictures and 64×64 PNGs for devices and logos. Run `pnpm --dir apps/web exec node iconPictures.ts` after changing the catalogue or artwork. Commit the updated lookup so phones and T3 Code get identical bytes from every build.
+Both builds bundle the dashboard's Lucide icons and tool names. Xcode uses the Node version installed by `pnpm install`. Make sure Android Studio can find `pnpm` on its path. The hub supplies uploaded pictures and 64×64 PNGs for devices and logos. Run `pnpm --dir apps/web exec node iconPictures.ts` after changing the catalogue or artwork. Commit the updated lookup and picture pack so phones and T3 Code get identical bytes from every build. For machine icons, both native apps also bundle 360×288 PNGs from `apps/mobile/art/drawable-nodpi`. Use the device name with hyphens changed to underscores after `device_`, then map the name to that resource in Android's `MachineIcon.kt`.
 
 ## iPhone and iPad
 

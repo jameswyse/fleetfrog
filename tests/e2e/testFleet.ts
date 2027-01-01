@@ -2,6 +2,7 @@ import { expect } from "e2e";
 import { Effect, Option, Stream } from "effect";
 
 import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
+import { iconHeader, iconVersion } from "../../packages/protocol/src/domain/savedIcon.ts";
 import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
 
 import type { App, Screen } from "e2e";
@@ -100,7 +101,9 @@ export async function openSettings(screen: Screen, name: string) {
 
 export function fleetSnapshot() {
   return withDashboard(dashboardUrl(), (client) =>
-    client.WatchFleet().pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow)),
+    client
+      .WatchFleet(undefined, { headers: { [iconHeader]: iconVersion } })
+      .pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow)),
   );
 }
 

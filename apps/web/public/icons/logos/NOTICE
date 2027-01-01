@@ -6,7 +6,8 @@ been optimised, with metadata, effects and external references removed.
 Some colours, clipping paths and view boxes have been adjusted for small
 tiles. The embedded bitmap was removed from opnsense.svg. vscode.svg is
 the Dashboard Icons mark named code. AV1 uses av1-light and Moodist
-uses moodist-dark.
+uses moodist-dark. The Apple mark also appears on the Apple TV drawing
+in ../devices/apple-tv.svg.
 
 FleetFrog
 The frog comes from Logo.ts. The coding agent marks come from BrandIcon.ts.

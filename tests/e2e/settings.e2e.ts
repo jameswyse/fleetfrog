@@ -128,18 +128,19 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
       .toBe(true);
     await changeIcon.click();
     await screen.getByRole("tab", { name: "Devices", exact: true }).click();
-    await screen.getByRole("radio", { name: "NAS, four bays", exact: true }).check();
+    await screen.getByRole("searchbox", { name: "Search devices" }).fill("8-bay NAS");
+    await screen.getByRole("radio", { name: "NAS, eight bays", exact: true }).check();
     await expect
       .poll(async () =>
         (await fleetSnapshot()).machines.some(
-          ({ customIcon }) => customIcon?._tag === "Device" && customIcon.name === "nas-4",
+          ({ customIcon }) => customIcon?._tag === "Device" && customIcon.name === "nas-8",
         ),
       )
       .toBe(true);
     await browser.reload();
     await expect(name).toHaveValue("Renamed E2E machine");
     await changeIcon.click();
-    await expect(screen.getByRole("radio", { name: "NAS, four bays", exact: true })).toBeChecked();
+    await expect(screen.getByRole("radio", { name: "NAS, eight bays", exact: true })).toBeChecked();
     await app.open("/repos/grid");
     await expect(
       screen.getByRole("columnheader").filter({ hasText: "Renamed E2E machine" }),
