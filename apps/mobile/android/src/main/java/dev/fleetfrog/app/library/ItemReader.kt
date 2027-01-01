@@ -31,6 +31,7 @@ import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.failure
 import dev.fleetfrog.app.library.comments.CommentsLine
 import dev.fleetfrog.app.library.comments.CommentsPage
+import dev.fleetfrog.app.library.comments.typingOnShortScreen
 import dev.fleetfrog.app.library.organise.LibraryOverflow
 import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.library.versions.VersionsPage
@@ -140,7 +141,7 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
                 VersionLine((older ?: item.version)?.takeIf { older != null || it > 1 }, path::showVersions, latest) {
                     CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
                 }
-            } else if (older != null && reads) VersionLine(older, path::showVersions, latest)
+            } else if (older != null && !(step.kind == LibraryStepKind.Comments && typingOnShortScreen())) VersionLine(older, path::showVersions, latest)
             if (reads) problem?.let { Retry(it) { retry++ } }
             if (reads && older == null) saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
@@ -156,7 +157,7 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
                         if (error.expired) expired()
                         throw error
                     }
-                }, changed = { retry++ }) { if (it.number == item.version) path.back() else path.open(it.number) }
+                }, changed = { retry++ }) { if (it.number == open.history.latest) path.viewLatest() else path.open(it.number) }
                 LibraryStepKind.File -> {
                     val file = item.files.firstOrNull { it.path == step.target }
                     if (file == null) FileMessage("No longer in this item", null) else FileReader(open, file, files) { retry++ }
