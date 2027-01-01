@@ -26,6 +26,7 @@ pub enum Entry {
 pub struct Folder {
     file: File,
     pub device: u64,
+    pub owner: u32,
     pub own_bytes: u64,
     pub modified_seconds: i64,
 }
@@ -40,6 +41,7 @@ impl Folder {
 
         Ok(Folder {
             device: metadata.dev(),
+            owner: metadata.uid(),
             own_bytes: metadata.blocks() * 512,
             modified_seconds: metadata.mtime(),
             file,
