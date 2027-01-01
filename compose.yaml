@@ -2,7 +2,7 @@ name: fleetfrog
 
 services:
   hub:
-    image: ghcr.io/jameswyse/fleetfrog-hub:1
+    image: ghcr.io/jameswyse/fleetfrog-hub:2
     restart: unless-stopped
     stop_grace_period: 30s
     logging:

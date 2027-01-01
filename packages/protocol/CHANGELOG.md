@@ -1,5 +1,19 @@
 # @fleetfrog/protocol
 
+## 2.0.0
+
+### Minor Changes
+
+- Choose from over 4,000 logos for machines, groups and projects, including Apple, FleetFrog and coding agents. Find them by name, abbreviation or category in the dashboard, CLI and MCP. ([#934](https://github.com/jameswyse/fleetfrog/pull/934))
+- Choose from 56 device drawings for machines, groups and projects. Find them by name or use terms such as Wi-Fi, storage and smart home. ([#937](https://github.com/jameswyse/fleetfrog/pull/937))
+- Improve Library browsing with linked folder paths, pinned items first, sortable list headings, column icons, and more column choices. Open files in a standalone tab and go directly to a project from its folder. ([#916](https://github.com/jameswyse/fleetfrog/pull/916))
+
+### Patch Changes
+
+- Find Library files by who saved them. Add comments to files and folders, keep track of the version each comment refers to and review requests from agents to delete someone else's comment. ([#908](https://github.com/jameswyse/fleetfrog/pull/908))
+- Remove the running process count from machine details and the `machines-list` tool. It included idle coding agents and background helpers. ([#861](https://github.com/jameswyse/fleetfrog/pull/861))
+- Download any Library folder as a zip from its menu. ([#913](https://github.com/jameswyse/fleetfrog/pull/913))
+
 ## 1.6.0
 
 ### Minor Changes

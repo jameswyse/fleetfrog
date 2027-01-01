@@ -1,5 +1,43 @@
 # @fleetfrog/agent
 
+## 2.0.0
+
+### Major Changes
+
+- Remove decisions and results from projects. Updating the hub permanently deletes every decision and result you saved. Problems, Library items and sessions stay. To update the hub, first change its `image` in `compose.yaml` to `ghcr.io/jameswyse/fleetfrog-hub:2`. The Records tab, the buttons for recording a decision, and the ticks and decision marks in the Library are gone, along with the `projects-record` tool, `fleetfrog projects record`, `--earlier`, `--confirmed` and requests to confirm a result. ([#848](https://github.com/jameswyse/fleetfrog/pull/848))
+
+### Minor Changes
+
+- Let agents ask to sync your projects to T3 Code, through MCP or `fleetfrog actions run sync-to-t3-code`. You see every change and approve it before anything is synced. ([#897](https://github.com/jameswyse/fleetfrog/pull/897))
+- Add a Windows PC to your fleet, as an experiment. Choose **Add machine** and run the Windows command in PowerShell. The agent reports the PC's details and its CPU, memory and disk use, but not its repos or coding sessions. It runs in the background from when the PC starts, shows a frog near the clock and updates itself with your hub. ([#882](https://github.com/jameswyse/fleetfrog/pull/882))
+- Delete one or more saved copies from the shared archive in Archived. CLI and MCP requests need your approval each time. Update the agent on the machine you use to delete them. ([#862](https://github.com/jameswyse/fleetfrog/pull/862))
+- Hide a machine's repos from the machine itself with `fleetfrog agent deny repositories`. They leave the dashboard and come back when you allow them again. ([#864](https://github.com/jameswyse/fleetfrog/pull/864))
+- Choose from over 4,000 logos for machines, groups and projects, including Apple, FleetFrog and coding agents. Find them by name, abbreviation or category in the dashboard, CLI and MCP. ([#934](https://github.com/jameswyse/fleetfrog/pull/934))
+- See your linking code again with `fleetfrog agent files --code`, and unlink a machine with `--unlink`. Machines now save the code, which used to be called the transfer group code. ([#868](https://github.com/jameswyse/fleetfrog/pull/868))
+- Manage permissions, leave folders out of AI coding agent sessions and link machines for file transfers in FleetFrog Settings on your Mac. Change hubs, choose whether to start at login or remove the app without losing your settings. Use the current CLI for permission changes because version 1.6 drops the Show repos choice when it saves them. ([#938](https://github.com/jameswyse/fleetfrog/pull/938))
+- Install FleetFrog on a Mac with Apple silicon and macOS 14 or later by dragging it to Applications. Choose what to share, then approve the Mac in your browser or use a pairing code. Reconnecting keeps the machine's history and shows who receives its coding sessions. If you already run the agent, switch to the app without pairing again or keep using the command line. ([#938](https://github.com/jameswyse/fleetfrog/pull/938))
+- Rename the existing cleanup permission to Clean up repos and package caches. With Show repos and cleanup both on, a compatible hub can ask the agent to prune the pnpm store or clear the Go build cache. ([#869](https://github.com/jameswyse/fleetfrog/pull/869))
+- Add a Windows PC that already has `fleetfrog.exe` without a pairing code. Run `.\fleetfrog.exe agent install` with your hub's address, then approve the PC in your browser. ([#902](https://github.com/jameswyse/fleetfrog/pull/902))
+- Protect file transfers against future quantum computers. New linking codes use ML-DSA-65, and every transfer now requires hybrid X25519 and ML-KEM-768 key exchange. Machines you've already linked keep working. Update a machine before linking it with a new code. ([#868](https://github.com/jameswyse/fleetfrog/pull/868))
+- Add a computer to Fleet with the hub's address instead of a pairing code. Run `fleetfrog agent pair https://hub.example.com` on it, then approve it in the browser that opens. Update the hub before the agent. If a proxy with its own sign-in protects your hub, let `/pair/browser` through it. ([#858](https://github.com/jameswyse/fleetfrog/pull/858))
+- Machines now check the hub with an ML-DSA-65 certificate, which is designed to resist quantum computers. Machines you've already added switch by themselves once you update the hub and their agent. [How FleetFrog protects your data](https://github.com/jameswyse/fleetfrog/blob/main/docs/security.md) explains what else is covered. ([#893](https://github.com/jameswyse/fleetfrog/pull/893))
+- The agent now installs an update only if the release has an ML-DSA-87 signature as well as an Ed25519 one. ML-DSA-87 is designed to resist quantum computers. ([#870](https://github.com/jameswyse/fleetfrog/pull/870))
+- Choose whether FleetFrog can sync projects to T3 Code on each machine. It's off until you turn it on in **Settings › Agents** or run `fleetfrog agent allow t3-projects`. ([#865](https://github.com/jameswyse/fleetfrog/pull/865))
+
+### Patch Changes
+
+- Sync to T3 Code can archive old projects with unfinished threads or custom settings. The Projects toolbar uses a compact sync icon. ([#924](https://github.com/jameswyse/fleetfrog/pull/924))
+- Save and find Library files in nested folders, comment on versions and preview a batch of changes from the command line or an MCP client. ([#911](https://github.com/jameswyse/fleetfrog/pull/911))
+- Measure pnpm stores and Go build caches in Repos → Clean up. Review a cache before pruning or clearing it. CLI and MCP clients need your approval for each cache on each machine. ([#903](https://github.com/jameswyse/fleetfrog/pull/903))
+- Say where to find the current linking code when one doesn't work. ([#906](https://github.com/jameswyse/fleetfrog/pull/906))
+- Keep showing T3 Code limits and thread titles after T3 Code updates itself. ([#897](https://github.com/jameswyse/fleetfrog/pull/897))
+- Stop reporting which coding agents a machine has, and its T3 Code version, when you turn Sessions off there. ([#864](https://github.com/jameswyse/fleetfrog/pull/864))
+- Quit FleetFrog from General settings on a Mac to take it offline without changing Start at login. ([#943](https://github.com/jameswyse/fleetfrog/pull/943))
+- Name each machine permission by what it does, such as Perform Git actions and Let the hub update FleetFrog, and say more plainly what it allows and what can't be undone. The words you use in commands stay the same. ([#857](https://github.com/jameswyse/fleetfrog/pull/857))
+- Say that hub admins can change a machine's excluded and shared folders, not only see them, when you let them manage its permissions. ([#901](https://github.com/jameswyse/fleetfrog/pull/901))
+- Remove the running process count from machine details and the `machines-list` tool. It included idle coding agents and background helpers. ([#861](https://github.com/jameswyse/fleetfrog/pull/861))
+- With Repos off, the agent skips Git and GitHub checks and no longer suggests repository folders when pairing. ([#932](https://github.com/jameswyse/fleetfrog/pull/932))
+
 ## 1.6.0
 
 ### Patch Changes
