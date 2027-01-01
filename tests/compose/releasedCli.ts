@@ -24,19 +24,33 @@ const decodeSaved = Schema.decodeSync(
 
 const decodeListed = Schema.decodeSync(
   Schema.fromJsonString(
-    Schema.Struct({ items: Schema.Array(Schema.Struct({ item: Schema.String })) }),
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Union([
+          Schema.Struct({ id: Schema.String }),
+          Schema.Struct({ item: Schema.String }),
+        ]),
+      ),
+    }),
   ),
 );
 
+const shownItem = {
+  project: Schema.NullOr(Schema.String),
+  latestVersion: Schema.Int,
+  content: Schema.Struct({ text: Schema.String }),
+};
+
 const decodeShown = Schema.decodeSync(
   Schema.fromJsonString(
-    Schema.Struct({
-      title: Schema.String,
-      project: Schema.NullOr(Schema.String),
-      folder: Schema.optionalKey(Schema.String),
-      latestVersion: Schema.Int,
-      content: Schema.Struct({ text: Schema.String }),
-    }),
+    Schema.Union([
+      Schema.Struct({ ...shownItem, name: Schema.String, path: Schema.Array(Schema.String) }),
+      Schema.Struct({
+        ...shownItem,
+        title: Schema.String,
+        folder: Schema.optionalKey(Schema.String),
+      }),
+    ]),
   ),
 );
 
@@ -103,7 +117,7 @@ export async function useLibraryFromCli(
     });
 
   const itemsIn = (...arguments_: readonly string[]) =>
-    decodeListed(run(...arguments_)).items.map(({ item }) => item);
+    decodeListed(run(...arguments_)).items.map((found) => ("id" in found ? found.id : found.item));
 
   const write = (name: string, contents: string) =>
     writeFileSync(path.join(directory, name), contents);
@@ -126,13 +140,12 @@ export async function useLibraryFromCli(
   const again = decodeSaved(run("save", "harvest.md", "--item", item, "--expected-version", "1"));
   assert.deepEqual([again.receipt.item, again.version], [item, 2]);
 
-  assert.deepEqual(decodeShown(run("show", item)), {
-    title: "Harvest notes.md",
-    project: projectId,
-    folder: "Notes",
-    latestVersion: 2,
-    content: { text: "Medlars ripen last\n" },
-  });
+  const { project, latestVersion, content, ...shown } = decodeShown(run("show", item));
+  assert.deepEqual([project, latestVersion, content.text], [projectId, 2, "Medlars ripen last\n"]);
+  assert.deepEqual(
+    "name" in shown ? [shown.name, shown.path.at(-1)] : [shown.title, shown.folder],
+    ["Harvest notes.md", "Notes"],
+  );
 
   assert.deepEqual(itemsIn("search", "Medlars"), [item]);
   assert.deepEqual(itemsIn("list", ...place), [item]);
