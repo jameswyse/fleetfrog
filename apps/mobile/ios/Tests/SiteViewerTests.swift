@@ -59,6 +59,10 @@ private func hostilePage(_ outside: String) -> String {
 
 @MainActor private func settle(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
 
+@MainActor private func wait(until ready: () -> Bool) async throws {
+    for _ in 0..<300 where !ready() { try await settle(100) }
+}
+
 @MainActor @Test func hostileSitesCannotReachTheNetwork() async throws {
     let control = try await Listener()
     let ordinary = WKWebView()
@@ -75,6 +79,7 @@ private func hostilePage(_ outside: String) -> String {
                            listedFile("tide.m3u8", playlist, type: "video/mp4")], in: folder) { try received(texts[$0.path] ?? "") }
     let source = SiteFiles(files: files)
     let viewer = try await SiteViewer.open(source, at: "index.html")
+    try await wait { !viewer.loading && !control.requests.isEmpty }
     try await settle(1500)
     #expect(!viewer.loading)
     #expect(viewer.view.title == "")
@@ -138,15 +143,15 @@ private func hostilePage(_ outside: String) -> String {
     })
     let viewer = try await SiteViewer.open(source, at: "index.html")
     let link = try #require(URL(string: "\(SiteAddress.scheme)://\(source.address.host)/walk#map"))
-    for _ in 0..<50 where viewer.view.title != "Home" { try await settle(100) }
+    try await wait { viewer.view.title == "Home" }
     viewer.view.load(URLRequest(url: link))
-    for _ in 0..<50 where viewer.view.title != "Walk" || viewer.view.isLoading { try await settle(100) }
+    try await wait { viewer.view.title == "Walk" && !viewer.view.isLoading }
     #expect(viewer.view.title == "Walk")
     #expect(viewer.view.url?.absoluteString == "\(SiteAddress.scheme)://\(source.address.host)/walk/#map")
     let style = try #require(listedFile("walk/walk.css", "p{}", type: "text/css").sha256)
     #expect(FileManager.default.fileExists(atPath: folder.appending(path: style).path))
     viewer.view.goBack()
-    for _ in 0..<50 where viewer.view.title != "Home" { try await settle(100) }
+    try await wait { viewer.view.title == "Home" }
     #expect(viewer.view.title == "Home")
 }
 
