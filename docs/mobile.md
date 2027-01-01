@@ -8,7 +8,9 @@ The app can read machines, alerts, requests, usage, plan limits, session convers
 
 On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
 
-To pin, edit, move, archive or trash something in your Library on iPhone or iPad, touch and hold it, or open it and tap •••. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
+To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
+
+On Android, open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
 
 If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
@@ -27,7 +29,5 @@ Search across pull requests or filter by **Review** or **Blocked**. On older hub
 In a pull request, open a session under Local work to read where the agent left off. In a long conversation, tap the down arrow to jump to the latest message. Scroll up and choose **Read earlier** to go back through the session. On wide screens you can keep the list open beside the conversation.
 
 Open **Repos** from a project to compare branches and uncommitted changes across machines. Open it from a machine to see just the copies on that machine. In a long list, tap the page number to jump to another page.
-
-To read a file without a connection on Android, open it and tap **Save offline**. Saved files are listed under **Offline** and open for 30 days after the app last reached your hub, then lock until you sign in again. Signing out or disconnecting the device removes them.
 
 To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.

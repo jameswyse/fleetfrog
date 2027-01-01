@@ -155,7 +155,7 @@ class Hub(val origin: String, private val token: String) {
 }
 
 internal fun HttpURLConnection.signInEnded() =
-    HubProblem("Your sign-in has ended.", expired = true, disconnected = getHeaderField("FleetFrog-Sign-In") == "disconnected")
+    HubProblem("Your sign-in has ended.", expired = true, disconnected = getHeaderField("FleetFrog-Sign-In") == "disconnected", status = 401)
 
 internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000, read: () -> T): T =
     withTimeoutOrNull(timeout) {

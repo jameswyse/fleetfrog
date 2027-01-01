@@ -64,6 +64,8 @@ private fun TabLabel(screen: Screen, selected: Boolean) {
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
 }
 
+private val barHeight = 80.dp
+
 @Composable
 fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     val destinations = Screen.tabs(model.hasLibrary)
@@ -86,8 +88,9 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     val surface = MaterialTheme.colorScheme.surfaceContainer
     BackHandler(screen != Screen.Fleet) { model.navigate(Screen.Fleet) }
     val editor = model.editor
-    val organiser = remember(hub, editor) {
-        editor?.let { LibraryOrganiser(it, hub) { model.connect(hub.origin, open, it::tell) } }
+    val comments = model.comments
+    val organiser = remember(hub, editor, comments) {
+        if (editor == null || comments == null) null else LibraryOrganiser(editor, comments, hub) { model.connect(hub.origin, open, editor::tell) }
     }
     CompositionLocalProvider(LocalSavedFiles provides model.saved, LocalOrganiser provides organiser) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 840.dp
@@ -101,15 +104,16 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
                 }
             }
             Column(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f)) {
+                val bar = !rail && !readingSession
+                Box(Modifier.weight(1f).then(if (bar) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).add(WindowInsets(bottom = barHeight))) else Modifier)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
                         else if (screen == Screen.Library) LibraryBrowser(hub, model, open) { readingSession = it }
                         else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
-                    organiser?.let { LibraryOrganising(it, Modifier.align(Alignment.BottomCenter), barBelow = !rail && !readingSession) }
+                    organiser?.let { LibraryOrganising(it, Modifier.align(Alignment.BottomCenter), barBelow = bar) }
                 }
-                if (!rail && !readingSession) NavigationBar(containerColor = surface) {
+                if (bar) NavigationBar(containerColor = surface) {
                     destinations.forEach { item ->
                         NavigationBarItem(selected = screen == item, onClick = { model.navigate(item) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = green,

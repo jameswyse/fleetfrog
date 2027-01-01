@@ -29,6 +29,8 @@ import dev.fleetfrog.app.MessageBlock
 import dev.fleetfrog.app.ProjectGlyph
 import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.failure
+import dev.fleetfrog.app.library.comments.CommentsLine
+import dev.fleetfrog.app.library.comments.CommentsPage
 import dev.fleetfrog.app.library.organise.LibraryOverflow
 import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.projectPadding
@@ -109,7 +111,8 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val context = LocalContext.current
     var retry by remember(open) { mutableIntStateOf(0) }
     val saved = LocalSavedFiles.current
-    val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
+    val organiser = LocalOrganiser.current?.takeIf { it.shown }
+    val applied = organiser?.editor?.applied.orEmpty()
     val earlier = remember(open) { applied.size }
     LaunchedEffect(open, refresh, retry, saved?.has(open.id), saved?.copies?.get(open.id), applied.size) {
         if (applied.drop(earlier).any { it.item == open.id && it.leavesLists }) path.leave(open.id)
@@ -124,18 +127,20 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     }
     rememberSaveableStateHolder().SaveableStateProvider(path.depth.toString() + step.target) {
         Column(Modifier.fillMaxSize()) {
-            problem?.let { Retry(it) { retry++ } }
-            saved?.problems?.get(open.id)?.let {
+            if (step.kind != LibraryStepKind.Comments) problem?.let { Retry(it) { retry++ } }
+            if (step.kind != LibraryStepKind.Comments) saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
                 else Retry("Couldn't save ${item.entry.name} offline. $it") { saved.save(item, files) }
             }
             when (step.kind) {
                 LibraryStepKind.Contents -> ContentsList(item, path::open)
+                LibraryStepKind.Comments -> if (organiser != null) CommentsPage(organiser.comments.on(open.id), organiser, item.version, refresh)
                 LibraryStepKind.File -> {
                     val file = item.files.firstOrNull { it.path == step.target }
                     if (file == null) FileMessage("No longer in this item", null) else FileReader(open, file, files) { retry++ }
                 }
                 else -> {
+                    if (organiser != null) CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
                     val opening = item.opening
                     when {
                         item.pictures.isNotEmpty() -> Gallery(item.pictures, files, path::open)

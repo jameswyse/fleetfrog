@@ -25,6 +25,8 @@ import dev.fleetfrog.app.library.LibraryTab
 import dev.fleetfrog.app.library.SavedFiles
 import dev.fleetfrog.app.library.organise.LibraryAccess
 import dev.fleetfrog.app.library.organise.LibraryEditor
+import dev.fleetfrog.app.library.comments.CommentDrafts
+import dev.fleetfrog.app.library.comments.LibraryComments
 import dev.fleetfrog.app.library.organise.UnansweredChange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +100,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         private set
     var editor by mutableStateOf<LibraryEditor?>(null)
         private set
+    var comments by mutableStateOf<LibraryComments?>(null)
+        private set
+    private val commentDrafts = File(application.noBackupFilesDir, "library-comments")
     private val unansweredChanges = File(application.noBackupFilesDir, "library-changes")
     var hasLibrary by mutableStateOf(false)
         private set
@@ -152,6 +157,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
         val stored = withContext(Dispatchers.IO) { storage.load().also { SavedFiles.keepOnly(savedFiles, it.map(Hub::origin)) } }
         withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, stored.map(Hub::signInKey)) }
+        CommentDrafts.keepOnly(commentDrafts, stored.map(Hub::origin))
         openSaved(stored.firstOrNull())
         openEditor(stored.firstOrNull())
         hubs = stored
@@ -169,7 +175,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 hub.ended = { disconnected ->
                     files.lock()
                     if (disconnected) viewModelScope.launch {
+                        if (hub === hubs.firstOrNull()) removeEditor()
                         files.clear()
+                        val others = hubs.filter { it !== hub }
+                        CommentDrafts.keepOnly(commentDrafts, others.map(Hub::origin))
+                        withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, others.map(Hub::signInKey)) }
                         HubPictures.clear()
                         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
                     }
@@ -178,21 +188,37 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun openEditor(hub: Hub?) {
-        editor?.close()
-        editor = hub?.let {
-            val place = "organise " + hub.origin
-            val (key, access) = preferences.getString(place, null)?.split(' ').orEmpty().let { it.getOrNull(0) to it.getOrNull(1) }
-            LibraryEditor(UnansweredChange(unansweredChanges, hub.signInKey), saved, viewModelScope,
-                access = LibraryAccess.entries.firstOrNull { it.name == access && key == hub.signInKey } ?: LibraryAccess.Hidden,
-                accessChanged = { preferences.edit().putString(place, hub.signInKey + " " + it.name).apply() }) { path, body ->
-                try {
-                    hub.request(path, body)
-                } catch (error: HubProblem) {
-                    if (error.expired) reload()
-                    throw error
-                }
+        if (hub == null) return removeEditor()
+        closeEditor()
+        val place = "organise " + hub.origin
+        val (key, access) = preferences.getString(place, null)?.split(' ').orEmpty().let { it.getOrNull(0) to it.getOrNull(1) }
+        val request: suspend (String, JSONObject?) -> JSONObject = { path, body ->
+            try {
+                hub.request(path, body)
+            } catch (error: HubProblem) {
+                if (error.expired) reload()
+                throw error
             }
-        }?.also { it.load() }
+        }
+        val opened = LibraryEditor(UnansweredChange(unansweredChanges, hub.signInKey), saved, viewModelScope,
+            access = LibraryAccess.entries.firstOrNull { it.name == access && key == hub.signInKey } ?: LibraryAccess.Hidden,
+            accessChanged = { preferences.edit().putString(place, hub.signInKey + " " + it.name).apply() }, request)
+        opened.load()
+        val drafts = CommentDrafts(commentDrafts, hub.origin, viewModelScope)
+        drafts.load()
+        comments = LibraryComments(drafts, viewModelScope, opened::becameReadOnly, request)
+        editor = opened
+    }
+
+    private fun closeEditor() {
+        editor?.close()
+        comments?.close()
+    }
+
+    private fun removeEditor() {
+        closeEditor()
+        editor = null
+        comments = null
     }
 
     private suspend fun findAccess(hub: Hub, features: List<String>) {
@@ -248,6 +274,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
             SavedFiles.keepOnly(savedFiles, emptyList())
             UnansweredChange.keepOnly(unansweredChanges, emptyList())
         }
+        CommentDrafts.keepOnly(commentDrafts, emptyList())
         ready = true
     }
 
@@ -316,8 +343,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         if (updated.firstOrNull() !== hubs.firstOrNull()) {
             WeeklyLimits.save(getApplication(), emptyList())
             HubPictures.clear()
-            editor?.close()
+            closeEditor()
             saved?.close()
+            CommentDrafts.keepOnly(commentDrafts, updated.map(Hub::origin))
             withContext(Dispatchers.IO) {
                 UnansweredChange.keepOnly(unansweredChanges, updated.map(Hub::signInKey))
                 LibraryCache.clear(getApplication())

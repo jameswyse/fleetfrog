@@ -52,10 +52,12 @@ internal fun Retry(problem: String, retry: () -> Unit) {
     }
 }
 
+internal const val unreachable = "Can't reach the hub. Check your connection."
+
 internal fun failure(error: Exception) = when (error) {
     is HubProblem -> error.message.orEmpty()
     is org.json.JSONException, is IllegalArgumentException -> "Couldn't read the hub's reply."
-    else -> "Can't reach the hub. Check your connection."
+    else -> unreachable
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

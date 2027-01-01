@@ -90,6 +90,11 @@ class LibraryEditor(
         left = null
     }
 
+    fun becameReadOnly() {
+        found(LibraryAccess.ReadOnly)
+        show(LibraryNotice(LibraryRefusal.ReadOnly.message, "Connect again", connects = true, waits = true))
+    }
+
     fun close() {
         scope.cancel()
         form = null
@@ -263,8 +268,7 @@ class LibraryEditor(
         val told = refusal !is LibraryRefusal.Share && from == null
         when {
             refusal is LibraryRefusal.ReadOnly -> {
-                found(LibraryAccess.ReadOnly)
-                show(LibraryNotice(refusal.message, "Connect again", connects = true, waits = true))
+                becameReadOnly()
             }
             refusal is LibraryRefusal.Share -> {
                 val button = when {
