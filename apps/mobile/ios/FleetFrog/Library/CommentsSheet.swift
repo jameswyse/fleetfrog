@@ -52,31 +52,34 @@ struct CommentsSheet: View {
 
     var body: some View {
         NavigationStack {
-            ListWithoutLines {
-                if let rows = comments.rows {
-                    if rows.isEmpty { Text("No comments").foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear) }
-                    ForEach(comments.open, content: row)
-                    if !comments.resolved.isEmpty {
-                        Section {
-                            Button { withAnimation { showsResolved.toggle() } } label: {
-                                HStack {
-                                    Text("Resolved")
-                                    Text(comments.resolved.count.formatted())
-                                    Spacer()
-                                    Image(systemName: showsResolved ? "chevron.down" : "chevron.forward").font(.footnote.bold()).accessibilityHidden(true)
+            ScrollViewReader { list in
+                ListWithoutLines {
+                    if let rows = comments.rows {
+                        if rows.isEmpty { Text("No comments").foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear) }
+                        ForEach(comments.open, content: row)
+                        if !comments.resolved.isEmpty {
+                            Section {
+                                Button { withAnimation { showsResolved.toggle() } } label: {
+                                    HStack {
+                                        Text("Resolved")
+                                        Text(comments.resolved.count.formatted())
+                                        Spacer()
+                                        Image(systemName: showsResolved ? "chevron.down" : "chevron.forward").font(.footnote.bold()).accessibilityHidden(true)
+                                    }
+                                    .foregroundStyle(.secondary).contentShape(Rectangle())
                                 }
-                                .foregroundStyle(.secondary).contentShape(Rectangle())
+                                .buttonStyle(.plain).accessibilityValue(showsResolved ? "Expanded" : "Collapsed")
+                                if showsResolved { ForEach(comments.resolved, content: row) }
                             }
-                            .buttonStyle(.plain).accessibilityValue(showsResolved ? "Expanded" : "Collapsed")
-                            if showsResolved { ForEach(comments.resolved, content: row) }
+                            .listRowBackground(Color.card)
                         }
-                        .listRowBackground(Color.card)
+                    } else if comments.problem == nil {
+                        ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                    } else {
+                        Button("Try again") { Task { await comments.load() } }.listRowBackground(Color.card)
                     }
-                } else if comments.problem == nil {
-                    ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
-                } else {
-                    Button("Try again") { Task { await comments.load() } }.listRowBackground(Color.card)
                 }
+                .onChange(of: comments.added) { _, added in withAnimation { list.scrollTo(added, anchor: .bottom) } }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
@@ -119,7 +122,7 @@ struct CommentsSheet: View {
     }
 
     private func details(of comment: LibraryComment) -> String {
-        let time = instant(comment.at)?.formatted(.relative(presentation: .numeric))
+        let time = instant(comment.at).map { $0.timeIntervalSinceNow > -60 ? "Just now" : $0.formatted(.relative(presentation: .numeric)) }
         let older = comment.version.flatMap { $0 == version ? nil : "Version \($0)" }
         return [time, older, comment.editedAt == nil ? nil : "Edited"].compactMap(\.self).joined(separator: " · ")
     }

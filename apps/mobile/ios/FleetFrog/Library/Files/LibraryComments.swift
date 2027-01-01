@@ -51,6 +51,7 @@ final class LibraryComments {
     private(set) var sending = false
     private(set) var isReadOnly = false
     private(set) var draft = CommentDraft()
+    private(set) var added: String?
 
     @ObservationIgnored private let service: Service
     @ObservationIgnored private var restored = false
@@ -112,6 +113,7 @@ final class LibraryComments {
         switch await service.add(NewComment(comment: draft.id, text: text, version: version)) {
         case .comments(let latest):
             rows = latest
+            added = draft.id
             draft = CommentDraft()
         case .failed(let reply):
             if case .lost = reply {} else { draft = CommentDraft(text: draft.text) }
