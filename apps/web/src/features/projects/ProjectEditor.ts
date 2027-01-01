@@ -2,7 +2,14 @@ import { Schema } from "effect";
 import { UiSchema, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { collapseIconPicker, LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
+import {
+  focusTrigger,
+  focusBack,
+  iconPickerBack,
+  iconTrigger,
+  LazyIconPicker,
+  openingIconPicker,
+} from "#/ui/LazyIconPicker.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { Select } from "#/ui/Select.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -30,7 +37,6 @@ const Message = UiSchema.TaggedEnum({
   Named: { name: Schema.String },
   Cancelled: {},
   ToggledIcons: {},
-  FailedAppearanceSave: {},
   ChoseGroup: { id: Schema.NullOr(Schema.String) },
   SubmittedDetails: {},
   RequestedDelete: {},
@@ -63,7 +69,6 @@ export const ProjectEditor = Html.component({
   name: "ProjectEditor",
   props: Schema.Struct({
     ...editorProps,
-    appearanceFailed: Schema.Boolean,
     page: Schema.Union([Page.cases.Details, Page.cases.Create]),
   }),
   model: Model,
@@ -97,16 +102,14 @@ export const ProjectEditor = Html.component({
         }
       : { name: "", icon: null, groupId: page.groupId }),
   }),
-  onPropsChange: (props, prev) =>
-    !prev.appearanceFailed && props.appearanceFailed ? Message.FailedAppearanceSave() : undefined,
   update: {
-    FailedAppearanceSave: ($) => $.evolve({ picking: false }),
     Named: ($, { name }) => $.evolve({ name }),
     ChangedIcon: ($, { icon }) =>
       $.evolve({ icon }).emit(EditorEvents.ChangedFeedback({ edit: Edit.Idle() })),
     ChangedFeedback: ($, { edit }) => $.emit(EditorEvents.ChangedFeedback({ edit })),
     Cancelled: ($) => $.emit(EditorEvents.Cancelled()),
-    ToggledIcons: ($) => $.evolve({ picking: !$.model.picking }),
+    ToggledIcons: ($) =>
+      $.evolve({ picking: !$.model.picking }).run($.model.picking ? focusTrigger : focusBack),
     ChoseGroup: ($, { id }) => $.evolve({ groupId: id }),
     RequestedDelete: ($) => $.emit({ _tag: "RequestedDelete" }),
     RequestedRepositories: ($) =>
@@ -131,8 +134,19 @@ export const ProjectEditor = Html.component({
 
     const creating = page._tag === "Create" && !page.created;
 
+    if (model.picking) {
+      return h.div.class("flex min-h-0 flex-1 flex-col gap-2").children(
+        iconPickerBack(h, {
+          label: "Back to project",
+          onPress: Message.ToggledIcons(),
+          disabled: blocked,
+        }),
+        h.children.icons({ fallback: (result) => openingIconPicker(h, result) }),
+      );
+    }
+
     return h.form
-      .class("grid gap-4 text-left max-xs:grid-cols-1")
+      .class("flex flex-1 flex-col gap-4 text-left")
       .on("submit", Message.SubmittedDetails())
       .children(
         creating &&
@@ -160,45 +174,33 @@ export const ProjectEditor = Html.component({
             .on("input", ({ value }) => Message.Named({ name: value })),
         ),
         groupPicker(h, model, snapshot, blocked),
-        h.div
-          .class("rounded-xl border border-line bg-canvas/40")
-          .onMount(collapseIconPicker())
+        h.button
+          .ref(iconTrigger)
+          .attr("type", "button")
+          .disabled(blocked)
+          .class(
+            "rounded-xl border border-line bg-canvas/40 hover:bg-fill flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2",
+          )
+          .on("click", Message.ToggledIcons())
           .children(
-            h.button
-              .attr("type", "button")
-              .disabled(blocked)
-              .attr("aria-expanded", model.picking ? "true" : "false")
-              .class(
-                "flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2",
+            h.span
+              .attr(
+                "data-color",
+                snapshot.directory.groups.find((g) => g.id === model.groupId)?.color ?? "none",
               )
-              .on("click", Message.ToggledIcons())
+              .class("group-mark grid size-9 place-items-center rounded-lg bg-fill")
               .children(
-                h.span
-                  .attr(
-                    "data-color",
-                    snapshot.directory.groups.find((g) => g.id === model.groupId)?.color ?? "none",
-                  )
-                  .class("group-mark grid size-9 place-items-center rounded-lg bg-fill")
-                  .children(
-                    PickedIcon(h, {
-                      key: "icon",
-                      icon: model.icon,
-                      fallback: "project",
-                      className: "size-5",
-                    }),
-                  ),
-                "Project icon",
-                h.span
-                  .class("ml-auto text-accent-text")
-                  .children(model.picking ? "Done" : "Choose icon"),
-                glyph(h, model.picking ? "up" : "down"),
+                PickedIcon(h, {
+                  key: "icon",
+                  icon: model.icon,
+                  fallback: "project",
+                  className: "size-5",
+                }),
               ),
-            model.picking &&
-              h.div
-                .class("border-t border-line p-3")
-                .children(h.children.icons({ fallback: (result) => openingIconPicker(h, result) })),
+            "Project icon",
+            h.span.class("ml-auto text-accent-text").children("Choose icon"),
           ),
-        h.div.class("flex flex-wrap items-center justify-end gap-2 pt-1").children(
+        h.div.class("mt-auto flex flex-wrap items-center justify-end gap-2 pt-1").children(
           page._tag === "Details" &&
             h.button
               .attr("type", "button")

@@ -71,7 +71,7 @@ export function projectChildren(
       (page._tag === "Create" || page._tag === "Details") &&
       Component.child(ProjectEditor, {
         key: page._tag,
-        props: { ...common, page, appearanceFailed: model.edit._tag === "PartialDetails" },
+        props: { ...common, page },
         onEmit: (event) => {
           if (event._tag === "RequestedRepositories") {
             return Message.Opened({ page: Page.CreateSeveral({ groupId: event.groupId }) });

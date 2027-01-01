@@ -186,7 +186,7 @@ test(
       yield* play.click(button("Undo"));
       yield* play.click(button("Edit Garden"));
       assert(
-        play.root.query(Locator.inside(Locator.tag("summary"), Locator.attr("src", group.icon))),
+        play.root.query(Locator.inside(button("Group icon"), Locator.attr("src", group.icon))),
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -358,6 +358,7 @@ test(
       yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
       yield* play.click(HtmlLocator.role("button", { name: /Project icon/ }));
       yield* play.click(HtmlLocator.role("radio", { name: "leaf" }));
+      yield* play.click(button("Back to project"));
       yield* play.click(button("Save changes"));
       yield* play.expect(button("Saving…")).toBeDisabled();
       assert(play.root.query(HtmlLocator.role("dialog", { name: "Edit project" })));
@@ -408,9 +409,10 @@ for (const confirmation of [{ directoryRevision: null }, {}]) {
         yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
         yield* play.click(icon);
         yield* play.click(leaf);
+        yield* play.click(button("Back to project"));
         yield* play.click("Save changes");
         yield* play.expect(Locator.text("Name saved.")).toExist();
-        assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
+        yield* play.expect(icon).toExist();
         yield* play.click(icon);
         assert(HtmlLocator.checked(play.root.get(leaf)));
       }).pipe(Effect.provide(TestHost.layer())),
@@ -457,6 +459,7 @@ test(
         yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
         yield* play.click(HtmlLocator.role("button", { name: /Project icon/ }));
         yield* play.click(HtmlLocator.role("radio", { name: "leaf" }));
+        yield* play.click(button("Back to project"));
         yield* play.click("Save changes");
         assert(yield* Deferred.isDone(rename));
       }).pipe(Effect.scoped);

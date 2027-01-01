@@ -1,36 +1,53 @@
 import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { ArrowLeft } from "lucide";
 
+import { Button } from "./Button.ts";
+import { Icon } from "./Icon.ts";
 import { PanelLoading } from "./Loading.ts";
 
-import type { Html } from "effect/ui/html";
+export const iconTrigger = Html.ref("Choose icon", "button");
+const backButton = Html.ref("Back from icons", "button");
 
-export const collapseIconPicker = Mount.make("CollapseIconPicker", {}, (region: HTMLElement) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const close = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) {
-          return;
-        }
+export const focusBack = HtmlCommand.focus(backButton, () => Component.noop);
+export const focusTrigger = HtmlCommand.focus(iconTrigger, () => Component.noop);
 
-        const toggle = region.querySelector<HTMLElement>(
-          ':scope[open] > summary, :scope > button[aria-expanded="true"]',
-        );
+const backOnEscape = Mount.make("BackFromIcons", {}, (button: HTMLButtonElement) => {
+  const dialog = button.closest('[role="dialog"]');
 
-        if (toggle) {
-          event.preventDefault();
-          toggle.click();
-          toggle.focus();
-        }
-      };
+  const back = (event: Event) => {
+    if (
+      event instanceof KeyboardEvent &&
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !event.isComposing
+    ) {
+      event.preventDefault();
+      button.click();
+    }
+  };
 
-      region.addEventListener("keydown", close);
+  return Effect.acquireRelease(
+    Effect.sync(() => dialog?.addEventListener("keydown", back)),
+    () => Effect.sync(() => dialog?.removeEventListener("keydown", back)),
+  ).pipe(Effect.as(Component.noop));
+});
 
-      return close;
-    }),
-    (close) => Effect.sync(() => region.removeEventListener("keydown", close)),
-  ).pipe(Effect.as(Component.noop)),
-);
+export function iconPickerBack<M>(
+  h: Html.H<M>,
+  { label, onPress, disabled }: { label: string; onPress: M; disabled: boolean },
+) {
+  return Button(h, {
+    tone: "quiet",
+    className: "-ms-3 self-start max-md:min-h-11",
+    onPress,
+    disabled,
+  })
+    .ref(backButton)
+    .onMount(backOnEscape())
+    .children(Icon(h, ArrowLeft), label);
+}
 
 export const LazyIconPicker = Component.lazy("IconPicker", () =>
   import("./IconPicker.ts").then((module) => module.IconPicker),

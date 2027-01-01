@@ -79,6 +79,58 @@ test("[deterministic] a phone shows live machine readings together above the sel
   }
 });
 
+test("[deterministic] Escape returns from group icons before closing View options", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.goto(hub.url + "/fleet");
+    const button = (name: string) => screen.getByRole("button", { name, exact: true });
+    await button("View options").click();
+    await screen.getByRole("tab", { name: "Groups" }).click();
+    await button("New group").click();
+    const trigger = button("Group icon");
+    await trigger.press("Enter");
+    await expect(button("Back to group")).toBeFocused();
+    await screen.getByRole("tab", { name: "Logos" }).click();
+    const docker = screen.getByRole("radio", { name: "Docker", exact: true });
+    await docker.press("Space");
+    await expect(docker).toBeChecked();
+    await docker.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(button("Delete group")).toBeInViewport({ ratio: 1 });
+    await trigger.click();
+    await expect(docker).toBeChecked();
+    await browser.setViewport({ width: 1280, height: 680 });
+    await screen.getByRole("tab", { name: "Symbols" }).click();
+    const search = screen.getByRole("searchbox", { name: "Search icons" });
+    await search.fill("arrow");
+    await search.press("Tab");
+    const results = screen.getByRole("dialog").getByRole("radio");
+    await expect(results.first()).toBeFocused();
+    await browser.keyboard.press("ArrowUp");
+    await expect(search).toBeInViewport({ ratio: 1 });
+    await expect(results.last()).toBeFocused();
+
+    const visible = await browser.evaluate(`() => {
+      const tile = document.activeElement.closest("label");
+      const bounds = tile.getBoundingClientRect();
+      const grid = tile.parentElement.getBoundingClientRect();
+      return bounds.top >= grid.top && bounds.bottom <= grid.bottom;
+    }`);
+
+    expect(visible).toBe(true);
+    await button("Back to group").click();
+    await expect(trigger).toBeFocused();
+    await trigger.press("Escape");
+    await expect(screen.getByRole("dialog")).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] a group let go outside the list in View options moves to its start or end", async ({
   app,
   screen,
