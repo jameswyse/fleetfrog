@@ -104,6 +104,13 @@ for (const size of [
       await expect(screen.getByRole("button", { name: /^Move 1 main copy/ })).toBeVisible();
       await expect(result).toBeVisible();
       await expect.poll(gapAboveButtons).toBeGreaterThanOrEqual(0);
+      await result.hover();
+      await screen.getByRole("button", { name: "Back", exact: true }).click();
+      await screen.getByRole("button", { name: "Package caches" }).click();
+      await result.hover();
+      await screen.getByRole("checkbox", { name: /pnpm/ }).check();
+      await expect(result).toBeVisible();
+      await expect.poll(gapAboveButtons).toBeGreaterThanOrEqual(0);
     } finally {
       await hub.close();
     }
