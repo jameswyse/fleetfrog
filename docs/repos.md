@@ -121,6 +121,8 @@ Finish or abort a paused Git operation before removing a worktree. If only that 
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Grid**, then **Trash** in the toolbar or under **View options**. **Trash** in the account menu also shows what you deleted from the Library. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
 
+FleetFrog won't permanently delete a folder while a drive or network share is mounted inside it. Unmount it, then try again.
+
 To keep a copy on the same disk but hide it, move it to the machine's **Archive folder**. To move it back, open **Grid**, then **Archive** in the toolbar or under **View options**, and choose **Unarchive** in its menu.
 
 If a repository folder or the Archive folder is a symbolic link, FleetFrog shows the destination using the path the link points to. It keeps the subfolders under that path.

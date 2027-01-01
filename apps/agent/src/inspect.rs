@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::actions::detached::count_detached_commits;
 use crate::cancel::Cancel;
+use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
 use crate::output::ActionOutput;
 use crate::paths;
@@ -848,6 +849,24 @@ pub fn unavailable_worktree_problem(
     ))
 }
 
+async fn mount_problem(
+    location: &CheckoutLocation,
+    worktrees: &[crate::protocol::LinkedWorktree],
+) -> Option<String> {
+    let present = worktrees
+        .iter()
+        .filter(|tree| tree.state == WorktreeState::Present)
+        .map(|tree| &tree.path);
+
+    for folder in std::iter::once(&location.path).chain(present) {
+        if let Err(problem) = Mounts::refuse_under(folder).await {
+            return Some(problem);
+        }
+    }
+
+    None
+}
+
 pub struct CheckoutContents {
     pub fingerprint: String,
     pub ignored: IgnoredEntries,
@@ -899,7 +918,9 @@ pub async fn checkout_contents(
     Ok(CheckoutContents {
         fingerprint: digest(&parts),
         ignored,
-        deletion_problem: registration_problem.or(deletion_problem),
+        deletion_problem: registration_problem
+            .or(mount_problem(location, worktrees).await)
+            .or(deletion_problem),
     })
 }
 
@@ -1155,6 +1176,10 @@ pub async fn inspect_worktree(
         )
         .await?;
     }
+
+    Mounts::refuse_under(worktree)
+        .await
+        .map_err(GitError::Failed)?;
 
     let (head, commit, status) = tokio::join!(
         run_git(worktree, &["rev-parse", "--symbolic-full-name", "HEAD"]),
