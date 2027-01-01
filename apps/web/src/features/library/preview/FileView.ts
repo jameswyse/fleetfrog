@@ -128,6 +128,7 @@ export const FileView = Html.component({
       }
 
       switch (type) {
+        case "audio":
         case "image":
         case "video":
           return MediaPreview(h, {

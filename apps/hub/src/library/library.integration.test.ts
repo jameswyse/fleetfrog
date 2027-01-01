@@ -907,6 +907,7 @@ test(
         "manual.pdf": "%PDF-1.7",
         "tool.js": "alert(1)",
         "sync.py": script,
+        "chime.mp3": script,
         "unknown.xhtml": script,
         'quote".bin': "bytes",
       });
@@ -918,6 +919,7 @@ test(
         "manual.pdf": ["application/pdf", "inline"],
         "tool.js": ["text/plain; charset=utf-8", "inline"],
         "sync.py": ["text/plain; charset=utf-8", "inline"],
+        "chime.mp3": ["audio/mpeg", "inline"],
         "unknown.xhtml": ["application/octet-stream", "attachment"],
         'quote".bin': ["application/octet-stream", "attachment"],
       } as const;
