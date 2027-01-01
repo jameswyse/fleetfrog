@@ -225,7 +225,9 @@ test(
     withFleet(({ play }) =>
       Effect.gen(function* () {
         yield* play.click(button("Stats"));
-        yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "2 of 2 machines online" }))
+          .toExist();
         assert.equal(play.root.all(Locator.text("0 of 2", { exact: true })).length, 3);
       }),
     ),
@@ -233,21 +235,71 @@ test(
 );
 
 test(
-  "stats follow the group and search, keeping offline reports and skipping excluded matches",
+  "the stats show a bar for each machine in table order, and update when one goes offline",
+  testEffect(() =>
+    withFleet(({ play, dashboard }) =>
+      Effect.gen(function* () {
+        const bars = () =>
+          play.root
+            .all(Locator.attr("title", /: (online|offline)$/))
+            .map(({ attrs }) => [attrs?.title, attrs?.href]);
+
+        const nasPage = AppRoute.Machine.href({ params: { machineId: machine.id } });
+        const laptopPage = AppRoute.Machine.href({ params: { machineId: laptopId } });
+
+        yield* play.click(button("Stats"));
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "2 of 2 machines online" }))
+          .toExist();
+        assert.deepEqual(bars(), [
+          ["nas: online", nasPage],
+          ["laptop: online", laptopPage],
+        ]);
+
+        const [nas, laptop] = grouped.machines;
+        assert(nas && laptop);
+        yield* SubscriptionRef.set(
+          dashboard.state,
+          live({
+            ...grouped,
+            machines: [nas, { ...laptop, connection: offline.connection }],
+          }),
+        );
+        yield* TestHost.settle;
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "1 of 2 machines online" }))
+          .toExist();
+        assert.deepEqual(bars(), [
+          ["nas: online", nasPage],
+          ["laptop: offline", laptopPage],
+        ]);
+      }),
+    ),
+  ),
+);
+
+test(
+  "stats follow the group and search, counting every machine online and leaving excluded ones out of the totals",
   testEffect(() =>
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
           const figures = () => play.root.all(Locator.tag("dd")).map(Locator.textOf);
           yield* play.click(button("Stats"));
-          yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "2 of 3 machines online" }))
+            .toExist();
           yield* play.click(button(/^Homelab\d/));
-          yield* play.expect(HtmlLocator.role("heading", { name: "1 machine" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "1 of 2 machines online" }))
+            .toExist();
           assert.deepEqual(figures(), ["–", "–", "2TB"]);
 
           yield* play.type(searchBox, "guest");
           yield* play.expect(link("guest")).toExist();
-          yield* play.expect(HtmlLocator.role("heading", { name: "None included" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "1 of 1 machine online" }))
+            .toExist();
           assert.deepEqual(figures(), ["–", "–", "–"]);
 
           yield* play.type(searchBox, "missing");
@@ -255,7 +307,9 @@ test(
           yield* play.expect(HtmlLocator.role("heading", { name: "No machines" })).toExist();
           assert.deepEqual(figures(), ["–", "–", "–"]);
           yield* play.click(button("Show all machines"));
-          yield* play.expect(HtmlLocator.role("heading", { name: "2 machines" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "2 of 3 machines online" }))
+            .toExist();
           assert.deepEqual(figures(), ["–", "–", "2TB"]);
         }),
       {
@@ -381,6 +435,7 @@ test(
           "memory",
           "disk",
           "temperature",
+          "uptime",
           "repositories",
           "cost",
         ]);
@@ -451,28 +506,104 @@ test(
   ),
 );
 
+const raspberryPi = {
+  os: "Debian 13",
+  model: { name: "Raspberry Pi 4 Model B Rev 1.5", detail: null },
+  kind: null,
+  hypervisor: null,
+  architecture: "arm64",
+  cpu: { model: "Cortex-A72", cores: 4 },
+  memoryBytes: 4 * 1024 ** 3,
+  bootedAt: machine.pairedAt,
+  versions: { git: null },
+};
+
+const pi = {
+  ...machine,
+  customName: "pi",
+  info: { ...machine.info, agentVersion: fleet.hubVersion, system: raspberryPi },
+};
+
+const steadyPi = {
+  ...pi,
+  info: {
+    ...pi.info,
+    system: { ...raspberryPi, bootedAt: DateTime.makeUnsafe("2026-08-31T22:00:00Z") },
+  },
+};
+
+const uptimeRows: ReadonlyArray<{
+  title: string;
+  hiddenColumns: FleetView["hiddenColumns"];
+  online: RegExp;
+  offline: RegExp;
+}> = [
+  {
+    title: "Uptime has its own column and Status leaves it out",
+    hiddenColumns: [],
+    online: /Online.*Uptime 1 day/s,
+    offline: /Offline.*1 hour ago.*Uptime –/s,
+  },
+  {
+    title: "Status shows uptime when the Uptime column is hidden",
+    hiddenColumns: ["uptime"],
+    online: /Online.*Up 1 day 2 hr/s,
+    offline: /Offline.*1 hour ago/s,
+  },
+  {
+    title: "Uptime shows beside a name that marks the status",
+    hiddenColumns: ["status"],
+    online: /Online\. .*Uptime 1 day/s,
+    offline: /Offline, seen 1 hour ago.*Uptime –/s,
+  },
+];
+
+for (const { title, hiddenColumns, online, offline: seen } of uptimeRows) {
+  test(
+    title,
+    testEffect(() =>
+      withFleet(
+        ({ play }) =>
+          Effect.sync(() => {
+            const row = (name: string) => Locator.textOf(play.root.get(link(name)));
+
+            assert.match(row("pi"), online);
+            assert.equal(row("pi").split("1 day").length, 2);
+            assert.equal(row("pi").includes("2 hr"), hiddenColumns.includes("uptime"));
+            assert.equal(
+              play.root.all(Locator.attr("title", /^1 day 2 hr/)).length,
+              hiddenColumns.includes("uptime") ? 0 : 1,
+            );
+            assert.match(row("shed"), seen);
+            assert.notContains(row("shed"), "1 day");
+          }),
+        {
+          hiddenColumns,
+          shown: {
+            ...fleet,
+            machines: [
+              steadyPi,
+              {
+                ...steadyPi,
+                id: laptopId,
+                customName: "shed",
+                connection: {
+                  _tag: "Offline",
+                  lastSeenAt: DateTime.makeUnsafe("2026-09-01T23:00:00Z"),
+                },
+              },
+            ],
+          },
+        },
+      ),
+    ),
+  );
+}
+
 test(
   "a Raspberry Pi's row names its board, and a search for its processor still finds it",
-  testEffect(() => {
-    const system = {
-      os: "Debian 13",
-      model: { name: "Raspberry Pi 4 Model B Rev 1.5", detail: null },
-      kind: null,
-      hypervisor: null,
-      architecture: "arm64",
-      cpu: { model: "Cortex-A72", cores: 4 },
-      memoryBytes: 4 * 1024 ** 3,
-      bootedAt: machine.pairedAt,
-      versions: { git: null },
-    };
-
-    const pi = {
-      ...machine,
-      customName: "pi",
-      info: { ...machine.info, agentVersion: fleet.hubVersion, system },
-    };
-
-    return withFleet(
+  testEffect(() =>
+    withFleet(
       ({ play }) =>
         Effect.gen(function* () {
           yield* play.type(searchBox, "cortex");
@@ -483,8 +614,8 @@ test(
           assert(!play.root.query(Locator.text("Cortex-A72")));
         }),
       { shown: { ...fleet, machines: [pi, { ...machine, id: laptopId, customName: "laptop" }] } },
-    );
-  }),
+    ),
+  ),
 );
 
 test(

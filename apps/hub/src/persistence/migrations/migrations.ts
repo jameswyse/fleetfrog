@@ -180,6 +180,7 @@ import { linkedMachines } from "./0182_linkedMachines.ts";
 import { libraryTree } from "./0183_libraryTree.ts";
 import { libraryCommentApprovals } from "./0184_libraryCommentApprovals.ts";
 import { libraryCreatedColumn } from "./0185_libraryCreatedColumn.ts";
+import { fleetUptimeColumn } from "./0186_fleetUptimeColumn.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -364,4 +365,5 @@ export const migrations = {
   "0183_libraryTree": libraryTree,
   "0184_libraryCommentApprovals": libraryCommentApprovals,
   "0185_libraryCreatedColumn": libraryCreatedColumn,
+  "0186_fleetUptimeColumn": fleetUptimeColumn,
 };

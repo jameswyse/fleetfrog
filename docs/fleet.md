@@ -8,11 +8,11 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
-Choose **Stats** to see total CPU cores, memory and disk space. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see how many machines count towards the totals. FleetFrog remembers your choice. The totals follow your search and filters. Each figure uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
+Choose **Stats** to see how many machines are online, with a bar for each, and total CPU cores, memory and disk space. Point at a bar for its machine's name, or click it to open the machine. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see the machines online too. FleetFrog remembers your choice. All the figures follow your search and filters. Each total uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
 
-If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone.
+If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone. The guest still counts under **Machines online**.
 
-Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Projects, Sessions and Usage.
+Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, uptime, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Projects, Sessions and Usage.
 
 Use **View options** to choose and reorder columns. **Preview** shows how the changes fit on your screen. Choose **Back to options** to keep editing, then **Apply** to save.
 

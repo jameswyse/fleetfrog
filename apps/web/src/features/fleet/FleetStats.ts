@@ -4,7 +4,9 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { fleetStats } from "@fleetfrog/protocol/domain/fleetStats";
 
+import { MachinesOnline } from "./MachinesOnline.ts";
 import { Pond } from "./Pond.ts";
+import { statFigure, statSuffix } from "./statFigure.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -53,13 +55,6 @@ export function FleetStats<M>(
 
   const { cpuCores, memoryBytes, diskBytes } = stats;
 
-  const heading =
-    machines.length === 0
-      ? "No machines"
-      : stats.machines === 0
-        ? "None included"
-        : plural(stats.machines, "machine");
-
   function figure(
     label: string,
     shortLabel: string,
@@ -97,13 +92,10 @@ export function FleetStats<M>(
                 ),
           ),
         h.dd
-          .class(
-            "mt-1 text-[clamp(1.3125rem,7vw,2.125rem)] leading-[1.07] font-semibold tracking-[-.055em] whitespace-nowrap tabular-nums md:mt-1.5 md:text-[clamp(2rem,3.45vw,3.375rem)]",
-          )
+          .class(statFigure)
           .children(
             value.length > 4 ? h.span.class("text-[.9em]").children(value) : value,
-            size &&
-              h.span.class("ms-[.2em] text-[.5em] font-medium tracking-tight").children(size.unit),
+            size && h.span.class("ms-[.2em] " + statSuffix).children(size.unit),
           ),
       );
   }
@@ -111,16 +103,18 @@ export function FleetStats<M>(
   return h.section
     .attr("aria-label", "Fleet stats")
     .class(
-      "fleet-stats @container relative isolate overflow-hidden rounded-xl border border-line p-4 max-[365px]:px-2.5 md:flex md:min-h-[140px] md:items-center md:gap-[2vw] md:p-6 md:pe-[min(21vw,345px)] lg:ps-8",
+      "fleet-stats @container relative isolate overflow-hidden rounded-xl border border-line p-4 max-[365px]:px-2.5 md:flex md:min-h-[140px] md:items-stretch md:gap-[2vw] md:p-6 md:pe-[min(21vw,345px)] lg:ps-8",
       !simple && animate && "pond-entrance",
     )
     .children(
       !simple &&
-        h.h2
-          .class(
-            "flex min-h-[38px] items-center text-[clamp(1rem,4.7vw,1.125rem)] font-semibold tracking-tight @min-[15rem]:whitespace-nowrap text-(--section) md:min-w-[7.5em] md:text-[clamp(1.125rem,1.55vw,1.5rem)]",
-          )
-          .children(heading),
+        (machines.length === 0
+          ? h.h2
+              .class(
+                "flex min-h-[38px] items-center text-[clamp(1rem,4.7vw,1.125rem)] font-semibold tracking-tight @min-[15rem]:whitespace-nowrap text-(--section) md:min-w-[7.5em] md:text-[clamp(1.125rem,1.55vw,1.5rem)]",
+              )
+              .children("No machines")
+          : MachinesOnline(h, machines)),
       h.dl
         .class("grid flex-1 @min-[15rem]:grid-cols-3 max-md:gap-1.5", !simple && "max-md:mt-4")
         .children(

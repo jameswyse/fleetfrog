@@ -20,11 +20,12 @@ import { CostCell } from "../usage/CostCell.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { machineIdentity } from "./machineIdentity.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
-import { MachineReadingCell } from "./ReadingCell.ts";
+import { MachineReadingCell, missingReading, unreadNote } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { isActive } from "./sandboxGroup.ts";
 import { isSandboxColumn } from "./sandboxRow.ts";
 import { statusLabel } from "./statusLabel.ts";
+import { uptimeCell } from "./uptimeCell.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -54,6 +55,7 @@ export const machineColumns = [
     heading: "Temp",
     icon: readingIcons.temperature,
   },
+  { column: "uptime", label: "Uptime" },
   { column: "repositories", label: "Repos", feature: "repositories" },
   { column: "cost", label: "Cost", feature: "sessions" },
 ] as const satisfies ReadonlyArray<MachineColumn>;
@@ -101,7 +103,11 @@ function attentionNote<M>(h: Html.H<M>, { name, alerts }: FleetMachine) {
       );
 }
 
-function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact: boolean) {
+function statusCell<M>(
+  h: Html.H<M>,
+  { machine, online }: FleetMachine,
+  { compact, showsUptime }: { readonly compact: boolean; readonly showsUptime: boolean },
+) {
   const { connection } = machine;
   const { system } = machine.info;
 
@@ -118,15 +124,28 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
         .class(detailNote(compact) + "@machines:ps-4")
         .children(
           connection._tag === "Online"
-            ? system !== null && [
-                "Up ",
-                OnlineUptime(h, { key: machine.id, props: { bootedAt: system.bootedAt } }),
-              ]
+            ? !showsUptime &&
+                system !== null && [
+                  "Up ",
+                  OnlineUptime(h, { key: machine.id, props: { bootedAt: system.bootedAt } }),
+                ]
             : connection.lastSeenAt === null
               ? "Never connected"
               : RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
         ),
     );
+}
+
+function machineUptimeCell<M>(h: Html.H<M>, machine: Machine) {
+  const { id, connection } = machine;
+  const { system } = machine.info;
+
+  return uptimeCell(
+    h,
+    connection._tag === "Online" && system !== null
+      ? OnlineUptime(h, { key: id, props: { bootedAt: system.bootedAt, onlyDays: true } })
+      : missingReading(h, unreadNote(machine)),
+  );
 }
 
 function tallyCell(compact: boolean) {
@@ -165,6 +184,7 @@ export function machineRow<M>(
     : machine;
 
   const marksStatus = columns.every(({ column }) => column !== "status");
+  const showsUptime = columns.some(({ column }) => column === "uptime");
 
   const liveCell = (reading: ChartedMetric & FleetColumn) =>
     LiveReadingCell(h, {
@@ -173,7 +193,7 @@ export function machineRow<M>(
     });
 
   const cells = {
-    status: () => statusCell(h, machine, compact),
+    status: () => statusCell(h, machine, { compact, showsUptime }),
     cpu: () => liveCell("cpu"),
     memory: () => liveCell("memory"),
     disk: () =>
@@ -187,6 +207,7 @@ export function machineRow<M>(
       }),
     network: () => liveCell("network"),
     temperature: () => liveCell("temperature"),
+    uptime: () => machineUptimeCell(h, machine.machine),
     repositories: () => RepositoryTallies(h, machine.repositories, tallyCell(compact)),
     cost: () => CostCell(h, { costs, id, compact }),
   } satisfies Record<FleetColumn, () => View.Content<M, Hub>>;

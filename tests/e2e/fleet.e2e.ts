@@ -40,7 +40,7 @@ test("[deterministic] phone fleet stats keep the three totals when More details 
     await options.click();
     await screen.getByRole("switch", { name: "More details" }).click();
     await apply.click();
-    await expect(stats.getByRole("heading")).toContainText("machines");
+    await expect(stats.getByRole("heading")).toHaveText("8 of 8 machines online");
     await expect(stats).toContainText("CPU cores");
   } finally {
     await hub.close();
