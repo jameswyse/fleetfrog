@@ -80,6 +80,12 @@ struct Hub: Codable, Identifiable, Hashable {
         return LibraryReply(status: http.statusCode, body: data)
     }
 
+    func comments(on item: String, _ comment: String = "", body: Data? = nil) async -> CommentsReply {
+        guard let (data, response) = try? await reply("/library/items/" + item + "/comments" + comment, body: body),
+              let http = response as? HTTPURLResponse else { return .failed(.lost) }
+        return CommentsReply(status: http.statusCode, body: data)
+    }
+
     func libraryAccess() async throws -> LibraryEditAccess {
         struct Account: Decodable { let canOrganizeLibrary: Bool? }
         let version = try await Hub(origin: origin, token: "").read("", as: MobileVersion.self)

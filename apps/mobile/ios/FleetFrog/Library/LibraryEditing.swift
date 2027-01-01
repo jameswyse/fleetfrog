@@ -61,6 +61,7 @@ struct LibraryEditScope<Content: View>: View {
     let reconnect: () -> Void
     private let content: Content
     @State private var edits: LibraryEdits
+    @State private var comments: CommentsByItem
     @State private var sheet: LibrarySheet?
     @Environment(\.scenePhase) private var phase
 
@@ -70,6 +71,7 @@ struct LibraryEditScope<Content: View>: View {
         self.reconnect = reconnect
         self.content = content()
         _edits = State(initialValue: LibraryEdits(hub: hub, offline: offline))
+        _comments = State(initialValue: CommentsByItem(hub: hub))
     }
 
     var body: some View {
@@ -84,6 +86,7 @@ struct LibraryEditScope<Content: View>: View {
             }
             .sharingQuestion(Bindable(edits).sharing) { await edits.share($0) }
             .environment(edits)
+            .environment(comments)
             .onChange(of: edits.unfinishedTrash, initial: true) { earlier, unfinished in
                 offline.unfinishedTrash = unfinished
                 if earlier.contains(where: { !unfinished.contains($0) }) { Task { await offline.refresh(straightAway: true) } }

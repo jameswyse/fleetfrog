@@ -11,9 +11,14 @@ struct LibraryItemScreen: View {
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
     @State private var attempt = 0
+    @State private var showsComments = false
     @Environment(OfflineLibrary.self) private var offline
+    @Environment(LibraryEdits.self) private var edits
+    @Environment(CommentsByItem.self) private var commentsByItem
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented
+
+    private var comments: LibraryComments { commentsByItem[entry.id] }
 
     var body: some View {
         Group {
@@ -26,7 +31,7 @@ struct LibraryItemScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ReadingArea())
+        .modifier(ReadingArea(line: line))
         .navigationTitle(page.value?.item.entry.name ?? entry.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let opened = page.value, opened.item.files.count > 1 {
@@ -59,10 +64,20 @@ struct LibraryItemScreen: View {
             await load()
         }
         .hidesTabsWhileReading()
+        .sheet(isPresented: $showsComments) {
+            CommentsSheet(name: page.value?.item.entry.name ?? entry.name, version: page.value?.item.version, comments: comments)
+        }
+        .task(id: [edits.access != .hidden && edits.connected ? "ready" : nil, page.value?.item.version.map(String.init)]) {
+            if edits.access != .hidden && edits.connected && page.value != nil { await comments.load() }
+        }
         .task(id: attempt) { if page.value == nil || page.problem != nil { await load() } }
         .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
             if let saved { page.show(opened(saved, savedOffline: true)) } else { Task { await load() } }
         }
+    }
+
+    private var line: CommentsLine? {
+        edits.access == .hidden ? nil : CommentsLine(comments: comments) { showsComments = true }
     }
 
     @ViewBuilder private func content(_ opened: Opened) -> some View {
@@ -90,6 +105,7 @@ struct LibraryItemScreen: View {
     }
 
     private func load() async {
+        defer { if !edits.connected { Task { await edits.check() } } }
         let saved = await OfflineStore.shared.item(entry.id, hub.signIn)
         if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
         await page.load {
@@ -122,13 +138,17 @@ private struct WhileOpen<Content: View>: View {
 }
 
 private struct ReadingArea: ViewModifier {
+    var line: CommentsLine?
     @Environment(\.tabBarHeight) private var tabBarHeight
 
     func body(content: Content) -> some View {
-        content
-            .padding(.bottom, tabBarHeight)
-            .ignoresSafeArea(edges: tabBarHeight == 0 ? .bottom : [])
-            .background(Color.shore)
+        VStack(spacing: 0) {
+            line
+            content
+        }
+        .padding(.bottom, tabBarHeight)
+        .ignoresSafeArea(edges: tabBarHeight == 0 ? .bottom : [])
+        .background(Color.shore)
     }
 }
 
