@@ -639,6 +639,13 @@ esac
     }
 }
 
+fn lock_as_the_updater_does() -> fs::File {
+    crate::files::create_private_folder(&config::config_directory()).unwrap();
+    let directory = fs::File::open(config::config_directory()).unwrap();
+    directory.try_lock().unwrap();
+    directory
+}
+
 #[test]
 fn quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation() {
     if !isolated("quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation") {
@@ -660,7 +667,7 @@ fn quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation() {
         .unwrap()
     };
     let calls = || fs::read_to_string(home().join("calls")).unwrap();
-    let update = crate::update::settings_lock().unwrap();
+    let update = lock_as_the_updater_does();
     assert_eq!(quit(false)["updating"], true);
     assert!(!home().join("calls").exists());
     drop(update);
@@ -776,7 +783,7 @@ async fn the_update_lock_blocks_edits_and_removal_until_released() {
     if !isolated("the_update_lock_blocks_edits_and_removal_until_released") {
         return;
     }
-    let lock = crate::update::settings_lock().unwrap();
+    let lock = lock_as_the_updater_does();
     assert_eq!(defaults()["step"], "updating");
     assert!(
         installation::remove()
