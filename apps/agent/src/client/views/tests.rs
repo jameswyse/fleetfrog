@@ -2759,34 +2759,56 @@ fn a_disk_is_nearly_full_only_when_little_is_free_or_almost_none_is_left() {
 }
 
 #[test]
-fn limits_list_the_latest_past_resets_and_how_early_they_came() {
-    let reset = |kind: &str, last_read_at: &str, due_at: Value| {
+fn limits_end_with_the_latest_resets_across_providers() {
+    let reset = |kind: &str, last_read_at: &str, noticed_at: &str, due_at: Value| {
         json!({
             "kind": kind, "dueAt": due_at, "lastReadAt": last_read_at,
-            "noticedAt": "2026-06-07T03:00:00Z",
+            "noticedAt": noticed_at,
             "limits": [
                 {"name": "Week", "minutes": 10080, "usedPercent": 63},
                 {"name": "Week, Fable", "minutes": 10080, "usedPercent": 88.4},
             ],
         })
     };
+    let account = |tool: &str, resets: Value| {
+        json!({
+            "tool": tool, "plan": "Max", "ageSeconds": 1, "accountNumber": 1,
+            "readAt": "2026-06-10T01:00:00Z", "pastResets": resets,
+            "windows": [{"name": "Week", "usedPercent": 5, "resetsAt": null, "runsOutAt": null}],
+        })
+    };
     let due = json!("2026-06-10T06:00:00Z");
-    let answer = json!({"accounts": [{
-        "tool": "claude-code", "plan": "Max", "windows": [], "ageSeconds": 1,
-        "accountNumber": 1, "readAt": "2026-06-10T01:00:00Z",
-        "pastResets": [
-            reset("early", "2026-06-07T02:00:00Z", due.clone()),
-            reset("early", "2026-06-07T02:00:00Z", json!("2026-06-07T05:00:00Z")),
-            reset("saved", "2026-06-07T02:00:00Z", due.clone()),
-            reset("scheduled", "2026-06-04T03:00:00Z", json!("2026-06-05T03:00:00Z")),
-            reset("early", "2026-06-04T03:00:00Z", json!("2026-06-05T03:00:00Z")),
-            reset("saved", "2026-06-07T02:00:00Z", due),
-        ],
-    }]});
+    let answer = json!({"accounts": [
+        account("codex", json!([
+            reset("early", "2026-06-07T02:00:00Z", "2026-06-07T03:00:00Z", due.clone()),
+            reset("saved", "2026-06-06T02:00:00Z", "2026-06-06T03:00:00Z", due.clone()),
+            reset("saved", "2026-06-01T02:00:00Z", "2026-06-01T03:00:00Z", due),
+        ])),
+        account("claude-code", json!([
+            reset(
+                "early", "2026-06-08T02:00:00Z", "2026-06-08T03:00:00Z",
+                json!("2026-06-08T05:00:00Z"),
+            ),
+            reset(
+                "scheduled", "2026-06-04T03:00:00Z", "2026-06-06T09:00:00Z",
+                json!("2026-06-05T03:00:00Z"),
+            ),
+            reset(
+                "early", "2026-06-02T03:00:00Z", "2026-06-05T03:00:00Z",
+                json!("2026-06-06T03:00:00Z"),
+            ),
+        ])),
+    ]});
     let shown = at(100, "limits-show", &answer, json!({}));
-    let rows: Vec<Vec<&str>> = shown
+    let (limits, resets) = shown.split_once("Recent resets").expect("a resets section");
+    assert!(
+        limits.contains("Codex") && limits.contains("Claude"),
+        "{shown}"
+    );
+    assert!(!limits.contains("early"), "{shown}");
+    let rows: Vec<Vec<&str>> = resets
         .lines()
-        .filter(|line| line.contains("reset "))
+        .filter(|line| line.contains("used"))
         .map(|line| {
             line.split("  ")
                 .map(str::trim)
@@ -2798,11 +2820,11 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
     assert_eq!(
         rows,
         [
-            vec!["reset 7 Jun", used, "3 days early"],
-            vec!["reset 7 Jun", used, "early"],
-            vec!["reset 7 Jun", used, "saved reset used"],
-            vec!["reset 5 Jun", used],
-            vec!["reset 4 Jun to 7 Jun", used, "early"],
+            vec!["Claude", "8 Jun", used, "early"],
+            vec!["Codex", "7 Jun", used, "3 days early"],
+            vec!["Claude", "5 Jun", used],
+            vec!["Codex", "6 Jun", used, "saved reset used"],
+            vec!["Claude", "2 Jun to 5 Jun", used, "early"],
         ],
         "{shown}"
     );
@@ -2810,6 +2832,41 @@ fn limits_list_the_latest_past_resets_and_how_early_they_came() {
     for line in at(60, "limits-show", &answer, json!({})).lines() {
         assert!(width(line) <= 60, "{line}");
     }
+}
+
+#[test]
+fn limits_number_accounts_of_the_same_provider() {
+    let account = |tool: &str, resets: Value| json!({"tool": tool, "plan": "Max", "windows": [], "pastResets": resets});
+    let reset = json!([{
+        "kind": "saved", "dueAt": null, "lastReadAt": "2026-06-07T02:00:00Z",
+        "noticedAt": "2026-06-07T03:00:00Z", "limits": [{"name": "Week", "usedPercent": 63}],
+    }]);
+    let answer = json!({"accounts": [
+        account("codex", json!([])),
+        account("claude-code", json!([])),
+        account("claude-code", reset),
+    ]});
+    let shown = at(100, "limits-show", &answer, json!({}));
+    for line in [
+        "Codex  Max",
+        "Claude 1  Max",
+        "Claude 2  Max",
+        "  Claude 2  7 Jun",
+    ] {
+        assert!(
+            shown.lines().any(|shown| shown.starts_with(line)),
+            "{shown}"
+        );
+    }
+}
+
+#[test]
+fn limits_leave_out_recent_resets_when_there_are_none() {
+    let answer = json!({"accounts": [{
+        "tool": "codex", "plan": "Pro", "windows": [], "pastResets": [],
+    }]});
+    let shown = at(100, "limits-show", &answer, json!({}));
+    assert!(!shown.contains("resets"), "{shown}");
 }
 
 #[test]

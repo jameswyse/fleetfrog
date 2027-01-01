@@ -104,7 +104,7 @@ fn how_early(reset: &PastReset) -> String {
     format!("{} early", counted(amount as u64, one, many))
 }
 
-fn past_reset(page: &Page, reset: &PastReset) -> Vec<Cell> {
+fn past_reset(page: &Page, name: &str, reset: &PastReset) -> Vec<Cell> {
     let (from, to) = (reset.last_read_at.millis(), reset.noticed_at.millis());
     let due = reset
         .due_at
@@ -128,10 +128,26 @@ fn past_reset(page: &Page, reset: &PastReset) -> Vec<Cell> {
         .collect();
 
     vec![
-        cell(format!("reset {day}")),
+        cell(name),
+        cell(day),
         cell(format!("{} used", used.join(" · "))).quiet(),
         cell(timing),
     ]
+}
+
+fn account_names(accounts: &[Account]) -> Vec<String> {
+    accounts
+        .iter()
+        .enumerate()
+        .map(|(index, Account { tool, .. })| {
+            let count = |accounts: &[Account]| accounts.iter().filter(|a| a.tool == *tool).count();
+            if count(accounts) == 1 {
+                agent_name(tool).into()
+            } else {
+                format!("{} {}", agent_name(tool), count(&accounts[..=index]))
+            }
+        })
+        .collect()
 }
 
 fn money(amount: f64, currency: &str) -> String {
@@ -151,14 +167,15 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         page.hint("Check a machine with", "fleetfrog machines show <machine>");
         return Some(());
     }
-    for account in &accounts {
+    let names = account_names(&accounts);
+    for (account, name) in accounts.iter().zip(&names) {
         page.gap();
         let read_at = when(page, account.read_at);
         let old = account.age_seconds.is_some_and(|age| age > OLD_SECONDS);
         page.line(
             0,
             &[
-                cell(agent_name(&account.tool)).tone(Tone::Accent),
+                cell(name).tone(Tone::Accent),
                 cell(account.plan.as_deref().unwrap_or_default()),
                 cell(if old {
                     format!("last read {read_at}")
@@ -242,22 +259,33 @@ pub fn show(page: &mut Page, answer: &Value, _: &Value) -> Option<()> {
         for fact in [credits, paid, resets].into_iter().flatten() {
             page.line(2, &[cell(fact).quiet()]);
         }
-        let past: Vec<_> = account
-            .past_resets
-            .iter()
-            .take(PAST_RESETS)
-            .map(|reset| past_reset(page, reset))
-            .collect();
-        page.table(
-            2,
-            &[column(""), column("").shrinks_to(12), column("")],
-            &past,
-        );
     }
-    if accounts
+    let mut past: Vec<_> = accounts
         .iter()
-        .any(|account| account.past_resets.len() > PAST_RESETS)
-    {
+        .zip(&names)
+        .flat_map(|(account, name)| account.past_resets.iter().map(move |reset| (name, reset)))
+        .collect();
+    past.sort_by_key(|(_, reset)| std::cmp::Reverse(reset.noticed_at.millis()));
+    if past.is_empty() {
+        return Some(());
+    }
+    page.heading("Recent resets");
+    let rows: Vec<_> = past
+        .iter()
+        .take(PAST_RESETS)
+        .map(|(name, reset)| past_reset(page, name, reset))
+        .collect();
+    page.table(
+        2,
+        &[
+            column(""),
+            column(""),
+            column("").shrinks_to(12),
+            column(""),
+        ],
+        &rows,
+    );
+    if past.len() > PAST_RESETS {
         page.note("Add --json for older resets.");
     }
     Some(())
