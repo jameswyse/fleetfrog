@@ -15,7 +15,7 @@ import {
   submission,
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { chooseMachine, onlyMachine } from "./chooseMachine.ts";
+import { chooseMachine } from "./chooseMachine.ts";
 import { folderName } from "./RestoreArchiveDialog.ts";
 import { savedCopy } from "./savedCopy.ts";
 
@@ -42,9 +42,9 @@ export const DeleteArchivesDialog = Html.component({
   events: ActionEvents,
 })
   .make({
-    init: ({ props }) => ({ ...ready, machineId: onlyMachine(props.machines)?.id ?? null }),
+    init: () => ({ ...ready, machineId: null }),
     update: {
-      ChoseMachine: ($, { machineId }) => $.evolve({ ...ready, machineId }),
+      ChoseMachine: ($, { machineId }) => $.evolve({ error: null, machineId }),
       Closed: ($) => $.emit(ActionEvents.Closed()),
       Submitted: ($) => {
         const { machineId, pending } = $.model;
@@ -99,13 +99,13 @@ export const DeleteArchivesDialog = Html.component({
                 ),
             ),
           ),
-          machines.length > 1 &&
-            chooseMachine(h, {
-              label: "Delete using",
-              machines,
-              chosen: chosen?.id ?? null,
-              onChoose: (machineId) => Message.ChoseMachine({ machineId }),
-            }),
+          chooseMachine(h, {
+            label: "Delete using",
+            machines,
+            chosen: chosen?.id ?? null,
+            disabled: model.pending,
+            onChoose: (machineId) => Message.ChoseMachine({ machineId }),
+          }),
         ],
       });
     },

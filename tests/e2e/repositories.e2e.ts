@@ -517,36 +517,47 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
   await expect(review).toContainText("ignored.txt");
   await review.getByRole("button", { name: "Save to shared archive" }).click();
   await expect.poll(() => existsSync(path.join(fixtures.projects, "shared-copy"))).toBe(false);
-  await app.open("/repos/grid");
+  await app.open("/repos?q=project");
 
   if (await browser.evaluate<boolean>("window.innerWidth < 640")) {
     await screen.getByRole("button", { name: "View options" }).click();
   }
 
   await screen.getByRole("link", { name: /^Archive/ }).click();
-  await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E clone machine" });
-  const archived = screen.getByRole("listitem").filter({ hasText: "shared-copy" });
-  await expect(archived.getByText("E2E machine", { exact: true })).toBeVisible();
+  await screen.getByRole("link", { name: "Back to Grid" }).click();
+  await expect.poll(() => browser.evaluate<string>("() => location.search")).toContain("q=project");
+  await app.open("/repos/archive");
+  const archived = cleanupEntry(screen, "shared-copy");
+  await expect(archived).toContainText("E2E machine");
   await expect(archived).toContainText(/ · [0-9.,]+ [KMGT]B/);
-  await screen.getByRole("button", { name: "Restore…", exact: true }).click();
-  await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
+  await pickEntryAction(screen, "shared-copy", "Restore…");
+  const restore = screen.getByRole("dialog");
+  await expect(restore.getByRole("button", { name: "Restore copy" })).toBeDisabled();
+  await restore
+    .getByRole("combobox", { name: "Restore on" })
+    .selectOption({ label: "E2E clone machine" });
+  await restore.getByRole("button", { name: "Restore copy" }).click();
   const copy = path.join(fixtures.secondProjects, "shared-copy");
   await expect.poll(() => readFileSync(path.join(copy, "ignored.txt"), "utf8")).toBe("Local notes");
   await expect.poll(() => git(copy, "branch", "--show-current")).toBe("main");
 
-  await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E machine" });
-  await archived.getByRole("button", { name: "Restore…", exact: true }).click();
-  await screen.getByRole("textbox", { name: "New folder" }).fill("~/fixture-repos/restored-copy");
-  await screen.getByRole("dialog").getByRole("button", { name: "Restore copy" }).click();
+  await pickEntryAction(screen, "shared-copy", "Restore…");
+  await restore
+    .getByRole("combobox", { name: "Restore on" })
+    .selectOption({ label: "E2E machine" });
+  await restore.getByRole("textbox", { name: "New folder" }).fill("~/fixture-repos/restored-copy");
+  await restore.getByRole("button", { name: "Restore copy" }).click();
   await expect
     .poll(() => existsSync(path.join(fixtures.projects, "restored-copy", ".git")))
     .toBe(true);
-  await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E clone machine" });
   await archived.getByRole("checkbox").click();
   await screen.getByRole("button", { name: "Delete 1 copy…" }).click();
   await expect(screen.getByText("This skips the Trash. You can't undo it.")).toBeVisible();
+  await screen
+    .getByRole("combobox", { name: "Delete using" })
+    .selectOption({ label: "E2E clone machine" });
   await screen.getByRole("button", { name: "Delete 1 copy", exact: true }).click();
-  await expect(screen.getByText(/No copies saved here yet/)).toBeVisible();
+  await expect(archived).toHaveCount(0);
   await app.open("/repos/grid");
   const restored = screen.getByRole("row", { name: /^(shared-copy|restored-copy) / });
   await expect(restored.getByRole("button", { name: /main/ })).toHaveCount(2);

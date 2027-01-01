@@ -66,7 +66,7 @@ function describeEntry({ item, repositoryLabel }: TrashEntry) {
     return {
       icon: GitBranch,
       name: item.branch.name,
-      origin: `${repositoryLabel} · ${item.branch.subject}`,
+      origin: `${repositoryLabel} · ${item.branch.sha.slice(0, 7)} ${item.branch.subject}`,
       originIsPath: false,
       details: ["Branch"],
     };
@@ -195,7 +195,13 @@ export const RepositoryTrashPage = Html.component({
             ...describeEntry(entry),
             machine: entry.machine,
             machineName: machineLabel(entry.machine),
-            note: keptUntil === null ? null : `Kept until ${dateOnly.format(keptUntil)}`,
+            note:
+              [
+                ...(keptUntil === null ? [] : [`Kept until ${dateOnly.format(keptUntil)}`]),
+                ...(entry.item._tag === "Checkout" && entry.item.checkout.lastCommit !== null
+                  ? [entry.item.checkout.lastCommit.subject]
+                  : []),
+              ].join(" · ") || null,
             status: status(),
             at: entry.deletedAt,
             menu: run

@@ -175,6 +175,7 @@ test(
         path: "",
       });
       yield* pick("shop on studio", "Restore…");
+      yield* play.change(machineChoice("Restore on"), sharing.id);
       yield* play.type(input, "~/Projects/new-name");
       yield* update({ ...initial, sharedArchiveCount: 2 });
       yield* readShared({ _tag: "Available", entries: [secondEntry, sharedEntry] });
@@ -252,7 +253,7 @@ test(
 );
 
 test(
-  "restoring a saved copy waits for the person to choose among several machines",
+  "restoring a saved copy waits for the person to choose the machine, and starts once",
   testEffect(() =>
     Effect.gen(function* () {
       const { next, pick, play } = yield* openSaved([sharing, deleting], [sharedEntry]);
@@ -276,12 +277,14 @@ test(
           },
         },
       });
+      yield* play.expect(machineChoice("Restore on")).toHaveAttribute("disabled", "");
+      yield* play.expect(button("Starting…")).toHaveAttribute("disabled", "");
     }),
   ),
 );
 
 test(
-  "deleting a saved copy waits for the person to choose among several machines",
+  "deleting a saved copy offers the machines that can, and waits for the person to choose",
   testEffect(() =>
     Effect.gen(function* () {
       const { next, pick, play } = yield* openSaved([sharing, deleting, stalled], [sharedEntry]);
@@ -326,6 +329,8 @@ test(
       yield* play.click(HtmlLocator.role("checkbox", { name: /Select .*another/ }));
       yield* play.click(button("Delete 2 copies…"));
       yield* play.expect(matching).toBeAbsent();
+      yield* play.expect(button("Delete 2 copies")).toHaveAttribute("disabled", "");
+      yield* play.change(machineChoice("Delete using"), deleting.id);
       yield* play.click(button("Delete 2 copies"));
       assert.match(yield* next, {
         tag: "StartBatch",

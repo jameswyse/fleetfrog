@@ -121,6 +121,7 @@ test("Trash lists checkouts, branches and stashes, and search and filters narrow
     "Actions for tide-clock on studio",
   ]);
   assert(trash.query(empty));
+  assert(trash.query(Locator.text(`${repository.label} · 1234567 Change theme`)));
   trash.props({ route: AppRoute.RepositoryTrash({ search: { kind: "branch" } }) });
   assert.deepEqual(rows(), ["Actions for topic on studio"]);
   assert(!trash.query(empty));

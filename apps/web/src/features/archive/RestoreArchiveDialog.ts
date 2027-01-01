@@ -3,7 +3,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
-import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { SharedArchiveEntry } from "@fleetfrog/protocol/domain/sharedArchive";
 
@@ -15,7 +15,7 @@ import {
   submission,
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { chooseMachine, onlyMachine } from "./chooseMachine.ts";
+import { chooseMachine } from "./chooseMachine.ts";
 import { reviewFiles } from "./SharedArchive.ts";
 
 export function folderName(path: string) {
@@ -51,19 +51,11 @@ export const RestoreArchiveDialog = Html.component({
   events: ActionEvents,
 })
   .make({
-    init: ({ props }) => {
-      const machine = onlyMachine(props.machines);
-
-      return {
-        ...ready,
-        machineId: machine?.id ?? null,
-        path: suggestedPath(machine, folderName(props.entry.record.originalPath)),
-      };
-    },
+    init: () => ({ ...ready, machineId: null, path: "" }),
     update: {
       ChoseMachine: ($, { machineId }) =>
         $.evolve({
-          ...ready,
+          error: null,
           machineId,
           path: suggestedPath(
             $.props.machines.find(({ id }) => id === machineId),
@@ -95,14 +87,10 @@ export const RestoreArchiveDialog = Html.component({
     view: (h, model) => {
       const { entry, machines } = h.props;
       const machine = machines.find(({ id }) => id === model.machineId);
-      const only = onlyMachine(machines);
 
       return ActionForm(h, {
         ...model,
-        title:
-          only === undefined
-            ? `Restore ${folderName(entry.record.originalPath)}?`
-            : `Restore on ${machineLabel(only)}?`,
+        title: `Restore ${folderName(entry.record.originalPath)}?`,
         label: "Restore copy",
         disabled: !machine || model.path === "",
         onClose: Message.Closed(),
@@ -111,13 +99,13 @@ export const RestoreArchiveDialog = Html.component({
           h.p
             .class("wrap-anywhere")
             .children("From ", entry.record.originalPath, ` on ${entry.sourceName}`),
-          only === undefined &&
-            chooseMachine(h, {
-              label: "Restore on",
-              machines,
-              chosen: machine?.id ?? null,
-              onChoose: (machineId) => Message.ChoseMachine({ machineId }),
-            }),
+          chooseMachine(h, {
+            label: "Restore on",
+            machines,
+            chosen: machine?.id ?? null,
+            disabled: model.pending,
+            onChoose: (machineId) => Message.ChoseMachine({ machineId }),
+          }),
           machine &&
             h.label.class("block space-y-2").children(
               h.span("New folder"),
