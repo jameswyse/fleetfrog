@@ -49,7 +49,7 @@ const twoVersions = [
 const report = (text: string) => ({ text, items: twoVersions });
 
 test(
-  "each ancestor in a Library folder path links to its own level",
+  "search stays in the open Library folder and keeps each ancestor link",
   testEffect(() =>
     Effect.gen(function* () {
       const items = [
@@ -59,6 +59,12 @@ test(
           project: orchard,
           folder: "Tides/Forecasts",
           files: [savedFile("tides.md")],
+        }),
+        savedItem(2, {
+          title: "Tide records",
+          kind: "document",
+          project: orchard,
+          files: [savedFile("records.md")],
         }),
       ];
 
@@ -74,6 +80,17 @@ test(
       yield* TestHost.settle;
 
       const inPath = Locator.inside(HtmlLocator.role("navigation", { name: "Folder path" }));
+      const inLibrary = Locator.inside(HtmlLocator.role("navigation", { name: "Library" }));
+
+      yield* play.expect(link("Folders").pipe(inLibrary)).toHaveAttribute("aria-current", "page");
+      yield* play.expect(link("Recent").pipe(inLibrary)).toHaveAttribute("href", "/library");
+      yield* play.expect(button("Search this folder")).toHaveAttribute("aria-expanded", "false");
+      yield* play.click(button("Search this folder"));
+      yield* play.type(HtmlLocator.role("searchbox", { name: "Search this folder" }), "Tide");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Tide schedule")).toExist();
+      yield* play.expect(link("Tide records")).toBeAbsent();
 
       for (const [name, href] of [
         ["Folders", "/library?browse=folders"],
@@ -2609,6 +2626,7 @@ test(
       yield* play.click(button("Show 1 archived item"));
       yield* TestHost.settle;
       assert.equal(address(), "/library?archived=true");
+      yield* play.expect(link("Recent")).toHaveAttribute("aria-current", "page");
       yield* play.expect(link("Pump report")).toExist();
       yield* play.expect(Locator.text("Replaced by Connector lid")).toExist();
 

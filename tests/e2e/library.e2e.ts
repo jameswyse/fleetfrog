@@ -85,10 +85,44 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] typing from a folder preview keeps the first character when the listing opens",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Tides", {
+      "times.md": "High tide",
+      "chart.md": "Tide levels",
+    });
+    const search = screen.getByRole("searchbox", { name: "Search this folder" });
+    await button(screen, "Search this folder").click();
+    await expect(search).toBeFocused();
+    await browser.keyboard.press("t");
+    await expect(browser).toHaveURL(/\/library\?directory=/);
+    await expect(search).toBeFocused();
+    await browser.keyboard.press("i");
+    await expect(search).toHaveValue("ti");
+    await search.press("Tab");
+    await browser.keyboard.press("/");
+    await expect(search).toBeFocused();
+    await browser.keyboard.press("c");
+    await expect(search).toHaveValue("c");
+  },
+);
+
+testOwner(
   "[deterministic] the Projects folder has a way back in lists and grids",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library?browse=projects`);
     const crumbs = screen.getByRole("navigation", { name: "Folder path" });
+    const tabs = screen.getByRole("navigation", { name: "Library", exact: true });
+
+    await expect(tabs.getByRole("link", { name: "Folders" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await browser.keyboard.press("/");
+    await expect(screen.getByRole("searchbox", { name: "Search the Library" })).toBeFocused();
+    await expect(crumbs.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await browser.keyboard.press("Escape");
+    await expect(button(screen, "Search the Library")).toBeFocused();
 
     for (const layout of ["Small grid", "Compact"]) {
       await chooseLayout(screen, layout);
@@ -436,6 +470,7 @@ testOwner(
     await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeHidden();
     await browser.setViewport({ width: 880, height: 800 });
     await chooseLayout(screen, "Regular");
+    await button(screen, "Search the Library").click();
     await screen.getByRole("searchbox").fill("lid");
     await expect(screen.getByText(/· Check the lid\./)).toBeVisible();
     await button(screen, "Show 1 archived item").click();
