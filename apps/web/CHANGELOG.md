@@ -1,5 +1,65 @@
 # @fleetfrog/web
 
+## 2.0.0
+
+### Major Changes
+
+- Remove decisions and results from projects. Updating the hub permanently deletes every decision and result you saved. Problems, Library items and sessions stay. To update the hub, first change its `image` in `compose.yaml` to `ghcr.io/jameswyse/fleetfrog-hub:2`. The Records tab, the buttons for recording a decision, and the ticks and decision marks in the Library are gone, along with the `projects-record` tool, `fleetfrog projects record`, `--earlier`, `--confirmed` and requests to confirm a result. ([#848](https://github.com/jameswyse/fleetfrog/pull/848))
+
+### Minor Changes
+
+- Let agents ask to sync your projects to T3 Code, through MCP or `fleetfrog actions run sync-to-t3-code`. You see every change and approve it before anything is synced. ([#897](https://github.com/jameswyse/fleetfrog/pull/897))
+- Show how many machines are online in Fleet's stats, with a bar for each machine. Point at a bar for its name, or click it to open the machine. ([#917](https://github.com/jameswyse/fleetfrog/pull/917))
+- Add a Windows PC to your fleet, as an experiment. Choose **Add machine** and run the Windows command in PowerShell. The agent reports the PC's details and its CPU, memory and disk use, but not its repos or coding sessions. It runs in the background from when the PC starts, shows a frog near the clock and updates itself with your hub. ([#882](https://github.com/jameswyse/fleetfrog/pull/882))
+- Measure pnpm stores and Go build caches in Repos → Clean up. Review a cache before pruning or clearing it. CLI and MCP clients need your approval for each cache on each machine. ([#903](https://github.com/jameswyse/fleetfrog/pull/903))
+- Delete one or more saved copies from the shared archive in Archived. CLI and MCP requests need your approval each time. Update the agent on the machine you use to delete them. ([#862](https://github.com/jameswyse/fleetfrog/pull/862))
+- Hide a machine's repos from the machine itself with `fleetfrog agent deny repositories`. They leave the dashboard and come back when you allow them again. ([#864](https://github.com/jameswyse/fleetfrog/pull/864))
+- Choose from over 4,000 logos for machines, groups and projects, including Apple, FleetFrog and coding agents. Find them by name, abbreviation or category in the dashboard, CLI and MCP. ([#934](https://github.com/jameswyse/fleetfrog/pull/934))
+- See your linking code again with `fleetfrog agent files --code`, and unlink a machine with `--unlink`. Machines now save the code, which used to be called the transfer group code. ([#868](https://github.com/jameswyse/fleetfrog/pull/868))
+- Install FleetFrog on a Mac with Apple silicon and macOS 14 or later by dragging it to Applications. Choose what to share, then approve the Mac in your browser or use a pairing code. Reconnecting keeps the machine's history and shows who receives its coding sessions. If you already run the agent, switch to the app without pairing again or keep using the command line. ([#938](https://github.com/jameswyse/fleetfrog/pull/938))
+- Choose from 56 device drawings for machines, groups and projects. Find them by name or use terms such as Wi-Fi, storage and smart home. ([#937](https://github.com/jameswyse/fleetfrog/pull/937))
+- Add a computer to Fleet with the hub's address instead of a pairing code. Run `fleetfrog agent pair https://hub.example.com` on it, then approve it in the browser that opens. Update the hub before the agent. If a proxy with its own sign-in protects your hub, let `/pair/browser` through it. ([#858](https://github.com/jameswyse/fleetfrog/pull/858))
+- Improve Library browsing with linked folder paths, pinned items first, sortable list headings, column icons, and more column choices. Open files in a standalone tab and go directly to a project from its folder. ([#916](https://github.com/jameswyse/fleetfrog/pull/916))
+- Sync your projects to T3 Code, with their names, icons and folders. Choose **Sync to T3 Code** in Projects to see every change first, then apply the ones you want. ([#884](https://github.com/jameswyse/fleetfrog/pull/884))
+- Add an Uptime column to Fleet. When it's shown, Status no longer repeats the uptime. Hide it in **View options**. ([#917](https://github.com/jameswyse/fleetfrog/pull/917))
+- Choose whether FleetFrog can sync projects to T3 Code on each machine. It's off until you turn it on in **Settings › Agents** or run `fleetfrog agent allow t3-projects`. ([#865](https://github.com/jameswyse/fleetfrog/pull/865))
+
+### Patch Changes
+
+- Sync to T3 Code can archive old projects with unfinished threads or custom settings. The Projects toolbar uses a compact sync icon. ([#924](https://github.com/jameswyse/fleetfrog/pull/924))
+- Remove the lines between rows in lists and tables. Columns sit closer to the names, and pointing at a row or moving to it with the keyboard highlights its full width. ([#849](https://github.com/jameswyse/fleetfrog/pull/849))
+- Keep a confirmation open while its action starts. Cancel, Close and Escape could hide it while a deletion carried on. ([#942](https://github.com/jameswyse/fleetfrog/pull/942))
+- Open the Library as a short list on phones. Turn on More details in View options to use your saved layout. ([#846](https://github.com/jameswyse/fleetfrog/pull/846))
+- Open the Repos Archive and Trash inside Repos. Search and filter them like the rest of Repos, and go back to Grid where you left it. ([#942](https://github.com/jameswyse/fleetfrog/pull/942))
+- List every Library version individually, newest first. ([#939](https://github.com/jameswyse/fleetfrog/pull/939))
+- Use tabs and folding search in Repos and Containers. Keep Summary and details below the toolbar. ([#936](https://github.com/jameswyse/fleetfrog/pull/936))
+- Keep keyboard scrolling from drawing an outline around the whole page. ([#939](https://github.com/jameswyse/fleetfrog/pull/939))
+- Wait for the agent downloads and signatures before starting updates. ([#914](https://github.com/jameswyse/fleetfrog/pull/914))
+- Keep your place in a Library version history when a new save arrives. ([#939](https://github.com/jameswyse/fleetfrog/pull/939))
+- Browse recent files and project folders, search the whole Library and move files with undo. See who would gain access before restoring a version. New profiles start with regular rows and folders sorted by name. ([#910](https://github.com/jameswyse/fleetfrog/pull/910))
+- Group the main menu by what each page covers: Fleet, Projects and Library, then Repos and Containers, then Sessions, Usage and Limits, then Insights and Settings. ([#849](https://github.com/jameswyse/fleetfrog/pull/849))
+- Keep filters and search together on the left in Fleet, Projects and Sessions. Click the search icon or press `/` to type. ([#928](https://github.com/jameswyse/fleetfrog/pull/928))
+- Keep icon search and the dialog controls in reach when using a phone in landscape. ([#934](https://github.com/jameswyse/fleetfrog/pull/934))
+- Keep long Library version histories from adding blank space below the page. ([#939](https://github.com/jameswyse/fleetfrog/pull/939))
+- Find Library files by who saved them. Add comments to files and folders, keep track of the version each comment refers to and review requests from agents to delete someone else's comment. ([#908](https://github.com/jameswyse/fleetfrog/pull/908))
+- Rename the existing cleanup permission to Clean up repos and package caches. With Show repos and cleanup both on, a compatible hub can ask the agent to prune the pnpm store or clear the Go build cache. ([#869](https://github.com/jameswyse/fleetfrog/pull/869))
+- Use tabs for Recent and Folders in the Library and keep search and filters below the folder path. ([#933](https://github.com/jameswyse/fleetfrog/pull/933))
+- Approving a Windows PC in your browser no longer asks about repos or coding sessions, which a PC can't send. If a PC takes over a machine that sent them, both turn off, so they can't start by themselves later. ([#902](https://github.com/jameswyse/fleetfrog/pull/902))
+- Name each machine permission by what it does, such as Perform Git actions and Let the hub update FleetFrog, and say more plainly what it allows and what can't be undone. The words you use in commands stay the same. ([#857](https://github.com/jameswyse/fleetfrog/pull/857))
+- Say that hub admins can change a machine's excluded and shared folders, not only see them, when you let them manage its permissions. ([#901](https://github.com/jameswyse/fleetfrog/pull/901))
+- Keep showing a machine's CPU cores, memory and last disk use in the Fleet table while it's offline. ([#918](https://github.com/jameswyse/fleetfrog/pull/918))
+- Remove the running process count from machine details and the `machines-list` tool. It included idle coding agents and background helpers. ([#861](https://github.com/jameswyse/fleetfrog/pull/861))
+- Remove the notes, monthly costs and links below Cloud sandboxes on Fleet. ([#904](https://github.com/jameswyse/fleetfrog/pull/904))
+- Open the Library's Archive and Trash as folders at the end of Folders. Both have the same search, sorting, view options and menus as the rest of the Library, and each stays hidden while it's empty. Screen readers now say what kind of file each row is in compact lists and on phones. ([#941](https://github.com/jameswyse/fleetfrog/pull/941))
+- Download any Library folder as a zip from its menu. ([#913](https://github.com/jameswyse/fleetfrog/pull/913))
+- Use tabs above report and project controls, fold search into its button, and remember whether Summary is open in Containers. ([#940](https://github.com/jameswyse/fleetfrog/pull/940))
+- Keep phones and tablets signed in for 30 days after the app last connects. ([#874](https://github.com/jameswyse/fleetfrog/pull/874))
+- Keep group fields and actions in view while scrolling members or choosing an icon. ([#931](https://github.com/jameswyse/fleetfrog/pull/931))
+- Show fleet-wide capacity and live utilisation above the machine list, even when you filter it. ([#929](https://github.com/jameswyse/fleetfrog/pull/929))
+- Choose devices, symbols, logos and uploaded images for machines, Fleet groups, project groups and projects. ([#925](https://github.com/jameswyse/fleetfrog/pull/925))
+- Show file type icons in compact Library rows and matching tiles when previews are unavailable. Keep search matches and archive reasons visible at medium widths. ([#920](https://github.com/jameswyse/fleetfrog/pull/920))
+- Use the available width for Trash, Archived, machine details and repository details. On wide screens, show the pairing command beside the settings when adding a machine. ([#891](https://github.com/jameswyse/fleetfrog/pull/891))
+
 ## 1.6.0
 
 ### Minor Changes

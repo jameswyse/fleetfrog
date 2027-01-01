@@ -1,5 +1,23 @@
 # @fleetfrog/client-tools
 
+## 2.0.0
+
+### Major Changes
+
+- Remove decisions and results from projects. Updating the hub permanently deletes every decision and result you saved. Problems, Library items and sessions stay. To update the hub, first change its `image` in `compose.yaml` to `ghcr.io/jameswyse/fleetfrog-hub:2`. The Records tab, the buttons for recording a decision, and the ticks and decision marks in the Library are gone, along with the `projects-record` tool, `fleetfrog projects record`, `--earlier`, `--confirmed` and requests to confirm a result. ([#848](https://github.com/jameswyse/fleetfrog/pull/848))
+
+### Minor Changes
+
+- Delete one or more saved copies from the shared archive in Archived. CLI and MCP requests need your approval each time. Update the agent on the machine you use to delete them. ([#862](https://github.com/jameswyse/fleetfrog/pull/862))
+- Hide a machine's repos from the machine itself with `fleetfrog agent deny repositories`. They leave the dashboard and come back when you allow them again. ([#864](https://github.com/jameswyse/fleetfrog/pull/864))
+- Choose whether FleetFrog can sync projects to T3 Code on each machine. It's off until you turn it on in **Settings › Agents** or run `fleetfrog agent allow t3-projects`. ([#865](https://github.com/jameswyse/fleetfrog/pull/865))
+
+### Patch Changes
+
+- Remove the running process count from machine details and the `machines-list` tool. It included idle coding agents and background helpers. ([#861](https://github.com/jameswyse/fleetfrog/pull/861))
+- Updated dependencies [[`83d7803`](https://github.com/jameswyse/fleetfrog/commit/83d78031259c1ae9b44ba723c6c09d2febe4dc1f), [`fd4e9df`](https://github.com/jameswyse/fleetfrog/commit/fd4e9dfe049ef1538d9a21c72a88993b83064870), [`b8d3914`](https://github.com/jameswyse/fleetfrog/commit/b8d3914690cb71f711a42e1f6d6ad0d66dc4ad39), [`8b44dd2`](https://github.com/jameswyse/fleetfrog/commit/8b44dd259d56065bfff8457f15bdaa85a7eda587), [`72450b7`](https://github.com/jameswyse/fleetfrog/commit/72450b70e3d92a566419b184f4e900adffa89b34), [`2a371d9`](https://github.com/jameswyse/fleetfrog/commit/2a371d9eb9dbfbce9d6193ae3c97bd07da38410d)]:
+  - @fleetfrog/protocol@2.0.0
+
 ## 1.6.0
 
 ### Patch Changes
