@@ -16,7 +16,7 @@ fn systemd_unit_name() -> String {
     format!("{}.service", instance::named("fleetfrog"))
 }
 
-fn launchd_label() -> String {
+pub(crate) fn launchd_label() -> String {
     instance::named("net.fleetfrog.agent")
 }
 
@@ -115,8 +115,11 @@ pub fn escape_xml(text: &str) -> String {
 
 /// The variables the service starts the agent with: the `PATH` it was installed from, so it finds
 /// the same Git, and the instance's name, so it reads that instance's files.
-fn service_environment() -> Vec<(&'static str, String)> {
-    let mut environment = vec![("PATH", std::env::var("PATH").unwrap_or_default())];
+fn service_environment(search_path: Option<String>) -> Vec<(&'static str, String)> {
+    let mut environment = vec![(
+        "PATH",
+        search_path.unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()),
+    )];
 
     if let Some(name) = instance::current() {
         environment.push((instance::VARIABLE, name));
@@ -130,7 +133,7 @@ fn systemd_unit(command: &[String]) -> String {
         .iter()
         .map(|argument| quote_systemd_argument(argument))
         .collect();
-    let environment: Vec<String> = service_environment()
+    let environment: Vec<String> = service_environment(None)
         .iter()
         .map(|(name, value)| {
             format!(
@@ -210,13 +213,17 @@ pub fn rotate_log() {
 }
 
 fn launchd_plist(command: &[String]) -> String {
+    launchd_definition(command, None)
+}
+
+fn launchd_definition(command: &[String], search_path: Option<String>) -> String {
     let log_path = escape_xml(&launchd_log_path());
     let label = launchd_label();
     let arguments: Vec<String> = command
         .iter()
         .map(|argument| format!("    <string>{}</string>", escape_xml(argument)))
         .collect();
-    let mut environment = service_environment();
+    let mut environment = service_environment(search_path);
     if paths::env("FLEETFROG_CONFIG_DIR").is_some() || paths::env("XDG_CONFIG_HOME").is_some() {
         environment.push(("FLEETFROG_CONFIG_DIR", crate::config::config_directory()));
     }
@@ -374,14 +381,18 @@ pub async fn install() -> Result<String, ServiceError> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn register_app() -> Result<(), ServiceError> {
+pub fn app_definition(search_path: String) -> Result<String, ServiceError> {
+    Ok(launchd_definition(&agent_command()?, Some(search_path)))
+}
+
+#[cfg(target_os = "macos")]
+pub fn register_app(search_path: String) -> Result<(), ServiceError> {
     if is_installed() {
         return Err(ServiceError::CommandFailed(
             "FleetFrog is already installed.".into(),
         ));
     }
-    let command = agent_command()?;
-    write_file(&login_plist(), &launchd_plist(&command))
+    write_file(&login_plist(), &app_definition(search_path)?)
 }
 
 #[cfg(target_os = "macos")]
@@ -407,11 +418,16 @@ pub fn forget_removed_app(program: &Path) {
 
     if std::fs::read_to_string(&plist).is_ok_and(|current| current.contains(&argument)) {
         let _ = remove_file(&plist);
+        #[cfg(target_os = "macos")]
+        let _ = crate::app_settings::remove_link(program);
     }
 }
 
 pub async fn uninstall() -> Result<String, ServiceError> {
     if cfg!(target_os = "macos") {
+        #[cfg(target_os = "macos")]
+        let _update =
+            crate::app_settings::guard_uninstall().map_err(ServiceError::CommandFailed)?;
         let plist = launchd_plist_path();
 
         let _ = run("launchctl", &["bootout", &launchd_domain(), &plist]).await;

@@ -19,7 +19,7 @@ mod status_item;
 mod supervisor;
 mod wording;
 
-pub use app::{leave_when_unused, open, reload_settings, run, show_links};
+pub use app::{leave_when_unused, open, reload_settings, run, show_after_switch, show_links};
 pub use application::{
     is_application, take_instance_from_bundle, uninstall, write_unsigned_app,
     write_unsigned_menu_bar,

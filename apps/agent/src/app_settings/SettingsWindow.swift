@@ -67,6 +67,10 @@ private struct SettingsView: View {
                 }
                 .formStyle(.grouped)
                 .navigationTitle(pane.rawValue)
+                .disabled(shown.updating == true)
+                .onChange(of: shown.updating, initial: true) { _, updating in
+                    if updating == true { SettingsWindow.shared.show(.updating) }
+                }
             }
         }
         .frame(minWidth: 660, minHeight: 440)
@@ -96,6 +100,15 @@ private struct SettingsView: View {
 final class SettingsWindow: NSObject, NSWindowDelegate {
     static let shared = SettingsWindow()
     private var window: NSWindow?
+    private var openingSetup = false
+
+    func show(_ action: SetupReply.Step) {
+        let model = SetupModel()
+        model.begin(action)
+        openingSetup = true
+        window?.close()
+        SetupWindow.shared.open(model)
+    }
 
     func open(pane: Pane = .general) {
         if window == nil {
@@ -122,6 +135,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_: Notification) {
         window?.contentViewController = nil
         window = nil
+        if openingSetup {
+            openingSetup = false
+            return
+        }
         SettingsModel.afterSaving { [self] in
             if window == nil { fleetfrog_settings_closed() }
         }
