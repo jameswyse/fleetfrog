@@ -1,6 +1,7 @@
 //! The checkout trash, and deleting checkouts for good.
 
 use aws_lc_rs::rand::SecureRandom;
+use std::os::unix::fs::MetadataExt;
 
 use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
@@ -70,11 +71,25 @@ async fn remove_caches(
             vec!["The cache folders changed after approval.".to_owned()],
         );
     }
+    let mounts = match Mounts::read().await {
+        Ok(mounts) => mounts,
+        Err(problem) => return (0, vec![problem]),
+    };
+    let device = |path: &str| {
+        std::fs::symlink_metadata(path)
+            .ok()
+            .map(|found| found.dev())
+    };
+    let folder_device = device(folder);
     let mut freed = 0;
     let mut problems = Vec::new();
 
     for (index, entry) in inside.iter().enumerate() {
         let path = paths::resolve(folder, entry);
+        if device(&path) != folder_device || mounts.mounted_between(folder, &path) {
+            problems.push(format!("{entry} is on a drive mounted inside this folder"));
+            continue;
+        }
         if std::fs::symlink_metadata(&path).is_ok_and(|file| file.is_dir()) {
             match crate::inspect::repository_paths(&path).await {
                 Ok(roots) if roots.is_empty() => {}
@@ -572,4 +587,32 @@ pub async fn purge_checkout(
         .write(&format!("Deleted {} from the trash\n", item.original_path));
 
     Ok(succeeded(ActionResult::Purged))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[tokio::test]
+    async fn deleting_caches_skips_one_on_a_drive_mounted_inside_the_folder() {
+        let home = Sandbox::new();
+        let mount = home.path("repo/share");
+        for folder in ["repo/share/build", "repo/build"] {
+            std::fs::create_dir_all(home.path(folder)).unwrap();
+            std::fs::write(home.path(&format!("{folder}/output")), "x").unwrap();
+        }
+        Mounts::pretend(&mount, true);
+
+        let caches = ["build/".to_owned(), "share/build/".to_owned()];
+        let (_, problems) = remove_caches(&home.path("repo"), &caches, None).await;
+
+        assert_eq!(
+            problems,
+            ["share/build/ is on a drive mounted inside this folder"]
+        );
+        assert!(std::fs::exists(home.path("repo/share/build/output")).unwrap());
+        assert!(!std::fs::exists(home.path("repo/build")).unwrap());
+        Mounts::pretend(&mount, false);
+    }
 }
