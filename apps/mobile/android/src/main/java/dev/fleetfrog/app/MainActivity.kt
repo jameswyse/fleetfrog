@@ -21,7 +21,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.fleetfrog.app.library.LibraryCache
-import dev.fleetfrog.app.library.LibraryPictures
 import dev.fleetfrog.app.library.LibraryTab
 import dev.fleetfrog.app.library.SavedFiles
 import kotlinx.coroutines.CancellationException
@@ -155,7 +154,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun openSaved(hub: Hub?) {
         saved?.close()
-        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, details = it::libraryItem, download = it::download) }
+        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, details = it::libraryItem, picture = it::picture, download = it::download) }
             ?.also { files ->
                 files.load()
                 hub.renewed = files::renewed
@@ -163,7 +162,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     files.lock()
                     if (disconnected) viewModelScope.launch {
                         files.clear()
-                        LibraryPictures.clear()
+                        HubPictures.clear()
                         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
                     }
                 }
@@ -276,7 +275,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) { storage.save(updated) }
         if (updated.firstOrNull() !== hubs.firstOrNull()) {
             WeeklyLimits.save(getApplication(), emptyList())
-            LibraryPictures.clear()
+            HubPictures.clear()
             saved?.close()
             withContext(Dispatchers.IO) {
                 LibraryCache.clear(getApplication())

@@ -31,9 +31,12 @@ class SavedFilesTest {
     private var connected = true
     private var latest = item("note.txt")
     private var checks = 0
+    private var pictures = mapOf<String, String>()
+
+    private suspend fun picture(address: String) = pictures[address]?.takeIf { connected }?.toByteArray() ?: throw IOException()
 
     private fun CoroutineScope.saved(key: String = "key", body: (LibraryFile) -> String = { it.path }) =
-        SavedFiles(SavedFiles.home(folder.root, origin), key, this, { clock }, { checks++; if (!connected) throw IOException(); latest }) { file, place ->
+        SavedFiles(SavedFiles.home(folder.root, origin), key, this, { clock }, { checks++; if (!connected) throw IOException(); latest }, ::picture) { file, place ->
             if (!connected) throw IOException()
             place.writeText(body(file))
         }
@@ -202,7 +205,7 @@ class SavedFilesTest {
         val started = List(2) { CompletableDeferred<Unit>() }
         var slow = false
         latest = item("big.txt")
-        val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { latest }) { file, place ->
+        val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { latest }, ::picture) { file, place ->
             if (slow) { started.first { !it.isCompleted }.complete(Unit); awaitCancellation() }
             place.writeText(file.path)
         }
@@ -260,7 +263,7 @@ class SavedFilesTest {
 
     @Test fun onlyAnUnavailableItemLosesItsCopyWhenChecked() = runBlocking {
         for (refusal in listOf(HubProblem("Gone", missing = true), HubProblem("Ended", expired = true), HubProblem("Unavailable", itemUnavailable = true))) {
-            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { throw refusal }) { file, place -> place.writeText(file.path) }
+            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { throw refusal }, ::picture) { file, place -> place.writeText(file.path) }
             saved.load()
             saved.confirm("ari", month)
             saved.keep(item("note.txt"))
@@ -280,7 +283,7 @@ class SavedFilesTest {
                 }
             }
             val hub = Hub("http://127.0.0.1:${server.localPort}", "token")
-            val saved = SavedFiles(SavedFiles.home(folder.root, origin), hub.signInKey, this, { clock }, hub::libraryItem) { file, place -> place.writeText(file.path) }
+            val saved = SavedFiles(SavedFiles.home(folder.root, origin), hub.signInKey, this, { clock }, hub::libraryItem, ::picture) { file, place -> place.writeText(file.path) }
             assertTrue(saved.belongsTo(hub))
             assertFalse(saved.belongsTo(Hub(hub.origin, "another")))
             assertFalse(saved.belongsTo(Hub(origin, "token")))
@@ -397,7 +400,7 @@ class SavedFilesTest {
     @Test fun removingAndDisconnectingStopASaveAndDeleteItsFiles() = runBlocking {
         for (stop in listOf<suspend (SavedFiles) -> Unit>({ it.remove(sampleId) }, { it.clear() })) {
             val started = CompletableDeferred<Unit>()
-            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { latest }) { file, place ->
+            val saved = SavedFiles(SavedFiles.home(folder.root, origin), "key", this, { clock }, { latest }, ::picture) { file, place ->
                 place.writeText(file.path)
                 if (file.path == "b.txt") { started.complete(Unit); awaitCancellation() }
             }
@@ -417,5 +420,34 @@ class SavedFilesTest {
         File(other, "kept.txt").writeText("kept")
         SavedFiles.keepOnly(folder.root, listOf("https://other.example"))
         assertEquals(setOf("kept.txt"), stored())
+    }
+
+    private fun withIcon(address: String) = LibraryItem(itemJson(listOf(fileJson("a.txt")), "a.txt").apply { getJSONObject("entry").put("iconUrl", address) })
+
+    private fun SavedFiles.icon() = iconPlace(copies.getValue(sampleId).entry)?.takeIf { it.isFile }?.readText()
+
+    @Test fun aChosenIconIsSavedWithItsFileAndReplaced() = runBlocking {
+        pictures = mapOf("/first" to "one", "/second" to "two")
+        saved().apply { load(); confirm("ari", month) }.keep(withIcon("/first"))
+        connected = false
+        val later = saved().apply { load() }
+        assertEquals("one", later.icon())
+        connected = true
+        later.update(withIcon("/second"))
+        assertEquals("two", later.icon())
+        assertEquals(1, stored().count { it.startsWith("icon-") })
+        later.update(item("a.txt"))
+        assertEquals(setOf("item.json", "a.txt"), stored())
+    }
+
+    @Test fun aFileIsSavedWithoutAnIconThatFailsAndGetsItLater() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(withIcon("/first"))
+        assertTrue(saved.has(sampleId))
+        assertNull(saved.problems[sampleId])
+        assertNull(saved.icon())
+        pictures = mapOf("/first" to "one")
+        saved.update(withIcon("/first"))
+        assertEquals("one", saved.icon())
     }
 }

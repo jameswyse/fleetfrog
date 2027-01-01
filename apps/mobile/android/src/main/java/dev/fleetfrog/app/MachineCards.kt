@@ -60,7 +60,7 @@ private fun Gauges(metrics: List<Pair<String, Double?>>) {
 private val Sandbox.metrics get() = listOf("CPU" to cpu, "RAM" to ram, "Disk" to disk)
 
 @Composable
-fun MachineCard(machine: Machine, live: Sample?, stats: Boolean, selected: Boolean, modifier: Modifier) {
+fun MachineCard(hub: Hub, machine: Machine, live: Sample?, stats: Boolean, selected: Boolean, modifier: Modifier) {
     val metrics = if (stats && machine.online) listOf(
         "CPU" to if (live == null) machine.cpu else live.cpu,
         "RAM" to if (live == null) machine.memoryShare else live.memory,
@@ -68,7 +68,7 @@ fun MachineCard(machine: Machine, live: Sample?, stats: Boolean, selected: Boole
     ) else emptyList()
     val description = listOfNotNull(machine.processor ?: machine.os, if (machine.outdated) "Update available" else null)
     ResourceCard(machine.name, description.joinToString(" · "), if (machine.online) "Online" else "Offline",
-        machine.online, selected, modifier, { MachineIcon(machine) }, metrics)
+        machine.online, selected, modifier, { MachineIcon(hub, machine) }, metrics)
 }
 
 private fun checked(at: Instant) = "Checked " + DateUtils.getRelativeTimeSpanString(at.toEpochMilli())

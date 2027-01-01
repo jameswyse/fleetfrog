@@ -254,7 +254,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
                                 if (showCloud) {
                                     SandboxList(updates, sandboxScroll, query, sandbox?.key, model::reload) { selection = it }
                                 } else {
-                                    FleetList(fleet, scroll, query, collapsed, updates, model.showStats,
+                                    FleetList(model.hubs.first(), fleet, scroll, query, collapsed, updates, model.showStats,
                                         selected = if (wide) machine?.id ?: selection else null,
                                         navigate = { selection = it }, review = { model.review(it, open) })
                                 }
@@ -307,7 +307,7 @@ fun FleetBrowser(model: FleetModel, open: (Uri) -> Unit) {
 }
 
 @Composable
-private fun FleetList(fleet: Fleet, scroll: LazyListState, query: String, collapsed: MutableList<String>,
+private fun FleetList(hub: Hub, fleet: Fleet, scroll: LazyListState, query: String, collapsed: MutableList<String>,
                       updates: FleetUpdates, stats: Boolean, selected: String?, navigate: (String) -> Unit,
                       review: (Review) -> Unit) {
     fun row(id: String, action: () -> Unit): Modifier =
@@ -357,14 +357,16 @@ private fun FleetList(fleet: Fleet, scroll: LazyListState, query: String, collap
                         heading()
                         stateDescription = if (closed) "Collapsed" else "Expanded"
                     }, enabled = query.isEmpty()) {
-                    Text(group.name, Modifier.weight(1f), color = sectionColor(group.color),
+                    val tint = projectColor(group)
+                    ProjectGlyph(group.icon ?: "folder", tint)
+                    Text(group.name, Modifier.weight(1f).padding(start = 8.dp), color = tint,
                         style = MaterialTheme.typography.titleMedium)
                     Icon(if (closed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Default.KeyboardArrowDown,
-                        null, tint = sectionColor(group.color))
+                        null, tint = tint)
                 }
             } else if (groups.isNotEmpty()) item { SectionTitle("Other") }
             if (!closed) items(rows, key = { it.id }) { machine ->
-                MachineCard(machine, if (updates.disconnected) null else updates.readings.current[machine.id],
+                MachineCard(hub, machine, if (updates.disconnected) null else updates.readings.current[machine.id],
                     stats, selected == machine.id, row(machine.id) { navigate(machine.id) })
             }
         }
@@ -418,7 +420,7 @@ private fun MachineDetails(machine: Machine, hub: Hub, updates: FleetUpdates, re
     var more by rememberSaveable(machine.id) { mutableStateOf(false) }
     Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        MachineIcon(machine, Modifier.size(76.dp, 68.dp))
+        MachineIcon(hub, machine, Modifier.size(76.dp, 68.dp))
         Column {
             Text(machine.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(listOfNotNull(machine.processor, machine.memory?.let(::memorySize), machine.os).joinToString(" · "),

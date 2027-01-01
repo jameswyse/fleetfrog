@@ -53,7 +53,7 @@ fun ProjectGroup(group: FleetGroup?) {
     Row(Modifier.padding(start = 12.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val tint = projectColor(group)
-        group?.icon?.let { ProjectGlyph(it, tint) }
+        if (group != null) ProjectGlyph(group.icon ?: "folder", tint)
         Text(group?.name ?: "Other", style = MaterialTheme.typography.titleMedium, color = tint)
     }
 }
