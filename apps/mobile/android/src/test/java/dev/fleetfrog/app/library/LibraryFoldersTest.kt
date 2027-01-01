@@ -51,6 +51,19 @@ class LibraryFoldersTest {
         assertEquals(listOf("1", "3", "-problem"), shown(folders))
     }
 
+    @Test fun collapsingAFolderAlsoCollapsesTheOnesInside() = runBlocking {
+        val folders = LibraryFolders { folder, _ ->
+            LibraryPage(when (folder) { null -> listOf(maps); maps.id -> listOf(coast); else -> listOf(file(4)) }, null)
+        }
+        folders.reload()
+        open(folders, maps)
+        open(folders, coast)
+        assertEquals(listOf("1", "-2", "--4"), shown(folders))
+        folders.toggle(maps)
+        open(folders, maps)
+        assertEquals(listOf("1", "-2"), shown(folders))
+    }
+
     @Test fun pullingReloadsOpenFolders() = runBlocking {
         val reads = mutableListOf<String?>()
         val folders = LibraryFolders { folder, _ ->

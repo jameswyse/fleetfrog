@@ -125,6 +125,8 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
     LaunchedEffect(tab, search) { tab.find(search) }
     LaunchedEffect(tab, tab.view, search == null, lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) tab.load(everything = false) }
 
+    LaunchedEffect(lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) refresh++ }
+
     fun reload() {
         refresh++
         scope.launch {
@@ -308,15 +310,17 @@ private fun LazyListScope.recentRows(hub: Hub, recent: RecentFiles, shown: Strin
     val zone = ZoneId.systemDefault()
     recentPeriods(rows, LocalDate.now(zone), zone).forEach { period ->
         item { SectionTitle(period.title) }
-        itemsIndexed(period.rows) { index, row ->
-            LibraryCard(index, period.rows.size) {
+        val lines = period.rows.flatMap { row ->
+            listOf(row to null) + if (row.entries.size > 1 && row.id in recent.expanded) row.entries.map { row to it } else emptyList()
+        }
+        itemsIndexed(lines) { index, (row, inside) ->
+            LibraryCard(index, lines.size) {
                 val first = row.entries.first()
                 val details = listOf(first.place, activity(row))
-                if (row.entries.size == 1) FileRow(hub, first, details, 0, shown, open)
-                else Column {
-                    val expanded = row.id in recent.expanded
-                    LibraryRow(hub, first, details, title = row.groupName, expanded = expanded) { recent.toggle(row) }
-                    if (expanded) row.entries.forEach { FileRow(hub, it, listOf(it.kindName), 1, shown, open) }
+                when {
+                    inside != null -> FileRow(hub, inside, listOf(inside.kindName), 1, shown, open)
+                    row.entries.size == 1 -> FileRow(hub, first, details, 0, shown, open)
+                    else -> LibraryRow(hub, first, details, title = row.groupName, expanded = row.id in recent.expanded) { recent.toggle(row) }
                 }
             }
         }

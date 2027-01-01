@@ -22,8 +22,10 @@ class LibraryFolders(private val read: suspend (folder: String?, cursor: String?
     val rows get() = rows(root, "", 0)
 
     fun toggle(folder: LibraryEntry) {
-        if (expanded.remove(folder.id) == null) expanded[folder.id] = LibraryPager { read(folder.id, it) }
+        if (folder.id in expanded) collapse(folder.id) else expanded[folder.id] = LibraryPager { read(folder.id, it) }
     }
+
+    private fun collapse(id: String) { expanded.remove(id)?.rows.orEmpty().forEach { collapse(it.id) } }
 
     suspend fun reload() = load { true }
 
