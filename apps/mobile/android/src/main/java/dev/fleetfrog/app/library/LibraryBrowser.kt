@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
@@ -87,7 +88,7 @@ class LibraryTab(hub: Hub, expired: () -> Unit, view: LibraryView = LibraryView.
     }
 
     suspend fun load(everything: Boolean) {
-        val shown = if (search == null) folders else results?.second
+        val shown = if (search == null) folders else results?.takeIf { it.first == search }?.second
         when {
             search == null && view == LibraryView.Recent -> recent.reload { request("/library/recent", null) }
             everything -> shown?.reload()
@@ -121,7 +122,7 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
     val search = tab.search
 
     LaunchedEffect(tab, search) { tab.find(search) }
-    LaunchedEffect(tab, tab.view, lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) tab.load(everything = false) }
+    LaunchedEffect(tab, tab.view, search == null, lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) tab.load(everything = false) }
 
     fun reload() {
         refresh++
@@ -204,14 +205,14 @@ private fun KindMenu(chosen: LibraryKind?, choose: (LibraryKind?) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> Unit) {
-    val scope = rememberCoroutineScope()
     val shown = tab.reader.item?.id?.takeIf { wide }
-    val toggle = { folders: LibraryFolders -> { entry: LibraryEntry -> scope.launch { folders.toggle(entry) }; Unit } }
     if (tab.search != null) {
-        val results = tab.results?.second ?: return LoadingBar(Modifier.fillMaxWidth())
+        val searching = tab.results?.first != tab.search
+        if (searching) LoadingBar(Modifier.fillMaxWidth())
+        val results = tab.results?.second ?: return
         val empty = if (tab.text.isNullOrBlank()) "No " + tab.kind?.label.orEmpty().replaceFirstChar(Char::lowercase) else "No matches"
-        LibraryColumn(results.scroll) {
-            folderRows(hub, results, shown, empty, toggle(results), tab.reader::show) { entry, depth ->
+        LibraryColumn(results.scroll, Modifier.alpha(if (searching) 0.4f else 1f)) {
+            folderRows(hub, results, shown, empty, results::toggle, tab.reader::show) { entry, depth ->
                 listOf(if (depth == 0) entry.place else entry.kindName, entry.age)
             }
         }
@@ -231,7 +232,7 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
     }
     if (tab.view == LibraryView.Folders) LibraryColumn(tab.folders.scroll) {
         views()
-        folderRows(hub, tab.folders, shown, "No files", toggle(tab.folders), tab.reader::show) { entry, _ ->
+        folderRows(hub, tab.folders, shown, "No files", tab.folders::toggle, tab.reader::show) { entry, _ ->
             listOf(entry.kindName, entry.age.takeUnless { entry.opensAsFolder })
         }
     } else LibraryColumn(tab.recent.scroll) {
@@ -241,9 +242,9 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
 }
 
 @Composable
-private fun LibraryColumn(scroll: LazyListState, rows: LazyListScope.() -> Unit) {
+private fun LibraryColumn(scroll: LazyListState, modifier: Modifier = Modifier, rows: LazyListScope.() -> Unit) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyColumn(Modifier.fillMaxSize(), scroll, PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp + bottom), content = rows)
+    LazyColumn(modifier.fillMaxSize(), scroll, PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp + bottom), content = rows)
 }
 
 private val LibraryEntry.place get() = path.joinToString(" / ")
@@ -273,7 +274,7 @@ private fun MoreRows(pager: LibraryPager) {
     val scope = rememberCoroutineScope()
     val problem = pager.problem
     if (problem != null) return Retry(problem) { scope.launch { pager.retry() } }
-    LaunchedEffect(pager, pager.rows) { pager.more() }
+    LaunchedEffect(pager, pager.rows) { if (pager.rows != null) pager.more() else if (!pager.loading) pager.reload() }
     LoadingBar(Modifier.fillMaxWidth().padding(16.dp))
 }
 

@@ -27,6 +27,8 @@ class LibraryPager(private val read: suspend (String?) -> LibraryPage) {
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    var missing = false
+        private set
     var loading by mutableStateOf(false)
         private set
     val scroll = LazyListState()
@@ -75,6 +77,7 @@ class LibraryPager(private val read: suspend (String?) -> LibraryPage) {
                 next = null
             }
             failed = cursor.takeIf { rows != null }
+            missing = (error as? HubProblem)?.missing == true
             problem = failure(error)
         } finally {
             if (generation == current) loading = false

@@ -21,9 +21,8 @@ class LibraryFolders(private val read: suspend (folder: String?, cursor: String?
 
     val rows get() = rows(root, "", 0)
 
-    suspend fun toggle(folder: LibraryEntry) {
-        if (!folder.opensAsFolder || expanded.remove(folder.id) != null) return
-        LibraryPager { read(folder.id, it) }.also { expanded[folder.id] = it }.reload()
+    fun toggle(folder: LibraryEntry) {
+        if (expanded.remove(folder.id) == null) expanded[folder.id] = LibraryPager { read(folder.id, it) }
     }
 
     suspend fun reload() = load { true }
@@ -34,7 +33,10 @@ class LibraryFolders(private val read: suspend (folder: String?, cursor: String?
         val open = ArrayDeque(listOf(root))
         while (open.isNotEmpty()) {
             val pager = open.removeFirst()
-            if (stale(pager)) pager.reload()
+            if (stale(pager)) {
+                pager.reload()
+                if (pager.problem != null && !pager.missing) return
+            }
             pager.rows.orEmpty().filter { it.opensAsFolder }.mapNotNullTo(open) { expanded[it.id] }
         }
     }

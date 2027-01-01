@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.fleetfrog.app.library.LibraryBrowser
 
 @Composable
@@ -53,7 +55,8 @@ private fun TabIcon(screen: Screen, selected: Boolean) {
 
 @Composable
 private fun TabLabel(screen: Screen, selected: Boolean) {
-    Text(screen.label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+    Text(screen.label, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = LocalTextStyle.current.fontSize),
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
 }
 
 @Composable

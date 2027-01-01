@@ -22,6 +22,11 @@ class LibraryFoldersTest {
         }
     }
 
+    private suspend fun open(folders: LibraryFolders, folder: LibraryEntry) {
+        folders.toggle(folder)
+        folders.rows.filterIsInstance<FolderRow.More>().first { it.pager.rows == null }.pager.reload()
+    }
+
     @Test fun expandsFoldersInPlaceAndPagesEachOne() = runBlocking {
         val folders = LibraryFolders { folder, cursor ->
             when (folder to cursor) {
@@ -35,12 +40,12 @@ class LibraryFoldersTest {
         assertEquals(listOf("more"), shown(folders))
         folders.reload()
         assertEquals(listOf("1", "3"), shown(folders))
-        folders.toggle(maps)
-        folders.toggle(coast)
+        open(folders, maps)
+        open(folders, coast)
         assertEquals(listOf("1", "-2", "--empty", "-4", "-more", "3"), shown(folders))
         (folders.rows[4] as FolderRow.More).pager.more()
         assertEquals(listOf("1", "-2", "--empty", "-4", "-5", "3"), shown(folders))
-        folders.toggle(plans)
+        open(folders, plans)
         assertEquals(listOf("3", "-problem"), shown(folders).takeLast(2))
         folders.toggle(maps)
         assertEquals(listOf("1", "3", "-problem"), shown(folders))
@@ -53,10 +58,27 @@ class LibraryFoldersTest {
             LibraryPage(if (folder == null) listOf(maps) else emptyList(), null)
         }
         folders.reload()
-        folders.toggle(maps)
+        open(folders, maps)
         reads.clear()
         folders.reload()
         assertEquals(listOf(null, maps.id), reads)
+    }
+
+    @Test fun stopsRefreshingWhenTheHubIsUnreachable() = runBlocking {
+        var connected = true
+        val reads = mutableListOf<String?>()
+        val folders = LibraryFolders { folder, _ ->
+            reads += folder
+            if (!connected) throw IOException()
+            LibraryPage(if (folder == null) listOf(maps, plans) else emptyList(), null)
+        }
+        folders.reload()
+        open(folders, maps)
+        open(folders, plans)
+        connected = false
+        reads.clear()
+        folders.reload()
+        assertEquals(listOf(null), reads)
     }
 
     @Test fun searchesForWordsTypesOrBoth() {

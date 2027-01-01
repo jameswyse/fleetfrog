@@ -252,7 +252,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         hubs = updated
         restoreLibrary()
         adding = false
-        if (first == null) refresh()
+        if (first == null) refresh() else updated.firstOrNull()?.let { findLibrary(it) }
     }
 
     fun switch(hub: Hub) = perform { select(listOf(hub) + (hubs - hub)) }
