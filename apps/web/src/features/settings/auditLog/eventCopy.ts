@@ -120,6 +120,7 @@ const askedToDo = {
   EmptyTrashAutomatically: (name) => `empty the Trash automatically ${name}`,
   RemoveMachine: (name) => `remove ${name} from FleetFrog`,
   SyncToT3Code: (name) => `sync ${name} to T3 Code`,
+  PublishSkills: (name) => `publish ${name}`,
 } satisfies Record<ApprovalAction, (name: string) => string>;
 
 const revocations = {
@@ -259,6 +260,7 @@ function describeClientChange({
   containersAccess,
   containerControlAccess,
   containerCleanupAccess,
+  skillsAccess,
   fleetAccess,
 }: OwnerDetail) {
   const changes: Array<(client: string) => string> = [];
@@ -292,6 +294,14 @@ function describeClientChange({
       containerCleanupAccess
         ? `Allowed ${client} to request Docker clean-up`
         : `Stopped ${client} from requesting Docker clean-up`,
+    );
+  }
+
+  if (skillsAccess !== undefined) {
+    changes.push((client) =>
+      skillsAccess
+        ? `Allowed ${client} to edit the skills draft`
+        : `Stopped ${client} from editing the skills draft`,
     );
   }
 
@@ -538,6 +548,13 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     ActionDeclined: ({ action }) => `Declined ${askedBy}’s request to ${asked(action)}`,
     ClientChanged: () => describeClientChange(detail ?? {}),
     ClientRevoked: ({ reason }) => revocations[reason](client),
+    SkillsPublished: () => {
+      const published = `Published version ${detail?.version ?? ""} of the skills`;
+
+      return detail?.restoredFrom === undefined
+        ? published
+        : `${published}, restored from version ${detail.restoredFrom}`;
+    },
     SessionMoved: () =>
       name === undefined
         ? "Moved a session to another project"

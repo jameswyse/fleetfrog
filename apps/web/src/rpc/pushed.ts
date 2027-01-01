@@ -6,6 +6,7 @@ declare module "effect/reactivity/Reactivity" {
     readonly preferences: never;
     readonly repositoryLayout: never;
     readonly librarySettings: never;
+    readonly skills: never;
     readonly limits: never;
     readonly saves: never;
     readonly sessions: never;

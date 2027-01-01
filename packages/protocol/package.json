@@ -16,6 +16,7 @@
     "./domain/sessionActivity.recorded.json": "./src/domain/sessionActivity.recorded.json",
     "./library/*": "./src/library/*.ts",
     "./pairing/*": "./src/pairing/*.ts",
+    "./skills/*": "./src/skills/*.ts",
     "./transcript/*": "./src/transcript/*.ts"
   },
   "scripts": {

@@ -163,13 +163,15 @@ export const authenticateClient = Effect.fn(
       | "fleet"
       | "containers"
       | "containerControl"
-      | "containerCleanup",
+      | "containerCleanup"
+      | "skillsEdit",
   ) {
     const permission = {
       projects: sql``,
       containerControl: sql`and containers_read and container_control and project_ids is null and users.role='admin'`,
       containerCleanup: sql`and containers_read and container_cleanup and project_ids is null and users.role='admin'`,
       containers: sql`and containers_read and project_ids is null and users.role='admin'`,
+      skillsEdit: sql`and skills_edit and project_ids is null`,
       history: sql`and history_read`,
       settings: sql`and settings_write and project_ids is null`,
       fleet: sql`and fleet_actions and project_ids is null`,
@@ -179,7 +181,8 @@ export const authenticateClient = Effect.fn(
       operation === "settings" ||
       operation === "fleet" ||
       operation === "containerControl" ||
-      operation === "containerCleanup"
+      operation === "containerCleanup" ||
+      operation === "skillsEdit"
         ? sql`for share of project_grants, users`
         : sql`for share of project_grants`;
 
@@ -232,7 +235,8 @@ export const authenticateClient = Effect.fn(
       | "fleet"
       | "containers"
       | "containerControl"
-      | "containerCleanup",
+      | "containerCleanup"
+      | "skillsEdit",
   ) =>
     lookup(operation).pipe(
       Effect.filterOrFail(
@@ -259,6 +263,7 @@ export const authenticateClient = Effect.fn(
     settings: check("settings").pipe(Effect.asVoid),
     containerControl: check("containerControl").pipe(Effect.asVoid),
     containerCleanup: check("containerCleanup").pipe(Effect.asVoid),
+    skillsEdit: check("skillsEdit").pipe(Effect.asVoid),
     containers: check("containers").pipe(Effect.asVoid),
     fleetActions: check("fleet").pipe(Effect.asVoid),
   };
