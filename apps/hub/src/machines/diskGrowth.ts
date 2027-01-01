@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
-
 import { DateTime, Schema } from "effect";
 
 import { Amount } from "@fleetfrog/protocol/domain/count";
@@ -42,15 +40,28 @@ function foundExistingCopies(previous: DiskUse, latest: DiskUse) {
   );
 }
 
-const partNames = ({ parts }: DiskUseGroup) => parts.map(({ name }) => name).toSorted();
+function comparedBytes(before: DiskUseGroup | undefined, after: DiskUseGroup) {
+  const { kind, parts } = after;
 
-function areComparable(before: DiskUseGroup, after: DiskUseGroup) {
-  const readTheSameParts =
-    after.incomplete &&
-    before.kind === "containers" &&
-    isDeepStrictEqual(partNames(before), partNames(after));
+  if (before === undefined) {
+    return null;
+  }
 
-  return before.bytes > 0 && (!before.incomplete || readTheSameParts);
+  if (!before.incomplete) {
+    return before.bytes > 0 || kind === "containers"
+      ? { before: before.bytes, after: after.bytes }
+      : null;
+  }
+
+  const earlier = new Map(before.parts.map(({ name, bytes }) => [name, bytes]));
+  const readTwice = parts.filter(({ name }) => earlier.has(name));
+
+  return kind === "containers" && readTwice.length > 0
+    ? {
+        before: readTwice.reduce((total, { name }) => total + (earlier.get(name) ?? 0), 0),
+        after: readTwice.reduce((total, { bytes }) => total + bytes, 0),
+      }
+    : null;
 }
 
 function groupGrowth(previous: DiskUse, latest: DiskUse) {
@@ -61,13 +72,14 @@ function groupGrowth(previous: DiskUse, latest: DiskUse) {
     const { kind, bytes, incomplete } = group;
     const before = earlier.get(kind);
     const holdsCopies = kind === "repositories" || kind === "rebuildable";
+    const compared = holdsCopies && skipsCopies ? null : comparedBytes(before, group);
+    const sizes = compared ?? { before: before?.bytes ?? 0, after: bytes };
 
     return {
-      comparable:
-        before !== undefined && areComparable(before, group) && !(holdsCopies && skipsCopies),
+      comparable: compared !== null,
       growth: {
         grew: DiskGrowth.fields.grew.cases.Group.make({ kind }),
-        bytes: Math.max(0, bytes - (before?.bytes ?? 0)),
+        bytes: Math.max(0, sizes.after - sizes.before),
         atLeast: incomplete && before?.incomplete === false,
       },
     };
@@ -86,16 +98,19 @@ function sizeBefore(previous: DiskUse, latest: DiskUse, { path }: LargeItem) {
   }
 
   const mayBeContainerStorage = containerBytes(previous) > 0 && containerBytes(latest) === 0;
+  const outer = listed.filter((item) => isWithin(path, item.path));
 
   const wasCountedElsewhere =
     mayBeContainerStorage ||
-    [...previous.checkouts, ...listed].some((counted) => areNested(counted.path, path));
+    outer.some(({ incomplete }) => incomplete) ||
+    listed.some((item) => isWithin(item.path, path)) ||
+    previous.checkouts.some((checkout) => areNested(checkout.path, path));
 
   const smallestListed = previous.largeItems?.completeAboveBytes;
 
   return wasCountedElsewhere || smallestListed === undefined
     ? null
-    : { bytes: smallestListed, exact: false };
+    : { bytes: Math.max(smallestListed, ...outer.map(({ bytes }) => bytes)), exact: false };
 }
 
 function itemGrowth(previous: DiskUse, latest: DiskUse): ReadonlyArray<Growth> {
