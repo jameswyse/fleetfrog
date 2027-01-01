@@ -45,6 +45,7 @@ import dev.fleetfrog.app.columnWidth
 import dev.fleetfrog.app.relative
 import dev.fleetfrog.app.sectionColor
 import dev.fleetfrog.app.selectionColor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -205,14 +206,16 @@ private fun KindMenu(chosen: LibraryKind?, choose: (LibraryKind?) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> Unit) {
+    val scope = rememberCoroutineScope()
     val shown = tab.reader.item?.id?.takeIf { wide }
     if (tab.search != null) {
         val searching = tab.results?.first != tab.search
         if (searching) LoadingBar(Modifier.fillMaxWidth())
         val results = tab.results?.second ?: return
+        if (searching && results.root.rows.isNullOrEmpty()) return
         val empty = if (tab.text.isNullOrBlank()) "No " + tab.kind?.label.orEmpty().replaceFirstChar(Char::lowercase) else "No matches"
         LibraryColumn(results.scroll, Modifier.alpha(if (searching) 0.4f else 1f)) {
-            folderRows(hub, results, shown, empty, results::toggle, tab.reader::show) { entry, depth ->
+            folderRows(hub, results, scope, shown, empty, results::toggle, tab.reader::show) { entry, depth ->
                 listOf(if (depth == 0) entry.place else entry.kindName, entry.age)
             }
         }
@@ -232,7 +235,7 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
     }
     if (tab.view == LibraryView.Folders) LibraryColumn(tab.folders.scroll) {
         views()
-        folderRows(hub, tab.folders, shown, "No files", tab.folders::toggle, tab.reader::show) { entry, _ ->
+        folderRows(hub, tab.folders, scope, shown, "No files", tab.folders::toggle, tab.reader::show) { entry, _ ->
             listOf(entry.kindName, entry.age.takeUnless { entry.opensAsFolder })
         }
     } else LibraryColumn(tab.recent.scroll) {
@@ -251,7 +254,7 @@ private val LibraryEntry.place get() = path.joinToString(" / ")
 
 private fun indent(depth: Int) = Modifier.padding(start = 20.dp * minOf(depth, 5))
 
-private fun LazyListScope.folderRows(hub: Hub, folders: LibraryFolders, shown: String?, empty: String, toggle: (LibraryEntry) -> Unit,
+private fun LazyListScope.folderRows(hub: Hub, folders: LibraryFolders, scope: CoroutineScope, shown: String?, empty: String, toggle: (LibraryEntry) -> Unit,
                                      open: (LibraryEntry) -> Unit, details: (LibraryEntry, Int) -> List<String?>) {
     val rows = folders.rows
     itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
@@ -263,15 +266,14 @@ private fun LazyListScope.folderRows(hub: Hub, folders: LibraryFolders, shown: S
                 is FolderRow.Empty -> Box(indent(row.depth).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Note(if (row.depth == 0) empty else "This folder is empty")
                 }
-                is FolderRow.More -> MoreRows(row.pager)
+                is FolderRow.More -> MoreRows(row.pager, scope)
             }
         }
     }
 }
 
 @Composable
-private fun MoreRows(pager: LibraryPager) {
-    val scope = rememberCoroutineScope()
+private fun MoreRows(pager: LibraryPager, scope: CoroutineScope) {
     val problem = pager.problem
     if (problem != null) return Retry(problem) { scope.launch { pager.retry() } }
     LaunchedEffect(pager, pager.rows) { if (pager.rows != null) pager.more() else if (!pager.loading) pager.reload() }
