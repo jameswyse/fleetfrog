@@ -241,3 +241,31 @@ func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
     await comments.resolve(shown, resolved)
     #expect(comments.problem == nil && comments.resolved.count == (resolved ? 1 : 0))
 }
+
+@MainActor @Test func aFailedResolveIsForgottenOnceAListShowsItWorked() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.rows = [comment("m1", "Check the scale")]
+    await comments.load()
+    notes.failures = [.lost]
+    await comments.resolve(notes.rows[0], true)
+    #expect(comments.problem == "Couldn't resolve the comment. Try again.")
+    await comments.load()
+    #expect(comments.problem != nil)
+    notes.rows = [comment("m1", "Check the scale", resolved: true)]
+    await comments.load()
+    #expect(comments.problem == nil)
+}
+
+@MainActor @Test func aRetryKeepsTheVersionItWasFirstSentFor() async {
+    let notes = Notes(), comments = notes.comments()
+    comments.write("Check the scale")
+    notes.failures = [.lost]
+    await comments.send(version: 3)
+    let reopened = notes.comments()
+    await reopened.load()
+    await reopened.send(version: 4)
+    #expect(notes.sent.map(\.version) == [3, 3])
+    reopened.write("And the units")
+    await reopened.send(version: 4)
+    #expect(notes.sent.last?.version == 4)
+}

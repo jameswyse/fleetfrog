@@ -14,6 +14,7 @@ struct CommentDraft: Codable, Equatable, Sendable {
     var id = UUID().uuidString.lowercased()
     var text = ""
     var unansweredText: String?
+    var unansweredVersion: Int?
 }
 
 struct NewComment: Encodable, Equatable, Sendable {
@@ -74,6 +75,7 @@ final class LibraryComments {
 
     @ObservationIgnored private let service: Service
     @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var failedToResolve: (comment: String, resolved: Bool)?
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
     init(_ service: Service) { self.service = service }
@@ -110,6 +112,7 @@ final class LibraryComments {
         changes += 1
         defer { adding = false }
         problem = nil
+        failedToResolve = nil
         if let earlier = draft.unansweredText, earlier != text {
             let id = draft.id
             guard let latest = take(await service.load()) else { return }
@@ -118,7 +121,9 @@ final class LibraryComments {
                 return
             }
         }
+        let version = draft.unansweredText == text ? draft.unansweredVersion : version
         draft.unansweredText = text
+        draft.unansweredVersion = version
         await keep()?.value
         switch await service.add(NewComment(comment: draft.id, text: text, version: version)) {
         case .comments(let latest):
@@ -142,6 +147,7 @@ final class LibraryComments {
         changes += 1
         defer { resolving = false }
         problem = nil
+        failedToResolve = nil
         let before = rows
         rows = rows?.map { row in
             guard row.id == comment.id else { return row }
@@ -156,10 +162,10 @@ final class LibraryComments {
             switch reply {
             case .lost, .refused:
                 guard let latest = take(await service.load()) else { return }
-                let now = latest.first { $0.id == comment.id }
-                if now == nil || (now?.resolvedAt != nil) == resolved { return }
+                if Self.isSettled(comment.id, resolved, in: latest) { return }
             default: break
             }
+            failedToResolve = (comment.id, resolved)
             say(reply, resolved ? "resolve the comment" : "reopen the comment")
         }
     }
@@ -194,9 +200,17 @@ final class LibraryComments {
         }
     }
 
+    private static func isSettled(_ comment: String, _ resolved: Bool, in latest: [LibraryComment]) -> Bool {
+        latest.first { $0.id == comment }.map { ($0.resolvedAt != nil) == resolved } ?? true
+    }
+
     private func show(_ latest: [LibraryComment]) {
         rows = latest
         loadProblem = nil
+        if let failed = failedToResolve, Self.isSettled(failed.comment, failed.resolved, in: latest) {
+            problem = nil
+            failedToResolve = nil
+        }
         guard let sent = draft.unansweredText, latest.contains(where: { $0.id == draft.id }) else { return }
         problem = nil
         draft = sent == trimmed ? CommentDraft() : CommentDraft(text: draft.text)

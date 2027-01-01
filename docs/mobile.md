@@ -10,7 +10,7 @@ On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hub
 
 To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
 
-On Android, open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
+Open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
 
 If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
