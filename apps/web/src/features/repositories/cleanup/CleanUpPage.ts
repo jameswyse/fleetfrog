@@ -743,7 +743,7 @@ export const CleanUpPage = Html.component({
               Button(h, {
                 tone: "primary",
                 className:
-                  "max-xs:bottom-actions max-xs:sticky max-xs:bottom-2 max-xs:shadow-lg max-xs:group-has-[:focus-visible:not([type=search])]/cleanup:static",
+                  "max-xs:sticky max-xs:bottom-2 max-xs:shadow-lg max-xs:group-has-[:focus-visible:not([type=search])]/cleanup:static",
                 disabled: count > maximumBatchRuns,
                 onPress: Message.Reviewed({ items: selectedItems, open: openKeys }),
               }).children("Review " + plural(count, "folder")),
