@@ -7,26 +7,21 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::process::Command as AsyncCommand;
 
-use crate::{config, files, installed_app, instance, paths, policy, service, update};
+use crate::{config, installed_app, instance, paths, policy, service, update};
 
-mod switch;
-pub(super) use switch::switch;
-pub use switch::switch_agent;
-
-const RETRY: &str = "Couldn't switch to this app. Check your LaunchAgents folder and try again.";
 const STOP_FAILED: &str = "Couldn't stop FleetFrog. Restart this Mac and try again.";
 const OTHER_COPY: &str = "The installed copy changed. Reopen FleetFrog.";
 const UPDATING: &str = "Wait for FleetFrog to finish updating and try again.";
 
 pub(super) fn editable() -> Result<File, String> {
-    update::settings_lock(false).map_err(|error| match error.kind() {
+    update::settings_lock().map_err(|error| match error.kind() {
         std::io::ErrorKind::WouldBlock => UPDATING.into(),
         _ => "Check that FleetFrog can read and write its settings folder.".into(),
     })
 }
 
 pub(super) fn updating() -> bool {
-    update::settings_lock(false).is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
+    update::settings_lock().is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
 }
 
 fn plist(path: &Path) -> Option<Value> {
@@ -41,7 +36,6 @@ fn plist(path: &Path) -> Option<Value> {
 struct Job {
     path: String,
     program: PathBuf,
-    search_path: Option<String>,
 }
 
 impl Job {
@@ -71,16 +65,7 @@ impl Job {
         Ok(Some(Self {
             path: job.path,
             program,
-            search_path: environment["PATH"].as_str().map(String::from),
         }))
-    }
-
-    fn app_definition(&self) -> Result<String, String> {
-        let path = self
-            .search_path
-            .clone()
-            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
-        service::app_definition(path).map_err(|_| RETRY.into())
     }
 
     fn current(&self) -> bool {
@@ -99,68 +84,8 @@ pub(crate) fn guard_uninstall() -> Result<Option<File>, String> {
     Ok(None)
 }
 
-fn legacy_job() -> Option<Job> {
-    Job::read()
-        .ok()
-        .flatten()
-        .filter(|job| installed_app::around(&job.program).is_none() && !job.current())
-}
-
-pub(super) fn legacy() -> bool {
-    legacy_job().is_some_and(|job| job.program.is_file())
-}
-
-pub(super) fn missing_cli() -> bool {
-    legacy_job().is_some_and(|job| matches!(job.program.try_exists(), Ok(false)))
-}
-
-pub(super) async fn stop_missing_cli() -> Result<(), String> {
-    let _update = editable()?;
-    let _lock = policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
-    if !matches!(config::load_agent_config(), Ok(None)) || !missing_cli() {
-        return Err(OTHER_COPY.into());
-    }
-    stop(running().await?).await?;
-    super::LATEST.lock().unwrap().snapshot = None;
-    Ok(())
-}
-
-pub(super) async fn replace_missing_cli() -> Result<(), String> {
-    let job = legacy_job()
-        .filter(|job| matches!(job.program.try_exists(), Ok(false)))
-        .ok_or(OTHER_COPY)?;
-    let previous = fs::read(&job.path).map_err(|_| OTHER_COPY)?;
-    let definition = job.app_definition()?;
-    stop(running().await?).await?;
-    if !matches!(job.program.try_exists(), Ok(false))
-        || fs::read(&job.path).map_err(|_| OTHER_COPY)? != previous
-    {
-        return Err(OTHER_COPY.into());
-    }
-    files::replace_private(&job.path, definition.as_bytes()).map_err(|_| RETRY)?;
-    super::LATEST
-        .lock()
-        .unwrap()
-        .snapshot
-        .take_if(|s| !matches!(s.hub, crate::menu_bar::HubState::NotRunning));
-    Ok(())
-}
-
-fn old_menu() -> Option<Value> {
-    let app = PathBuf::from(config::config_directory()).join("FleetFrog.app");
-    if app.is_symlink() {
-        return None;
-    }
-    let info = plist(&app.join("Contents/Info.plist"))?;
-    (info["CFBundleIdentifier"] == instance::named("net.fleetfrog.menu-bar")
-        && info["CFBundleExecutable"] == "FleetFrog")
-        .then_some(info)
-}
-
-pub(super) fn previous_version() -> Option<String> {
-    old_menu()?["CFBundleShortVersionString"]
-        .as_str()
-        .map(String::from)
+pub(super) fn starts_another_program() -> bool {
+    Job::read().ok().flatten().is_some_and(|job| !job.current())
 }
 
 fn cli() -> PathBuf {
@@ -185,40 +110,13 @@ pub fn remove_link(program: &Path) -> std::io::Result<()> {
     }
 }
 
-fn is_cli(path: &Path) -> bool {
-    if !path.is_file() || path.is_symlink() {
-        return false;
-    }
-    let Ok(bytes) = fs::read(path) else {
-        return false;
-    };
-    bytes.starts_with(&[0xcf, 0xfa, 0xed, 0xfe])
-        && bytes.split(|b| *b == 0).any(|part| {
-            part.windows(b"fleetfrog agent install".len())
-                .any(|s| s == b"fleetfrog agent install")
-        })
-}
-
 fn link(program: &Path) -> std::io::Result<()> {
     let path = cli();
-    let parent = path.parent().unwrap();
-    fs::create_dir_all(parent)?;
-    if path.is_symlink() {
+    fs::create_dir_all(path.parent().unwrap())?;
+    if path.is_symlink() || path.try_exists()? {
         return Ok(());
     }
-    if !path.try_exists()? {
-        return symlink(program, path);
-    }
-    if !is_cli(&path) {
-        return Ok(());
-    }
-    let staged = parent.join(format!(".fleetfrog-{}", crate::random_suffix()));
-    symlink(program, &staged)?;
-    if let Err(error) = fs::rename(&staged, path) {
-        let _ = fs::remove_file(staged);
-        return Err(error);
-    }
-    Ok(())
+    symlink(program, path)
 }
 
 pub(super) fn link_after_connection() {
@@ -363,8 +261,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[tokio::test]
-    async fn uses_the_login_path_and_only_replaces_and_removes_its_own_command() {
-        if !crate::app_settings::tests::isolated("app_settings::installation::tests::uses_the_login_path_and_only_replaces_and_removes_its_own_command".into()) {
+    async fn uses_the_login_path_and_only_adds_and_removes_its_own_command() {
+        if !crate::app_settings::tests::isolated("app_settings::installation::tests::uses_the_login_path_and_only_adds_and_removes_its_own_command".into()) {
             return;
         }
         assert_eq!(login_path().await, std::env::var("PATH").unwrap());
@@ -387,11 +285,7 @@ mod tests {
         fs::write(cli(), "unrelated").unwrap();
         link(program).unwrap();
         assert_eq!(fs::read_to_string(cli()).unwrap(), "unrelated");
-        let wrapper = "#!/bin/sh\nexec /opt/bin/fleetfrog agent install";
-        fs::write(cli(), wrapper).unwrap();
-        link(program).unwrap();
-        assert_eq!(fs::read_to_string(cli()).unwrap(), wrapper);
-        fs::write(cli(), b"\xcf\xfa\xed\xfefleetfrog agent install").unwrap();
+        fs::remove_file(cli()).unwrap();
         link(program).unwrap();
         assert_eq!(fs::read_link(cli()).unwrap(), program);
         let folder = cli().parent().unwrap().to_owned();

@@ -13,17 +13,13 @@ mod messages;
 mod notifications;
 mod rows;
 pub mod settings;
-mod settings_window;
 mod state;
 mod status_item;
 mod supervisor;
 mod wording;
 
-pub use app::{leave_when_unused, open, reload_settings, run, show_after_switch, show_links};
-pub use application::{
-    is_application, take_instance_from_bundle, uninstall, write_unsigned_app,
-    write_unsigned_menu_bar,
-};
+pub use app::{leave_when_unused, open, reload_settings, show_links};
+pub use application::{is_installed_app, take_instance_from_bundle, write_unsigned_app};
 pub use drawing::{Mood, colour_icon, mono_icon, tool_mark};
 pub use messages::{HubState, LIMIT_TOOLS, Snapshot};
 pub use notifications::read_blocked;

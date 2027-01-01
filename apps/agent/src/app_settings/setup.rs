@@ -153,11 +153,11 @@ fn pending(config: &AgentConfig) -> Option<Pending> {
 }
 
 pub fn needed() -> bool {
-    if installation::legacy() || installation::updating() {
+    if installation::updating() {
         return true;
     }
     match config::load_agent_config() {
-        Ok(None) => !service::is_installed() || installation::missing_cli(),
+        Ok(None) => !service::is_installed(),
         Ok(Some(config)) => pending(&config).is_some(),
         Err(_) => false,
     }
@@ -166,10 +166,6 @@ pub fn needed() -> bool {
 fn defaults() -> Value {
     if installation::updating() {
         return json!({"step":"updating"});
-    }
-    if installation::legacy() {
-        super::LATEST.lock().unwrap().switching = true;
-        return json!({"step":"offerSwitch","address":hub_name(),"version":installation::previous_version()});
     }
     let policy = policy::load_policy();
     let resume = config::load_agent_config().ok().flatten();
@@ -329,9 +325,6 @@ impl Connection {
                     return Err("The pairing changed. Reopen FleetFrog.".into());
                 }
             } else {
-                if installation::missing_cli() {
-                    installation::stop_missing_cli().await?;
-                }
                 choices.save()?;
             }
             let checked = tokio::select! {
@@ -354,9 +347,7 @@ impl Connection {
 }
 
 fn ensure_new_install() -> Result<(), String> {
-    if config::load_agent_config().map_err(unavailable)?.is_some()
-        || (service::is_installed() && !installation::missing_cli())
-    {
+    if config::load_agent_config().map_err(unavailable)?.is_some() || service::is_installed() {
         return Err("This Mac is already set up. Reopen FleetFrog.".into());
     }
     Ok(())
@@ -375,7 +366,6 @@ async fn pair(
         }
         if config::load_agent_config().map_err(unavailable)?.as_ref() != previous
             || super::needs_registration()
-            || installation::legacy()
         {
             return Err("The pairing changed. Reopen FleetFrog.".into());
         }
@@ -491,9 +481,7 @@ async fn start(pending: &Pending) -> Result<(), String> {
         }
         policy::load_policy().map_err(unavailable)?;
         private_folders::load().map_err(unavailable)?;
-        if installation::missing_cli() {
-            installation::replace_missing_cli().await?;
-        } else if !service::is_installed() {
+        if !service::is_installed() {
             service::register_app(installation::login_path().await).map_err(|_| "Couldn't save the background service. Check your LaunchAgents folder and try again.")?;
         }
     }
@@ -509,7 +497,6 @@ async fn start(pending: &Pending) -> Result<(), String> {
 
 enum Operation {
     Connect(Choices),
-    Switch,
     Remove,
 }
 
@@ -528,7 +515,6 @@ fn launch(operation: Operation) -> Attempt {
             .map_err(|_| "Reopen FleetFrog to try again.".to_owned())
             .and_then(|runtime| match operation {
                 Operation::Connect(choices) => runtime.block_on(connection.run(choices, cancelled)),
-                Operation::Switch => runtime.block_on(installation::switch()),
                 Operation::Remove => runtime.block_on(installation::remove()),
             });
         let message = match result {
@@ -554,7 +540,6 @@ fn message(input: Option<&str>) -> Value {
             let config = config::load_agent_config().ok().flatten();
             return json!({"step":"change","machine":config.map(|c|c.machine_id),"address":hub_name(),"leftOut":left_out()});
         }
-        Some("switch") if current.is_none() => *current = Some(launch(Operation::Switch)),
         Some("remove") if current.is_none() => *current = Some(launch(Operation::Remove)),
         Some("updating") => return json!({"step":"updating","updating":installation::updating()}),
         Some(command) if command.starts_with("leaveOut ") || command.starts_with("include ") => {

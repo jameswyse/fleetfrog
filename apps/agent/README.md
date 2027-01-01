@@ -22,7 +22,7 @@ apps/agent/dist/fleetfrog status
 apps/agent/dist/fleetfrog agent install
 ```
 
-Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog agent install` again to restart it.
+On a Mac, a source build has no menu bar or Settings window. Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog agent install` again to restart it.
 
 ## Try it on Windows
 
