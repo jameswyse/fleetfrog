@@ -219,6 +219,8 @@ jobs:
 
   draft:
     name: Prepare the GitHub release
+    outputs:
+      release-id: ${{ steps.prepare.outputs.id }}
     needs: [version, agent, agent-windows, sign-macos, sign-mac-app]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
@@ -228,6 +230,16 @@ jobs:
       contents: write
       id-token: write
     steps:
+      - name: Check for an existing release or draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "v$VERSION" <<< "$tags"; then
+            echo "::error::A release or draft already exists for v$VERSION. Rerun the failed jobs in the original run. For a new build, delete the unpublished draft first."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -287,7 +299,8 @@ jobs:
             assets/FleetFrog.zip
             assets/SHA256SUMS*
             assets/install.sh
-      - env:
+      - id: prepare
+        env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
@@ -297,6 +310,10 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "FleetFrog $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -sr --arg tag "v$VERSION" --arg sha "$GITHUB_SHA" '.[][] | select(.draft and .tag_name == $tag and .target_commitish == $sha) | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   hub-image:
     name: Hub image for ${{ matrix.platform }}
@@ -355,11 +372,11 @@ jobs:
     name: Versioned hub image
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
-    needs: [version, hub-image]
+    needs: [version, draft, hub-image]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
-      contents: read
+      contents: write
       id-token: write
       packages: write
     steps:
@@ -377,8 +394,14 @@ jobs:
       - id: manifest
         working-directory: ${{ runner.temp }}/digests
         env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.release-id }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" != true ]; then
+            echo "::error::This run's draft is no longer available. Check the release for v$VERSION before retrying."
+            exit 1
+          fi
           docker buildx imagetools create --tag "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -390,16 +413,15 @@ jobs:
 
   release:
     name: Publish the GitHub release
-    needs: [version, hub-manifest]
+    needs: [draft, hub-manifest]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - run: gh release edit "v$VERSION" --draft=false --latest
+      - run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=true --silent
         env:
-          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.release-id }}
 
   promote:
     name: Publish image tags and website

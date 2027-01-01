@@ -32,9 +32,9 @@ Merging it releases the version. The workflow then:
 
 The workflow marks the GitHub release as Latest. The [website](../../apps/site/README.md) links to its binaries. [`compose.yaml`](../../compose.yaml) uses the major version's tag, and the dashboard pins the installer and agent to the hub version.
 
-If **Prepare the GitHub release** stops during an upload, discard any incomplete draft for that version before rerunning the failed jobs. The job creates a new draft.
+**Prepare the GitHub release** stops before signing the checksums if a release or draft already exists for that version. If an upload stopped partway through, discard the incomplete draft before rerunning the failed jobs. Never delete a published release.
 
-For a later failure, rerun the failed jobs in the same workflow run. Keep the completed draft so the retry uses the same signed files. If the full version tag fails, the retry uses both saved image digests. If promotion fails, the published release and full version stay available while you retry the remaining tags and website update.
+For a later failure, rerun the failed jobs in the same workflow run. Keep the completed draft so the retry uses the same signed files. If the full version tag fails, the retry uses both saved image digests. Tagging and publishing use the original draft ID, so a retry cannot publish a replacement draft for the same version. If promotion fails, the published release and full version stay available while you retry the remaining tags and website update.
 
 If a build needs a code fix, check for an unpublished draft first. Discard it before pushing the fix to `main` without a changeset. The next run builds the same version.
 

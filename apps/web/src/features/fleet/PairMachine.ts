@@ -146,13 +146,36 @@ function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | unde
 function commandToRun(
   h: Html.H<typeof PairMessage.Type>,
   command: string,
-  { expiresAt }: typeof Offer.Type,
-  { label, tone }: { readonly label: string; readonly tone: "primary" | "secondary" },
+  { expiresAt, pairingString }: typeof Offer.Type,
+  {
+    label,
+    tone,
+    selectCode,
+  }: {
+    readonly label: string;
+    readonly tone: "primary" | "secondary";
+    readonly selectCode?: boolean;
+  },
 ) {
+  const code = Redacted.value(pairingString);
+  const start = command.indexOf(code);
+
   return {
     shown: h.div
       .class("rounded-md border border-line bg-canvas p-3")
-      .children(h.code.class("block font-mono text-xs break-all select-all").children(command)),
+      .children(
+        h.code
+          .class("block font-mono text-xs break-all", !selectCode && "select-all")
+          .children(
+            selectCode && start >= 0
+              ? [
+                  command.slice(0, start),
+                  h.span.class("select-all").children(code),
+                  command.slice(start + code.length),
+                ]
+              : command,
+          ),
+      ),
     copy: CopyButton(h, {
       key: `${label} ${DateTime.toEpochMillis(expiresAt)}`,
       props: {
@@ -249,11 +272,15 @@ function instructions(
       const { pairingString, expiresAt, tailnet, loopback } = pairing.offer;
       const code = Redacted.value(pairingString);
 
+      const selectCode =
+        (known === undefined || known.info.platform === "darwin") &&
+        macAppDownload(hubVersion) !== null;
+
       const main = commandToRun(
         h,
         addMachineCommand(hubVersion, code, known?.info.platform ?? null),
         pairing.offer,
-        { label: "Copy command", tone: "primary" },
+        { label: "Copy command", tone: "primary", selectCode },
       );
 
       const windows =
@@ -269,8 +296,7 @@ function instructions(
         main.shown,
         h.div.class("flex flex-wrap items-center gap-3").children(
           main.copy,
-          (known === undefined || known.info.platform === "darwin") &&
-            macAppDownload(hubVersion) !== null &&
+          selectCode &&
             CopyButton(h, {
               key: `pairing-code-${DateTime.toEpochMillis(expiresAt)}`,
               props: {
@@ -565,7 +591,7 @@ export const PairMachine = Html.component({
                       .ref(openMachine)
                       .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
                       .class(
-                        "col-start-3 row-start-1 inline-flex min-h-9 items-center whitespace-nowrap rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                        "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
                       )
                       .children("Open " + machineLabel(machine)),
                 ),

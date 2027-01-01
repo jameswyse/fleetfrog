@@ -273,6 +273,13 @@ test("a new machine gets a command for Linux and Macs, and one for Windows", () 
   assert.match(unix ?? "", /install\.sh/);
   assert.match(windows ?? "", /fleetfrog-windows-/);
   assert.deepEqual(others, []);
+
+  const selected = scene
+    .loaded("fleet", live({ ...fleet, hubVersion: "2.0.0" }))
+    .all(Locator.tag("span"))
+    .find((span) => Locator.textOf(span) === "ffp1_code");
+
+  assert.equal(selected?.attrs?.class, "select-all");
 });
 
 test("pairing a Windows PC again downloads the release and says what to do next", () => {
