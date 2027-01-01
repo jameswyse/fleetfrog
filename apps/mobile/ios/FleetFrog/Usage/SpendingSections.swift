@@ -110,7 +110,3 @@ private struct GroupRow: View {
         }
     }
 }
-
-extension Color {
-    static func series(_ color: SeriesColor) -> Color { .pond(color.day, color.night) }
-}

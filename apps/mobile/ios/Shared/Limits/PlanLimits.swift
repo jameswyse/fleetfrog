@@ -1,17 +1,19 @@
 import Foundation
 
-struct PlanLimits: Decodable, Sendable {
+struct PlanLimits: Codable, Sendable {
     let plans: [Plan]
 
-    struct Plan: Decodable, Identifiable, Sendable {
+    struct Plan: Codable, Identifiable, Sendable {
         let id, tool, provider, readAt: String
         let plan: String?
         let stale: Bool
         let windows: [Window]
 
+        var oldAfter: TimeInterval { (tool == "grok-build" ? 120 : 20) * 60 }
+
         func isOld(at now: Date) -> Bool {
             guard let read = instant(readAt) else { return true }
-            return now.timeIntervalSince(read) >= (tool == "grok-build" ? 120 : 20) * 60
+            return now.timeIntervalSince(read) >= oldAfter
         }
 
         func nextChange(after date: Date) -> Date {
@@ -21,16 +23,16 @@ struct PlanLimits: Decodable, Sendable {
 
         func problem(at now: Date) -> String? { isOld(at: now) ? "Old reading" : stale ? "Couldn’t check" : nil }
 
-        var week: Window? {
-            let weeks = windows.filter { $0.minutes == Window.week }
-            return weeks.first { $0.name == nil } ?? weeks.min { ($0.remaining ?? .infinity) < ($1.remaining ?? .infinity) }
+        var mainWindow: Int? {
+            let longest = { (indices: [Int]) in indices.max { (windows[$0].minutes ?? -1) < (windows[$1].minutes ?? -1) } }
+            return longest(windows.indices.filter { windows[$0].name == nil }) ?? longest(Array(windows.indices))
         }
     }
 
-    struct Window: Decodable, Sendable {
+    struct Window: Codable, Sendable {
         static let week = 10080
 
-        struct Pace: Decodable, Sendable {
+        struct Pace: Codable, Sendable {
             let passed: Double
             let difference: Int
             let runsOutAt: String?

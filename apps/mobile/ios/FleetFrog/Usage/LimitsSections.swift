@@ -54,7 +54,7 @@ private struct PlanCard: View {
                 }
                 ForEach(plan.windows.indices, id: \.self) { index in
                     LimitWindowRow(title: plan.windows[index].title, reading: LimitReading(plan.windows[index], of: plan, at: clock.date),
-                                   color: .series(Brand.of(tool: plan.tool)?.shades.first ?? .chart1))
+                                   color: .brand(plan.tool))
                 }
             }.padding(.vertical, 8)
         }
@@ -100,14 +100,6 @@ private struct LimitWindowRow: View {
     let reading: LimitReading
     let color: Color
 
-    private var tone: Color? {
-        switch reading.tone {
-        case .plain: nil
-        case .ahead: .warning
-        case .danger: .group("red")
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
@@ -115,7 +107,7 @@ private struct LimitWindowRow: View {
                 Spacer()
                 if let percentage = reading.percentage {
                     Text(percentage + " left").font(.body.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(reading.muted ? .secondary : tone ?? .ink)
+                        .foregroundStyle(reading.muted ? .secondary : reading.tone.color ?? .ink)
                 }
             }
             if let left = reading.left {
@@ -133,32 +125,10 @@ private struct LimitWindowRow: View {
     }
 
     @ViewBuilder private var note: some View {
-        if let note = reading.note { Text(note).foregroundStyle(tone ?? .secondary) }
+        if let note = reading.note { Text(note).foregroundStyle(reading.tone.color ?? .secondary) }
     }
 
     @ViewBuilder private var resets: some View {
         if let resets = reading.resets { Text(resets).foregroundStyle(.secondary) }
-    }
-}
-
-struct LimitBar: View {
-    let left: Double?
-    let timeLeft: Double?
-    let color: Color
-    var height: CGFloat = 8
-
-    var body: some View {
-        GeometryReader { frame in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.pond(0xe1e6e2, 0x363c38)).frame(height: height)
-                if let left, left > 0 { Capsule().fill(color).frame(width: max(height, frame.size.width * min(1, left)), height: height) }
-                if let timeLeft {
-                    ZStack {
-                        Rectangle().frame(width: 6, height: height).blendMode(.destinationOut)
-                        Capsule().fill(Color.ink).frame(width: 2, height: height + 6)
-                    }.offset(x: frame.size.width * min(max(timeLeft, 0), 1) - 3)
-                }
-            }.frame(height: height).compositingGroup()
-        }.frame(height: height)
     }
 }

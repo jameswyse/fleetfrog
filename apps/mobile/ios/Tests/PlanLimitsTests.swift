@@ -93,12 +93,12 @@ private func reading(_ window: [String: Any], readAt: Double = -2, stale: Bool =
     #expect(all.plans.map(all.name) == ["Codex 1", "Claude", "Codex 2"])
 }
 
-@Test func theWeeklyBalanceIsTheSharedOneOrTheLowest() throws {
-    let shared = try limits(plan(windows: [window(["name": "Sonnet", "remaining": 3]), window()])).plans[0]
-    #expect(shared.week?.remaining == 68)
-    let models = try limits(plan(windows: [window(["name": "A", "remaining": 30]), window(["name": "B", "remaining": 3])])).plans[0]
-    #expect(models.week?.name == "B")
-    #expect(try limits(plan(windows: [window(["minutes": 300])])).plans[0].week == nil)
+@Test func theMainLimitIsTheLongestSharedOne() throws {
+    let shared = try limits(plan(windows: [window(["name": "Sonnet", "remaining": 3]), window(["minutes": 300]), window()])).plans[0]
+    #expect(shared.mainWindow == 2)
+    let models = try limits(plan(windows: [window(["name": "A", "minutes": 300]), window(["name": "B"])])).plans[0]
+    #expect(models.mainWindow == 1)
+    #expect(try limits(plan(windows: [])).plans[0].mainWindow == nil)
 }
 
 @Test func aLimitIsReadAgainTheMomentItResets() throws {

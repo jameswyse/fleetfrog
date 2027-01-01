@@ -143,3 +143,14 @@ enum WorkPage {
         }
     }
 }
+
+extension PlanLimits {
+    init(_ usage: Usage) {
+        plans = usage.plans.map { plan in
+            Plan(id: plan.id, tool: plan.tool, provider: agentName(plan.tool), readAt: plan.readAt, plan: plan.plan, stale: false,
+                 windows: plan.windows.map {
+                     Window(name: $0.name, resetsAt: $0.resetsAt, minutes: $0.minutes, remaining: $0.remaining, pace: nil)
+                 })
+        }
+    }
+}

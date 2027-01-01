@@ -161,14 +161,7 @@ struct WorkScreen: View {
                 if usage.cost == nil { cost = false }
             }
             if case .usage(let usage) = result, (try? HubKeychain.load().first) == hub {
-                let plans = usage.plans.compactMap { plan -> WeeklySnapshot.Plan? in
-                    guard let week = plan.week, let left = week.remaining, let at = instant(plan.readAt) else {
-                        return nil
-                    }
-                    return WeeklySnapshot.Plan(
-                        name: planName(plan, usage), left: left, resetsAt: instant(week.resetsAt), readAt: at)
-                }
-                WeeklySnapshot.save(Array(plans.sorted { $0.left < $1.left }.prefix(3)))
+                SavedLimits.save(PlanLimits(usage))
             }
             if case .pulls(let pulls) = result, pullQuery.page > 0, pulls.rows.isEmpty, !pulls.partial {
                 var first = pullQuery
@@ -186,7 +179,7 @@ struct WorkScreen: View {
                 if page == nil { problem = "Loading stopped." }
                 return
             }
-            if (error as? HubError) == .expired, (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
+            if (error as? HubError) == .expired, (try? HubKeychain.load().first) == hub { SavedLimits.clear() }
             problem = error.localizedDescription
             if (error as? HubError) == .expired {
                 page = nil
@@ -481,7 +474,7 @@ struct LimitRow: View {
                         .foregroundStyle(remaining <= 10 ? amber : Color.primary)
                         .font(.subheadline.weight(.medium))
                 }
-                ProgressView(value: remaining, total: 100).tint(AgentMark.color(tool)).scaleEffect(y: 1.8)
+                ProgressView(value: remaining, total: 100).tint(.brand(tool)).scaleEffect(y: 1.8)
                     .accessibilityHidden(true)
                 if let reset = instant(window?.resetsAt) {
                     Text(resetDescription(reset, now: clock.date))

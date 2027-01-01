@@ -24,7 +24,11 @@ Limits shows how much of each plan is left and when it resets. The mark on a bar
 
 On Android, or with an older hub, Usage shows the last seven days and weekly limits together. A ≥ there marks a minimum when some prices are missing.
 
-The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
+On iPhone and iPad, the Limits widget shows the plans with the least left and when each resets. To choose the providers yourself, touch and hold the widget and tap **Edit Widget**. Larger sizes show more plans and their shorter limits, and the Lock Screen sizes show one or two. Open Limits in the app to update the widget. The time on it is the oldest reading shown, and a limit that has reset shows – until the app reads it again.
+
+On Android, the Weekly limits widget shows up to three plans, starting with the least remaining, or two on the small widget. Open Usage to update it.
+
+Anyone who can see your widget can see these balances. The widget stores no sign-in details.
 
 Open **Library** to read saved documents, pictures, videos and websites. **Recent** lists what was last saved or opened, and **Folders** shows each project's files. Search covers names and text, and you can filter by type. Scripts and outside links don't work in saved websites.
 

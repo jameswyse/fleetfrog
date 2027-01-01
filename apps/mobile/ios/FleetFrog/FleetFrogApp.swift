@@ -27,7 +27,7 @@ private struct HubWindow: View {
             }
         }
         .onOpenURL { link in
-            if link == WeeklySnapshot.link { widgetRefresh += 1 }
+            if link == SavedLimits.link { widgetRefresh += 1 }
         }
     }
 }
@@ -211,7 +211,7 @@ struct HubScreen: View {
         let previous = hubs.first
         do {
             try change()
-            if previous != hubs.first { WeeklySnapshot.save([]) }
+            if previous != hubs.first { SavedLimits.clear() }
             adding = false
         } catch { problem = HubError.storage.rawValue }
     }
@@ -233,7 +233,7 @@ struct HubScreen: View {
                     try await store.connect(hub, revoke: {
                         _ = try? await hub.request("/logout", body: [:])
                     }) {
-                        WeeklySnapshot.save([])
+                        SavedLimits.clear()
                         if preview { adding = true }
                         if let previous { await OfflineStore.shared.retire(previous.signIn) }
                         try? await hub.identify()
