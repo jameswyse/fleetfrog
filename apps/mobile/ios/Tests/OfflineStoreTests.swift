@@ -173,3 +173,46 @@ private struct Shelf {
     #expect(OfflineStore.Reply(status: 401, expires: nil, signIn: "disconnected") == .disconnected)
     for status in [200, 204, 404, 500, 502] { #expect(OfflineStore.Reply(status: status, expires: nil, signIn: "disconnected") == nil) }
 }
+
+@Test func aCopyRemovedWhileItSavesIsNotListed() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    await #expect(throws: OfflineError.interrupted) {
+        try await shelf.store.save(item("notes", ["a.md": "One", "b.md": "Two"]), pond) { [store = shelf.store] file in
+            if file.path == "b.md" { await store.remove("notes", pond) }
+            return try received(file.path == "a.md" ? "One" : "Two")
+        }
+    }
+    #expect(await shelf.names() == [] && shelf.stored().isEmpty)
+}
+
+@Test func anUnfinishedSaveIsClearedAtTheNextLaunch() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    try await shelf.save("map", ["map.md": "Map"])
+    let manifests = (FileManager.default.enumerator(atPath: shelf.folder.path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix("item.json") }
+    for path in manifests {
+        let place = shelf.folder.appending(path: path)
+        if try JSONDecoder().decode(LibraryItem.self, from: Data(contentsOf: place)).entry.id == "map" {
+            try FileManager.default.removeItem(at: place)
+        }
+    }
+    #expect(shelf.stored().count == 2)
+    let now = shelf.now
+    let relaunched = OfflineStore(root: shelf.folder) { now }
+    #expect(await relaunched.items(pond).map(\.entry.id) == ["notes"] && shelf.stored().count == 1)
+}
+
+@Test func aFileTheHubLostDoesNotReplaceTheSavedCopy() {
+    func missing(_ file: LibraryFile) -> LibraryFile {
+        LibraryFile(path: file.path, size: file.size, mediaType: file.mediaType, sha256: file.sha256, missing: true, deleted: false, url: nil)
+    }
+    let saved = item("notes", ["a.md": "One", "b.md": "Two"])
+    let lost = LibraryItem(entry: saved.entry, version: 2, lead: saved.lead, files: [missing(saved.files[0]), saved.files[1]])
+    #expect(lost.hasLostFiles(since: saved))
+    #expect(!lost.hasLostFiles(since: lost))
+    #expect(!item("notes", ["a.md": "New"], version: 2).hasLostFiles(since: saved))
+}

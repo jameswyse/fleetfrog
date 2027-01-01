@@ -42,6 +42,13 @@ actor OfflineStore {
     init(root: URL, now: @escaping @Sendable () -> Date = { .now }) {
         self.root = root
         self.now = now
+        Self.removeUnfinishedItems(in: root)
+    }
+
+    private static func removeUnfinishedItems(in root: URL) {
+        for item in contents(of: root).flatMap(contents).flatMap(contents) where !exists(manifest(in: item)) {
+            try? FileManager.default.removeItem(at: item)
+        }
     }
 
     func access(_ signIn: HubSignIn) -> OfflineAccess {
@@ -105,10 +112,14 @@ actor OfflineStore {
         let files = ItemFiles(item.files, in: Self.files(in: place), download: download)
         do {
             try prepare(Self.files(in: place))
-            for file in item.files where !file.missing && !file.deleted {
+            let wanted = item.files.filter { !$0.missing && !$0.deleted }
+            for file in wanted {
                 _ = try await files.open(file.path)
                 try Task.checkCancellation()
                 guard openItems(signIn) == folder else { throw OfflineError.interrupted }
+            }
+            guard wanted.allSatisfy({ ItemFiles.place(for: $0, in: Self.files(in: place)).map(Self.exists) == true }) else {
+                throw OfflineError.interrupted
             }
             try Self.write(JSONEncoder().encode(item), to: Self.manifest(in: place))
         } catch {

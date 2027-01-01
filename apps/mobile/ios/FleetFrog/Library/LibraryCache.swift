@@ -9,6 +9,13 @@ enum LibraryCache {
         LibraryPictures.clear()
     }
 
+    static func emptyTemporaryFolder() {
+        let files = FileManager.default
+        for left in (try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: nil)) ?? [] {
+            try? files.removeItem(at: left)
+        }
+    }
+
     static func files(of item: LibraryItem, hub: Hub, savedOffline: Bool = false) -> ItemFiles {
         let signIn = SHA256.hash(data: Data((hub.origin + "\n" + hub.token).utf8)).map { String(format: "%02x", $0) }.joined()
         let directory = root.appending(path: signIn).appending(path: item.entry.id)

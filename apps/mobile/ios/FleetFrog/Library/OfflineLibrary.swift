@@ -58,6 +58,7 @@ final class OfflineLibrary {
     func update(_ id: String, from saved: LibraryItem) async throws -> LibraryItem {
         do {
             let item = try await hub.libraryItem(id)
+            if item.hasLostFiles(since: saved) { return saved }
             if item != saved { Task { await save(item, quietly: true) } }
             return item
         } catch HubError.removed {

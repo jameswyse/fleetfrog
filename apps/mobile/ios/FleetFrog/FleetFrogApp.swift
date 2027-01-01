@@ -5,7 +5,7 @@ import SwiftUI
 struct FleetFrogApp: App {
     @State private var hubs: SavedHubs<Hub>?
 
-    init() { LibraryCache.clear() }
+    init() { LibraryCache.emptyTemporaryFolder() }
 
     var body: some Scene {
         WindowGroup {
