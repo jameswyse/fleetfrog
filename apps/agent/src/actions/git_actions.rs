@@ -20,8 +20,8 @@ use crate::time::{Utc, stash_date};
 use super::Context;
 use super::detached::keep_detached_commits;
 use super::stashes::{
-    check_stash_saves_every_edit, say_where_changes_went, stash_including_untracked, stash_tip,
-    trash_new_stash,
+    UntrackedFiles, check_stash_empties_no_drive, check_stash_saves_every_edit,
+    say_where_changes_went, stash_including_untracked, stash_tip, trash_new_stash,
 };
 
 /// Why a pull would skip this checkout, or None when it can go ahead. A pull only fast-forwards,
@@ -492,6 +492,7 @@ pub async fn switch_branch(
             );
 
             check_stash_saves_every_edit(&location.path).await?;
+            check_stash_empties_no_drive(&location.path, UntrackedFiles::LeftInPlace).await?;
 
             let before = stash_tip(&location.path).await?;
 

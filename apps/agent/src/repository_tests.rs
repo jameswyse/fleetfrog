@@ -3540,3 +3540,139 @@ async fn emptying_the_trash_gives_up_on_an_item_whose_drive_never_answers() {
         "{purged:?}"
     );
 }
+
+#[tokio::test]
+async fn stashing_or_discarding_leaves_untracked_files_on_a_mounted_drive() {
+    use crate::actions::git_actions::{discard_changes, stash_changes};
+    for discarding in [false, true] {
+        let home = Sandbox::new();
+        let (main, _) = worktree_pair(&home).await;
+        let mount = home.path("main/media/my [drive]");
+        fs::create_dir_all(&mount).unwrap();
+        fs::write(format!("{mount}/precious"), "kept").unwrap();
+        fs::write(home.path("main/new"), "edit").unwrap();
+        Mounts::pretend(&main.path, true);
+        Mounts::pretend(&mount, true);
+        let save = async || {
+            if discarding {
+                discard_changes(&main, &context()).await
+            } else {
+                stash_changes(&main, &context()).await
+            }
+        };
+
+        let refused = save().await;
+
+        assert!(
+            format!("{refused:?}").contains(&format!("the drive mounted at {mount}")),
+            "{refused:?}"
+        );
+        assert!(fs::exists(format!("{mount}/precious")).unwrap());
+        assert!(fs::exists(home.path("main/new")).unwrap());
+
+        fs::write(home.path("main/.gitignore"), "media/\n").unwrap();
+        git(&main.path, &["add", ".gitignore"]).await;
+        git(&main.path, &["commit", "-qm", "ignore the drive"]).await;
+        let saved = save().await.unwrap();
+
+        assert!(
+            matches!(saved, ActionOutcome::Succeeded { .. }),
+            "{saved:?}"
+        );
+        assert!(fs::exists(format!("{mount}/precious")).unwrap());
+        assert!(!fs::exists(home.path("main/new")).unwrap());
+        Mounts::pretend(&mount, false);
+        Mounts::pretend(&main.path, false);
+    }
+}
+
+#[tokio::test]
+async fn stashing_ignores_a_mounted_repo_but_not_an_empty_drive() {
+    use crate::actions::git_actions::stash_changes;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let mount = home.path("main/other");
+    fs::create_dir(&mount).unwrap();
+    fs::write(home.path("main/new"), "edit").unwrap();
+    Mounts::pretend(&mount, true);
+
+    let refused = stash_changes(&main, &context()).await;
+    assert!(format!("{refused:?}").contains(&mount), "{refused:?}");
+
+    git(&mount, &["init", "-q"]).await;
+    fs::write(format!("{mount}/precious"), "kept").unwrap();
+    let saved = stash_changes(&main, &context()).await.unwrap();
+
+    assert!(
+        matches!(saved, ActionOutcome::Succeeded { .. }),
+        "{saved:?}"
+    );
+    assert!(fs::exists(format!("{mount}/precious")).unwrap());
+    Mounts::pretend(&mount, false);
+}
+
+#[tokio::test]
+async fn staged_files_on_a_mounted_drive_survive_a_stash_discard_or_switch() {
+    use crate::actions::git_actions::{discard_changes, stash_changes, switch_branch};
+    for action in ["stash", "discard", "switch and stash", "switch and discard"] {
+        let home = Sandbox::new();
+        let (main, _) = worktree_pair(&home).await;
+        git(&main.path, &["branch", "other"]).await;
+        let mount = home.path("main/media");
+        fs::create_dir(&mount).unwrap();
+        fs::write(format!("{mount}/precious"), "kept").unwrap();
+        git(&main.path, &["add", "media"]).await;
+        Mounts::pretend(&mount, true);
+        let run = async || match action {
+            "stash" => stash_changes(&main, &context()).await,
+            "discard" => discard_changes(&main, &context()).await,
+            _ => {
+                let discarding = action == "switch and discard";
+                switch_branch(&main, "other", !discarding, discarding, &context()).await
+            }
+        };
+
+        let refused = run().await;
+
+        assert!(
+            format!("{refused:?}").contains(&format!("the drive mounted at {mount}")),
+            "{action}: {refused:?}"
+        );
+
+        git(&main.path, &["rm", "-rq", "--cached", "media"]).await;
+        fs::write(home.path("main/.gitignore"), "media/\n").unwrap();
+        git(&main.path, &["add", ".gitignore"]).await;
+        git(&main.path, &["commit", "-qm", "ignore the drive"]).await;
+        git(&main.path, &["branch", "-f", "other"]).await;
+        fs::write(home.path("main/.gitignore"), "media/\nedit\n").unwrap();
+        let finished = run().await.unwrap();
+
+        assert!(
+            matches!(finished, ActionOutcome::Succeeded { .. }),
+            "{action}: {finished:?}"
+        );
+        assert!(fs::exists(format!("{mount}/precious")).unwrap());
+        Mounts::pretend(&mount, false);
+    }
+}
+
+#[tokio::test]
+async fn staged_files_recorded_in_another_case_are_still_on_the_drive() {
+    use crate::actions::git_actions::stash_changes;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::create_dir(home.path("main/media")).unwrap();
+    fs::write(home.path("main/media/precious"), "kept").unwrap();
+    git(&main.path, &["add", "media"]).await;
+    let mount = home.path("main/Media");
+    Mounts::pretend(&mount, true);
+
+    let refused = stash_changes(&main, &context()).await;
+
+    assert!(
+        format!("{refused:?}").contains(&format!("the drive mounted at {mount}")),
+        "{refused:?}"
+    );
+    assert!(fs::exists(home.path("main/media/precious")).unwrap());
+    Mounts::pretend(&mount, false);
+}

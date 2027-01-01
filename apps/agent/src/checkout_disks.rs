@@ -129,8 +129,18 @@ pub(crate) fn network_share(path: &str) -> Option<NetworkShare> {
     read_mounts()?.network_share(path)
 }
 
-fn other_filesystems_in(folder: &str, steps: &Steps) -> std::io::Result<Vec<String>> {
-    use std::io::ErrorKind::NotFound;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ClosedFolders {
+    Refused,
+    Skipped,
+}
+
+fn other_filesystems_in(
+    folder: &str,
+    closed: ClosedFolders,
+    steps: &Steps,
+) -> std::io::Result<Vec<String>> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
     use std::os::unix::fs::MetadataExt;
 
     let device = match std::fs::symlink_metadata(folder) {
@@ -164,6 +174,7 @@ fn other_filesystems_in(folder: &str, steps: &Steps) -> std::io::Result<Vec<Stri
         };
         if let Err(error) = look_inside()
             && error.kind() != NotFound
+            && (closed == ClosedFolders::Refused || error.kind() != PermissionDenied)
         {
             unreadable.get_or_insert(error);
         }
@@ -203,7 +214,7 @@ impl Mounts {
     }
 
     pub async fn refuse_under(path: &str) -> Result<(), String> {
-        match Self::under(path).await?.first() {
+        match Self::under(path, ClosedFolders::Refused).await?.first() {
             Some(mount) => Err(format!(
                 "A filesystem is mounted at {mount}. Unmount it before removing this folder."
             )),
@@ -211,7 +222,7 @@ impl Mounts {
         }
     }
 
-    pub async fn under(path: &str) -> Result<Vec<String>, String> {
+    pub async fn under(path: &str, closed: ClosedFolders) -> Result<Vec<String>, String> {
         let folder = path.to_owned();
         let resolved = match ask(path, move || paths::resolve_existing(&folder))
             .await
@@ -222,10 +233,18 @@ impl Mounts {
                 .map_err(|error| format!("Couldn't check {path} for mounted disks. {error}"))?,
         };
 
-        Self::read().await?.points_under(&resolved).await
+        let points = Self::read().await?.points_under(&resolved, closed).await?;
+        Ok(points
+            .iter()
+            .map(|point| format!("{path}{}", &point[resolved.len()..]))
+            .collect())
     }
 
-    async fn points_under(&self, folder: &str) -> Result<Vec<String>, String> {
+    async fn points_under(
+        &self,
+        folder: &str,
+        closed: ClosedFolders,
+    ) -> Result<Vec<String>, String> {
         let listed: Vec<String> = self
             .entries
             .keys()
@@ -239,10 +258,12 @@ impl Mounts {
         }
 
         let root = folder.to_owned();
-        ask_in_steps(folder, move |steps| other_filesystems_in(&root, steps))
-            .await
-            .map_err(|_| crate::silent_drives::NOT_ANSWERING.to_owned())?
-            .map_err(|error| format!("Couldn't check {folder} for mounted disks. {error}"))
+        ask_in_steps(folder, move |steps| {
+            other_filesystems_in(&root, closed, steps)
+        })
+        .await
+        .map_err(|_| crate::silent_drives::NOT_ANSWERING.to_owned())?
+        .map_err(|error| format!("Couldn't check {folder} for mounted disks. {error}"))
     }
 
     pub async fn read() -> Result<Self, String> {
@@ -315,11 +336,6 @@ impl Mounts {
             self.subtrees.get(point),
             volume,
         ))
-    }
-
-    pub fn mounted_between(&self, folder: &str, path: &str) -> bool {
-        self.holding(path)
-            .is_some_and(|mount| mount != folder && paths::is_within(mount, folder))
     }
 
     fn holding(&self, path: &str) -> Option<&str> {
@@ -694,7 +710,8 @@ mod tests {
 
     #[test]
     fn a_folder_that_is_itself_a_mount_is_found_without_the_mount_list() {
-        let found = other_filesystems_in("/dev", &Steps::default()).unwrap();
+        let found =
+            other_filesystems_in("/dev", ClosedFolders::Refused, &Steps::default()).unwrap();
 
         assert_eq!(found.first().map(String::as_str), Some("/dev"));
     }
@@ -716,14 +733,16 @@ mod tests {
         hdiutil(&["attach", "-nobrowse", "-mountpoint", &moved, &image]);
         let stale = mounted(&[("/", "disk"), (&home.path("repo/data"), "drive")]);
 
-        let found = stale.points_under(&home.path("trash")).await;
+        let found = stale
+            .points_under(&home.path("trash"), ClosedFolders::Refused)
+            .await;
 
         hdiutil(&["detach", "-force", &moved]);
         assert_eq!(found, Ok(vec![moved]));
     }
 
     #[test]
-    fn a_folder_that_cannot_be_read_is_not_reported_as_free_of_mounts() {
+    fn a_folder_that_cannot_be_read_is_refused_unless_the_caller_skips_it() {
         use std::os::unix::fs::PermissionsExt;
         let home = crate::test_support::Sandbox::new();
         let closed = home.path("folder/closed");
@@ -732,16 +751,19 @@ mod tests {
         permit(0o000).unwrap();
         let readable_anyway = std::fs::read_dir(&closed).is_ok();
 
-        let found = other_filesystems_in(&home.path("folder"), &Steps::default());
+        let look = |closed| other_filesystems_in(&home.path("folder"), closed, &Steps::default());
+        let (refused, skipped) = (look(ClosedFolders::Refused), look(ClosedFolders::Skipped));
 
         permit(0o700).unwrap();
-        assert_eq!(found.is_ok(), readable_anyway);
+        assert_eq!(refused.is_ok(), readable_anyway);
+        assert_eq!(skipped.unwrap(), Vec::<String>::new());
     }
 
     #[test]
     fn a_folder_that_is_gone_holds_no_other_filesystem() {
         assert_eq!(
-            other_filesystems_in("/no/such/folder", &Steps::default()).unwrap(),
+            other_filesystems_in("/no/such/folder", ClosedFolders::Refused, &Steps::default())
+                .unwrap(),
             Vec::<String>::new()
         );
     }
