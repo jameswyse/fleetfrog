@@ -65,6 +65,23 @@ for (const size of [
           ))
       `);
 
+    const confirmThenCloseWhileRunning = () =>
+      browser.evaluate(`
+        new Promise((resolve) => {
+          const button = (name) =>
+            [...document.querySelectorAll("button")].find(({ textContent }) =>
+              textContent.startsWith(name),
+            );
+          const close = () => {
+            if (!button("Close")) return requestAnimationFrame(close);
+            button("Close").click();
+            resolve(true);
+          };
+          button("Move 1 main copy").click();
+          close();
+        })
+      `);
+
     try {
       await browser.setViewport(size);
       await browser.goto(hub.url + "/repos/clean-up");
@@ -75,15 +92,17 @@ for (const size of [
       await search.fill("vite");
       await screen.getByRole("checkbox", { name: /\/vite on/ }).check();
       await screen.getByRole("button", { name: "Review 1 folder" }).click();
-      await screen.getByRole("button", { name: /^Move 1 main copy/ }).click();
-      await screen.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(screen.getByRole("button", { name: /^Move 1 main copy/ })).toBeEnabled();
+      await confirmThenCloseWhileRunning();
+      const result = actionResult(screen, "Clean up vite on MacBook Pro");
       await search.fill("astro");
       await screen.getByRole("checkbox", { name: /\/astro on/ }).check();
-      await expect(actionResult(screen, "Clean up vite on MacBook Pro")).toBeVisible();
+      await expect(result).toBeVisible();
       await expect.poll(gapAboveButtons).toBeGreaterThanOrEqual(0);
+      await result.hover();
       await screen.getByRole("button", { name: "Review 1 folder" }).click();
       await expect(screen.getByRole("button", { name: /^Move 1 main copy/ })).toBeVisible();
-      await expect(actionResult(screen, "Clean up vite on MacBook Pro")).toBeVisible();
+      await expect(result).toBeVisible();
       await expect.poll(gapAboveButtons).toBeGreaterThanOrEqual(0);
     } finally {
       await hub.close();

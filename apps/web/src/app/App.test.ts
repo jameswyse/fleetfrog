@@ -1,14 +1,4 @@
-import {
-  Context,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  MutableRef,
-  Queue,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
@@ -41,7 +31,6 @@ import {
 import { smallScreen } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns, type HubState, MachineIcons } from "#/rpc/Hub.ts";
-import { LateFailureListener } from "#/rpc/lateFailures.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { ServedDashboard } from "#/rpc/ServedDashboard.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
@@ -640,31 +629,6 @@ test(
       yield* settle;
       yield* play.expect(closing).toHaveCount(1);
       yield* play.expect(waiting).toHaveCount(1);
-      assert(play.root.query(Locator.text("1 older notification")));
-    }).pipe(Effect.provide(TestMediaQueries.layer)),
-  ),
-);
-
-test(
-  "a failure that happens again is shown in front of newer ones on a small screen",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, settle } = yield* dashboard(AppRoute.Repositories(), signedIn("admin"));
-      yield* TestMediaQueries.set(smallScreen, true);
-      yield* settle;
-      const listener = MutableRef.get(yield* LateFailureListener);
-      assert(listener);
-
-      for (const task of ["save notes", "rename studio", "hide shop", "save notes"]) {
-        yield* listener.report({ task, page: "/repos", problem: { _tag: "Unconfirmed" } });
-        yield* settle;
-      }
-
-      const failures = Locator.attr("role", "dialog");
-      yield* play.expect(failures).toHaveCount(3);
-      const waiting = Locator.and(failures, Locator.attr("data-limited", ""));
-      yield* play.expect(waiting).toHaveCount(1);
-      yield* play.expect(waiting).toHaveText(/rename studio/);
       assert(play.root.query(Locator.text("1 older notification")));
     }).pipe(Effect.provide(TestMediaQueries.layer)),
   ),
