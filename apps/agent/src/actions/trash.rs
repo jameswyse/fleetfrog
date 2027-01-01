@@ -13,6 +13,7 @@ use crate::protocol::{
     ActionOutcome, ActionResult, Head, LinkedWorktree, SkipReason, TrashedCheckout,
     TrashedWorktree, WorktreeState, failed, skipped, succeeded,
 };
+use crate::silent_drives::{NOT_ANSWERING, ask};
 use crate::store;
 use crate::time::Utc;
 
@@ -360,20 +361,29 @@ struct CheckoutInTrash {
 }
 
 async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTrash>, GitError> {
-    let disk = store::trash_disk(trash, id).map_err(|e| GitError::Failed(e.to_string()))?;
+    let (index, item_id) = (trash.to_owned(), id.to_owned());
+    let (disk, root, item, deleting) = ask(&store::item_directory(trash, id), move || {
+        let disk = store::trash_disk(&index, &item_id).map_err(|e| e.to_string())?;
+        let root = paths::resolve_existing(&disk)
+            .map_err(|error| format!("Check the trash folder at {disk}. {error}"))?;
+        let item = store::read_trash_item(&root, &item_id);
+        let deleting = store::deletion_began(&root, &item_id)
+            || store::only_trash_metadata_remains(&root, &item_id);
+        Ok::<_, String>((disk, root, item, deleting))
+    })
+    .await
+    .map_err(|_| GitError::Failed(NOT_ANSWERING.into()))?
+    .map_err(GitError::Failed)?;
     let trash = disk.as_str();
-    let root = paths::resolve_existing(trash)
-        .map_err(|error| GitError::Failed(format!("Check the trash folder at {trash}. {error}")))?;
-    let Some(mut item) = store::read_trash_item(&root, id) else {
+    let Some(mut item) = item else {
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
-    let mut worktrees =
-        if store::deletion_began(&root, id) || store::only_trash_metadata_remains(&root, id) {
-            None
-        } else {
-            Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
-        };
+    let mut worktrees = if deleting {
+        None
+    } else {
+        Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
+    };
     if root != trash {
         let alias = format!("{}/", store::item_directory(trash, id));
         let directory = store::item_directory(&root, id);

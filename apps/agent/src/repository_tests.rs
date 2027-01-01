@@ -3455,3 +3455,88 @@ async fn removing_a_folder_refuses_a_mount_inside_it_but_still_removes_a_link() 
     assert!(!fs::exists(&link).unwrap());
     Mounts::pretend(&home.path("folder/data"), false);
 }
+
+#[tokio::test]
+async fn removing_a_worktree_whose_folder_is_gone_works_behind_a_broken_link() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    fs::create_dir(home.path("disk")).unwrap();
+    std::os::unix::fs::symlink(home.path("disk"), home.path("projects")).unwrap();
+    let moved = home.path("projects/linked");
+    git(&main.path, &["worktree", "move", &linked.path, &moved]).await;
+    fs::remove_dir_all(home.path("disk")).unwrap();
+    let missing = crate::git::read_linked_worktrees(&main.path, &main.common_directory)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap()
+        .path;
+    fs::remove_file(home.path("projects")).unwrap();
+    std::os::unix::fs::symlink(home.path("gone"), home.path("disk")).unwrap();
+    let reviewed = inspect_worktree(
+        &main.path,
+        &main.common_directory,
+        &missing,
+        context().cancel,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let removed = crate::actions::worktree::remove_worktree(
+        &Folders {
+            roots: vec![home.path("")],
+            archive_folder: None,
+        },
+        &main,
+        &missing,
+        &reviewed.fingerprint,
+        false,
+        None,
+        &context(),
+    )
+    .await
+    .unwrap();
+
+    assert!(
+        matches!(removed, ActionOutcome::Succeeded { .. }),
+        "{removed:?}"
+    );
+}
+
+#[tokio::test]
+async fn emptying_the_trash_gives_up_on_an_item_whose_drive_never_answers() {
+    use crate::actions::trash::purge_checkout;
+    let home = Sandbox::new();
+    let trash = home.path("trash");
+    let record = home.path("trash/stalled/item.json");
+    fs::create_dir_all(home.path("trash/stalled")).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&record)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let drive = std::thread::spawn(move || {
+        let _ = answers.recv_timeout(std::time::Duration::from_secs(5));
+        fs::write(record, "{}").unwrap();
+    });
+    tokio::time::pause();
+
+    let (purged, ()) = tokio::join!(
+        async { purge_checkout(&trash, &trash, "stalled", &context()).await },
+        async {
+            tokio::task::yield_now().await;
+            tokio::time::advance(std::time::Duration::from_secs(11)).await;
+        }
+    );
+    drop(answer);
+    drive.join().unwrap();
+
+    assert!(
+        format!("{purged:?}").contains(crate::silent_drives::NOT_ANSWERING),
+        "{purged:?}"
+    );
+}

@@ -158,10 +158,14 @@ impl Mounts {
 
     pub async fn refuse_under(path: &str) -> Result<(), String> {
         let folder = path.to_owned();
-        let resolved = ask(path, move || paths::resolve_existing(&folder))
+        let resolved = match ask(path, move || paths::resolve_existing(&folder))
             .await
             .map_err(|_| crate::silent_drives::NOT_ANSWERING.to_owned())?
-            .map_err(|error| format!("Couldn't check {path} for mounted disks. {error}"))?;
+        {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            result => result
+                .map_err(|error| format!("Couldn't check {path} for mounted disks. {error}"))?,
+        };
 
         match Self::read().await?.mounted_under(&resolved) {
             Some(mount) => Err(format!(
@@ -172,15 +176,11 @@ impl Mounts {
     }
 
     pub async fn read() -> Result<Self, String> {
-        ask("mount table", read_mounts)
-            .await
-            .ok()
-            .flatten()
-            .map(|mounts| {
-                #[cfg(test)]
-                let mounts = mounts.with_pretend_mounts();
-                mounts
-            })
+        let mounts = ask("mount table", read_mounts).await.ok().flatten();
+        #[cfg(test)]
+        let mounts = mounts.map(Self::with_pretend_mounts);
+
+        mounts
             .filter(|mounts| mounts.entries.contains_key("/"))
             .ok_or_else(|| "Couldn't read the list of mounted disks.".into())
     }
