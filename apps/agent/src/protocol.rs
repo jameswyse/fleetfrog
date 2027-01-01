@@ -483,6 +483,8 @@ pub struct AgentCapabilities {
     pub sends_project_files: bool,
     #[serde(default)]
     pub shared_archive: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finds_borrowing_clones: bool,
     #[serde(default)]
     pub deletes_archives: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -915,6 +917,9 @@ pub enum InspectionResult {
         share: String,
         review: Option<crate::actions::shared::Review>,
     },
+    BorrowingClones {
+        clones: Capped<String>,
+    },
     Inspected {
         inspection: Inspection,
     },
@@ -1246,6 +1251,8 @@ pub enum HubCommand {
         local_only: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shared_archive: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        borrowing_clones: Option<bool>,
     },
     MeasureDiskUse {
         request_id: String,

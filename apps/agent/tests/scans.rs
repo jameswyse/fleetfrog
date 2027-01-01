@@ -1467,6 +1467,21 @@ async fn moving_a_repo_names_the_clones_that_borrow_its_history() {
     );
     assert_eq!(of(true)["deletionProblem"], Value::Null);
 
+    world.send_commands([&orchard, &full].map(|path| json!({"_tag":"Inspect", "requestId":path, "path":path, "worktree":null, "borrowingClones":true})).to_vec());
+    world
+        .until("both lists of clones", |s| s.inspections.len() == 4)
+        .await;
+    let inspections = world.state().inspections.clone();
+    for clones in [
+        json!({"items": [chained, relative, shared], "total": 3}),
+        json!({"items": [], "total": 0}),
+    ] {
+        assert!(
+            inspections[2..].contains(&json!({"_tag": "BorrowingClones", "clones": clones})),
+            "{inspections:?}"
+        );
+    }
+
     let fingerprint = &of(true)["fingerprint"];
     world.send(json!({"_tag":"RunAction","runId":"trash","request":{"_tag":"Trash","path":orchard,"fingerprint":fingerprint,"removeCaches":false}}));
     world

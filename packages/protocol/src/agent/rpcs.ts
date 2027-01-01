@@ -25,7 +25,7 @@ import { SharedRecord, SharedInspection } from "../domain/sharedArchive.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
 import { T3ProjectsReply, T3ProjectsRequest } from "../domain/t3Projects.ts";
-import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
+import { BorrowingClones, InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
 import { MenuBarReading } from "./menuBar.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
@@ -113,6 +113,7 @@ export const HubCommand = Schema.TaggedUnion({
   T3Projects: { requestId: Schema.String, request: T3ProjectsRequest },
   Inspect: {
     sharedArchive: Schema.optionalKey(Schema.Boolean),
+    borrowingClones: Schema.optionalKey(Schema.Boolean),
     localOnly: Schema.optionalKey(Schema.Boolean),
     requestId: Schema.String,
     path: Schema.String,
@@ -195,7 +196,7 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportInspection", {
     payload: {
       requestId: Schema.String,
-      result: Schema.Union([InspectionResult, SharedInspection]),
+      result: Schema.Union([InspectionResult, SharedInspection, BorrowingClones]),
     },
   }),
   Rpc.make("ReportPackageCaches", {
