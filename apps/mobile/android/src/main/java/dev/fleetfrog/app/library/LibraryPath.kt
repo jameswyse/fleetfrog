@@ -44,7 +44,11 @@ class LibraryPath(saved: List<String> = emptyList()) {
 
     fun showProjectFiles() = push(LibraryStepKind.ProjectFiles, "", "Files")
     fun showComments() = push(LibraryStepKind.Comments, "", "Comments")
-    fun showVersions() = push(LibraryStepKind.Versions, "", "Versions")
+    fun showVersions() {
+        if (steps.none { it.kind == LibraryStepKind.Versions }) push(LibraryStepKind.Versions, "", "Versions")
+        else while (step?.kind != LibraryStepKind.Versions) back()
+    }
+
     fun open(version: Int) = push(LibraryStepKind.Version, version.toString(), itemStep?.title.orEmpty())
     fun viewLatest() { while (step != null && step?.kind != LibraryStepKind.Item) back() }
     fun showContents() = push(LibraryStepKind.Contents, "", "Files")

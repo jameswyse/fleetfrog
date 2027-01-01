@@ -32,15 +32,20 @@ class VersionHistory(item: String) {
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    private var failed by mutableStateOf<String?>(null)
     val scroll = LazyListState()
 
     val hasMore get() = next != null
+    val refreshFailed get() = problem != null && failed == null
+    val latest get() = versions?.firstOrNull()?.number
 
     suspend fun refresh(reason: Any, request: suspend (String) -> JSONObject) = turn.withLock {
         if (readFor != reason && read(null, request)) readFor = reason
     }
 
     suspend fun more(request: suspend (String) -> JSONObject) = turn.withLock { next?.let { read(it, request) } }
+
+    suspend fun retry(request: suspend (String) -> JSONObject) = turn.withLock { read(failed, request) }
 
     private suspend fun read(cursor: String?, request: suspend (String) -> JSONObject): Boolean {
         problem = null
@@ -57,6 +62,7 @@ class VersionHistory(item: String) {
                 versions = null
                 next = null
             }
+            failed = cursor.takeIf { versions != null }
             problem = failure(error)
             return false
         }

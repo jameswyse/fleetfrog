@@ -34,7 +34,6 @@ import dev.fleetfrog.app.library.comments.CommentsPage
 import dev.fleetfrog.app.library.organise.LibraryOverflow
 import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.library.versions.VersionsPage
-import dev.fleetfrog.app.library.versions.OlderVersionBar
 import dev.fleetfrog.app.library.versions.VersionLine
 import dev.fleetfrog.app.projectPadding
 import dev.fleetfrog.app.sectionColor
@@ -107,7 +106,6 @@ fun LibraryActions(path: LibraryPath) {
     if (step.kind == LibraryStepKind.Item && entry != null) LibraryOverflow(entry)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val open = path.item ?: return
@@ -126,17 +124,23 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val files = open.files
     val problem = open.problem
     val older = open.older
+    val states = key(open.id) { rememberSaveableStateHolder() }
     if (item == null || files == null) {
         Column {
-            if (older != null) OlderVersionBar(older, path::viewLatest)
+            if (older != null) VersionLine(older, path::showVersions, path::viewLatest)
             if (problem != null) FileProblem(problem) { retry++ } else LoadingBar(Modifier.fillMaxWidth())
         }
         return
     }
     val reads = path.showsItem || step.kind == LibraryStepKind.File || step.kind == LibraryStepKind.Contents
-    rememberSaveableStateHolder().SaveableStateProvider(path.depth.toString() + step.target) {
+    states.SaveableStateProvider("$older/${path.depth}/${step.target}") {
         Column(Modifier.fillMaxSize()) {
-            if (older != null && reads) OlderVersionBar(older, path::viewLatest)
+            val latest: (() -> Unit)? = if (older == null) null else path::viewLatest
+            if (path.showsItem && organiser != null) {
+                VersionLine((older ?: item.version)?.takeIf { older != null || it > 1 }, path::showVersions, latest) {
+                    CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
+                }
+            } else if (older != null && reads) VersionLine(older, path::showVersions, latest)
             if (reads) problem?.let { Retry(it) { retry++ } }
             if (reads && older == null) saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
@@ -152,17 +156,12 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
                         if (error.expired) expired()
                         throw error
                     }
-                }) { if (it.number == item.version) path.back() else path.open(it.number) }
+                }, changed = { retry++ }) { if (it.number == item.version) path.back() else path.open(it.number) }
                 LibraryStepKind.File -> {
                     val file = item.files.firstOrNull { it.path == step.target }
                     if (file == null) FileMessage("No longer in this item", null) else FileReader(open, file, files) { retry++ }
                 }
                 else -> {
-                    val version = item.version
-                    if (organiser != null) FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                        if (version != null && version > 1 && older == null) VersionLine(version, path::showVersions)
-                        CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
-                    }
                     val opening = item.opening
                     when {
                         item.pictures.isNotEmpty() -> Gallery(item.pictures, files, path::open)

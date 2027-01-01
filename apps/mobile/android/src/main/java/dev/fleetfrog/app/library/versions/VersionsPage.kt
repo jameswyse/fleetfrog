@@ -1,5 +1,6 @@
 package dev.fleetfrog.app.library.versions
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,9 +17,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.LoadingBar
 import dev.fleetfrog.app.Note
@@ -31,47 +34,46 @@ import dev.fleetfrog.app.selectionColor
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun VersionLine(version: Int, showVersions: () -> Unit) {
-    Row(Modifier.clickable(role = Role.Button, onClickLabel = "Show versions", onClick = showVersions).heightIn(min = 48.dp).padding(horizontal = 20.dp),
-        Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        ProjectGlyph("history", MaterialTheme.colorScheme.onSurfaceVariant, 18.dp)
-        Text("Version $version", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-fun OlderVersionBar(version: Int, viewLatest: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        LibraryCard(0, 1, selectionColor()) {
-            Row(Modifier.padding(start = 14.dp, end = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                ProjectGlyph("history", MaterialTheme.colorScheme.onSurface, 18.dp)
-                Text("Version $version", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                TextButton(viewLatest) { Text("View latest") }
+fun VersionLine(version: Int?, showVersions: () -> Unit, viewLatest: (() -> Unit)? = null, comments: @Composable () -> Unit = {}) {
+    val older = viewLatest != null
+    val color = if (older) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    FlowRow(Modifier.fillMaxWidth().background(if (older) selectionColor() else Color.Transparent), Arrangement.SpaceBetween) {
+        if (version != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clickable(role = Role.Button, onClickLabel = "Show versions", onClick = showVersions).heightIn(min = 48.dp)
+                .padding(start = 20.dp, end = if (older) 8.dp else 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                ProjectGlyph("history", color, 18.dp)
+                Text("Version $version", style = MaterialTheme.typography.labelLarge, fontWeight = if (older) FontWeight.Bold else null, color = color)
             }
+            if (viewLatest != null) TextButton(viewLatest, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("View latest") }
         }
+        comments()
     }
 }
 
 @Composable
-fun VersionsPage(history: VersionHistory, viewing: Int?, reason: Any, request: suspend (String) -> JSONObject, open: (LibraryVersion) -> Unit) {
+fun VersionsPage(history: VersionHistory, viewing: Int?, reason: Any, request: suspend (String) -> JSONObject, changed: () -> Unit, open: (LibraryVersion) -> Unit) {
     val scope = rememberCoroutineScope()
     val versions = history.versions
     val problem = history.problem
+    val retry: () -> Unit = { scope.launch { history.retry(request) } }
     LaunchedEffect(history, reason) { history.refresh(reason, request) }
+    LaunchedEffect(history.latest) { if (history.latest != null && history.latest != viewing) changed() }
     if (versions == null) {
-        if (problem != null) Retry(problem) { scope.launch { history.refresh(reason, request) } } else LoadingBar(Modifier.fillMaxWidth())
+        if (problem != null) Retry(problem, retry) else LoadingBar(Modifier.fillMaxWidth())
         return
     }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), history.scroll, PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + bottom)) {
+            if (problem != null && history.refreshFailed) item { Retry(problem, retry) }
             if (versions.isEmpty()) item { Box(Modifier.padding(horizontal = 14.dp)) { Note("No versions") } }
             itemsIndexed(versions, key = { _, version -> version.number }) { index, version ->
                 LibraryCard(index, versions.size) { VersionRow(version, latest = index == 0, viewing = version.number == viewing) { open(version) } }
             }
             when {
-                problem != null -> item { Retry(problem) { scope.launch { if (history.hasMore) history.more(request) else history.refresh(reason, request) } } }
+                problem != null -> if (!history.refreshFailed) item { Retry(problem, retry) }
                 history.hasMore -> item {
                     LaunchedEffect(versions.size) { history.more(request) }
                     LoadingBar(Modifier.fillMaxWidth().padding(16.dp))

@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.HubProblem
@@ -24,10 +23,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
-fun LibraryCard(index: Int, count: Int, color: Color = MaterialTheme.colorScheme.surfaceContainer, content: @Composable () -> Unit) {
+fun LibraryCard(index: Int, count: Int, content: @Composable () -> Unit) {
     val top = if (index == 0) 18.dp else 0.dp
     val bottom = if (index == count - 1) 18.dp else 0.dp
-    Surface(Modifier.fillMaxWidth(), color = color, shape = RoundedCornerShape(top, top, bottom, bottom), content = content)
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom), content = content)
 }
 
 fun LazyListScope.libraryRows(hub: Hub, rows: List<LibraryEntry>, details: (LibraryEntry) -> List<String?>, open: (LibraryEntry) -> Unit) {

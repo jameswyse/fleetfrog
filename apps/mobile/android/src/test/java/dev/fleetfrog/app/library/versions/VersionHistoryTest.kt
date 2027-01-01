@@ -53,9 +53,20 @@ class VersionHistoryTest {
         history.more(request)
         assertEquals("Can't reach the hub. Check your connection.", history.problem)
         assertEquals(listOf(2), numbers)
-        history.more(request)
+        assertFalse(history.refreshFailed)
+        history.retry(request)
         assertNull(history.problem)
         assertEquals(listOf(2, 1), numbers)
+    }
+
+    @Test fun tryingAFailedRefreshAgainReadsTheNewestVersions() = runBlocking {
+        replies += listOf(page(row(2), next = "2"), { throw IOException() }, page(row(3), row(2), next = "2"))
+        history.refresh(1, request)
+        history.refresh(2, request)
+        assertTrue(history.refreshFailed)
+        history.retry(request)
+        assertEquals(listOf(3, 2), numbers)
+        assertEquals(3, history.latest)
     }
 
     @Test fun aRemovedItemClearsTheList() = runBlocking {
