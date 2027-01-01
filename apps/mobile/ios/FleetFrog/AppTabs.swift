@@ -3,7 +3,29 @@ import SwiftUI
 extension EnvironmentValues {
     @Entry var tabReturn = 0
     @Entry var tabBarHeight: CGFloat = 0
+    @Entry var readers: Binding<Set<UUID>> = .constant([])
     @Entry var accountOpen: Binding<Bool> = .constant(false)
+}
+
+private struct FullHeightReading: ViewModifier {
+    @Environment(\.readers) private var readers
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { update(width) }
+            .onChange(of: width) { _, width in update(width) }
+            .onDisappear { readers.wrappedValue.remove(id) }
+    }
+
+    private func update(_ width: UserInterfaceSizeClass?) {
+        if width == .compact { readers.wrappedValue.insert(id) } else { readers.wrappedValue.remove(id) }
+    }
+}
+
+extension View {
+    func hidesTabsWhileReading() -> some View { modifier(FullHeightReading()) }
 }
 
 struct AccountButton: View {
@@ -20,6 +42,7 @@ struct AccountButton: View {
 struct AppTabs<FleetContent: View, WorkContent: View>: View {
     @Binding var selection: String
     @State private var barHeight: CGFloat = 0
+    @State private var readers: Set<UUID> = []
     @State private var returns: [String: Int] = [:]
     @ViewBuilder var fleet: () -> FleetContent
     @ViewBuilder var work: (Work) -> WorkContent
@@ -27,7 +50,7 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= 960
-            let showBar = !wide && geometry.safeAreaInsets.bottom < 80
+            let showBar = !wide && readers.isEmpty && geometry.safeAreaInsets.bottom < 80
             HStack(spacing: 0) {
                 if wide {
                     VStack(spacing: 12) {
@@ -51,6 +74,7 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
                     }
                 }
                 .tabViewStyle(.tabBarOnly)
+                .environment(\.readers, $readers)
                 .environment(\.tabBarHeight, showBar ? barHeight : 0)
                 .contentMargins(.bottom, showBar ? barHeight + 8 : nil, for: .scrollContent)
                 .overlay(alignment: .bottom) {

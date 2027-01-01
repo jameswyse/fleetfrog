@@ -4,6 +4,8 @@ import Observation
 enum HubError: String, LocalizedError {
     case address = "Enter your hub's HTTPS address without a path."
     case missing = "This item is no longer available."
+    case removed = "This file is no longer in your Library."
+    case cursor = "This list has changed. Try again."
     case connection = "Can't reach the hub. Check the address and your network, then try again."
     case reply = "Couldn't read the hub's reply."
     case version = "This hub doesn't offer mobile access. Check the address or update the hub."
@@ -36,7 +38,7 @@ final class PageLoad<Value> {
             if Task.isCancelled || error is CancellationError {
                 if value == nil { problem = "Loading stopped." }
             } else {
-                if (error as? HubError) == .expired { value = nil }
+                if let error = error as? HubError, [.expired, .removed].contains(error) { value = nil }
                 problem = error.localizedDescription
             }
         }
