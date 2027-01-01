@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.HubProblem
 import dev.fleetfrog.app.failure
 import kotlinx.coroutines.CancellationException
@@ -76,6 +77,7 @@ class SavedFiles(
     val locked get() = held && !open
     val endsSoon get() = signIn?.expires?.takeIf { open && copies.isNotEmpty() && it < now() + warningPeriod }
 
+    fun belongsTo(hub: Hub) = !closed && signInKey == hub.signInKey
     fun has(id: String) = open && id in copies
     fun saving(id: String) = id in jobs
 
@@ -192,6 +194,7 @@ class SavedFiles(
     }
 
     suspend fun remove(id: String) {
+        if (closed) return
         jobs[id]?.cancelAndJoin()
         problems.remove(id)
         val folder = directory(id) ?: return

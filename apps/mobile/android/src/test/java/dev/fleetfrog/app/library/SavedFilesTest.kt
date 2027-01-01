@@ -1,10 +1,13 @@
 package dev.fleetfrog.app.library
 
+import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.HubProblem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -14,6 +17,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.time.Duration
 import java.time.Instant
 
@@ -203,6 +208,39 @@ class SavedFilesTest {
         assertEquals(emptySet<String>(), stored())
     }
 
+    private suspend fun afterReply(reply: String): Boolean = coroutineScope {
+        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+            val answering = launch(Dispatchers.IO) {
+                server.accept().use { client ->
+                    val request = client.getInputStream().bufferedReader()
+                    while (!request.readLine().isNullOrEmpty()) Unit
+                    client.getOutputStream().write(reply.toByteArray())
+                }
+            }
+            val hub = Hub("http://127.0.0.1:${server.localPort}", "token")
+            val saved = SavedFiles(SavedFiles.home(folder.root, origin), hub.signInKey, this, { clock }, hub::libraryItem) { file, place -> place.writeText(file.path) }
+            assertTrue(saved.belongsTo(hub))
+            assertFalse(saved.belongsTo(Hub(hub.origin, "another")))
+            assertFalse(saved.belongsTo(Hub(origin, "token")))
+            saved.load()
+            saved.confirm("ari", month)
+            saved.keep(item("note.txt"))
+            saved.updateAll()
+            answering.join()
+            saved.has(sampleId)
+        }
+    }
+
+    @Test fun onlyTheHubsExactReplyDeletesACopy() = runBlocking {
+        fun reply(status: String, body: String) = "HTTP/1.1 $status\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+        val unavailable = """{"reason":"LibraryItemUnavailable"}"""
+        for (status in listOf("302 Found", "400 Bad Request", "401 Unauthorized", "403 Forbidden", "407 Proxy Authentication Required", "410 Gone",
+            "500 Internal Server Error", "502 Bad Gateway", "503 Service Unavailable", "200 OK")) assertTrue(status, afterReply(reply(status, unavailable)))
+        for (body in listOf("", "<html>Not found</html>", "{}", """{"reason":"NotFound"}""")) assertTrue(body, afterReply(reply("404 Not Found", body)))
+        assertTrue(afterReply(""))
+        assertFalse(afterReply(reply("404 Not Found", unavailable)))
+    }
+
     @Test fun whatAnInterruptedUpdateLeftIsDeletedAtLaunch() = runBlocking {
         saved().apply { load(); confirm("ari", month) }.keep(item("note.txt"))
         val place = folder.root.walk().first { it.name == "item.json" }.parentFile
@@ -273,6 +311,7 @@ class SavedFilesTest {
         earlier.keep(item("note.txt"))
         earlier.close()
         saved().apply { load(); confirm("ari", month) }
+        earlier.remove(sampleId)
         earlier.lock()
         earlier.clear()
         assertTrue(saved().apply { load() }.has(sampleId))

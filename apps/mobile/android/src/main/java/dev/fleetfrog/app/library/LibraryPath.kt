@@ -69,7 +69,8 @@ class OpenItem(val id: String) {
         this.offline = offline
     }
 
-    suspend fun refresh(context: Context, hub: Hub, saved: SavedFiles?, expired: () -> Unit) {
+    suspend fun refresh(context: Context, hub: Hub, current: SavedFiles?, expired: () -> Unit) {
+        val saved = current?.takeIf { it.belongsTo(hub) }
         problem = null
         if (offline && saved?.has(id) != true) show(null, null)
         saved?.files(id)?.let { (copy, files) ->
