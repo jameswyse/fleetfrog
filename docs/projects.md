@@ -23,7 +23,7 @@ To find a logo, search for the brand, a short name such as `postgres` or a categ
 
 On a narrow phone, **Sync to T3 Code** moves into **View options** while a search is active.
 
-On a phone, choose **View options › More details** to see machines, repo totals and costs in the project list. Your browser remembers this choice for Projects. Inside a project, tap the current section name to switch sections. Tap **Project list** to search for another project.
+On a phone, choose **View options › More details** to see machines, repo totals and costs in the project list. Your browser remembers this choice for Projects. Inside a project, swipe along the tabs to reach more sections. Tap **Project list** to search for another project.
 
 The first services in Resources appear on the project overview. Drag a service by its handle to move it. With the keyboard, focus the handle, press Enter, use the arrow keys and press Enter again to drop it. Escape cancels the move.
 
@@ -39,7 +39,7 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 
 ## Work in a project
 
-In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. On a phone, open **Actions** to fetch or pull. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
+In a project's Library, Repos or Sessions tab, press `/` to search that list. In **Repos**, search by name or purpose. Choose **View options** to show, hide or reorder machine columns. The [Repos grid](repos.md) and all projects share those settings. On a phone, open **Actions** to fetch or pull. Fetch and Pull apply to the repos that match your search and filters, including copies on hidden machines.
 
 **Usage** starts with the last 30 days by model. Changing the period, grouping or sort order here leaves your main [Usage](usage.md) view unchanged. Both views share your columns and choice of cost or tokens.
 
@@ -49,7 +49,7 @@ In **Repos**, search by name or purpose. Choose **View options** to show, hide o
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
 
-Open **Projects › Problems** to see problems across your projects. Search matches project names, titles, descriptions and workarounds, including those of merged problems. Choose **Fixed** or **Not worth fixing** to find closed problems.
+Open **Projects › Problems** to see problems across your projects. Search matches project names, titles, descriptions and workarounds, including those of merged problems. To find closed problems, open **Filters › Status** and choose **Fixed** or **Not worth fixing**.
 
 Agents can use `problems-list` with the same filters. In a terminal, [`fleetfrog problems`](cli.md#find-your-work) groups matches by project.
 

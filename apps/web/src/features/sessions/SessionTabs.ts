@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
-import { ViewSwitch } from "#/ui/ViewSwitch.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 
 import { numbered } from "./eventPlace.ts";
 import { originOf } from "./sessionOrigin.ts";
@@ -37,7 +37,7 @@ export function wholeSession({ step: _, subagent: __, ...place }: SessionPlace):
   return { ...place, view: "sessions" };
 }
 
-export function SessionViewSwitch<M>(
+export function SessionTabs<M>(
   h: Html.H<M>,
   route: SessionRoute,
   {
@@ -58,13 +58,13 @@ export function SessionViewSwitch<M>(
 
   const view = (label: string, isShown: boolean, place: SessionPlace) => ({
     label,
-    isShown,
+    current: isShown,
     href: AppRoute.Session.href({ params, search: place }),
   });
 
-  return ViewSwitch(h, {
+  return PageTabs(h, {
     label: "Session view",
-    views: [
+    tabs: [
       view("Conversation", shown === "conversation", inConversation(search)),
       {
         ...view(
@@ -79,7 +79,7 @@ export function SessionViewSwitch<M>(
         ? [
             {
               ...view("Saved", shown === "saved", { ...inConversation(search), view: "saved" }),
-              count: saves,
+              total: saves,
             },
           ]
         : []),

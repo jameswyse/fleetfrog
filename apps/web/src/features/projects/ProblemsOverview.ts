@@ -1,6 +1,6 @@
 import { Equal, Record, Schema, Struct } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import {
   ArrowDown,
   ArrowUp,
@@ -29,6 +29,9 @@ import { Select } from "#/ui/Select.ts";
 import { ProblemSort, ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import { withInlineCode } from "../markdown/withInlineCode.ts";
+import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { singleFilter } from "../overview/filters/pageFilters.ts";
+import { toolbarSearch } from "../overview/overviewSearch.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import {
@@ -53,7 +56,7 @@ import type { RankedProblems } from "@fleetfrog/protocol/projects";
 
 const batch = 100;
 const sorts = { most: "Most reported", least: "Fewest reports", latest: "Last reported" };
-const searchRef = Html.ref("Problem search", "input");
+
 const heading = Html.ref("Problems found", "h2");
 const mergeSearch = Html.ref("Search merge targets", "input");
 const mergeButton = Html.ref("Merge into", "button");
@@ -70,7 +73,7 @@ const Message = UiSchema.TaggedEnum({
       sort: Schema.optional(ProblemSort),
     }),
   },
-  RequestedSearch: {},
+
   Reset: {},
   ShowedMore: {},
   Toggled: target,
@@ -91,66 +94,77 @@ const grid =
 const collapsed = { expanded: null, merging: false, into: "", term: "" } as const;
 const initial = { limit: batch, ...collapsed };
 
-function toolbar(h: Html.H<Message>, names: ReadonlyMap<string, string>, route: OverviewRoute) {
+function toolbar(
+  h: Html.H<Message>,
+  names: ReadonlyMap<string, string>,
+  route: OverviewRoute,
+  count: number | null,
+) {
   const { project = "", status = "open", q = "", sort = "most" } = route.search;
   const projects = [...names].toSorted((a, b) => a[1].localeCompare(b[1]));
 
   const filter = (patch: Extract<Message, { _tag: "Filtered" }>["patch"]) =>
     Message.Filtered({ patch });
 
-  return h.div.class("flex flex-wrap items-center gap-2").children(
-    SearchBox(h, {
-      inputRef: searchRef,
+  return FilterBar(h, {
+    key: "filters",
+    shown: true,
+    status: {
+      text: count === null ? null : plural(count, "problem") + " found",
+      hint: null,
+      note: null,
+      searching: false,
+    },
+    search: toolbarSearch(h, {
+      shown: true,
       label: "Search problems",
       placeholder: "Search problems",
       value: q,
-      className: "h-11 w-full md:h-9 md:me-auto md:max-w-sm md:flex-1",
       onSearch: (value) => filter({ q: value || undefined }),
       onClear: filter({ q: undefined }),
     }),
-    Select(h, {
-      tone: "soft",
-      className: "max-w-full max-md:min-w-28 max-md:flex-1 md:max-w-60 max-md:[&_select]:min-h-11",
-      element: h.select
-        .attr("aria-label", "Project")
-        .value(project)
-        .on("change", ({ value }) => filter({ project: value || undefined })),
-      children: [
-        h.option.attr("value", "").children("All projects"),
-        ...projects.map(([id, name]) => h.option.key(id).attr("value", id).children(name)),
-      ],
-    }),
-    Select(h, {
-      tone: "soft",
-      className:
-        "max-w-full max-md:[&_select]:min-h-11 " +
-        (status === "dismissed" ? "" : "max-md:w-24 max-xs:w-20"),
-      element: h.select
-        .attr("aria-label", "Status")
-        .value(status)
-        .on("change", ({ value }) =>
-          filter({ status: ProjectProblem.fields.status.literals.find((s) => s === value) }),
-        ),
-      children: Struct.keys(lists).map((s) => h.option.key(s).attr("value", s).children(lists[s])),
-    }),
-    h.div.class("relative isolate max-md:ms-auto").children(
-      Icon(h, ArrowUpDown, "pointer-events-none absolute inset-0 z-10 m-auto md:hidden"),
-      Select(h, {
-        tone: "soft",
-        className:
-          "max-md:w-11 max-md:[&_select]:px-0 max-md:[&_select]:min-h-11 max-md:[&_select]:text-transparent max-md:[&_option]:text-ink max-md:[&_svg]:hidden",
-        element: h.select
-          .attr("aria-label", "Sort by")
-          .value(sort)
-          .on("change", ({ value }) =>
-            filter({ sort: ProblemSort.literals.find((s) => s === value) }),
-          ),
-        children: ProblemSort.literals.map((s) =>
-          h.option.key(s).attr("value", s).children(sorts[s]),
-        ),
+    filters: [
+      singleFilter({
+        id: "project",
+        options: projects.map(([value, label]) => ({ value, label, count: null })),
+        active: project || undefined,
+        label: (id) => names.get(id) ?? "Unknown project",
+        onChange: (value) => filter({ project: value }),
       }),
-    ),
-  );
+      singleFilter({
+        id: "status",
+        options: Struct.keys(lists).map((value) => ({
+          value,
+          label: lists[value],
+          count: null,
+          isDefault: value === "open",
+        })),
+        active: status === "open" ? undefined : status,
+        label: (value) => lists[value],
+        onChange: (value) => filter({ status: value }),
+      }),
+    ],
+    onClear: filter({ project: undefined, status: undefined }),
+    actions: [
+      h.div.class("relative isolate max-md:ms-auto").children(
+        Icon(h, ArrowUpDown, "pointer-events-none absolute inset-0 z-10 m-auto md:hidden"),
+        Select(h, {
+          tone: "soft",
+          className:
+            "max-md:w-11 max-md:[&_select]:px-0 max-md:[&_select]:min-h-11 max-md:[&_select]:text-transparent max-md:[&_option]:text-ink max-md:[&_svg]:hidden",
+          element: h.select
+            .attr("aria-label", "Sort by")
+            .value(sort)
+            .on("change", ({ value }) =>
+              filter({ sort: ProblemSort.literals.find((s) => s === value) }),
+            ),
+          children: ProblemSort.literals.map((s) =>
+            h.option.key(s).attr("value", s).children(sorts[s]),
+          ),
+        }),
+      ),
+    ],
+  });
 }
 
 function mergeChoices(
@@ -306,17 +320,9 @@ export const ProblemsOverview = Html.component({
       ),
     onPropsChange: ({ route }, previous) =>
       Equal.equals(route.search, previous.route.search) ? undefined : Message.Reset(),
-    subscriptions: () => [
-      HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-    ],
     update: {
       Filtered: ($, { patch }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, patch).pipe(Command.asNoop)),
-      RequestedSearch: ($) =>
-        $.run(
-          HtmlCommand.focus(searchRef, () => Component.noop),
-          HtmlCommand.select(searchRef, () => Component.noop),
-        ),
       Reset: ($) => $.evolve(initial),
       ShowedMore: ($) => $.evolve({ limit: $.model.limit + batch }),
       DraftChanged: ($, { problemId, draft }) =>
@@ -626,11 +632,7 @@ export const ProblemsOverview = Html.component({
 
       return h.section.class("space-y-4 text-sm").children(
         h.h2.ref(heading).attr("tabindex", "-1").class("sr-only scroll-mt-20").children("Problems"),
-        toolbar(h, names, route),
-        h.span
-          .class("sr-only")
-          .attr("role", "status")
-          .children(result && plural(count, "problem") + " found"),
+        toolbar(h, names, route, result ? count : null),
         h.div.class(model.feedback ? "flex items-center gap-2" : "sr-only").children(
           h.span.attr("role", "status").children(model.feedback),
           model.undo &&

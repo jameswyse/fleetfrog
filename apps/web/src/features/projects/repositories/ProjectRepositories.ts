@@ -32,11 +32,7 @@ import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
 import { repositoryMatches } from "../../repositories/repositoryFilter.ts";
 import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
-import {
-  repositoryBar,
-  repositorySearch,
-  repositoryStates,
-} from "../../repositories/RepositoryToolbar.ts";
+import { repositoryBar, repositoryStates } from "../../repositories/RepositoryToolbar.ts";
 import { RepositoryView, repositoryViewOptions } from "../../repositories/ViewControls.ts";
 import { addTo } from "../addTo.ts";
 import { icon } from "../directoryIcons.ts";
@@ -58,7 +54,6 @@ const Message = UiSchema.TaggedEnum({
   Resized: { phone: Schema.Boolean },
   Opened: { page: Page },
   Searched: { query: Schema.String },
-  ClearedSearch: {},
   ChangedView: { draft: viewDraft(RepositoryView) },
   Applied: { view: RepositoryView },
   Saved: { state: SaveState },
@@ -127,11 +122,6 @@ export const ProjectRepositories = Html.component({
           Router.patchSearch(AppRoute, $.props.route, { q: query || undefined }).pipe(
             Command.asNoop,
           ),
-        ),
-      ClearedSearch: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined }).pipe(Command.asNoop),
-          HtmlCommand.focus(repositorySearch, () => Component.noop),
         ),
       ChangedView: ($, { draft }) => $.evolve({ viewing: draft }),
       Applied: ($, { view: { sort, ...columns } }) =>
@@ -327,9 +317,7 @@ export const ProjectRepositories = Html.component({
           ]
         : [];
 
-      const compactSearch = query === "" && chosen === "all" && "max-md:[--filter-search-min:5rem]";
-
-      return h.section.class("@container space-y-3", compactSearch).children(
+      return h.section.class("@container space-y-3").children(
         heading,
         repositoryBar(h, {
           states: repositoryStates,
@@ -337,11 +325,10 @@ export const ProjectRepositories = Html.component({
           query,
           filter: chosen,
           shown: true,
-          shortcut: false,
           count: (value) => byState(value).length,
           onFilter: (value) => Message.Filtered({ filter: value }),
           onSearch: (value) => Message.Searched({ query: value }),
-          onClearSearch: Message.ClearedSearch(),
+          onClearSearch: Message.Searched({ query: "" }),
           actions: [
             repositoryViewOptions(
               h,

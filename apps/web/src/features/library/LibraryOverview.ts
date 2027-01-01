@@ -1,7 +1,7 @@
 import { Array as Arr, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Archive, Grid2x2, Grid3x3, Plus, Trash2, FolderPlus, Upload } from "lucide";
 
@@ -30,7 +30,6 @@ import {
 } from "../overview/overviewMenus.ts";
 import {
   focusToolbarSearch,
-  overviewSearch,
   toolbarSearch,
   type OverviewSearch,
 } from "../overview/overviewSearch.ts";
@@ -112,9 +111,6 @@ const Message = UiSchema.TaggedEnum({
   Added: { item: LibraryTarget.fields.item },
 });
 type Message = typeof Message.Type;
-
-const searchRef = Html.ref("Project library search", "input");
-const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
 
 const narrowTo = (search: LibraryPatch) => Events.Narrowed({ search });
 
@@ -348,24 +344,19 @@ export const LibraryOverview = Html.component({
             : $.evolve({ grid: null });
       },
       GridLoaded: ($, { directory }) => $.evolve({ grid: { directory, projects: false } }),
-      FocusSearch: ($) =>
-        $.evolve({ grid: null }).run($.props.project === null ? focusToolbarSearch : focusSearch),
+      FocusSearch: ($) => $.evolve({ grid: null }).run(focusToolbarSearch),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       Toggled: ($, { id }) =>
         $.evolve({
           expanded: (ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]),
         }),
-      ClearedSearch: ($) => {
-        const cleared = $.emit(Events.Searched({ text: noText }));
-
-        return $.props.project === null ? cleared : cleared.run(focusSearch);
-      },
+      ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })),
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
           .emit(narrowTo(noFilters))
-          .run($.props.project === null ? focusToolbarSearch : focusSearch),
+          .run(focusToolbarSearch),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) => {
         const { viewing, details: current } = $.model;
@@ -674,8 +665,7 @@ export const LibraryOverview = Html.component({
         );
 
       const searchOptions: OverviewSearch<Message> = {
-        shortcut: project === null,
-        inputRef: searchRef,
+        shown: h.props.shown,
         label: search.directory ? "Search this folder" : "Search the Library",
         ...(search.directory && { placeholder: "Search this folder" }),
         value: Redacted.value(text),
@@ -707,16 +697,12 @@ export const LibraryOverview = Html.component({
             }),
           ),
         FilterBar(h, {
-          toolbar: project === null,
           key: "filters",
           shown: h.props.shown,
           status: { text: null, hint: null, note: null, searching },
           filters,
           onClear: Message.Filtered({ patch: noFilters }),
-          search:
-            project === null
-              ? toolbarSearch(h, { ...searchOptions, shown: h.props.shown })
-              : overviewSearch(h, searchOptions),
+          search: toolbarSearch(h, searchOptions),
           actions: [
             LayoutButtons(h, {
               label: "Layout",

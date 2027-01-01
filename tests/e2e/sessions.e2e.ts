@@ -14,6 +14,7 @@ import {
   createProject,
   link,
   linkRepository,
+  projectReposTab,
   testOwner,
 } from "./testOwner.ts";
 
@@ -376,7 +377,7 @@ testCodexSession(
 
     await openPage(screen, "Projects");
     await link(screen, "Orchard").click();
-    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await projectReposTab(screen, 1).click();
     await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
   },
 );
@@ -387,7 +388,7 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clean-project");
-    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await projectReposTab(screen, 1).click();
     await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
     recordCodexSession(fleet.directory);
 
@@ -547,9 +548,24 @@ testPhoneSearch(
           return first.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
         })()`);
 
-        expect(gap).toBe(12);
+        expect(gap).toBeGreaterThanOrEqual(44);
+        expect(gap).toBeLessThan(100);
       }
 
+      for (const percent of [175, 200]) {
+        await browser.evaluate(`document.documentElement.style.fontSize="${percent}%"`);
+        await expect(search).toBeInViewport({ ratio: 1 });
+
+        if (hasSteps) {
+          await expect(steps).toBeInViewport({ ratio: 1 });
+        }
+
+        expect(
+          await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"),
+        ).toBe(0);
+      }
+
+      await browser.evaluate("document.documentElement.style.fontSize=''");
       await browser.evaluate("window.scrollTo(0, 1400)");
       await expect.poll(position).toBe(1400);
       const before = await paragraph.boundingBox();
@@ -557,19 +573,30 @@ testPhoneSearch(
       await search.tap();
       await expect(input).toBeFocused();
       await expect(input).toBeInViewport({ ratio: 1 });
+      expect((await input.boundingBox())?.width).toBe(358);
+      await input.fill("tree");
+      await button(screen, "Next match").press("Escape");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("");
+      await input.fill("tree");
+      await button(screen, "Done searching").press("Escape");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("");
       await button(screen, "Done searching").tap();
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect.poll(position).toBe(1400);
       expect(await paragraph.boundingBox()).toEqual(before);
 
       if (!hasSteps) {
-        const pinned = await search.boundingBox();
+        const pinned = await screen
+          .getByRole("group", { name: "Conversation tools" })
+          .boundingBox();
 
         if (!before || !pinned) {
           throw new Error("Missing paragraph or search button");
         }
 
-        const y = pinned.y + pinned.height / 2;
+        const y = pinned.y + pinned.height + before.height / 2;
 
         await browser.evaluate(`window.scrollBy(0, ${before.y + before.height / 2 - y})`);
         await browser.evaluate(`document.addEventListener("click", event => {

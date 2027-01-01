@@ -1238,10 +1238,6 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   .page-toolbar:has(.toolbar-search input:not(:placeholder-shown)) {
     align-items: flex-start;
 
-    > [data-filter-part] {
-      flex-wrap: wrap;
-    }
-
     .toolbar-search:not([data-editing]) input {
       padding-inline-start: 0.5rem;
     }
