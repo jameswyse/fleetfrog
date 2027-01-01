@@ -227,7 +227,7 @@ fun PdfFile(pages: PdfPages) {
         val width = constraints.maxWidth
         fun side(target: Float) = target.coerceIn(0f, width * (scale - 1))
         fun zoom(point: Offset, by: Float) {
-            val next = (scale * by).coerceIn(1f, 5f)
+            val next = (scale * by).coerceIn(1f, (8_000f / width).coerceIn(1f, 5f))
             val change = next / scale
             val top = (list.firstVisibleItemScrollOffset + point.y) * change - point.y
             scale = next

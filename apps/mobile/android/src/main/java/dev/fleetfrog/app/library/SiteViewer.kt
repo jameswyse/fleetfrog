@@ -111,7 +111,7 @@ fun WebsiteView(files: ItemFiles, file: LibraryFile, reread: () -> Unit) {
             problem = error.message
         }
     }
-    BackHandler(back) { view?.goBack() }
+    BackHandler(back) { if (problem == null) view?.goBack() else attempt++ }
     val issue = problem
     if (issue != null) return FileProblem(issue) {
         reread()
