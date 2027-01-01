@@ -986,6 +986,37 @@ async function saveVersion(
 }
 
 testOwner(
+  "[deterministic] a Library document does not outline the page after a key press",
+  async ({ fleet, browser, screen }) => {
+    const file = "Garden notes.md";
+
+    await addItem({ fleet, browser, screen }, "Garden notes", { [file]: "Check the soil." });
+
+    const main = screen.getByRole("main");
+    const preview = screen.getByRole("region", { name: "Preview", exact: true });
+
+    await preview.getByText(file, { exact: true }).click();
+    await expect(main).toBeFocused();
+    await browser.keyboard.press("ArrowDown");
+    assert.equal(
+      await browser.evaluate<string>(
+        'getComputedStyle(document.querySelector("main")).outlineStyle',
+      ),
+      "none",
+    );
+
+    await link(screen, "Skip to content").press("Enter");
+    await expect(browser).toHaveURL(/#content$/u);
+    await expect(main).toBeFocused();
+    await browser.keyboard.press("Tab");
+    assert.ok(
+      await browser.evaluate<boolean>(`document.activeElement.matches(":focus-visible") &&
+        getComputedStyle(document.activeElement).outlineStyle !== "none"`),
+    );
+  },
+);
+
+testOwner(
   "[deterministic] a long version history does not extend the Library page",
   async ({ fleet, browser, screen }) => {
     const file = "Garden trials.md";
