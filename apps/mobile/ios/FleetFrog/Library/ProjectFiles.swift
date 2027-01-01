@@ -33,7 +33,7 @@ struct ProjectFiles: View {
         .navigationTitle("Files")
         .task { if pager.rows == nil { await pager.reload() } }
         .refreshable { await pager.reload() }
-        .onLibraryUpdate { edit in pager.apply(edit) } reread: { await pager.reread() }
+        .onLibraryUpdate { edit in pager.apply(edit) } reread: { _ in await pager.reread() }
     }
 }
 

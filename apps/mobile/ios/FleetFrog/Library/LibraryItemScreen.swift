@@ -50,7 +50,8 @@ struct LibraryItemScreen: View {
             var item = opened.item
             item.entry = changed
             page.show(Opened(item: item, files: opened.files))
-        } reread: {
+        } reread: { edit in
+            if let edit, edit.applied(to: entry) == nil { return }
             await load()
         }
         .hidesTabsWhileReading()

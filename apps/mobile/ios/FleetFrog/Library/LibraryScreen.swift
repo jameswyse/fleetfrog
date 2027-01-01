@@ -112,7 +112,7 @@ struct LibraryScreen: View {
             folders.apply(edit)
             results?.files.apply(edit)
             selection = selection.flatMap(edit.applied)
-        } reread: {
+        } reread: { _ in
             await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
             if folders.root.rows != nil { await folders.reread() }
             await results?.files.reread()

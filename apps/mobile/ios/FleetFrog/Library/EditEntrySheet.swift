@@ -34,7 +34,7 @@ struct EditEntrySheet: View {
             Form {
                 if !original.isProjectFolder {
                     Section {
-                        TextField("Name", text: $name).submitLabel(.done).autocorrectionDisabled()
+                        TextField("Name", text: $name).submitLabel(.done).autocorrectionDisabled().listRowBackground(Color.card)
                     } header: {
                         Text("Name")
                     } footer: {
@@ -47,7 +47,7 @@ struct EditEntrySheet: View {
                     }
                 }
                 Section {
-                    TextField("Description", text: $description, prompt: Text(""), axis: .vertical).lineLimit(3...8)
+                    TextField("Description", text: $description, prompt: Text(""), axis: .vertical).lineLimit(3...8).listRowBackground(Color.card)
                 } header: {
                     Text("Description")
                 } footer: {
@@ -64,6 +64,7 @@ struct EditEntrySheet: View {
                 }
             }
             .disabled(saving)
+            .scrollContentBackground(.hidden).background(Color.shore)
             .onChange(of: name) { name = limited(name, to: 255); problem = nil }
             .onChange(of: description) { description = limited(description, to: 500); problem = nil }
             .onChange(of: problem) { if let problem { AccessibilityNotification.Announcement(problem).post() } }
@@ -76,7 +77,7 @@ struct EditEntrySheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).presentationBackground(Color.shore)
         .interactiveDismissDisabled(saving || !edit.steps.isEmpty)
         .onDisappear { edits.forgetLost() }
     }
@@ -134,7 +135,10 @@ private struct OtherValue: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(text).foregroundStyle(Color.ink)
-            Button(button, action: use).font(.footnote.bold())
-        }.padding(.top, 4)
+            Button(action: use) { Text(button).bold().frame(minHeight: 44, alignment: .top).contentShape(Rectangle()) }
+        }
+        .font(.subheadline)
+        .padding(.top, 4)
+        .onChange(of: text, initial: true) { AccessibilityNotification.Announcement(text).post() }
     }
 }

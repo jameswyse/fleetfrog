@@ -42,10 +42,12 @@ struct MoveSheet: View {
         _entry = State(initialValue: entry)
     }
 
-    private var canMove: Bool {
-        guard let place = path.last?.place else { return entry.folder != nil && entry.parent != nil }
-        return place != entry.parent.map { .folder($0) }
+    private var isAlreadyHere: Bool {
+        guard let place = path.last?.place else { return entry.folder != nil && entry.parent == nil }
+        return place == entry.parent.map { .folder($0) }
     }
+
+    private var canStayHere: Bool { entry.folder != nil || !path.isEmpty }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -53,7 +55,7 @@ struct MoveSheet: View {
                 .navigationDestination(for: Destination.self) { DestinationList(hub: hub, moving: entry, inside: $0) }
         }
         .environment(\.cancelMove) { dismiss() }
-        .safeAreaInset(edge: .bottom) { footer }
+        .safeAreaInset(edge: .bottom) { if canStayHere || problem != nil { footer } }
         .disabled(moving)
         .onChange(of: path) { problem = nil }
         .onChange(of: problem) { if let problem { AccessibilityNotification.Announcement(problem).post() } }
@@ -76,11 +78,15 @@ struct MoveSheet: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red) }
-            Button { Task { await move() } } label: {
-                Group { if moving { ProgressView() } else { Text("Move") } }.frame(maxWidth: .infinity, minHeight: 32)
+            if isAlreadyHere {
+                Text(path.isEmpty ? "Already at the top level" : "Already in this folder").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 46)
+            } else if canStayHere {
+                Button { Task { await move() } } label: {
+                    Group { if moving { ProgressView() } else { Text("Move").bold() } }
+                        .foregroundStyle(Color.pond(0xffffff, 0x0f1a15)).frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(!canMove)
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
         .background(.regularMaterial)
@@ -178,7 +184,7 @@ private struct DestinationList: View {
                     }
                 }
             } header: {
-                if search == nil { Text(inside?.path ?? "Top level").textCase(nil) }
+                if search == nil, inside.map({ $0.path != $0.name }) ?? true { Text(inside?.path ?? "Top level").textCase(nil) }
             }
             .listRowBackground(Color.card)
         }

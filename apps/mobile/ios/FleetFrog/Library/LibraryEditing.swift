@@ -105,21 +105,21 @@ extension View {
 
     func libraryActions(_ entry: LibraryEntry) -> some View { modifier(LibraryRowActions(entry: entry)) }
 
-    func onLibraryUpdate(apply: @escaping (LibraryEdit) -> Void, reread: @escaping () async -> Void) -> some View {
+    func onLibraryUpdate(apply: @escaping (LibraryEdit) -> Void, reread: @escaping (LibraryEdit?) async -> Void) -> some View {
         modifier(FollowsLibraryEdits(apply: apply, reread: reread))
     }
 }
 
 private struct FollowsLibraryEdits: ViewModifier {
     let apply: (LibraryEdit) -> Void
-    let reread: () async -> Void
+    let reread: (LibraryEdit?) async -> Void
     @Environment(LibraryEdits.self) private var edits
 
     func body(content: Content) -> some View {
         content.onChange(of: edits.update) { _, update in
             guard let update else { return }
             if let edit = update.edit { withAnimation { apply(edit) } }
-            if update.settled { Task { await reread() } }
+            if update.settled { Task { await reread(update.edit) } }
         }
     }
 }
@@ -207,7 +207,7 @@ private struct LibraryActions: View {
         }
         if !entry.isProjectFolder {
             Divider()
-            Button("Move to Trash", systemImage: "trash", role: .destructive) { act(.trash) }
+            Button("Move to Trash", systemImage: "trash", role: .destructive) { act(.trash) }.tint(.red)
         }
     }
 
@@ -246,7 +246,7 @@ struct LibraryNoticeBar: View {
                 buttons(notice)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(notice.text).fixedSize(horizontal: false, vertical: true)
+                Text(notice.text).fixedSize(horizontal: false, vertical: true).padding(.top, 8).padding(.trailing, 10)
                 HStack {
                     Spacer()
                     buttons(notice)
@@ -261,7 +261,6 @@ struct LibraryNoticeBar: View {
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         .padding(.horizontal, 14)
         .padding(.bottom, 4)
-        .accessibilityElement(children: .contain)
         .task(id: [voiceOver, switchControl]) {
             guard notice.fades, !stays else { return }
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
