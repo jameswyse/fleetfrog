@@ -48,11 +48,14 @@ export const findPicture = Effect.fnUntraced(function* (owner: UserId, sha256: s
 export const dropUnusedPictures = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`delete from library_icons p where p.owner=${owner} and not exists (
-      select 1 from library_items i where i.owner=p.owner and i.icon=${pictureIcon("")}||p.sha256
-    ) and not exists (
-      select 1 from library_change_steps s join library_changes c on c.id=s.change_id
-      where c.owner=p.owner and (s.item_id is not null or s.before->>'removed' is not null)
-        and ${pictureIcon("")}||p.sha256 in (s.before->>'icon',s.after->>'icon')
-    )`;
+  yield* sql`with used as materialized (
+      select icon from library_items where owner=${owner} and icon is not null
+      union
+      select step.icon from library_change_steps s join library_changes c on c.id=s.change_id
+        cross join lateral (values (s.before->>'icon'),(s.after->>'icon')) step(icon)
+        where c.owner=${owner} and step.icon is not null
+          and (s.item_id is not null or s.before->>'removed' is not null)
+    )
+    delete from library_icons p where p.owner=${owner}
+      and not exists (select 1 from used where used.icon=${pictureIcon("")}||p.sha256)`;
 });

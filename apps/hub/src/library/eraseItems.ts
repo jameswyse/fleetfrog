@@ -52,7 +52,6 @@ const dropUnlisted = Effect.fnUntraced(function* (owner: UserId) {
       and not ${versionListed(sql, sql`v.id`)}`;
   yield* sql`delete from library_items i where i.owner=${owner} and i.released
     and not exists (select 1 from library_versions where item_id=i.id)`;
-  yield* dropUnusedPictures(owner);
 });
 
 const folderBefore = (sql: SqlClient.SqlClient) =>
@@ -165,6 +164,7 @@ export const eraseFromLibrary = Effect.fn("Library.erase")(function* ({
     yield* eraseVersion(owner, found.id);
   }
 
+  yield* dropUnusedPictures(owner);
   const audit = yield* AuditLog;
   const sql = yield* SqlClient.SqlClient;
   yield* audit.recordForOwner({
@@ -209,6 +209,8 @@ const eraseExpiredOf = Effect.fnUntraced(function* (owner: UserId) {
       Effect.flatMap((left) => (left.length > 0 ? eraseVersion(owner, id) : Effect.void)),
     );
   }
+
+  yield* dropUnusedPictures(owner);
 
   const audit = yield* AuditLog;
 

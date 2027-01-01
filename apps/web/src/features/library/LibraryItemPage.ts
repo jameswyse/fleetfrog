@@ -235,6 +235,7 @@ export const LibraryItemPage = Html.component({
     route: ItemRoute,
     inFolder: Schema.optionalKey(Schema.Boolean),
     entry: Schema.optionalKey(Entry),
+    icon: Schema.optionalKey(Schema.String),
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
     recent: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -411,7 +412,7 @@ export const LibraryItemPage = Html.component({
       return [Head.title(props.route.search.standalone ? item.title : item.title + " · FleetFrog")];
     },
     view: (h, { opened, deleted, restoring, problem, adding, editing, position: reading }) => {
-      const { owner, route, overview } = h.props;
+      const { owner, route, overview, icon } = h.props;
       const { standalone, ...normalSearch } = route.search;
       const { project } = normalSearch;
       const search = openedFrom(project);
@@ -434,7 +435,6 @@ export const LibraryItemPage = Html.component({
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
       const available = unavailable === null;
       const places = loadedPlaces(h.queries.projects);
-      const icon = h.props.entry?.icon;
       const item = AsyncResult.isSuccess(loaded) ? loaded.value : null;
       const failure = failureOf(loaded);
 

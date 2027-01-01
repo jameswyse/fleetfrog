@@ -237,7 +237,8 @@ const OpenPage = Html.component({
             route: preview,
             inFolder: Boolean(folderHeader),
             ...listed,
-            ...(shown && { entry: shown }),
+            ...(entry && preview.params.item === entry.id && { entry }),
+            ...(shown?.icon && { icon: shown.icon }),
           },
         }),
       );
