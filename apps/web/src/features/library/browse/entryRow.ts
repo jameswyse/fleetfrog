@@ -6,7 +6,6 @@ import {
   Folder,
   FolderKanban,
   FolderOpen,
-  Folders,
   FolderSymlink,
   Layers,
   LoaderCircle,
@@ -25,10 +24,11 @@ import { reportedMachine } from "#/ui/reportedBy.ts";
 
 import { shownColumns } from "../../overview/columnOrder.ts";
 import { instant, projectOf } from "../../sessions/sessionsView.ts";
-import { libraryPicture } from "../libraryPicture.ts";
+import { fileIcon, libraryPicture } from "../libraryPicture.ts";
 import { kinds } from "../libraryTypes.ts";
 import { pictureFrame } from "../pictureFit.ts";
-import { addressOf, nameOf, projectFolder, type Entry } from "./entry.ts";
+import { builtInFolder, type Shelf } from "./builtInFolders.ts";
+import { addressOf, nameOf, projectFolder, type RowEntry } from "./entry.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -79,7 +79,10 @@ function pictureSizes(view: LibraryView, { paths, tile }: { paths: boolean; tile
     : { frame: "size-8.5 -ms-1.25 rounded-md", size: "size-6 stroke-[1.9]" };
 }
 
-const activity = (entry: Entry, recent?: Activity) => {
+const savedContents = ({ contents }: RowEntry) =>
+  contents && "saved" in contents ? contents : null;
+
+const activity = (entry: RowEntry, recent?: Activity) => {
   if (recent?.why === "opened") {
     return "Opened";
   }
@@ -94,22 +97,30 @@ const activity = (entry: Entry, recent?: Activity) => {
     return "";
   }
 
-  if (!recent) {
+  const saved = savedContents(entry);
+
+  if (!recent || !saved) {
     return kinds[data.kind].name;
   }
 
-  const { client, clientLabel, source, reportedOrigin } = data.saved.by;
+  const { client, clientLabel, source, reportedOrigin } = saved.saved.by;
 
   const who = source
     ? agentNames[source.tool]
     : (reportedOrigin?.app ?? clientLabel ?? (client ? "an agent" : "you"));
 
-  return data.version > 1 ? `Updated by ${who}` : `Saved by ${who}`;
+  return saved.version > 1 ? `Updated by ${who}` : `Saved by ${who}`;
 };
 
-export const listColumns = (paths: boolean) =>
+export const shelfDates = { archive: "Archived", trash: "Deleted" } satisfies Record<Shelf, string>;
+
+export const listColumns = (paths: boolean, shelf?: Shelf) =>
   columns.map((column) => {
-    if (!paths && column.column === "version") {
+    if (shelf && column.column === "saved") {
+      return { ...column, label: shelfDates[shelf] };
+    }
+
+    if ((shelf || !paths) && column.column === "version") {
       return { ...column, label: "Details" };
     }
 
@@ -120,7 +131,7 @@ export const listColumns = (paths: boolean) =>
     return column;
   });
 
-export function entryColumns(view: LibraryView, paths: boolean) {
+export function entryColumns(view: LibraryView, paths: boolean, shelf?: Shelf) {
   const priority = [
     ["saved", 7, "w-28"],
     ["project", 9, "w-36"],
@@ -163,7 +174,7 @@ export function entryColumns(view: LibraryView, paths: boolean) {
     return [{ column, width: ["shrink-0", width, show].join(" "), show, hide }];
   });
 
-  return shownColumns(listColumns(paths), view).map((info) => ({
+  return shownColumns(listColumns(paths, shelf), view).map((info) => ({
     ...info,
     ...fitted.find(({ column }) => column === info.column),
   }));
@@ -171,7 +182,7 @@ export function entryColumns(view: LibraryView, paths: boolean) {
 
 export function entryRow<M>(
   h: Html.H<M>,
-  entry: Entry,
+  entry: RowEntry,
   options: {
     view: LibraryView;
     level?: number;
@@ -187,13 +198,19 @@ export function entryRow<M>(
     session?: string;
     paths: boolean;
     fullName?: boolean;
+    shelf?: Shelf;
     virtual?: boolean;
     href?: string;
   },
 ) {
-  const { view, places, project, area, open, toggle, recent, session, paths, virtual } = options;
+  const { view, places, project, area, open, toggle, recent, session, paths, shelf, virtual } =
+    options;
+
   const { folder, contents, description, path, pinned, archived, match } = entry;
-  const data = contents?.saved.by;
+  const saved = savedContents(entry);
+  const data = saved?.saved.by;
+  const builtIn = builtInFolder(entry);
+  const trashed = shelf === "trash";
   const grid = view.layout === "grid";
   const compact = !grid && view.compact;
   const tree = !grid && !paths;
@@ -213,7 +230,7 @@ export function entryRow<M>(
   const time = (prefix: string, date = at) =>
     date && RelativeTime(h, { key: prefix + key, props: { at: date, format: "short" } });
 
-  const isProject = projectFolder(entry);
+  const isProject = !trashed && projectFolder(entry);
   const { name: projectName, icon, group } = projectOf(places, entry.project);
   const color = group?.color ?? "blue";
 
@@ -228,19 +245,19 @@ export function entryRow<M>(
     : (archived?.reason ??
       (match
         ? [match.path, match.line?.replace(/^#{1,6}\s+/u, "")].filter(Boolean).join(" · ")
-        : (description ?? contents?.saved.note)));
+        : (description ?? saved?.saved.note)));
 
   const count = folder?.files;
 
-  const amount =
-    entry.id === "projects" ? plural(count ?? 0, "project") : plural(count ?? 0, "file");
+  const uncounted = builtIn?.holds === "item" && !count;
+  const amount = uncounted ? "" : plural(count ?? 0, builtIn?.holds ?? "file");
 
   const summary = folder ? amount : activity(entry);
 
   const matchedPath = folder?.keepTogether && match?.path;
   const subtitle = matchedPath || (grid && !(paths && location) ? summary : location);
   const activityLabel = activity(entry, recent);
-  const visibleColumns = entryColumns(view, paths || grid);
+  const visibleColumns = entryColumns(view, paths || grid, shelf);
   const locationColumn = visibleColumns.find(({ column }) => column === "project");
   const activityColumn = visibleColumns.find(({ column }) => column === "version");
   const hideDate = visibleColumns.find(({ column }) => column === "saved")?.hide ?? "@xl:hidden";
@@ -264,7 +281,7 @@ export function entryRow<M>(
 
   const listDate =
     !grid &&
-    recent &&
+    (recent || trashed) &&
     at &&
     h.span
       .class("relative shrink-0 whitespace-nowrap text-xs", hideDate)
@@ -304,7 +321,7 @@ export function entryRow<M>(
     ? {
         opened: Eye,
         shown: MessageSquare,
-        saved: contents && contents.version > 1 ? FilePenLine : FilePlus2,
+        saved: saved && saved.version > 1 ? FilePenLine : FilePlus2,
       }[recent.why]
     : contents && kinds[contents.kind].icon;
 
@@ -313,18 +330,21 @@ export function entryRow<M>(
       .class("flex min-w-0 items-center gap-1.5")
       .children(mark, h.span.class("truncate").children(text));
 
+  const bytes = contents?.size ?? entry.size;
+
   const cells = {
     project:
-      entry.id !== "projects" &&
+      !builtIn &&
       withIcon(
         entry.project && !isProject
           ? picked("project-" + key, "size-4")
           : Icon(h, Folder, "size-4"),
         locationLabel,
       ),
-    version: tree
-      ? summary
-      : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activityLabel),
+    version:
+      tree || (shelf && directory)
+        ? summary
+        : activityIcon && withIcon(Icon(h, activityIcon, "size-4"), activityLabel),
     machine:
       machineName &&
       MachineLabel(h, {
@@ -335,26 +355,35 @@ export function entryRow<M>(
         layout: "cell",
       }),
     files: folder ? amount : null,
-    size: contents && formatBytes(contents.size),
+    size: bytes === undefined ? null : formatBytes(bytes),
     saved: time("time-"),
     created: entry.createdAt && time("created-", instant(entry.createdAt)),
   };
 
   const ordinaryFolder = open ? FolderOpen : Folder;
 
-  const folderIcon =
-    entry.id === "projects" ? Folders : folder?.opensTo ? FolderSymlink : ordinaryFolder;
+  const folderIcon = builtIn?.icon ?? (folder?.opensTo ? FolderSymlink : ordinaryFolder);
+
+  const filePicture = () =>
+    contents && !saved
+      ? fileIcon(h, contents.kind, size)
+      : libraryPicture(
+          h,
+          { id: entry.id, contents: saved },
+          { compact, session: Boolean(session), size },
+        );
 
   const picture = isProject
     ? picked("icon-" + key, size)
     : showFolder && !session
       ? Icon(h, folderIcon, size)
-      : libraryPicture(h, entry, { compact, session: Boolean(session), size });
+      : filePicture();
 
   const destination =
-    !folder || entry.id === "projects" ? undefined : virtual ? "project/" + entry.id : entry.id;
+    !folder || builtIn || trashed ? undefined : virtual ? "project/" + entry.id : entry.id;
 
   const menu = !session;
+  const kindColumn = recent || (tree && folder) ? undefined : activityColumn;
 
   const badge = [
     pinned && Icon(h, Pin, "size-3.5 shrink-0"),
@@ -462,6 +491,10 @@ export function entryRow<M>(
         .children(
           pinned && h.span.class("sr-only").children("Pinned"),
           folder?.keepTogether && h.span.class("sr-only").children("Kept together"),
+          contents &&
+            !directory &&
+            !session &&
+            h.span.class("sr-only", kindColumn?.hide).children(kinds[contents.kind].name),
           visibleColumns.map(({ column, width }) =>
             h.span
               .key(column)
@@ -479,7 +512,7 @@ export function entryRow<M>(
     .attrs({
       "data-entry": entry.id,
       "data-folder": entry.id === "projects" ? "" : destination,
-      draggable: menu && !virtual && !isProject && !archived ? "true" : undefined,
+      draggable: menu && !virtual && !isProject && !archived && !trashed ? "true" : undefined,
     })
     .class(
       "relative flex min-w-0 items-center hover:bg-surface-raised data-drop:bg-accent-soft",

@@ -8,8 +8,15 @@ import { isoTime } from "../history/sessionHeader.ts";
 import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { versionSource } from "./libraryAuthors.ts";
-import { countFiles, describeEntries, findFolder, opensTo, readPage } from "./libraryEntries.ts";
-import { hasVersions, isWhole, latestVersion, openLibrary, totalsOf } from "./openLibrary.ts";
+import {
+  countFiles,
+  describeEntries,
+  findFolder,
+  opensTo,
+  readPage,
+  sortKey,
+} from "./libraryEntries.ts";
+import { isWhole, latestVersion, openLibrary } from "./openLibrary.ts";
 
 import type {
   LibraryEntry,
@@ -77,13 +84,7 @@ export const readFolder = Effect.fn("Library.folder")(function* (
 
   const asArchived = folder?.archived ? sql`false` : sql`i.in_archive`;
 
-  const key = {
-    name: sql`lower(i.title)`,
-    changed: sql`(extract(epoch from i.changed_at)*1000)::float8`,
-    size: sql`coalesce((select t.size from (select id from library_versions
-        where item_id=i.id and trashed_at is null and not released and ${hasVersions(sql)}
-        order by number desc limit 1) v ${totalsOf(sql, reader, sql`v.id`)}),0)`,
-  }[sort.by];
+  const key = sortKey(sql, reader, sort.by);
 
   const ordinaryFolder = input.keptTogetherAsFiles
     ? sql`i.is_folder and not i.keep_together`

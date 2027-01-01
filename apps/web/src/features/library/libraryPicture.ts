@@ -128,7 +128,7 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several")
     );
 }
 
-function fileIcon<M>(h: Html.H<M>, kind: LibraryKind | "session", size: string) {
+export function fileIcon<M>(h: Html.H<M>, kind: LibraryKind | "session", size: string) {
   const className = "library-file-icon " + size;
 
   if (kind === "session") {
@@ -168,7 +168,7 @@ const Thumbnail = Html.component({
 
 export function libraryPicture<M>(
   h: Html.H<M>,
-  { id, contents }: LibraryEntry,
+  { id, contents }: Pick<LibraryEntry, "id" | "contents">,
   { compact, session, size }: { compact: boolean; session: boolean; size: string },
 ) {
   if (session || compact || !contents) {

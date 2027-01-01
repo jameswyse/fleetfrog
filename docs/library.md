@@ -127,11 +127,11 @@ Ask your agent to show an item, such as "Show me the lid that fitted". In a clie
 
 Archive a file or folder that's been replaced or turned out to be wrong, so people and agents stop finding it. Choose **Archive**, and pick its replacement if it has one. Archiving moves it out of the folder it was in and frees its name. Agents can archive and restore files and folders too.
 
-Archived files and folders are kept until you restore or delete them, and their links still work. To see them, open **Archive** at the bottom of **Folders**. It lists where each one came from and what replaced it. To restore one, choose **Restore**. If its name has been taken, it gets a new name such as **Backlog 2**.
+Archived files and folders are kept until you restore or delete them, and their links still work. To see them, open **Archive** at the end of **Folders**. It lists where each one came from and what replaced it, newest first. To restore one or move it to the Trash, open its menu. If its name has been taken, it gets a new name such as **Backlog 2**.
 
 ## Delete a file or folder
 
-Deleted files, folders and versions stay in the Trash for 30 days. To restore one, open **Trash** at the bottom of **Folders**. If restoring a version gives an agent access to it again, you can check who will gain access before confirming.
+Deleted files, folders and versions stay in the Trash for 30 days. To restore one, open **Trash** at the end of **Folders** and choose **Restore** from its menu. You can search by name or location. **Trash** in your account menu also lists what you deleted in the rest of FleetFrog. If restoring a version gives an agent access to it again, you can check who will gain access before confirming.
 
 When a file expires from the Trash, earlier versions of websites and folders that included it can still open it. To remove the file from those versions too, choose **Delete permanently** before it expires. Its name stays in the list of files. The audit log shows what FleetFrog deleted automatically.
 

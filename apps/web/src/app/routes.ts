@@ -327,7 +327,7 @@ export const AppRoute = Route.union({
   }),
   Library: Route.make("/library", {
     search: {
-      browse: Schema.optionalKey(Schema.Literals(["folders", "projects"])),
+      browse: Schema.optionalKey(Schema.Literals(["folders", "projects", "trash"])),
       directory: Schema.optionalKey(item),
       authors: Schema.optionalKey(Schema.fromJsonString(Schema.Array(LibraryMaker))),
       pinned: Schema.optionalKey(Schema.Literal(true)),
@@ -441,7 +441,7 @@ export const AppRoute = Route.union({
 export type AppRoute = typeof AppRoute.Type;
 
 export const libraryTrashId = "library";
-export const libraryTrashHref = `${AppRoute.Trash.href()}#${libraryTrashId}`;
+export const libraryTrashHref = AppRoute.Library.href({ search: { browse: "trash" } });
 
 export const titles = {
   Home: "Home",

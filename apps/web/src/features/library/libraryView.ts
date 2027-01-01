@@ -10,9 +10,18 @@ import type { LibraryFilter } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { Day } from "../sessions/sessionQueries.ts";
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
+import type { Shelf } from "./browse/builtInFolders.ts";
 import type { LibraryType } from "./libraryTypes.ts";
 
 export type LibrarySearch = Extract<AppRoute, { _tag: "Library" }>["search"];
+
+export function shelfOf({ browse, directory, archived }: LibrarySearch): Shelf | null {
+  if (directory) {
+    return null;
+  }
+
+  return browse === "trash" ? "trash" : archived ? "archive" : null;
+}
 
 export const addedByHand = "Saved manually";
 const unknownMachine = "Unknown";

@@ -9,18 +9,22 @@ import type { Html } from "effect/ui/html";
 import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import type { LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
 
+import type { Shelf } from "./builtInFolders.ts";
+
 export function entryListHeader<M>(
   h: Html.H<M>,
   {
     title,
     view,
     paths,
+    shelf,
     showColumns = true,
     onSort,
   }: {
     title: string;
     view: LibraryView;
     paths: boolean;
+    shelf?: Shelf;
     showColumns?: boolean;
     onSort?: (sort: LibrarySort) => M;
   },
@@ -56,7 +60,7 @@ export function entryListHeader<M>(
     .children(
       h.h2.class("min-w-0 flex-1 truncate").children(label(title, "title")),
       showColumns &&
-        entryColumns(view, paths).map(({ column, label: text, width }) =>
+        entryColumns(view, paths, shelf).map(({ column, label: text, width }) =>
           h.div
             .key(column)
             .class("hidden min-w-0 truncate", width)

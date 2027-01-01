@@ -37,6 +37,8 @@ import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpl
 
 import type { LibraryEntry, LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
+import type { TrashedEntry } from "./trash/trashedEntry.ts";
+
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
 type Version = LibraryItem["versions"][number];
@@ -357,8 +359,16 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
+  const trashInterrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
-  const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget>>([]);
+  const organizing = yield* Latch.make(true);
+
+  const trashed = yield* Ref.make<
+    ReadonlyArray<
+      LibraryTarget & { readonly trashedAt?: string; readonly folder?: TrashedEntry["folder"] }
+    >
+  >([]);
+
   const archives = yield* Ref.make<ReadonlyArray<Archive>>([]);
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
@@ -582,13 +592,16 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         };
       }),
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
-    LibraryTrash: () =>
-      Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
+    LibraryTrash: Effect.fnUntraced(function* () {
+      if (yield* Ref.get(trashInterrupted)) {
+        return yield* new StorageUnavailable();
+      }
+
+      return yield* Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
         targets.flatMap((target) =>
           all
             .filter((other) => other.item === target.item)
             .map(({ title, kind, project, versions }) => ({
-              ...target,
               title,
               path: [],
               kind,
@@ -598,9 +611,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
               trashedAt: "2026-09-01T07:00:00.000Z",
               erasedAfter: "2026-10-01T07:00:00.000Z",
               folder: null,
+              ...target,
             })),
         ),
-      ),
+      );
+    }),
     ArchiveLibraryItem: Effect.fnUntraced(function* (archiving) {
       yield* answering.await;
 
@@ -719,6 +734,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       }),
     OrganizeLibrary: ({ change, preview = false, steps }) =>
       Effect.gen(function* () {
+        yield* organizing.await;
         const results: Array<LibraryChanged["results"][number]> = [];
 
         for (const step of steps) {
@@ -899,11 +915,15 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     SearchLibrary: (input) =>
       Effect.gen(function* () {
         yield* answering.await;
-        const { after: _, ...options } = input;
+        const { after: _, sort, ...options } = input;
+
+        const by = ({ name: "title", size: "size", changed: "saved" } as const)[
+          sort?.by ?? "changed"
+        ];
 
         const filter = {
           ...options,
-          sort: newest,
+          sort: sort ? { by, descending: sort.descending } : newest,
           ...(input.in && "project" in input.in && { projects: [input.in.project] as const }),
           ...(input.in &&
             "folder" in input.in &&
@@ -978,6 +998,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     items,
     unavailable,
     interrupted,
+    trashInterrupted,
     answering,
+    organizing,
   };
 });

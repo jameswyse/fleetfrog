@@ -1,64 +1,54 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute, libraryTrashId } from "#/app/routes.ts";
 import { keepLoaded } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { dateOnly } from "#/ui/dateFormats.ts";
-import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
-import { notice } from "#/ui/notice.ts";
 import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
-import {
-  LibraryTarget,
-  type LibraryTrash as TrashedItems,
-} from "@fleetfrog/protocol/library/libraryItem";
 
 import { describeFailure } from "../library/libraryFailure.ts";
 import { ReadTrash, refreshTrash } from "../library/libraryQueries.ts";
 import { kinds } from "../library/libraryTypes.ts";
-import { ChangeItem, ChangeOutcome } from "../library/trash/ChangeItem.ts";
-import { RestoreItem } from "../library/trash/RestoreItem.ts";
+import { TrashAction } from "../library/trash/TrashAction.ts";
+import {
+  findUnchanged,
+  targetKey,
+  targetName,
+  TrashedEntry,
+} from "../library/trash/trashedEntry.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { emptyTrash, LoadingTrash, trashList, trashSection } from "./trashSection.ts";
 
-type Trashed = (typeof TrashedItems.Type)[number];
-
-const Selection = Schema.Struct({ target: LibraryTarget, name: Schema.String });
+const Chosen = Schema.Struct({
+  action: Schema.Literals(["Restore", "Erase"]),
+  entry: TrashedEntry,
+});
 
 const Message = UiSchema.TaggedEnum({
-  Erase: Selection.fields,
-  AskedToErase: { target: LibraryTarget },
-  Refreshed: {},
-  RestoreEntry: Selection.fields,
-  Restored: { name: Schema.String },
-  RestoreFailed: { problem: Schema.String },
+  Chose: Chosen.fields,
   Cancelled: {},
-  Finished: { name: Schema.String, outcome: ChangeOutcome },
+  Removed: {},
   Retried: {},
 });
 type Message = typeof Message.Type;
 
 const heading = Html.ref("Library trash", "h2");
 
-const nameOf = ({ title, version }: Trashed) =>
-  version === null ? title : `version ${version} of ${title}`;
-
-function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
+function trashedRow(h: Html.H<Message>, entry: TrashedEntry, busy: boolean) {
   const { item, version, title, kind, size, versions, trashedAt, erasedAfter } = entry;
-  const key = `${item}-${version ?? "item"}`;
+  const key = targetKey(entry);
   const deleted = instant(trashedAt);
-  const target = { item, version };
-  const name = nameOf(entry);
+  const name = targetName(entry);
 
   return h.li
     .key(key)
@@ -98,7 +88,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
         Button(h, {
           disabled: busy,
           focusableWhenDisabled: true,
-          onPress: Message.RestoreEntry({ target, name }),
+          onPress: Message.Chose({ action: "Restore", entry }),
         })
           .attr("aria-label", `Restore ${name}`)
           .children("Restore"),
@@ -106,7 +96,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
           tone: "quiet",
           disabled: busy,
           focusableWhenDisabled: true,
-          onPress: Message.AskedToErase({ target }),
+          onPress: Message.Chose({ action: "Erase", entry }),
         })
           .attr("aria-label", `Delete permanently ${name}`)
           .children("Delete permanently"),
@@ -114,74 +104,31 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
     );
 }
 
-const trashChange = notice("library-trash");
-
-const findTarget = (entries: readonly Trashed[], target: LibraryTarget) =>
-  entries.find(({ item, version }) => item === target.item && version === target.version);
-
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
   props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
-  model: Schema.Struct({
-    erasing: Schema.NullOr(LibraryTarget),
-    restore: Schema.NullOr(Selection),
-  }),
+  model: Schema.Struct({ chosen: Schema.NullOr(Chosen) }),
   message: Message,
-  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
-    trash: {
-      query: ReadTrash,
-      args: ({ props }) => ({ owner: props.owner }),
-      onChange: (result) => (AsyncResult.isSuccess(result) ? Message.Refreshed() : undefined),
-    },
+    trash: { query: ReadTrash, args: ({ props }) => ({ owner: props.owner }) },
   },
 })
   .make({
-    init: () => ({ erasing: null, restore: null }),
+    init: () => ({ chosen: null }),
     update: {
-      RestoreEntry: ($, restore) => $.evolve({ restore }).send(ToastProvider, trashChange.cleared),
-      Restored: ($, { name }) =>
-        $.evolve({ restore: null })
-          .send(ToastProvider, trashChange.confirmed("Restored " + name))
-          .run(HtmlCommand.focus(heading, () => Component.noop)),
-      RestoreFailed: ($, { problem }) =>
-        $.evolve({ restore: null }).send(ToastProvider, trashChange.failed(problem)),
-      Erase: ($, { target, name }) =>
-        $.send(ToastProvider, trashChange.cleared).run(
-          Command.map(
-            ChangeItem.make({ owner: $.props.owner, change: "EraseFromLibrary", target }),
-            (outcome) => Message.Finished({ name, outcome }),
-          ),
-        ),
-      AskedToErase: ($, { target }) =>
-        $.evolve({ erasing: target }).send(ToastProvider, trashChange.cleared),
-      Refreshed: ($) => {
-        const { erasing } = $.model;
-        const { trash } = $.queries;
-
-        return erasing && AsyncResult.isSuccess(trash) && !findTarget(trash.value, erasing)
-          ? $.evolve({ erasing: null }).run(HtmlCommand.focus(heading, () => Component.noop))
-          : $;
-      },
-      Cancelled: ($) => $.evolve({ erasing: null, restore: null }),
-      Finished: ($, { name, outcome }) =>
-        ChangeOutcome.match(outcome, {
-          Changed: () =>
-            $.evolve({ erasing: null })
-              .send(ToastProvider, trashChange.confirmed(`Permanently deleted ${name}`))
-              .run(HtmlCommand.focus(heading, () => Component.noop)),
-          Refused: ({ message }) =>
-            $.evolve({ erasing: null }).send(ToastProvider, trashChange.failed(message)),
-        }),
+      Chose: ($, chosen) => $.evolve({ chosen }),
+      Cancelled: ($) => $.evolve({ chosen: null }),
+      Removed: ($) =>
+        $.evolve({ chosen: null }).run(HtmlCommand.focus(heading, () => Component.noop)),
       Retried: ($) => $.run(refreshTrash.make({})),
     },
-    view: (h, { erasing, restore }) => {
+    view: (h, { chosen }) => {
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
 
-      const selected = erasing && entries && findTarget(entries, erasing);
+      const current = chosen && entries && findUnchanged(entries, chosen.entry);
       const failure = failureOf(trash);
-      const busy = h.isRunning(ChangeItem) || restore !== null;
+      const busy = chosen !== null;
 
       if (h.props.holdsPage && failure === undefined && entries === null) {
         return LoadingTrash(h, { key: "loading", props: { reason: "Hub" } });
@@ -218,55 +165,19 @@ export const LibraryTrash = Html.component({
                   .attr("aria-label", "Deleted items and versions")
                   .class(trashList)
                   .children(entries.map((entry) => trashedRow(h, entry, busy)))),
-          restore &&
-            RestoreItem(h, {
-              key: "restore",
-              props: { owner: h.props.owner, ...restore },
-              onEmit: {
-                Restored: () => Message.Restored({ name: restore.name }),
-                Cancelled: () => Message.Cancelled(),
-                Failed: ({ problem }) => Message.RestoreFailed({ problem }),
+          chosen &&
+            TrashAction(h, {
+              key: "action",
+              props: {
+                owner: h.props.owner,
+                action: chosen.action,
+                entry: current ?? chosen.entry,
+                gone: entries !== null && !current,
               },
-            }),
-          erasing &&
-            selected &&
-            Dialog(h, {
-              key: "erase",
-              title: `Permanently delete ${nameOf(selected)}?`,
-              describedBy: "library-erase-warning",
-              open: true,
-              onClose: Message.Cancelled(),
-              dismissible: !busy,
-              content: [
-                h.div.class("space-y-4 text-sm").children(
-                  h.p
-                    .attr("id", "library-erase-warning")
-                    .children(
-                      selected.usedByOtherVersions &&
-                        (selected.folder
-                          ? "This also removes files from earlier versions of websites or folders. "
-                          : "This also removes the file from earlier versions of websites or folders. "),
-                      "You can't undo this.",
-                    ),
-                  h.div.class("flex flex-wrap justify-end gap-2").children(
-                    Button(h, {
-                      tone: "quiet",
-                      disabled: busy,
-                      focusableWhenDisabled: true,
-                      onPress: Message.Cancelled(),
-                    }).children("Cancel"),
-                    Button(h, {
-                      tone: "danger",
-                      disabled: busy,
-                      focusableWhenDisabled: true,
-                      onPress: Message.Erase({ target: erasing, name: nameOf(selected) }),
-                    }).children("Delete permanently"),
-                  ),
-                ),
-              ],
+              onEmit: (event) => event,
             }),
         ],
       });
     },
   })
-  .pipe(Component.provide([ReadTrash.layer, ChangeItem.layer]));
+  .pipe(Component.provide(ReadTrash.layer));

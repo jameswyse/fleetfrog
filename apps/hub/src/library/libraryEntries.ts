@@ -173,6 +173,20 @@ export interface PageAsked {
   readonly limit?: number | undefined;
 }
 
+export const sortKey = (
+  sql: Sql,
+  reader: LibraryReader,
+  by: EntrySort["by"],
+  changedAt = sql`i.changed_at`,
+) =>
+  ({
+    name: sql`lower(i.title)`,
+    changed: sql`(extract(epoch from ${changedAt})*1000)::float8`,
+    size: sql`coalesce((select t.size from (select id from library_versions
+        where item_id=i.id and trashed_at is null and not released and ${hasVersions(sql)}
+        order by number desc limit 1) v ${totalsOf(sql, reader, sql`v.id`)}),0)`,
+  })[by];
+
 export const readPage = Effect.fnUntraced(function* (
   tables: Statement.Fragment,
   found: Statement.Fragment,
