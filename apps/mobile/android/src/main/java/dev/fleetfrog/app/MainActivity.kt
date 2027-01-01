@@ -19,6 +19,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import dev.fleetfrog.app.library.LibraryCache
+import dev.fleetfrog.app.library.LibraryPictures
+import dev.fleetfrog.app.library.LibraryTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,6 +85,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private var pending: SignIn? = null
     private var generation = 0
     var projectView: Pair<String, ProjectNavigation>? = null
+    var library: LibraryTab? = null
+    var hasLibrary by mutableStateOf(false)
+        private set
     var pullReading by mutableStateOf<Reading?>(null)
     var usageReading by mutableStateOf<Reading?>(null)
     var usageRequest by mutableStateOf(0)
@@ -130,9 +136,28 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     init { load() }
 
     fun load() = perform {
+        withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
         hubs = withContext(Dispatchers.IO) { storage.load() }
+        restoreLibrary()
         ready = true
         refresh()
+    }
+
+    private fun restoreLibrary() {
+        hasLibrary = hubs.firstOrNull()?.let { preferences.getBoolean("library " + it.origin, false) } ?: false
+    }
+
+    private suspend fun findLibrary(hub: Hub) {
+        val found = try {
+            "library" in hub.features()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return
+        }
+        if (hub !== hubs.firstOrNull()) return
+        hasLibrary = found
+        preferences.edit().putBoolean("library " + hub.origin, found).apply()
     }
 
     fun resetStorage() = perform {
@@ -202,7 +227,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun save(updated: List<Hub>) {
         withContext(Dispatchers.IO) { storage.save(updated) }
-        if (updated.firstOrNull() !== hubs.firstOrNull()) WeeklyLimits.save(getApplication(), emptyList())
+        if (updated.firstOrNull() !== hubs.firstOrNull()) {
+            WeeklyLimits.save(getApplication(), emptyList())
+            LibraryPictures.clear()
+            withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+        }
     }
 
     private suspend fun select(updated: List<Hub>) {
@@ -219,9 +248,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         usageReading = null
         pullReading = null
         projectView = null
+        library = null
         hubs = updated
+        restoreLibrary()
         adding = false
-        if (first == null) refresh()
+        if (first == null) refresh() else updated.firstOrNull()?.let { findLibrary(it) }
     }
 
     fun switch(hub: Hub) = perform { select(listOf(hub) + (hubs - hub)) }
@@ -260,6 +291,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 expired = false
                 fleet = result
                 problem = null
+                findLibrary(hub)
             }
         } catch (error: CancellationException) {
             throw error
@@ -269,6 +301,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     usageReading = null
                     pullReading = null
                     projectView = null
+                    library = null
                     expired = true
                     updates = FleetUpdates()
                     fleet = null

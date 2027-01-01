@@ -90,7 +90,7 @@ fun FleetApp(model: FleetModel, open: (Uri) -> Unit) {
                         boundsTransform = { _, _ -> tween(380, delayMillis = 55) })
                     CompositionLocalProvider(LocalLanding provides landing) {
                         if (!connected) Connect(model, open)
-                        else if (hub != null) key(hub) { Workspace(model, hub, open) }
+                        else if (hub != null) key(hub.signInKey) { Workspace(model, hub, open) }
                     }
                 }
             }

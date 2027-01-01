@@ -68,7 +68,8 @@ class FleetTest {
     @Test fun opensLastAvailableTab() {
         assertEquals(Screen.Fleet, Screen.last(null))
         assertEquals(Screen.Fleet, Screen.last("Sessions"))
-        assertEquals(Screen.Fleet, Screen.last("Library"))
+        assertEquals(Screen.entries - Screen.Library, Screen.tabs(library = false))
+        assertEquals(Screen.entries, Screen.tabs(library = true))
         Screen.entries.forEach { assertEquals(it, Screen.last(it.name)) }
     }
 

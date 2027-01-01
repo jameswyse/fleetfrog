@@ -19,6 +19,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import dev.fleetfrog.app.library.LibraryEntry
+import dev.fleetfrog.app.library.LibraryPath
+import dev.fleetfrog.app.library.libraryRows
+import dev.fleetfrog.app.library.projectFileDetails
 
 @Composable
 fun projectColor(group: FleetGroup?): Color {
@@ -74,8 +78,8 @@ private fun ProjectAction(label: String, detail: String?, external: Boolean, cli
 }
 
 @Composable
-fun ProjectSummary(project: Project, group: FleetGroup?, data: ProjectOverview, scroll: LazyListState,
-                   show: (ProjectSection) -> Unit, select: (String) -> Unit, open: (Uri) -> Unit) {
+fun ProjectSummary(hub: Hub, project: Project, group: FleetGroup?, data: ProjectOverview, files: List<LibraryEntry>,
+                   library: LibraryPath, scroll: LazyListState, show: (ProjectSection) -> Unit, select: (String) -> Unit, open: (Uri) -> Unit) {
     val tint = projectColor(group)
     val surface = MaterialTheme.colorScheme.surfaceContainer
     LazyColumn(state = scroll, contentPadding = projectPadding()) {
@@ -96,6 +100,14 @@ fun ProjectSummary(project: Project, group: FleetGroup?, data: ProjectOverview, 
             val detail = link.detail?.takeIf(String::isNotBlank) ?: uri?.host
             ProjectAction(link.label, detail, uri != null, uri?.let { { open(it) } })
             Spacer(Modifier.height(6.dp))
+        }
+        if (files.isNotEmpty()) {
+            item { SectionTitle("Recent files") }
+            libraryRows(hub, files.take(3), ::projectFileDetails, library::open)
+            if (files.size > 3) item {
+                Spacer(Modifier.height(6.dp))
+                ProjectAction("See all files", null, false, library::showProjectFiles)
+            }
         }
         if (data.open > 0) item {
             SectionTitle("Open problems")
