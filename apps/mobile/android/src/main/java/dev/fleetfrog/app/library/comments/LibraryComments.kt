@@ -46,6 +46,8 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
                    private val request: suspend (String, JSONObject?) -> JSONObject) {
     private val path = "/library/items/$item/comments"
     private val turn = Mutex()
+    private var unansweredSend: JSONObject? = null
+    private var unconfirmed: ((LibraryComment) -> Boolean)? = null
     private var rows by mutableStateOf<List<LibraryComment>?>(null)
     var unread by mutableStateOf<String?>(null)
         private set
@@ -89,6 +91,10 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
         val latest = reply.items("rows", ::LibraryComment)
         rows = latest
         unread = null
+        if (unconfirmed?.let(latest::any) == true) {
+            unconfirmed = null
+            problem = null
+        }
         val draft = drafts[item]
         val added = latest.firstOrNull { it.id == draft.id } ?: return
         val another = draft.text.takeIf { it.isNotBlank() && it.trim() != added.text }
@@ -101,9 +107,13 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
         val draft = drafts[item]
         sending = true
         problem = null
+        unconfirmed = null
         scope.launch {
             try {
-                val body = JSONObject().put("comment", draft.id).put("text", draft.text.trim()).apply { if (version != null) put("version", version) }
+                val written = draft.text.trim()
+                val body = unansweredSend?.takeIf { it.getString("comment") == draft.id && it.getString("text") == written }
+                    ?: JSONObject().put("comment", draft.id).put("text", written).apply { if (version != null) put("version", version) }
+                unansweredSend = body
                 if (turn.withLock { change(path, body, "Couldn't add the comment.") { it.id == draft.id } } && text.isEmpty()) added++
             } finally {
                 sending = false
@@ -115,6 +125,7 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
         if (changing != null) return
         changing = comment.id
         problem = null
+        unconfirmed = null
         scope.launch {
             try {
                 turn.withLock { change("$path/${comment.id}", JSONObject().put("resolved", resolved), if (resolved) "Couldn't resolve the comment." else "Couldn't reopen the comment.") {
@@ -129,6 +140,7 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
     private suspend fun recover(failed: String, done: (LibraryComment) -> Boolean): Boolean {
         read()
         if (rows.orEmpty().any(done)) return true
+        unconfirmed = done
         problem = if (unread == null) "$failed Try again." else failed
         return false
     }
@@ -141,6 +153,7 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
             throw cancelled
         } catch (error: Exception) {
             val refused = (error as? HubProblem)?.takeIf { it.status in 400..499 }
+            if (refused != null) unansweredSend = null
             when (refused?.refusal?.optString("reason")) {
                 "SignInAgain" -> readOnly()
                 "IdUsed" -> {

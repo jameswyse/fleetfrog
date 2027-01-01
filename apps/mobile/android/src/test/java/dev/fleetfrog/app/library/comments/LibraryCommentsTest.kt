@@ -87,6 +87,31 @@ class LibraryCommentsTest {
         assertEquals("", text)
     }
 
+    @Test fun tryingAgainKeepsTheVersionTheCommentWasWrittenFor() = commenting {
+        write("Looks right")
+        replies += listOf(loses, { list() }, refuses(404, "LibraryVersionUnavailable"), adds)
+        send(4)
+        settle()
+        send(5)
+        settle()
+        assertEquals(sent[0].second.toString(), body().toString())
+        send(5)
+        settle()
+        assertEquals(5, body().getInt("version"))
+        assertEquals("", text)
+    }
+
+    @Test fun aLaterReadThatShowsTheChangeClearsItsFailure() = commenting {
+        replies += listOf({ list(row("m1", "Check the scale")) }, loses, loses, { list(row("m1", "Check the scale", resolved = true)) })
+        load()
+        resolve(open.single(), true)
+        settle()
+        assertEquals("Couldn't resolve the comment.", problem)
+        load()
+        assertNull(problem)
+        assertEquals(1, resolved.size)
+    }
+
     @Test fun aDraftAndItsIdSurviveClosingTheApp() {
         commenting {
             write("Looks right")
