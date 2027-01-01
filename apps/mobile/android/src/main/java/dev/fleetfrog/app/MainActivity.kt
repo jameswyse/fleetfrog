@@ -14,20 +14,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.fleetfrog.app.library.LibraryCache
-import dev.fleetfrog.app.library.LibraryPictures
 import dev.fleetfrog.app.library.LibraryTab
+import dev.fleetfrog.app.library.SavedFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.browserClosed()
+                launch { model.keepSavedCurrent() }
                 while (true) {
                     if (!model.busy) model.refresh()
                     delay(45000)
@@ -86,6 +90,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private var generation = 0
     var projectView: Pair<String, ProjectNavigation>? = null
     var library: LibraryTab? = null
+    private val savedFiles = File(application.noBackupFilesDir, "library")
+    var saved by mutableStateOf<SavedFiles?>(null)
+        private set
     var hasLibrary by mutableStateOf(false)
         private set
     var pullReading by mutableStateOf<Reading?>(null)
@@ -137,10 +144,44 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     fun load() = perform {
         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
-        hubs = withContext(Dispatchers.IO) { storage.load() }
+        val stored = withContext(Dispatchers.IO) { storage.load().also { SavedFiles.keepOnly(savedFiles, it.map(Hub::origin)) } }
+        openSaved(stored.firstOrNull())
+        hubs = stored
         restoreLibrary()
         ready = true
         refresh()
+    }
+
+    private suspend fun openSaved(hub: Hub?) {
+        saved?.close()
+        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, details = it::libraryItem, picture = it::picture, download = it::download) }
+            ?.also { files ->
+                files.load()
+                hub.renewed = files::renewed
+                hub.ended = { disconnected ->
+                    files.lock()
+                    if (disconnected) viewModelScope.launch {
+                        files.clear()
+                        HubPictures.clear()
+                        withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+                    }
+                }
+            }
+    }
+
+    private suspend fun confirmAccount(hub: Hub) {
+        if (hub !== hubs.firstOrNull()) return
+        val files = saved?.takeIf { !it.known } ?: return
+        val signIn = hub.request("/sign-in")
+        if (files === saved) files.confirm(signIn.getString("accountId"), requireNotNull(instant(signIn.getString("expiresAt"))))
+    }
+
+    suspend fun keepSavedCurrent() {
+        while (true) {
+            snapshotFlow { fleet != null && problem == null && !expired }.first { it }
+            saved?.updateAll()
+            delay(45000)
+        }
     }
 
     private fun restoreLibrary() {
@@ -149,7 +190,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun findLibrary(hub: Hub) {
         val found = try {
-            "library" in hub.features()
+            val features = hub.features()
+            if ("signIn" in features) confirmAccount(hub)
+            "library" in features
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -162,7 +205,10 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     fun resetStorage() = perform {
         WeeklyLimits.save(getApplication(), emptyList())
-        withContext(Dispatchers.IO) { storage.reset() }
+        withContext(Dispatchers.IO) {
+            storage.reset()
+            SavedFiles.keepOnly(savedFiles, emptyList())
+        }
         ready = true
     }
 
@@ -229,8 +275,12 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) { storage.save(updated) }
         if (updated.firstOrNull() !== hubs.firstOrNull()) {
             WeeklyLimits.save(getApplication(), emptyList())
-            LibraryPictures.clear()
-            withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+            HubPictures.clear()
+            saved?.close()
+            withContext(Dispatchers.IO) {
+                LibraryCache.clear(getApplication())
+                SavedFiles.keepOnly(savedFiles, updated.map(Hub::origin))
+            }
         }
     }
 
@@ -240,6 +290,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun show(updated: List<Hub>, first: Fleet?) {
+        openSaved(updated.firstOrNull())
         generation++
         updates = FleetUpdates()
         fleet = first

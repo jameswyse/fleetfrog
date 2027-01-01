@@ -226,6 +226,8 @@ const OpenPage = Html.component({
             ? { ...route, search: { ...route.search, file: child.path } }
             : route;
 
+      const shown = [entry, landing].find((known) => known?.id === preview.params.item);
+
       return page.children(
         folderHeader,
         LibraryItemPage(h, {
@@ -236,6 +238,7 @@ const OpenPage = Html.component({
             inFolder: Boolean(folderHeader),
             ...listed,
             ...(entry && preview.params.item === entry.id && { entry }),
+            ...(shown?.icon && { icon: shown.icon }),
           },
         }),
       );

@@ -46,5 +46,4 @@ fun LinkRow(link: ProjectLink) {
     if (open) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         link.detail?.let { Text(it) }
     }
-    HorizontalDivider(Modifier.padding(start = 16.dp))
 }

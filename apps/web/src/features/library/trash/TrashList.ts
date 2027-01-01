@@ -68,7 +68,7 @@ const addressOf = ({ item, version }: TrashedEntry) =>
 const isPlainFolder = ({ folder }: TrashedEntry) => folder !== null && !folder.keepTogether;
 
 function rowOf(entry: TrashedEntry): RowEntry {
-  const { title, version, versions, folder, kind, size, path, project, trashedAt } = entry;
+  const { title, icon, version, versions, folder, kind, size, path, project, trashedAt } = entry;
   const name = nameOf({ name: title, folder: folder && { ...folder, opensTo: null, archived: 0 } });
 
   return {
@@ -80,6 +80,7 @@ function rowOf(entry: TrashedEntry): RowEntry {
     ]
       .filter(Boolean)
       .join(" · "),
+    ...(icon && { icon }),
     parent: null,
     project,
     path,

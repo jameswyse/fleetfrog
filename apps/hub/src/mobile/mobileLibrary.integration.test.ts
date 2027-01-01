@@ -644,3 +644,37 @@ test(
     }),
   ),
 );
+
+test(
+  "mobile rows name symbols and link to pictures the signed-in account can load",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const plans = yield* newFolder("Plans");
+      const drawings = yield* newFolder("Drawings");
+      const stock = yield* newFolder("Stock");
+      const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAg==";
+      yield* organize(
+        { _tag: "SetIcon", id: plans, icon: "leaf" },
+        { _tag: "SetIcon", id: drawings, icon: png },
+        { _tag: "SetIcon", id: stock, icon: "logo:docker" },
+      );
+
+      const { rows } = yield* page(yield* request(`${library}/folders`));
+      const named = new Map(rows.map((row) => [row.name, row]));
+      assert.equal(named.get("Plans")?.icon, "leaf");
+      assert.equal(named.get("Plans")?.iconUrl, undefined);
+
+      for (const name of ["Drawings", "Stock"]) {
+        const address = named.get(name)?.iconUrl;
+        assert(address);
+        const shown = yield* request(address);
+        assert.equal(shown.status, 200);
+        assert.equal(shown.headers.get("content-type"), "image/png");
+        assert.equal((yield* request(address, {}, null)).status, 401);
+      }
+
+      assert.equal((yield* request(`${library}/icons/image:unknown`)).status, 404);
+    }),
+  ),
+);

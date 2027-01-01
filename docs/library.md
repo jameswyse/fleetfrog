@@ -72,7 +72,7 @@ Pin files and folders to keep them at the top of the folder they're in. Choose *
 
 ## Names and descriptions
 
-Choose **Edit** in a file or folder's menu to change its name, description or location. For folders, **Edit** also has **Opens to** and **Keep together**. Changing a name or description doesn't add a version.
+Choose **Edit** in a file or folder's menu to change its name, icon, description or location. For folders, **Edit** also has **Opens to** and **Keep together**. Changing these details doesn't add a version. A project's own folder uses the project's icon.
 
 The extension is part of the name but hidden, so `Backup diagram.png` and `Backup diagram.pdf` can sit together. Two files or folders in the same folder can't share a name, capitals don't count as a difference, and names can't contain slashes.
 

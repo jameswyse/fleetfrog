@@ -94,7 +94,7 @@ struct SandboxDetails: View {
     var body: some View {
         if let provider = report?.providers.first(where: { $0.id == selection?.provider }),
            let box = provider.matches(search).first(where: { $0.id == selection?.id }) {
-            List {
+            ListWithoutLines {
                 if let failure = provider.failure { Text(failure).foregroundStyle(Color.warning) }
                 Section(provider.name) { SandboxStats(box: box, provider: provider.provider) }
                     .listRowBackground(Color.card)

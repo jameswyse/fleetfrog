@@ -12,6 +12,7 @@ export function PathBar<M, R = never>(
   h: Html.H<M>,
   {
     name,
+    icon,
     levels,
     label,
     backLabel,
@@ -19,6 +20,7 @@ export function PathBar<M, R = never>(
     actions,
   }: {
     name: string;
+    icon?: View.Content<M>;
     levels: readonly Level[];
     label: string;
     backLabel: string;
@@ -64,6 +66,7 @@ export function PathBar<M, R = never>(
                 separator,
               ),
           ),
+          icon,
           h.h1
             .attrs({
               title: name,

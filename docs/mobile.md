@@ -18,10 +18,14 @@ The Weekly limits widget shows up to three plans, starting with the least remain
 
 Open **Library** to read saved documents, pictures, videos and websites. **Recent** lists what was last saved or opened, and **Folders** shows each project's files. Search covers names and text, and you can filter by type. Scripts and outside links don't work in saved websites.
 
+To read a file without a connection, open it and choose **Save offline**. Saved files are listed under **Offline** and open for 30 days after the app last reached your hub, then lock until you sign in again. Signing out or disconnecting the app removes them.
+
 Search across pull requests or filter by **Review** or **Blocked**. On older hubs, search covers only the current page. Keep your search open and choose **Next page** to check the next set of results. Open checks on GitHub to see which jobs failed. Open a review or the comment count to read the conversation.
 
 In a pull request, open a session under Local work to read where the agent left off. In a long conversation, tap the down arrow to jump to the latest message. Scroll up and choose **Read earlier** to go back through the session. On wide screens you can keep the list open beside the conversation.
 
 Open **Repos** from a project to compare branches and uncommitted changes across machines. Open it from a machine to see just the copies on that machine. In a long list, tap the page number to jump to another page.
+
+To read a file without a connection on Android, open it and tap **Save offline**. Saved files are listed under **Offline** and open for 30 days after the app last reached your hub, then lock until you sign in again. Signing out or disconnecting the device removes them.
 
 To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.

@@ -409,6 +409,7 @@ test("one entry names everything that was changed together", () => {
       described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", folder: "Drawings" }),
       described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", folder: null }),
       described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", pinned: true }),
+      described({ _tag: "LibraryItemChanged" }, { name: "Lid drawing", iconChanged: true }),
       described(
         { _tag: "LibraryItemChanged" },
         { name: "Lid drawing", projectsChanged: true, folder: null, pinned: false },
@@ -443,6 +444,7 @@ test("one entry names everything that was changed together", () => {
       "Moved “Lid drawing” to the folder “Drawings” in the Library",
       "Moved “Lid drawing” out of its folder in the Library",
       "Pinned “Lid drawing” in the Library",
+      "Changed the icon of “Lid drawing” in the Library",
       "Changed the project of “Lid drawing”, moved it out of its folder and unpinned it",
       "Made Ada an admin and changed their name and email",
       "Made Ada a user because they’re not in the OpenID Connect admin group",

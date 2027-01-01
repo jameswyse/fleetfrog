@@ -289,6 +289,8 @@ function refusalMessage(reason: LibraryRefused["reason"]) {
       return "A project's folder follows its project. You can't rename, move, archive, trash or keep it together. Choose a subfolder.";
     case "ReplacementRefused":
       return "Choose an active replacement or leave out replacement.";
+    case "UnknownIcon":
+      return `There's no icon named ${reason.icon}. Use actions-list with area icons and a name as target to find one.`;
     case "ValuesFull":
       return "This page's saved values are full. Remove a key or use a shorter value.";
 

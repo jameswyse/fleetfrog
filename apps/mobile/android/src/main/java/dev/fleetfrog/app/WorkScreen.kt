@@ -193,7 +193,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         val detail = !wide && shown != null
         val paneTitle: @Composable () -> Unit = {
             if (projectNav != null) Text(projectNav.title ?: if (wide) shown?.title.orEmpty() else "Projects", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else DetailHeading(shown, wide && shown is Session || scrolled)
+            else DetailHeading(shown, data?.groups?.firstOrNull { it.id == (shown as? Project)?.group }, wide && shown is Session || scrolled)
         }
         SideEffect { readingSession(detail && (shown is Session || projectNav?.reading != null || projectNav?.library?.item != null)) }
         LaunchedEffect(item?.id, wide, selection) { if (wide && item != null && (selection == null || item is Project)) selection = item.id }
@@ -356,10 +356,10 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
 }
 
 @Composable
-private fun DetailHeading(entry: Entry?, scrolled: Boolean) {
+private fun DetailHeading(entry: Entry?, group: FleetGroup?, scrolled: Boolean) {
     if (entry == null || !scrolled && (entry is Session || entry is Pull)) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (entry is Project) ProjectGlyph(entry.icon, sectionColor(null))
+        if (entry is Project) ProjectGlyph(entry.icon, projectColor(group))
         Text(if (entry is Pull) entry.id else entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -655,7 +655,6 @@ private fun Problems(hub: Hub, project: Project) {
                             if (issue.workarounds.isNotEmpty()) issue.workarounds.forEach { RichBlock(it) } else Text(text)
                         }
                     }
-                    if (bottom == 0.dp) HorizontalDivider(Modifier.padding(start = 16.dp))
                 }
             }
         }

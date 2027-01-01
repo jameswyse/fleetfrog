@@ -13,7 +13,7 @@ internal fun HttpURLConnection.batches() = callbackFlow {
     val io = Dispatchers.IO.asExecutor()
     io.execute {
         try {
-            if (responseCode == 401) throw HubProblem("Your sign-in has ended.", expired = true)
+            if (responseCode == 401) throw signInEnded()
             if (responseCode != 200) throw HubProblem("Live readings unavailable", missing = responseCode == 404)
             inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {

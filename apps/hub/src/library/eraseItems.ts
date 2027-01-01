@@ -11,6 +11,7 @@ import {
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
+import { dropUnusedPictures } from "./itemIcons.ts";
 import { libraryOwner } from "./libraryAccess.ts";
 import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
 import { itemsToErase, keptInTrash, listedElsewhere, versionListed } from "./readTrash.ts";
@@ -174,6 +175,7 @@ export const eraseFromLibrary = Effect.fn("Library.erase")(function* ({
     yield* eraseVersion(owner, found.id);
   }
 
+  yield* dropUnusedPictures(owner);
   const audit = yield* AuditLog;
   const sql = yield* SqlClient.SqlClient;
   yield* audit.recordForOwner({
@@ -218,6 +220,8 @@ const eraseExpiredOf = Effect.fnUntraced(function* (owner: UserId) {
       Effect.flatMap((left) => (left.length > 0 ? eraseVersion(owner, id) : Effect.void)),
     );
   }
+
+  yield* dropUnusedPictures(owner);
 
   const audit = yield* AuditLog;
 

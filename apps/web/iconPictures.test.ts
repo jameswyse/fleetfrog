@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { Schema } from "effect";
 import { assert, test } from "ubqtest";
 
+import { devices } from "@fleetfrog/protocol/domain/iconCatalogue";
 import { logos, searchLogos } from "@fleetfrog/protocol/domain/logoSearch";
 import { SavedIcon } from "@fleetfrog/protocol/domain/savedIcon";
 
@@ -146,4 +147,11 @@ test("search recognises aliases, categories and brand punctuation", () => {
 
   assert(searchLogos("mac").some(({ name }) => name === "macos"));
   assert(searchLogos("databases").some(({ name }) => name === "postgresql"));
+});
+
+test("the phone apps have a picture of every device the dashboard can choose", async () => {
+  const art = new URL("../mobile/art/drawable-nodpi/", import.meta.url);
+  const pictures = (await readdir(art)).filter((name) => name.startsWith("device_"));
+  const wanted = Object.keys(devices).map((name) => `device_${name.replaceAll("-", "_")}.png`);
+  assert.deepEqual(pictures.toSorted(), wanted.toSorted());
 });

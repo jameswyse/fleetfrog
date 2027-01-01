@@ -30,6 +30,8 @@ export const MobileFleetV1 = Schema.Struct({
       hostname: Schema.String,
       groupId: text,
       picture: Schema.String,
+      icon: Schema.optionalKey(Schema.String),
+      iconUrl: Schema.optionalKey(Schema.String),
       runningAgents: number,
       repoProblems: number,
       repositories: Schema.Array(Schema.Struct({ label: Schema.String, reason: Schema.String })),

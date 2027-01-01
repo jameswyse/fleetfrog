@@ -60,25 +60,38 @@ class OpenItem(val id: String) {
     var problem by mutableStateOf<String?>(null)
         private set
     val downloaded = mutableStateMapOf<LibraryFile, File>()
+    private var offline = false
 
-    suspend fun refresh(context: Context, hub: Hub, expired: () -> Unit) {
+    private fun show(shown: LibraryItem?, from: ItemFiles?, offline: Boolean = false) {
+        files = from
+        downloaded.clear()
+        item = shown
+        this.offline = offline
+    }
+
+    suspend fun refresh(context: Context, hub: Hub, current: SavedFiles?, expired: () -> Unit) {
+        val saved = current?.takeIf { it.belongsTo(hub) }
         problem = null
+        if (offline && saved?.has(id) != true) show(null, null)
+        saved?.files(id)?.let { (copy, files) ->
+            if (item == null || (offline && item?.sameFiles(copy) != true)) show(copy, files, offline = true)
+        }
         try {
             val latest = hub.libraryItem(id)
-            if (item?.sameFiles(latest) == true) return
-            files = LibraryCache.files(context, hub, latest)
-            downloaded.clear()
-            item = latest
+            val copy = saved?.update(latest)
+            if (item?.sameFiles(copy?.first ?: latest) != true) {
+                if (copy != null) show(copy.first, copy.second, offline = true)
+                else show(latest, LibraryCache.files(context, hub, saved, latest))
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             val refused = error as? HubProblem
             if (refused?.expired == true || refused?.itemUnavailable == true) {
-                item = null
-                files = null
-                downloaded.clear()
+                show(null, null)
             }
-            problem = failure(error)
+            if (refused?.itemUnavailable == true) saved?.remove(id)
+            if (item == null || saved?.has(id) != true) problem = failure(error)
             if (refused?.expired == true) expired()
         }
     }

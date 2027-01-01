@@ -1,16 +1,28 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Box, Folder } from "lucide";
+import { Box, File, Folder } from "lucide";
 
 import { isDeviceName } from "@fleetfrog/protocol/domain/iconCatalogue";
 import { IconName } from "@fleetfrog/protocol/domain/machineIcon";
+import { pictureInIcon } from "@fleetfrog/protocol/library/libraryIcon";
+import { libraryIconsPath } from "@fleetfrog/protocol/library/libraryItem";
 
 import { Icon } from "./Icon.ts";
 import { LucideSymbol } from "./machineIcons/MachineIcon.ts";
 
+export function pictureAddress(icon: string) {
+  const sha256 = pictureInIcon(icon);
+
+  if (sha256 !== null) {
+    return `${libraryIconsPath}/${sha256}`;
+  }
+
+  return icon.startsWith("data:") ? icon : null;
+}
+
 export function namedChoice(icon: string | null) {
-  if (icon === null || icon.startsWith("data:")) {
+  if (icon === null || pictureAddress(icon) !== null) {
     return null;
   }
 
@@ -29,7 +41,7 @@ export function namedChoice(icon: string | null) {
   return { _tag: "Symbol", name: icon } as const;
 }
 
-const fallbacks = { group: Folder, project: Box };
+const fallbacks = { group: Folder, project: Box, file: File };
 
 const Message = UiSchema.TaggedEnum({ Failed: {} });
 
@@ -38,7 +50,7 @@ const LogoImage = Html.component({
   props: Schema.Struct({
     name: Schema.String,
     className: Schema.String,
-    fallback: Schema.Literals(["group", "project"]),
+    fallback: Schema.Literals(["group", "project", "file"]),
   }),
   model: Schema.Boolean,
   message: Message,
@@ -68,9 +80,11 @@ export function PickedIcon<M>(
 ) {
   const { key, icon, fallback, className } = options;
 
-  if (icon?.startsWith("data:")) {
+  const picture = icon && pictureAddress(icon);
+
+  if (picture) {
     return h.img
-      .attrs({ src: icon, alt: "" })
+      .attrs({ src: picture, alt: "", draggable: "false" })
       .class("shrink-0 rounded-sm object-contain " + className);
   }
 

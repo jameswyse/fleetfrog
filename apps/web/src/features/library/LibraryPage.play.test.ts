@@ -2964,3 +2964,62 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "an icon is chosen inside the Edit dialog, and Reset icon goes back to the default",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => import("#/ui/IconPicker.ts"));
+      const { play, hub } = yield* openPage(latest(2));
+      const changeIcon = button("Change icon");
+      const back = button("Back to details");
+      const star = HtmlLocator.role("radio", { name: "star" });
+
+      const openPicker = Effect.gen(function* () {
+        yield* play.click(button("Edit file details"));
+        yield* play.click(changeIcon);
+        yield* TestHost.settle;
+        yield* play.expect(button("Save")).toBeAbsent();
+        yield* play.click(star);
+      });
+
+      yield* openPicker;
+      yield* play.click(back);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.edits, ["SetIcon"]);
+
+      yield* openPicker;
+      yield* play.click(button("Reset icon"));
+      yield* play.click(back);
+      yield* play.expect(changeIcon).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "files in one list can each have their own symbol or logo",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change, visit } = yield* openPage(AppRoute.Library());
+
+      const model = (index: number) =>
+        savedItem(index, { title: `Part ${index}`, kind: "model", files: [savedFile("part.stl")] });
+
+      yield* Ref.set(
+        hub.icons,
+        new Map([
+          [itemId(1), "star"],
+          [itemId(2), "rocket"],
+          [itemId(3), "logo:docker"],
+          [itemId(4), "logo:postgresql"],
+        ]),
+      );
+      yield* change([model(1), model(2), model(3), model(4)]);
+      yield* visit("/library");
+      assert.equal(play.root.all(link(/^Part/)).length, 4);
+      yield* play.expect(Locator.attr("src", "/icons/logos/docker.svg")).toExist();
+      yield* play.expect(Locator.attr("src", "/icons/logos/postgresql.svg")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

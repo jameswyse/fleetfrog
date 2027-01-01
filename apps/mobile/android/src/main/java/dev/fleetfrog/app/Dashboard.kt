@@ -4,10 +4,12 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
@@ -39,7 +41,7 @@ fun ProjectGlyph(icon: String?, tint: Color, width: Dp = 25.dp) {
     val size = Modifier.size(width)
     when {
         bitmap == null -> Icon(painterResource(R.drawable.mark_folder), null, size, tint)
-        picture -> Image(bitmap, null, size)
+        picture -> Image(bitmap, null, size.clip(RoundedCornerShape(20)))
         else -> Icon(bitmap, null, size, tint)
     }
 }

@@ -41,6 +41,7 @@ struct Hub: Codable, Identifiable, Hashable {
     func readLive(_ receive: @MainActor (LiveBatch) -> Void) async throws {
         let (bytes, response) = try await Self.liveSession.bytes(for: authenticated("/live"))
         defer { bytes.task.cancel() }
+        await heard(response)
         try check(response, path: "/live")
         let decoder = JSONDecoder()
         for try await line in bytes.lines {
@@ -81,7 +82,16 @@ struct Hub: Codable, Identifiable, Hashable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        return try await Self.session.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
+        await heard(response)
+        return (data, response)
+    }
+
+    private func heard(_ response: URLResponse) async {
+        guard !token.isEmpty, let http = response as? HTTPURLResponse,
+              let reply = OfflineStore.Reply(status: http.statusCode, expires: http.value(forHTTPHeaderField: "fleetfrog-expires-at"),
+                                             signIn: http.value(forHTTPHeaderField: "fleetfrog-sign-in")) else { return }
+        await OfflineStore.shared.heard(reply, from: signIn)
     }
 
     func libraryItem(_ id: String) async throws -> LibraryItem {
@@ -94,14 +104,15 @@ struct Hub: Codable, Identifiable, Hashable {
         catch is DecodingError { throw HubError.reply }
     }
 
-    func libraryData(_ address: String) async throws -> Data {
-        try await request(try Self.libraryPath(address))
+    func picture(_ address: String) async throws -> Data {
+        try await request(try Self.path(address, within: ["/library/items/", "/library/icons/", "/machine-icons/"]))
     }
 
     func download(_ file: LibraryFile) async throws -> URL {
         guard let address = file.url else { throw LibraryFileError.unavailable }
-        let path = try Self.libraryPath(address)
+        let path = try Self.path(address, within: ["/library/items/"])
         let (place, response) = try await Self.downloadSession.download(for: authenticated(path))
+        await heard(response)
         do { try check(response, path: path) } catch {
             try? FileManager.default.removeItem(at: place)
             throw error
@@ -109,9 +120,9 @@ struct Hub: Codable, Identifiable, Hashable {
         return place
     }
 
-    private static func libraryPath(_ address: String) throws -> String {
+    private static func path(_ address: String, within places: [String]) throws -> String {
         let base = "/mobile/v1"
-        guard address.hasPrefix(base + "/library/items/") else { throw HubError.reply }
+        guard places.contains(where: { address.hasPrefix(base + $0) }) else { throw HubError.reply }
         return String(address.dropFirst(base.count))
     }
 

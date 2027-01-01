@@ -122,6 +122,13 @@ function mark<M>(h: Html.H<M>, { key, mark: shown }: Place) {
         fallback: "project",
         className: "size-4 text-ink-muted",
       });
+    case "File":
+      return PickedIcon(h, {
+        key,
+        icon: shown.icon,
+        fallback: "file",
+        className: "size-4 text-ink-muted",
+      });
 
     default: {
       const _exhaustive: never = shown;

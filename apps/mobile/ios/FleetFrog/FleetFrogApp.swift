@@ -5,7 +5,7 @@ import SwiftUI
 struct FleetFrogApp: App {
     @State private var hubs: SavedHubs<Hub>?
 
-    init() { LibraryCache.clear() }
+    init() { LibraryCache.emptyTemporaryFolder() }
 
     var body: some Scene {
         WindowGroup {
@@ -86,49 +86,11 @@ struct HubScreen: View {
                     address = hub.origin
                     connect()
                 }
-                AppTabs(hasLibrary: libraryHubs.contains(hub.origin), selection: $tab) {
-                    FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil)
-                } work: { work in
-                    WorkScreen(hub: hub, work: work, reconnect: reconnect)
-                        .id(work == .usage ? widgetRefresh : 0)
-                } library: {
-                    LibraryScreen(hub: hub, reconnect: reconnect)
-                }
+                OfflineScope(hub: hub) { tabs(hub, reconnect: reconnect) }
                 .task(id: phase) { if phase == .active { await findLibrary(hub) } }
                 .environment(\.accountOpen, $accountOpen)
                 .sheet(isPresented: $accountOpen) {
-                    NavigationStack {
-                        List {
-                            Section("Hubs") {
-                                ForEach(hubs) { choice in
-                                    Button {
-                                        accountOpen = false
-                                        save { try store.select(choice) }
-                                    } label: {
-                                        HStack {
-                                            Text(choice.origin).foregroundStyle(Color.ink)
-                                            Spacer()
-                                            if choice == hub { Image(systemName: "checkmark") }
-                                        }
-                                    }
-                                    .accessibilityAddTraits(choice == hub ? .isSelected : [])
-                                }
-                                Button("Add hub", systemImage: "plus") {
-                                    accountOpen = false
-                                    address = ""
-                                    adding = true
-                                }
-                            }
-                            Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                                accountOpen = false
-                                Task { await signOut(hub) }
-                            }
-                        }
-                        .disabled(busy)
-                        .navigationTitle("Account")
-                        .toolbar { Button("Done") { accountOpen = false } }
-                    }
-                    .presentationDetents([.medium, .large])
+                    account(hub)
                 }
                 .onChange(of: tab) { _, value in
                     UserDefaults.standard.set(value, forKey: "lastTab")
@@ -167,6 +129,9 @@ struct HubScreen: View {
             }
         }
         .onChange(of: hubs.first) { LibraryCache.clear() }
+        .onChange(of: hubs, initial: true) { _, hubs in
+            Task { await OfflineStore.shared.keepOnly(hubs.map(\.origin)) }
+        }
         .alert(
             "Couldn't sign out",
             isPresented: Binding(get: { unreachable != nil }, set: { if !$0 { unreachable = nil } }),
@@ -181,6 +146,52 @@ struct HubScreen: View {
             Button("Close", role: .cancel) {}
         } message: {
             Text(problem ?? "")
+        }
+    }
+
+    private func account(_ hub: Hub) -> some View {
+        NavigationStack {
+            ListWithoutLines {
+                Section("Hubs") {
+                    ForEach(hubs) { choice in
+                        Button {
+                            accountOpen = false
+                            save { try store.select(choice) }
+                        } label: {
+                            HStack {
+                                Text(choice.origin).foregroundStyle(Color.ink)
+                                Spacer()
+                                if choice == hub { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .accessibilityAddTraits(choice == hub ? .isSelected : [])
+                    }
+                    Button("Add hub", systemImage: "plus") {
+                        accountOpen = false
+                        address = ""
+                        adding = true
+                    }
+                }
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    accountOpen = false
+                    Task { await signOut(hub) }
+                }
+            }
+            .disabled(busy)
+            .navigationTitle("Account")
+            .toolbar { Button("Done") { accountOpen = false } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func tabs(_ hub: Hub, reconnect: @escaping () -> Void) -> some View {
+        AppTabs(hasLibrary: libraryHubs.contains(hub.origin), selection: $tab) {
+            FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil)
+        } work: { work in
+            WorkScreen(hub: hub, work: work, reconnect: reconnect)
+                .id(work == .usage ? widgetRefresh : 0)
+        } library: {
+            LibraryScreen(hub: hub, reconnect: reconnect)
         }
     }
 
@@ -211,6 +222,7 @@ struct HubScreen: View {
                 let url = try await login.start()
                 let callback = try await browser.authenticate(using: url, callbackURLScheme: "dev.fleetfrog.app")
                 let hub = try await login.complete(callback)
+                try? await OfflineStore.shared.signInReplaced(hub.origin)
                 let previous = hubs.first { $0.id == hub.id }
                 let preview = adding || hubs.isEmpty
                 do {
@@ -219,6 +231,7 @@ struct HubScreen: View {
                     }) {
                         WeeklySnapshot.save([])
                         if preview { adding = true }
+                        try? await hub.identify()
                         if let previous { _ = try? await previous.request("/logout", body: [:]) }
                         if preview, let first = try? await hub.read("/fleet", as: Fleet.self) {
                             initial = (hub, first)

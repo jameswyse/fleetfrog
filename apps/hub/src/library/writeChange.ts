@@ -8,6 +8,7 @@ import { nameKey } from "@fleetfrog/protocol/library/libraryNames";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
+import { keepPictures } from "./itemIcons.ts";
 import { labelOf, projectAbove } from "./libraryTree.ts";
 import { describeFiles } from "./saveContents.ts";
 
@@ -57,6 +58,7 @@ const stateFields = [
   "parent",
   "name",
   "description",
+  "icon",
   "pinned",
   "keepTogether",
   "opensTo",
@@ -138,6 +140,7 @@ const rowOf = ({ item }: Difference) => ({
   name: item.name,
   name_key: item.name === null ? null : nameKey(item.name),
   description: item.description,
+  icon: item.icon,
   pinned: item.pinned,
   keep_together: item.keepTogether,
   opens_to: item.opensTo,
@@ -151,7 +154,7 @@ const rowOf = ({ item }: Difference) => ({
 
 const rowType = (sql: SqlClient.SqlClient) =>
   sql`(id uuid,parent uuid,project text,is_folder boolean,name text,name_key text,description text,
-    pinned boolean,keep_together boolean,opens_to uuid,page_storage text,archived boolean,
+    icon text,pinned boolean,keep_together boolean,opens_to uuid,page_storage text,archived boolean,
     trashed boolean,released boolean,last_folder uuid,left_out_of uuid)`;
 
 const writeItems = Effect.fnUntraced(function* (
@@ -176,7 +179,7 @@ const writeItems = Effect.fnUntraced(function* (
 
   if (kept.length > 0) {
     yield* sql`update library_items i set parent_id=r.parent,name=r.name,name_key=r.name_key,
-        description=r.description,pinned=r.pinned,keep_together=r.keep_together,
+        description=r.description,icon=r.icon,pinned=r.pinned,keep_together=r.keep_together,
         opens_to=r.opens_to,page_storage=coalesce(r.page_storage,i.page_storage),
         page_storage_revision=i.page_storage_revision+(r.page_storage is not null)::integer,
         archived_at=case when r.archived then coalesce(i.archived_at,clock_timestamp()) end,
@@ -604,6 +607,7 @@ function describeDifference(tree: LibraryTree, { item, before, after }: Differen
         }),
       ...(moved && { folder: parentLabel(tree, item.parent) }),
       ...(after.pinned !== undefined && { pinned: after.pinned }),
+      ...(after.icon !== undefined && { iconChanged: true }),
     },
   };
 }
@@ -692,6 +696,7 @@ export const writeChange = Effect.fn("Library.writeChange")(function* (
         (select started_at from library_uploads where id=${upload}),clock_timestamp()))`;
 
   const differing = differences(tree);
+  yield* keepPictures(tree);
   yield* writeItems(tree, differing);
 
   const changed = differing.filter(

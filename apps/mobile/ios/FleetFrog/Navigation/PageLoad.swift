@@ -23,7 +23,10 @@ final class PageLoad<Value> {
 
     private var generation = 0
 
+    func show(_ value: Value) { self.value = value }
+
     func load(_ read: @MainActor () async throws -> Value) async {
+        let earlierProblem = problem
         problem = nil
         generation += 1
         let current = generation
@@ -36,7 +39,7 @@ final class PageLoad<Value> {
         } catch {
             guard current == generation else { return }
             if Task.isCancelled || error is CancellationError {
-                if value == nil { problem = "Loading stopped." }
+                if value == nil { problem = earlierProblem ?? "Loading stopped." }
             } else {
                 if let error = error as? HubError, [.expired, .removed].contains(error) { value = nil }
                 problem = error.localizedDescription

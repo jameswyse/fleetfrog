@@ -95,6 +95,9 @@ function describeState(
     after.pageStorage === undefined
       ? []
       : [{ did: "changed settings" as const }]),
+    ...(after.icon === undefined
+      ? []
+      : [{ did: "changed settings" as const, setting: "icon" as const }]),
   ];
 }
 

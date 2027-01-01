@@ -1,10 +1,12 @@
 package dev.fleetfrog.app.library
 
+import dev.fleetfrog.app.Dashboard
 import dev.fleetfrog.app.instant
 import dev.fleetfrog.app.items
 import dev.fleetfrog.app.number
 import dev.fleetfrog.app.text
 import dev.fleetfrog.app.urlEncoded
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -53,7 +55,10 @@ class LibraryEntry(json: JSONObject) {
         else -> "File"
     }
 
-    val symbol = if (opensAsFolder) "folder" else when (contents?.kind) {
+    val iconUrl = json.text("iconUrl")
+    private val icon = json.text("icon")
+
+    private val kindSymbol = if (opensAsFolder) "folder" else when (contents?.kind) {
         "document" -> "file-text"
         "tasks" -> "list-checks"
         "image" -> "image"
@@ -63,6 +68,8 @@ class LibraryEntry(json: JSONObject) {
         "website" -> "app-window"
         else -> "file"
     }
+
+    val symbol by lazy { icon?.takeIf(Dashboard.icons::has) ?: kindSymbol }
 
     val picture by lazy {
         val lead = contents?.lead
@@ -79,6 +86,7 @@ private const val largestImage = 50_000_000
 private val textTypes = setOf("application/json", "application/toml", "application/xml", "application/yaml")
 
 class LibraryFile(json: JSONObject) {
+    val id = json.text("id")
     val path = json.getString("path")
     val size = json.getLong("size")
     val mediaType = json.getString("mediaType")
@@ -103,14 +111,26 @@ class LibraryFile(json: JSONObject) {
     }
 }
 
-class LibraryItem(json: JSONObject) {
-    val entry = LibraryEntry(json.getJSONObject("entry"))
-    val version = json.number("version")?.toInt()
-    val files = json.items("files", ::LibraryFile).filter { !it.deleted }
-    private val lead = json.text("lead")
+class LibraryItem(val source: JSONObject) {
+    val entry = LibraryEntry(source.getJSONObject("entry"))
+    val version = source.number("version")?.toInt()
+    val files = source.items("files", ::LibraryFile).filter { !it.deleted }
+    private val lead = source.text("lead")
     val opening = files.firstOrNull { it.path == lead } ?: files.firstOrNull()
     val pictures = files.filter { it.viewer == Viewer.Image || it.viewer == Viewer.Drawing }
         .takeIf { entry.contents?.kind == "gallery" && it.size > 1 }.orEmpty()
+
+    fun keepingFiles(saved: LibraryItem): LibraryItem {
+        val kept = saved.source.items("files") { it }.map { LibraryFile(it) to it }.filter { (file) -> file.available }
+        val merged = source.items("files") { it }.map { json ->
+            val file = LibraryFile(json)
+            val held = if (file.deleted || file.available) null
+                else kept.firstOrNull { (held) -> held.sha256 == file.sha256 }
+                    ?: kept.firstOrNull { (held) -> if (held.id != null && file.id != null) held.id == file.id else held.path == file.path }
+            held?.let { (held, heldJson) -> JSONObject(heldJson.toString()).put("path", file.path).put("id", file.id ?: held.id) } ?: json
+        }
+        return LibraryItem(JSONObject(source.toString()).put("files", JSONArray(merged)))
+    }
 
     fun sameFiles(other: LibraryItem) = entry.name == other.entry.name && version == other.version && lead == other.lead &&
         files.map { listOf(it.path, it.sha256, it.url, it.missing) } == other.files.map { listOf(it.path, it.sha256, it.url, it.missing) }

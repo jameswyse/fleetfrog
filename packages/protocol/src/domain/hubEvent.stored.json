@@ -787,6 +787,7 @@
       "folder": null,
       "pinned": false
     },
+    { "name": "Lid drawing", "iconChanged": true },
     {
       "name": "Orchard",
       "previousName": "orchard-web",

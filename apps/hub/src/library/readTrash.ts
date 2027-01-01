@@ -36,22 +36,26 @@ export const versionListed = (
 
 const decodeTrash = Schema.decodeUnknownEffect(LibraryTrash);
 
+const decodeRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
 export const readTrash = Effect.fn("Library.readTrash")(function* () {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`with ${openLibrary(sql, reader)}, trashed as materialized (
-      select i.id as item,null::integer as version,i.trashed_at,i.title,i.names,i.project,i.is_folder,
+  const rows = yield* sql`with ${openLibrary(sql, reader)}, trashed as materialized (
+      select i.id as item,null::integer as version,i.trashed_at,i.title,i.icon,i.names,i.project,i.is_folder,
         i.keep_together,(select id from library_versions where item_id=i.id and not released
           order by trashed_at is null desc,number desc limit 1) as shown
       from items i where i.trashed_at is not null
       union all
-      select i.id,v.number,v.trashed_at,i.title,i.names,i.project,i.is_folder,i.keep_together,v.id
+      select i.id,v.number,v.trashed_at,i.title,i.icon,i.names,i.project,i.is_folder,i.keep_together,v.id
       from items i join library_versions v on v.item_id=i.id
       where not i.in_trash and ${hasVersions(sql)} and v.trashed_at is not null
         and not v.released
     )
-    select t.item,t.version,t.title,t.names as path,coalesce(v.kind,'file') as kind,t.project,s.size,s.versions,
+    select t.item,t.version,t.title,t.icon,t.names as path,coalesce(v.kind,'file') as kind,t.project,s.size,s.versions,
       ${isoTime(sql, sql`t.trashed_at`)} as "trashedAt",
       ${isoTime(sql, sql`(t.trashed_at+${keptInTrash}::interval)`)} as "erasedAfter",
       ${reader.trash ? sql`s.referenced as "usedByOtherVersions",` : sql``}
@@ -79,5 +83,9 @@ export const readTrash = Effect.fn("Library.readTrash")(function* () {
         union all
         select f.file,f.size from ${filesIn(sql, reader, sql`v.id`)} f where t.version is not null
       ) f
-    ) s order by t.trashed_at desc,t.item,t.version`.pipe(Effect.flatMap(decodeTrash));
+    ) s order by t.trashed_at desc,t.item,t.version`.pipe(Effect.flatMap(decodeRows));
+
+  return yield* decodeTrash(
+    rows.map(({ icon, ...row }) => ({ ...row, ...(icon !== null && { icon }) })),
+  );
 }, snapshot);
