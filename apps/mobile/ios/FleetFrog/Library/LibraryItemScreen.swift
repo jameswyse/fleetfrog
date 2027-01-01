@@ -60,7 +60,7 @@ struct LibraryItemScreen: View {
                             LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: load)
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name) }
+                                if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name).id(file.sha256) }
                                 Text(file.name).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }.buttonStyle(.plain)

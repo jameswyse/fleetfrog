@@ -26,6 +26,7 @@ final class OfflineLibrary {
     private(set) var access = OfflineAccess.unknown
     private(set) var saving: Set<String> = []
     private(set) var ready = false
+    private(set) var timesLocked = 0
     var failure: Failure?
     @ObservationIgnored private var checked: Date?
     private let store = OfflineStore.shared
@@ -35,9 +36,13 @@ final class OfflineLibrary {
     func holds(_ id: String) -> Bool { items.contains { $0.entry.id == id } }
 
     func read() async {
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
         let earlier = access
         access = await store.access(hub.signIn)
-        if case .open = earlier, [.locked, .unknown].contains(access) { LibraryCache.clear() }
+        if case .open = earlier, [.locked, .unknown].contains(access) {
+            LibraryCache.clear()
+            timesLocked += 1
+        }
         items = await store.items(hub.signIn)
         ready = true
     }
@@ -58,28 +63,29 @@ final class OfflineLibrary {
     func update(_ id: String, from saved: LibraryItem) async throws -> LibraryItem {
         do {
             let item = try await hub.libraryItem(id).keepingFiles(from: saved)
-            if item != saved { Task { await save(item, quietly: true) } }
-            return item
+            guard item != saved else { return saved }
+            await Task { await save(item, updating: true) }.value
+            return await store.item(id, hub.signIn) ?? item
         } catch HubError.removed {
             await remove(id)
             throw HubError.removed
         }
     }
 
-    func save(_ item: LibraryItem, quietly: Bool = false) async {
+    func save(_ item: LibraryItem, updating: Bool = false) async {
         let id = item.entry.id
         guard saving.insert(id).inserted else { return }
         defer { saving.remove(id) }
         do {
             if await store.access(hub.signIn) == .unknown { try await hub.identify() }
             let opened = LibraryCache.files(of: item, hub: hub)
-            try await store.save(item, hub.signIn) { file in
+            try await store.save(item, hub.signIn, updating: updating) { file in
                 let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
                 try FileManager.default.copyItem(at: try await opened.open(file.path), to: copy)
                 return copy
             }
         } catch {
-            if !quietly { failure = Failure(name: item.entry.name, problem: error.localizedDescription) }
+            if !updating { failure = Failure(name: item.entry.name, problem: error.localizedDescription) }
         }
         await read()
     }
@@ -102,6 +108,7 @@ struct OfflineScope<Content: View>: View {
 
     var body: some View {
         content
+            .id(offline.timesLocked)
             .environment(offline)
             .task(id: phase) { if phase == .active { await offline.refresh() } }
             .onReceive(NotificationCenter.default.publisher(for: OfflineStore.changed).receive(on: RunLoop.main)) { _ in
@@ -129,7 +136,7 @@ struct SaveOfflineButton: View {
             } label: {
                 Label("Saved offline", systemImage: "arrow.down.circle.fill")
             }
-        } else {
+        } else if item.files.contains(where: { !$0.missing && !$0.deleted }) {
             Button("Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } }
         }
     }

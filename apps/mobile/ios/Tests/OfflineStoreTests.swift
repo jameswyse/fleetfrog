@@ -220,6 +220,16 @@ private struct Shelf {
     #expect(await shelf.names() == [] && shelf.stored().isEmpty)
 }
 
+@Test func anUpdateNeverSavesAnItemThatWasRemovedBeforeItStarted() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    await #expect(throws: OfflineError.interrupted) {
+        try await shelf.store.save(item("notes", ["field.md": "New"], version: 2), pond, updating: true) { _ in try received("New") }
+    }
+    #expect(await shelf.names() == [] && shelf.stored().isEmpty)
+}
+
 @Test func filesTheHubLostStaySavedWhileOthersUpdate() async throws {
     func missing(_ file: LibraryFile) -> LibraryFile {
         LibraryFile(path: file.path, size: file.size, mediaType: file.mediaType, sha256: file.sha256, missing: true, deleted: false, url: nil)
