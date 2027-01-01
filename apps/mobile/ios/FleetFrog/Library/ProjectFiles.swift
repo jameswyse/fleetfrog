@@ -37,10 +37,10 @@ struct ProjectFiles: View {
     }
 }
 
-struct LibraryPagerRows<Row: View>: View {
-    let pager: LibraryPager
+struct LibraryPagerRows<Item: Identifiable & Decodable & Sendable, Row: View>: View {
+    let pager: HubPager<Item>
     let empty: String
-    @ViewBuilder var row: (LibraryEntry) -> Row
+    @ViewBuilder var row: (Item) -> Row
 
     var body: some View {
         if let rows = pager.rows {
@@ -55,8 +55,8 @@ struct LibraryPagerRows<Row: View>: View {
     }
 }
 
-struct LibraryPagerEnd: View {
-    let pager: LibraryPager
+struct LibraryPagerEnd<Item: Identifiable & Decodable & Sendable>: View {
+    let pager: HubPager<Item>
 
     var body: some View {
         if pager.rows == nil {

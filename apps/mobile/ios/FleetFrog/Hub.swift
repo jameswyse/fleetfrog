@@ -140,11 +140,15 @@ struct Hub: Codable, Identifiable, Hashable {
         await OfflineStore.shared.heard(reply, from: signIn)
     }
 
-    func libraryItem(_ id: String) async throws -> LibraryItem {
+    func libraryVersions(of item: String, after cursor: String?) async throws -> HubPage<LibraryVersion> {
+        try await read("/library/items/" + item + "/versions" + LibraryPage.query(after: cursor), as: HubPage<LibraryVersion>.self)
+    }
+
+    func libraryItem(_ id: String, version: Int? = nil) async throws -> LibraryItem {
         guard UUID(uuidString: id) != nil else { throw HubError.missing }
-        let path = "/library/items/" + id
+        let path = "/library/items/" + id + (version.map { "/versions/\($0)" } ?? "")
         let (data, response) = try await reply(path)
-        if let http = response as? HTTPURLResponse, libraryItemRemoved(status: http.statusCode, body: data) { throw HubError.removed }
+        if let http = response as? HTTPURLResponse, let removed = libraryRemoval(status: http.statusCode, body: data) { throw removed }
         try check(response, path: path)
         do { return try JSONDecoder().decode(LibraryItem.self, from: data) }
         catch is DecodingError { throw HubError.reply }

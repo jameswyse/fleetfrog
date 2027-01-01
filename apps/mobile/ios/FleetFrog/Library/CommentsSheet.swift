@@ -16,21 +16,17 @@ extension CommentsByItem {
     }
 }
 
-struct CommentsLine: View {
+struct CommentsButton: View {
     let comments: LibraryComments
     let open: () -> Void
     @Environment(LibraryEdits.self) private var edits
 
     var body: some View {
         Button(action: open) {
-            Label(count, systemImage: "bubble")
-                .font(.subheadline).foregroundStyle(.secondary)
-                .frame(minHeight: 44).contentShape(Rectangle())
+            Label(count, systemImage: "bubble").frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).hoverEffect(.highlight)
+        .hoverEffect(.highlight)
         .disabled(!edits.connected).opacity(edits.connected ? 1 : 0.5)
-        .padding(.horizontal, 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var count: String {
@@ -45,6 +41,7 @@ struct CommentsLine: View {
 struct CommentsSheet: View {
     let name: String
     let version: Int?
+    let earlier: EarlierVersion?
     let comments: LibraryComments
     @State private var showsResolved = false
     @Environment(LibraryEdits.self) private var edits
@@ -83,16 +80,11 @@ struct CommentsSheet: View {
             .contentMargins(.top, 8, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await load() }
+            .safeAreaInset(edge: .top, spacing: 0) { if let earlier { EarlierVersionLine(earlier: earlier) } }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .navigationTitle("Comments").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        Text("Comments").font(.headline)
-                        Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
-                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                }
+                TitleWithDetail(title: "Comments", detail: name)
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
             }
         }

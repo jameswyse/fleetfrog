@@ -6,12 +6,20 @@ private struct Opened {
     let files: ItemFiles
 }
 
+@MainActor private struct ChosenVersion {
+    let number: Int
+    let page = PageLoad<Opened>()
+}
+
 struct LibraryItemScreen: View {
     let hub: Hub
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
-    @State private var attempt = 0
+    @State private var versions: HubPager<LibraryVersion>
+    @State private var showsVersions = false
     @State private var showsComments = false
+    @State private var chosen: ChosenVersion?
+    @State private var latest: Int?
     @Environment(OfflineLibrary.self) private var offline
     @Environment(LibraryEdits.self) private var edits
     @Environment(CommentsByItem.self) private var commentsByItem
@@ -20,36 +28,21 @@ struct LibraryItemScreen: View {
 
     private var comments: LibraryComments { commentsByItem[entry.id] }
 
+    init(hub: Hub, entry: LibraryEntry) {
+        self.hub = hub
+        self.entry = entry
+        _latest = State(initialValue: entry.contents?.version)
+        _versions = State(initialValue: HubPager { try await hub.libraryVersions(of: entry.id, after: $0) })
+    }
+
     var body: some View {
-        Group {
-            if let opened = page.value {
-                content(opened)
-            } else if let problem = page.problem {
-                FileProblem(problem: problem) { attempt += 1 }
-            } else {
-                ProgressView()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ReadingArea(line: line))
-        .navigationTitle(page.value?.item.entry.name ?? entry.name).navigationBarTitleDisplayMode(.inline)
+        OpenedItem(name: page.value?.item.entry.name ?? entry.name, page: chosen?.page ?? page, line: line, earlier: earlier, recheck: chosen == nil ? load : loadChosen)
         .toolbar {
-            if let opened = page.value, opened.item.files.count > 1 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        LibraryFileList(page: page, recheck: load)
-                    } label: {
-                        Label("Files", systemImage: "list.bullet")
-                    }
-                }
-            }
-        }
-        .toolbar {
-            if let opened = page.value, offline.access != .locked {
+            if let opened = (chosen?.page ?? page).value, earlier == nil, offline.access != .locked {
                 ToolbarItem(placement: .topBarTrailing) { SaveOfflineButton(item: opened.item) }
             }
         }
-        .toolbar { LibraryMoreMenu(entry: page.value?.item.entry ?? entry) }
+        .toolbar { if earlier == nil { LibraryMoreMenu(entry: page.value?.item.entry ?? entry) } }
         .onLibraryUpdate { edit in
             guard let opened = page.value else { return }
             guard let changed = edit.applied(to: opened.item.entry) else {
@@ -63,21 +56,111 @@ struct LibraryItemScreen: View {
             if let edit, edit.applied(to: page.value?.item.entry ?? entry) == nil { return }
             await load()
         }
-        .hidesTabsWhileReading()
         .sheet(isPresented: $showsComments) {
-            CommentsSheet(name: page.value?.item.entry.name ?? entry.name, version: page.value?.item.version, comments: comments)
+            CommentsSheet(name: page.value?.item.entry.name ?? entry.name, version: shown, earlier: earlier, comments: comments)
+        }
+        .sheet(isPresented: $showsVersions) {
+            VersionsSheet(name: page.value?.item.entry.name ?? entry.name, viewing: shown, versions: versions, open: open)
+        }
+        .onChange(of: versions.rows?.first?.version) { _, latest in
+            guard let latest else { return }
+            self.latest = latest
+            if latest != page.value?.item.version { Task { await load() } }
+        }
+        .onChange(of: page.value?.item.version) { _, version in
+            if chosen?.number == version { chosen = nil }
+            if let version, let known = latest { latest = max(known, version) }
         }
         .task(id: [edits.access != .hidden && edits.connected ? "ready" : nil, page.value?.item.version.map(String.init)]) {
             if edits.access != .hidden && edits.connected && page.value != nil { await comments.load() }
         }
-        .task(id: attempt) { if page.value == nil || page.problem != nil { await load() } }
+        .task { if page.value == nil || page.problem != nil { await load() } }
         .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
-            if let saved { page.show(opened(saved, savedOffline: true)) } else { Task { await load() } }
+            if let saved { page.show(opened(saved, savedOffline: true)) }
+            if saved == nil || latest != nil && saved?.version != latest { Task { await load() } }
         }
     }
 
-    private var line: CommentsLine? {
-        edits.access == .hidden ? nil : CommentsLine(comments: comments) { showsComments = true }
+    private var line: ReadingLine? {
+        guard edits.access != .hidden else { return nil }
+        let newest = latest ?? page.value?.item.version ?? 1
+        return ReadingLine(version: newest > 1 || earlier != nil ? shown ?? newest : nil, earlier: earlier, comments: comments,
+                           showVersions: { showsVersions = true }, showComments: { showsComments = true })
+    }
+
+    private var shown: Int? { chosen?.number ?? page.value?.item.version }
+
+    private var earlier: EarlierVersion? {
+        guard let latest, let shown, shown != latest else { return nil }
+        return EarlierVersion(number: shown, canViewLatest: edits.connected || latest == page.value?.item.version) { open(latest) }
+    }
+
+    private func open(_ version: Int) {
+        chosen = version == page.value?.item.version ? nil : ChosenVersion(number: version)
+        Task { await loadChosen() }
+    }
+
+    private func load() async {
+        defer { if !edits.connected { Task { await edits.check() } } }
+        let saved = await OfflineStore.shared.item(entry.id, hub.signIn)
+        if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
+        await page.load {
+            guard let saved else {
+                let item = try await hub.libraryItem(entry.id)
+                latest = item.version
+                return opened(item)
+            }
+            let item = try await offline.update(saved) { latest = $0.version }
+            return opened(item, savedOffline: await OfflineStore.shared.item(entry.id, hub.signIn)?.files == item.files)
+        }
+    }
+
+    private func loadChosen() async {
+        guard let chosen else { return }
+        await chosen.page.load {
+            let item = try await hub.libraryItem(entry.id, version: chosen.number)
+            return Opened(item: item, files: LibraryCache.files(of: item, hub: hub))
+        }
+        if chosen.page.value != nil { return }
+        await edits.check()
+        guard self.chosen?.number == chosen.number else { return }
+        if edits.connected {
+            if chosen.number == latest { await load() }
+        } else if page.value != nil {
+            self.chosen = nil
+        }
+    }
+
+    private func opened(_ item: LibraryItem, savedOffline: Bool = false) -> Opened {
+        if let value = page.value, value.item == item, value.files.savedOffline == savedOffline { return value }
+        return Opened(item: item, files: LibraryCache.files(of: item, hub: hub, savedOffline: savedOffline))
+    }
+}
+
+private struct OpenedItem: View {
+    let name: String
+    let page: PageLoad<Opened>
+    let line: ReadingLine?
+    let earlier: EarlierVersion?
+    let recheck: () async -> Void
+
+    var body: some View {
+        WhileOpen(page: page, recheck: recheck, content: content)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(ReadingArea(line: line))
+            .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let opened = page.value, opened.item.files.count > 1 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            LibraryFileList(page: page, earlier: earlier, recheck: recheck)
+                        } label: {
+                            Label("Files", systemImage: "list.bullet")
+                        }
+                    }
+                }
+            }
+            .hidesTabsWhileReading()
     }
 
     @ViewBuilder private func content(_ opened: Opened) -> some View {
@@ -85,13 +168,13 @@ struct LibraryItemScreen: View {
         case .nothing:
             ContentUnavailableView("No files", systemImage: "doc")
         case .file(let file):
-            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: load).id(opened.item.readingID(of: file))
+            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: recheck).id(opened.item.readingID(of: file))
         case .images(let images):
             ScrollView {
                 LazyVStack(spacing: 18) {
                     ForEach(images) { file in
                         NavigationLink {
-                            LibraryFileScreen(file: file, page: page, recheck: load)
+                            LibraryFileScreen(file: file, page: page, earlier: earlier, recheck: recheck)
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name).id(file.sha256) }
@@ -102,22 +185,6 @@ struct LibraryItemScreen: View {
                 }.padding(16)
             }
         }
-    }
-
-    private func load() async {
-        defer { if !edits.connected { Task { await edits.check() } } }
-        let saved = await OfflineStore.shared.item(entry.id, hub.signIn)
-        if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
-        await page.load {
-            guard let saved else { return opened(try await hub.libraryItem(entry.id)) }
-            let item = try await offline.update(saved)
-            return opened(item, savedOffline: await OfflineStore.shared.item(entry.id, hub.signIn)?.files == item.files)
-        }
-    }
-
-    private func opened(_ item: LibraryItem, savedOffline: Bool = false) -> Opened {
-        if let value = page.value, value.item == item, value.files.savedOffline == savedOffline { return value }
-        return Opened(item: item, files: LibraryCache.files(of: item, hub: hub, savedOffline: savedOffline))
     }
 }
 
@@ -137,8 +204,8 @@ private struct WhileOpen<Content: View>: View {
     }
 }
 
-private struct ReadingArea: ViewModifier {
-    var line: CommentsLine?
+private struct ReadingArea<Line: View>: ViewModifier {
+    let line: Line?
     @Environment(\.tabBarHeight) private var tabBarHeight
 
     func body(content: Content) -> some View {
@@ -154,6 +221,7 @@ private struct ReadingArea: ViewModifier {
 
 private struct LibraryFileList: View {
     let page: PageLoad<Opened>
+    let earlier: EarlierVersion?
     let recheck: () async -> Void
 
     var body: some View {
@@ -161,7 +229,7 @@ private struct LibraryFileList: View {
             ListWithoutLines {
                 ForEach(opened.item.files.filter { !$0.deleted }) { file in
                     NavigationLink {
-                        LibraryFileScreen(file: file, page: page, recheck: recheck)
+                        LibraryFileScreen(file: file, page: page, earlier: earlier, recheck: recheck)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(file.name)
@@ -175,6 +243,7 @@ private struct LibraryFileList: View {
             .projectListStyle()
         }
         .navigationTitle("Files")
+        .safeAreaInset(edge: .top, spacing: 0) { if let earlier { EarlierVersionLine(earlier: earlier) } }
         .hidesTabsWhileReading()
     }
 }
@@ -182,6 +251,7 @@ private struct LibraryFileList: View {
 private struct LibraryFileScreen: View {
     let file: LibraryFile
     let page: PageLoad<Opened>
+    let earlier: EarlierVersion?
     let recheck: () async -> Void
 
     var body: some View {
@@ -195,7 +265,7 @@ private struct LibraryFileScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ReadingArea())
+        .modifier(ReadingArea(line: earlier.map(EarlierVersionLine.init)))
         .navigationTitle(shown?.name ?? file.name).navigationBarTitleDisplayMode(.inline)
         .hidesTabsWhileReading()
     }
