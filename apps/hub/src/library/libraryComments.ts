@@ -77,7 +77,10 @@ export const readComments = Effect.fn("Library.comments")(function* ({
   return yield* decodeComments(rows.filter((row) => row.id !== null));
 }, transaction);
 
-export const commentOnLibrary = Effect.fn("Library.comment")(function* (input: CommentOnLibrary) {
+export const commentOnLibrary = Effect.fn("Library.comment")(function* (
+  input: CommentOnLibrary,
+  { newId }: { readonly newId?: string } = {},
+) {
   const caller = yield* libraryEditor;
   const { owner } = caller;
   const sql = yield* SqlClient.SqlClient;
@@ -102,7 +105,7 @@ export const commentOnLibrary = Effect.fn("Library.comment")(function* (input: C
     return yield* new LibraryItemMissing();
   }
 
-  const comment = action === "add" ? randomUUID() : input.comment;
+  const comment = action === "add" ? (newId ?? randomUUID()) : input.comment;
   const receipt = { status: "CommentedInLibrary", item: id, comment, action } as const;
 
   if (action === "add") {

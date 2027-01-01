@@ -188,6 +188,8 @@ test(
       const checkbox = HtmlLocator.role("checkbox");
       yield* play.expect(HtmlLocator.role("button", { name: "Connect app" })).toExist();
       assert.equal(play.root.query(checkbox), undefined);
+      yield* play.expect(Locator.text("It can also comment on Library items")).toExist();
+      assert(play.root.query(Locator.attr("value", "mobile-organize")));
       yield* SubscriptionRef.set(session, { ...signedIn("admin"), mobileNotifications: true });
       yield* play.expect(checkbox).toExist();
       yield* router.navigate(AppRoute.MobileSignIn.href({ search }));

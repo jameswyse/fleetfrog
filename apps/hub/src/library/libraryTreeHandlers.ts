@@ -15,7 +15,7 @@ import { searchLibrary } from "./searchLibrary.ts";
 export const LibraryTreeHandlers = LibraryTreeRpcs.toLayer({
   LibraryAuthors: readAuthors,
   LibraryComments: readComments,
-  CommentOnLibrary: commentOnLibrary,
+  CommentOnLibrary: (input) => commentOnLibrary(input),
   LibraryFolders: readFolders,
   LibraryFolder: (input) => readFolder(input),
   RecentInLibrary: readRecent,

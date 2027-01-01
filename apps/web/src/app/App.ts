@@ -200,7 +200,7 @@ export const App = Html.component({
                   .children("Signed in as ", h.span.attr("data-personal", "").children(user.email)),
                 h.p("Only continue if you started sign-in on this device."),
                 h.p(
-                  "The app can read your fleet, requests, usage, sessions, projects and pull requests. It can't change them.",
+                  "The app can read your fleet, requests, usage, sessions, projects, pull requests and Library. It can also comment on Library items, edit their details and move them, including to the Archive or Trash. It can't change anything else.",
                 ),
                 h.p(
                   "Each time the app connects, it keeps access for another 30 days. To end access sooner, sign out in the app or disconnect this device in your profile.",
@@ -217,7 +217,7 @@ export const App = Html.component({
                       "Allow notifications about approvals and limit resets on this device",
                     ),
                 h.input.attrs({ type: "hidden", name: "owner", value: user.id }),
-                h.input.attrs({ type: "hidden", name: "scope", value: "mobile-read" }),
+                h.input.attrs({ type: "hidden", name: "scope", value: "mobile-organize" }),
                 h.input.attrs({ type: "hidden", name: "challenge", value: challenge }),
                 h.input.attrs({ type: "hidden", name: "state", value: nonce }),
                 Button(h, {

@@ -348,6 +348,7 @@ describe("DemoFleet", () => {
           assert(features.includes("liveReadings"));
           assert(features.includes("sandboxes"));
           assert(features.includes("library"));
+          assert(features.includes("libraryEdits"));
           assert(!features.includes("notifications"));
 
           assert.equal((await request("notifications")).status, 404);
@@ -413,7 +414,11 @@ describe("DemoFleet", () => {
           assert.equal((await request("sign-in")).status, 401);
           const signIn = await request("sign-in", { headers });
           assert.equal(signIn.headers.get("cache-control"), "no-store");
-          assert.deepEqual(await signIn.json(), { accountId: owner, expiresAt });
+          assert.deepEqual(await signIn.json(), {
+            accountId: owner,
+            expiresAt,
+            canOrganizeLibrary: false,
+          });
 
           const snapshot = decodeSnapshot(await fleet.json());
 
@@ -1069,6 +1074,65 @@ describe("DemoFleet", () => {
           ),
         ),
       ),
+    ),
+  );
+
+  test(
+    "a phone connected to organise the Library can't use the dashboard's other actions",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        const verifier = randomBytes(32).toString("base64url");
+        const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+        const request = (path: string, options: RequestInit) =>
+          Effect.promise((signal) =>
+            fetch(`${url}/mobile/v1/${path}`, { ...options, signal, redirect: "manual" }),
+          );
+
+        const answer = yield* request("authorize", {
+          method: "POST",
+          headers: { origin: url },
+          body: new URLSearchParams({
+            owner,
+            challenge,
+            state: verifier,
+            scope: "mobile-organize",
+          }),
+        });
+
+        const code = new URL(answer.headers.get("location") ?? "").searchParams.get("code");
+
+        const exchanged = yield* request("token", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code, verifier }),
+        });
+
+        const { token } = decodeAccess(yield* Effect.promise(() => exchanged.json()));
+        const headers = { authorization: "Bearer " + token };
+        const signIn = yield* request("sign-in", { headers });
+        assert.match(yield* Effect.promise(() => signIn.json()), { canOrganizeLibrary: true });
+
+        const client = yield* makeClient({ url, headers });
+        const item = randomUUID();
+
+        const refused = [
+          yield* Effect.flip(client("EraseFromLibrary", { item, version: null })),
+          yield* Effect.flip(client("LibraryTrash", {})),
+          yield* Effect.flip(
+            client("OrganizeLibrary", {
+              change: randomUUID(),
+              steps: [{ _tag: "Trash", id: item }],
+            }),
+          ),
+        ];
+
+        assert(refused.every(({ _tag }) => _tag === "Denied"));
+        assert.equal((yield* request("logout", { method: "POST", headers })).status, 204);
+        assert.equal((yield* request("sign-in", { headers })).status, 401);
+      }),
     ),
   );
 
