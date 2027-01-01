@@ -10,7 +10,7 @@ enum UsageFigures {
     static func cost(_ amount: UsageAmount) -> String {
         let (cost, minimum) = (amount.cost, amount.unpriced > 0)
         if cost == 0 && minimum { return "Unpriced" }
-        if cost > 0 && cost < 0.01 { return "<" + 0.01.formatted(dollars) }
+        if cost > 0 && cost < 0.01 && !minimum { return "<" + 0.01.formatted(dollars) }
         let whole = cost >= 1000 ? dollars.precision(.fractionLength(0)) : dollars
         return minimum ? cost.formatted(whole.rounded(rule: .down)) + "+" : cost.formatted(whole)
     }

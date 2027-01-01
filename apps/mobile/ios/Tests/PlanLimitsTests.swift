@@ -100,3 +100,9 @@ private func reading(_ window: [String: Any], readAt: Double = -2, stale: Bool =
     #expect(models.week?.name == "B")
     #expect(try limits(plan(windows: [window(["minutes": 300])])).plans[0].week == nil)
 }
+
+@Test func aLimitIsReadAgainTheMomentItResets() throws {
+    let plan = try limits(plan(windows: [window(["resetsAt": iso(0.25)]), window(["resetsAt": iso(90)])])).plans[0]
+    #expect(plan.nextChange(after: now) == now.addingTimeInterval(15))
+    #expect(plan.nextChange(after: now.addingTimeInterval(15)) == now.addingTimeInterval(45))
+}

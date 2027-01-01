@@ -14,6 +14,11 @@ struct PlanLimits: Decodable, Sendable {
             return now.timeIntervalSince(read) >= (tool == "grok-build" ? 120 : 20) * 60
         }
 
+        func nextChange(after date: Date) -> Date {
+            let tick = date.addingTimeInterval(30)
+            return windows.compactMap { instant($0.resetsAt) }.filter { $0 > date && $0 < tick }.min() ?? tick
+        }
+
         func problem(at now: Date) -> String? { isOld(at: now) ? "Old reading" : stale ? "Couldn’t check" : nil }
 
         var week: Window? {

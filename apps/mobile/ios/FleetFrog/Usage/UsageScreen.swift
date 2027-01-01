@@ -21,11 +21,13 @@ struct UsageScreen: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
-            let version = try? await Hub(origin: hub.origin, token: "").read("", as: MobileVersion.self)
-            if let version {
-                hasPeriods = Set(version.features ?? []).isSuperset(of: ["usagePeriods", "limits"])
-            } else if !Task.isCancelled && hasPeriods == nil {
-                hasPeriods = true
+            while !Task.isCancelled {
+                if let version = try? await Hub(origin: hub.origin, token: "").read("", as: MobileVersion.self) {
+                    hasPeriods = Set(version.features ?? []).isSuperset(of: ["usagePeriods", "limits"])
+                    return
+                }
+                if !Task.isCancelled && hasPeriods == nil { hasPeriods = true }
+                try? await Task.sleep(for: .seconds(15))
             }
         }
     }
@@ -73,7 +75,7 @@ private struct UsageAndLimits: View {
     }
 
     private var current: Spending? {
-        spending.value.flatMap { $0.query.by == grouping && $0.query.days == chosenDays(on: $0.today) ? $0 : nil }
+        spending.value.flatMap { $0.query.by == grouping && $0.query.days == chosenDays(on: UsageDays.day(.now)) ? $0 : nil }
     }
 
     var body: some View {
@@ -138,9 +140,10 @@ private struct UsageAndLimits: View {
     private var usage: some View {
         ListWithoutLines {
             switcher
-            LoadProblem(problem: spending.problem, reconnect: reconnect, retry: loadSpending)
+            LoadProblem(problem: spending.problem, reconnect: reconnect, retry: sideBySide ? refresh : loadSpending)
             Section {
-                PeriodRow(range: $range, custom: $custom, days: chosenDays(on: UsageDays.day(.now))) { choosingDates = true }
+                PeriodRow(range: $range, custom: $custom, days: chosenDays(on: UsageDays.day(.now)),
+                          loading: spending.value != nil && current == nil && spending.problem == nil) { choosingDates = true }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
             if let shown = current ?? (spending.problem == nil ? spending.value : nil) {
@@ -195,15 +198,12 @@ private struct UsageAndLimits: View {
     }
 
     private func loadLimits() async {
-        await limits.load {
-            do {
-                let limits = try await hub.read("/limits", as: PlanLimits.self)
-                if isFirstHub { WeeklySnapshot.save(WeeklySnapshot.lowest(limits)) }
-                return limits
-            } catch HubError.expired {
-                if isFirstHub { WeeklySnapshot.save([]) }
-                throw HubError.expired
-            }
+        await limits.load { try await hub.read("/limits", as: PlanLimits.self) }
+        guard isFirstHub else { return }
+        if let shown = limits.value, limits.problem == nil {
+            WeeklySnapshot.save(WeeklySnapshot.lowest(shown))
+        } else if limits.problem == HubError.expired.rawValue {
+            WeeklySnapshot.save([])
         }
     }
 

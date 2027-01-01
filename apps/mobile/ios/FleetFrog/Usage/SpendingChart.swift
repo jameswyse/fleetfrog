@@ -65,9 +65,9 @@ struct SpendingChart: View {
     @ViewBuilder private var detail: some View {
         if let selected {
             HStack(spacing: 0) {
-                step("Previous", "chevron.left", by: -1, unless: slots.starts.first)
+                step("Previous", "chevron.left", by: -1, unless: slots.selectable.first)
                 Text(dates.full(selected)).font(.subheadline.weight(.medium)).frame(minWidth: 88)
-                step("Next", "chevron.right", by: 1, unless: slots.starts.last)
+                step("Next", "chevron.right", by: 1, unless: slots.selectable.last)
                 Spacer()
                 Button("Clear selection", systemImage: "xmark") { self.selected = nil }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 44)
@@ -106,6 +106,7 @@ struct SpendingChart: View {
                 BarMark(x: .value("Date", bar.start), y: .value(shown.title, bar.value), width: .ratio(0.7))
                     .foregroundStyle(Color.series(bar.color))
                     .opacity(selected == nil || selected == bar.start ? 1 : 0.32)
+                    .accessibilityHidden(true)
             }
         }
         .chartXScale(domain: slots.starts)
@@ -123,11 +124,13 @@ struct SpendingChart: View {
                 if let value = tick.as(Double.self) { AxisValueLabel { Text(UsageFigures.axis(value, shown)) } }
             }
         }
-        .chartXSelection(value: $selected)
+        .chartXSelection(value: Binding { selected } set: { start in
+            if start.map(slots.selectable.contains) != false { selected = start }
+        })
         .chartGesture { proxy in
             SpatialTapGesture().onEnded { tap in
                 let start: String? = proxy.value(atX: tap.location.x)
-                selected = start == selected ? nil : start
+                selected = start == selected || start.map(slots.selectable.contains) == false ? nil : start
             }
         }
         .frame(height: 170)

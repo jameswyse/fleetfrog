@@ -105,6 +105,7 @@ private func report(_ changes: [String: Any] = [:]) throws -> UsageReport {
     #expect(UsageFigures.spoken(UsageAmount(cost: 12.349, unpriced: 2), .cost).hasPrefix("At least"))
     #expect(UsageFigures.cost(UsageAmount(unpriced: 2)) == "Unpriced")
     #expect(UsageFigures.cost(UsageAmount(cost: 0.002)).hasPrefix("<"))
+    #expect(UsageFigures.cost(UsageAmount(cost: 0.004, unpriced: 2)).hasSuffix("0.00+"))
 }
 
 @Test func anUnpricedGroupHasNoShareOfTheCost() {
@@ -145,4 +146,16 @@ private func report(_ changes: [String: Any] = [:]) throws -> UsageReport {
     let brands: [String?] = ["codex", "claude-code", "deepseek", "grok-build", "pi", "opencode", "kimi-code"]
     #expect(UsageGrouping.agent.colors(largestFirst: brands).count == 7)
     #expect(UsageGrouping.agent.colors(largestFirst: brands + ["zcode"]).count == 6)
+}
+
+@Test func hoursThatHaveNotHappenedCannotBeSelected() throws {
+    let zone = try #require(TimeZone(identifier: "Australia/Brisbane"))
+    let now = try #require(instant("2027-01-01T22:30:00.000Z"))
+    let today = UsageSlots(try report(["from": "2027-01-02"]), at: now, in: zone)
+    #expect(today.starts.count == 24)
+    #expect(today.selectable.last == "2027-01-02T08:00")
+    #expect(today.stepped(from: "2027-01-02T08:00", by: 1) == "2027-01-02T08:00")
+    #expect(today.stepped(from: nil, by: -1) == "2027-01-02T08:00")
+    #expect(UsageSlots(try report(["from": "2027-01-01", "to": "2027-01-01"]), at: now, in: zone).selectable.count == 24)
+    #expect(UsageSlots(try report(), at: now, in: zone).selectable.count == 7)
 }

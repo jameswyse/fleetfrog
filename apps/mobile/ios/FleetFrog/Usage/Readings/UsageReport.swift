@@ -92,9 +92,10 @@ struct UsageSlots: Sendable {
 
     let step: Step
     let starts: [String]
+    let selectable: [String]
     private let amounts: [String: [String?: UsageAmount]]
 
-    init(_ report: UsageReport) {
+    init(_ report: UsageReport, at now: Date = .now, in zone: TimeZone = .current) {
         let days = report.days
         let step: Step = days.count <= 1 ? .hour : days.count <= Self.mostDays ? .day : .month
         self.step = step
@@ -105,6 +106,11 @@ struct UsageSlots: Sendable {
             if months.last != String(day.prefix(7)) { months.append(String(day.prefix(7))) }
         }
         }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let hour = calendar.component(.hour, from: now)
+        let thisHour = UsageDays.day(now, in: zone) + "T" + (hour < 10 ? "0" : "") + "\(hour):00"
+        selectable = step == .hour ? starts.filter { $0 <= thisHour } : starts
         let shown = Set(starts)
         amounts = report.series.reduce(into: [:]) { amounts, point in
             let start = step == .month ? String(point.start.prefix(7)) : point.start
@@ -122,8 +128,8 @@ struct UsageSlots: Sendable {
     }
 
     func stepped(from start: String?, by offset: Int) -> String? {
-        guard let start, let index = starts.firstIndex(of: start) else { return offset > 0 ? starts.first : starts.last }
-        return starts[min(max(index + offset, 0), starts.count - 1)]
+        guard let start, let index = selectable.firstIndex(of: start) else { return offset > 0 ? selectable.first : selectable.last }
+        return selectable[min(max(index + offset, 0), selectable.count - 1)]
     }
 
     func labelled(fitting most: Int) -> [String] {

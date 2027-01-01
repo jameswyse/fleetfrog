@@ -4,6 +4,7 @@ struct PeriodRow: View {
     @Binding var range: UsageRange
     @Binding var custom: UsageDays?
     let days: UsageDays
+    let loading: Bool
     let chooseDates: () -> Void
 
     private var choice: Binding<UsageRange?> {
@@ -16,8 +17,11 @@ struct PeriodRow: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack { menu; Spacer(); dates }
-            VStack(alignment: .leading, spacing: 0) { menu; dates }
+            HStack { menu.fixedSize(); if loading { ProgressView().controlSize(.small) }; Spacer(); dates.fixedSize() }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack { menu; if loading { ProgressView().controlSize(.small) } }
+                dates
+            }.fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -32,7 +36,7 @@ struct PeriodRow: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "calendar")
-                Text(custom == nil ? range.title : "Custom").lineLimit(1)
+                Text(custom == nil ? range.title : "Custom").multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").imageScale(.small)
             }
             .font(.body.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
@@ -42,7 +46,7 @@ struct PeriodRow: View {
     }
 
     private var dates: some View {
-        Text(UsageDates().span(days)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        Text(UsageDates().span(days)).font(.subheadline).foregroundStyle(.secondary)
     }
 }
 

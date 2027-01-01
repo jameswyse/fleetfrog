@@ -41,11 +41,12 @@ private struct PlanCard: View {
     let name: String
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { clock in
+        TimelineView(LimitClock(plan: plan)) { clock in
             VStack(alignment: .leading, spacing: 16) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { title; Spacer(minLength: 8); checked(clock.date) }
                     VStack(alignment: .leading, spacing: 4) { HStack(spacing: 10) { title }; checked(clock.date) }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(plan.windows.indices, id: \.self) { index in
                     LimitWindowRow(title: plan.windows[index].title, reading: LimitReading(plan.windows[index], of: plan, at: clock.date),
@@ -70,6 +71,18 @@ private struct PlanCard: View {
                     .accessibilityLabel("Checked " + read.formatted(.relative(presentation: .numeric)))
             }
         }.font(.subheadline).lineLimit(1)
+    }
+}
+
+private struct LimitClock: TimelineSchedule {
+    let plan: PlanLimits.Plan
+
+    func entries(from start: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        var next = start
+        return AnyIterator {
+            defer { next = plan.nextChange(after: next) }
+            return next
+        }
     }
 }
 
@@ -103,7 +116,7 @@ private struct LimitWindowRow: View {
             if reading.note != nil || reading.resets != nil {
                 ViewThatFits(in: .horizontal) {
                     HStack { note; Spacer(minLength: 12); resets }
-                    VStack(alignment: .leading, spacing: 2) { note; resets }
+                    VStack(alignment: .leading, spacing: 2) { note; resets }.fixedSize(horizontal: false, vertical: true)
                 }.font(.subheadline)
             }
         }
