@@ -7,7 +7,7 @@ import { expect } from "e2e";
 import { startDemoHub } from "../../tools/demo/demoHub.ts";
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
-import { actionResult, fleetSnapshot } from "./testFleet.ts";
+import { actionResult, fleetSnapshot, notificationGapAbove } from "./testFleet.ts";
 
 test("[deterministic] phone Clean up keeps the step and review visible at 200% text", async ({
   browser,
@@ -57,13 +57,7 @@ for (const size of [
   }) => {
     const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
 
-    const gapAboveButtons = () =>
-      browser.evaluate<number>(`
-        document.querySelector(".bottom-actions").getBoundingClientRect().top -
-          Math.max(...[...document.querySelectorAll(".toast:not([data-limited])")].map(
-            (toast) => toast.getBoundingClientRect().bottom,
-          ))
-      `);
+    const gapAboveButtons = () => notificationGapAbove(browser, ".bottom-actions");
 
     const confirmThenCloseWhileRunning = () =>
       browser.evaluate(`
@@ -116,6 +110,33 @@ for (const size of [
     }
   });
 }
+
+test("[deterministic] phone Sync to T3 Code keeps notifications off its button", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(hub.url + "/repos/archive");
+    await screen.getByRole("button", { name: /^Actions for portfolio-2022/ }).click();
+    await screen.getByRole("menuitem", { name: "Unarchive" }).click();
+    const result = actionResult(screen, "Unarchive portfolio-2022 on MacBook Pro");
+    await expect(result).toBeVisible();
+    await result.hover();
+    await screen.getByRole("button", { name: "Repos, menu" }).click();
+    await screen.getByRole("link", { name: "Projects", exact: true }).click();
+    await screen.getByRole("link", { name: "Sync to T3 Code" }).click();
+    await expect(screen.getByRole("button", { name: /^Sync/ })).toBeVisible();
+    await expect(result).toBeVisible();
+    await expect
+      .poll(() => notificationGapAbove(browser, ".phone-bottom-actions"))
+      .toBeGreaterThanOrEqual(0);
+  } finally {
+    await hub.close();
+  }
+});
 
 test("[deterministic] clean up worktrees created after the daily disk measurement", async ({
   app,

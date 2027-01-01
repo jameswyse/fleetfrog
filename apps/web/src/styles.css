@@ -743,8 +743,10 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 :root:has(.bottom-actions) .toasts {
   --bottom-actions-height: 4.5rem;
+}
+:root:has(.bottom-actions, .phone-bottom-actions) .toasts {
   @media (width < 47rem) {
-    --bottom-actions-height: 6.5rem;
+    --bottom-actions-height: 8rem;
   }
 }
 .toast[data-limited] {

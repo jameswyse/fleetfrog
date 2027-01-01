@@ -330,6 +330,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const requests: Array<LibraryRead["Items"]> = [];
   const undoRefusal = yield* Ref.make<LibraryRefusal | null>(null);
   const undoPreviews: boolean[] = [];
+  const undone = new Set<string>();
+  const undoReplyLost = yield* Ref.make(false);
   const versionReader = yield* Ref.make<{ client: string; label: string } | null>(null);
   const interruptedMove = yield* Ref.make(false);
   const moved: string[] = [];
@@ -724,9 +726,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
   const tree = LibraryTreeRpcs.toLayer({
     ...noTreeHandlers,
-    UndoInLibrary: ({ change, preview = false }) =>
+    UndoInLibrary: ({ change, undo, preview = false }) =>
       Effect.gen(function* () {
         undoPreviews.push(preview);
+
+        if (undone.has(change)) {
+          return { change, preview, results: [] };
+        }
+
+        if (undone.size > 0) {
+          return yield* new LibraryRefused({
+            reason: { _tag: "ChangedSince", entries: [{ id: undo, name: "Pump report" }] },
+          });
+        }
 
         if (yield* Ref.get(interruptedMove)) {
           return yield* new StorageUnavailable();
@@ -734,7 +746,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
         const reason = yield* Ref.get(undoRefusal);
 
-        return reason ? yield* new LibraryRefused({ reason }) : { change, preview, results: [] };
+        if (reason) {
+          return yield* new LibraryRefused({ reason });
+        }
+
+        if (!preview) {
+          undone.add(change);
+
+          if (yield* Ref.getAndSet(undoReplyLost, false)) {
+            return yield* new StorageUnavailable();
+          }
+        }
+
+        return { change, preview, results: [] };
       }),
     OrganizeLibrary: ({ change, preview = false, steps }) =>
       Effect.gen(function* () {
@@ -893,6 +917,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           ...("project" in place && { projects: [place.project] }),
         })).toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 
+        if (after) {
+          yield* laterPages.await;
+        }
+
         const start = after ? rows.findIndex((row) => row.item === after.id) + 1 : 0;
         const page = rows.slice(start, start + pageSize);
         const last = page.at(-1);
@@ -1020,6 +1048,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     folderReads,
     undoRefusal,
     undoPreviews,
+    undoReplyLost,
     versionReader,
     interruptedMove,
     moved,
