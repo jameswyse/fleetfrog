@@ -64,6 +64,7 @@ struct LibraryEditScope<Content: View>: View {
     private let content: Content
     @State private var edits: LibraryEdits
     @State private var sheet: LibrarySheet?
+    @State private var connectsNext = false
     @Environment(\.scenePhase) private var phase
 
     init(hub: Hub, offline: OfflineLibrary, reconnect: @escaping () -> Void, @ViewBuilder content: () -> Content) {
@@ -78,11 +79,15 @@ struct LibraryEditScope<Content: View>: View {
         content
             .environment(\.librarySheet, $sheet)
             .environment(\.connectAgain, reconnect)
-            .sheet(item: $sheet) { sheet in
-                switch sheet {
+            .sheet(item: $sheet, onDismiss: connectIfAsked) { shown in
+                switch shown {
                 case .edit(let entry): EditEntrySheet(entry: entry)
                 case .move(let entry): MoveSheet(hub: hub, entry: entry)
                 case .comments(let entry, let version, let comments): CommentsSheet(hub: hub, entry: entry, version: version, comments: comments)
+                        .environment(\.connectAgain) {
+                            connectsNext = true
+                            sheet = nil
+                        }
                 }
             }
             .sharingQuestion(Bindable(edits).sharing) { await edits.share($0) }
@@ -97,6 +102,12 @@ struct LibraryEditScope<Content: View>: View {
                     if network.status == .satisfied { await edits.check() } else { edits.disconnected() }
                 }
             }
+    }
+
+    private func connectIfAsked() {
+        guard connectsNext else { return }
+        connectsNext = false
+        reconnect()
     }
 }
 

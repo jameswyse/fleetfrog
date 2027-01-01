@@ -12,6 +12,8 @@ To pin, edit, move, archive or trash something in your Library, touch and hold i
 
 On Android, open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
 
+Tap **Comments** below an open item to read, add, resolve or reopen comments. For a folder, touch and hold it and choose **Comments**. The app keeps a comment you haven't finished.
+
 If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. The average uses stored readings. Peak also includes the last reading if it falls within the selected period. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.
