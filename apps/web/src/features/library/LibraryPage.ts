@@ -239,6 +239,7 @@ const OpenPage = Html.component({
             ...listed,
             ...(entry && preview.params.item === entry.id && { entry }),
             ...(shown?.icon && { icon: shown.icon }),
+            ...(shown?.description && { description: shown.description }),
           },
         }),
       );

@@ -32,19 +32,13 @@ import { loadedPlaces } from "../sessions/sessionList.ts";
 import { SearchText, Today } from "../sessions/sessionQueries.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
-import { ArchiveItem } from "./archive/ArchiveItem.ts";
 import { archiveNotice } from "./archive/archiveNotice.ts";
 import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
 import { Entry, nameOf } from "./browse/entry.ts";
 import { EntryActions } from "./browse/EntryActions.ts";
 import { CopyLink } from "./CopyLink.ts";
-import {
-  downloadAddress,
-  itemFacts,
-  itemFiles,
-  privateNote,
-  type ItemVersion,
-} from "./itemDetails.ts";
+import { downloadAddress, itemFacts, itemFiles, type ItemVersion } from "./itemDetails.ts";
+import { ItemMenu } from "./ItemMenu.ts";
 import { describeMissing } from "./libraryFailure.ts";
 import { kindLabel, saverName } from "./libraryLabels.ts";
 import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
@@ -56,7 +50,6 @@ import { leaveFullscreen } from "./preview/fillScreen.ts";
 import { previewNotice } from "./preview/previewNotice.ts";
 import { ReadingPosition, readPosition } from "./preview/readingPosition.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
-import { DeleteItem } from "./trash/DeleteItem.ts";
 import { RestoreItem } from "./trash/RestoreItem.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 import { isLatest, versionHistory, versionMark } from "./versionHistory.ts";
@@ -232,6 +225,7 @@ export const LibraryItemPage = Html.component({
     route: ItemRoute,
     inFolder: Schema.optionalKey(Schema.Boolean),
     entry: Schema.optionalKey(Entry),
+    description: Schema.optionalKey(Schema.String),
     icon: Schema.optionalKey(Schema.String),
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
@@ -847,6 +841,7 @@ export const LibraryItemPage = Html.component({
                   itemFacts(h, {
                     item,
                     shown,
+                    description: h.props.description ?? null,
                     places,
                     search,
                     icons: loadedValue(h.queries.icons) ?? [],
@@ -857,40 +852,37 @@ export const LibraryItemPage = Html.component({
                     available,
                     onChoose: (chosen) => Message.ChoseFile({ path: chosen }),
                   }),
-                  privateNote(h),
-                  h.div
-                    .key("actions")
-                    .class("flex flex-wrap items-start gap-1")
-                    .children(
-                      current &&
-                        h.props.entry &&
-                        EntryActions(h, {
-                          key: item.item,
-                          props: {
-                            owner,
-                            entry: h.props.entry,
-                            projects: places
-                              ? [...places.projects].map(([id, { name }]) => ({ id, name }))
-                              : [],
-                          },
-                        }),
-                      current &&
-                        ArchiveItem(h, {
-                          key: "archive",
-                          props: { owner, item: item.item },
-                          onEmit: { Archived: () => Message.Archived() },
-                        }),
-                      !inTrash &&
-                        DeleteItem(h, {
-                          key: "delete",
+                  !inTrash &&
+                    h.div
+                      .key("actions")
+                      .class("flex flex-wrap items-start gap-2")
+                      .children(
+                        current &&
+                          h.props.entry &&
+                          EntryActions(h, {
+                            key: item.item,
+                            props: {
+                              owner,
+                              entry: h.props.entry,
+                              projects: places
+                                ? [...places.projects].map(([id, { name }]) => ({ id, name }))
+                                : [],
+                            },
+                          }),
+                        ItemMenu(h, {
+                          key: "menu",
                           props: {
                             owner,
                             item: item.item,
                             version: item.versions.length > 1 ? shown.version : null,
+                            archivable: current,
                           },
-                          onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
+                          onEmit: {
+                            Archived: () => Message.Archived(),
+                            Deleted: ({ target }) => Message.Deleted({ target }),
+                          },
                         }),
-                    ),
+                      ),
                 ),
           ),
         restoring &&
