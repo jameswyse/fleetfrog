@@ -243,19 +243,6 @@ export function overviewOptions<M, Column extends string, R, V extends OverviewV
       }),
     ],
     grouping: [
-      "showStats" in view &&
-        h.div.class(menuRow + " md:hidden").children(
-          h.label
-            .attr("for", "show-fleet-stats")
-            .class("flex-1 cursor-pointer py-3")
-            .children("Show fleet stats"),
-          Switch(h, {
-            id: "show-fleet-stats",
-            label: "Show fleet stats",
-            checked: view.showStats === true,
-            onToggle: (showStats) => onChange({ ...view, showStats }),
-          }),
-        ),
       hasGroups &&
         h.div.class(menuRow).children(
           h.span.attr("aria-hidden", "true").children("Groups"),

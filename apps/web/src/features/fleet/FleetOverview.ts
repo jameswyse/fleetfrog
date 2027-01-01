@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ChartColumn, Layers, Plus } from "lucide";
+import { Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
@@ -42,7 +42,7 @@ import { groupPreview, MachineOptions } from "../groups/GroupOptions.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
-import { addButtonClass, toolClass } from "../overview/overviewMenus.ts";
+import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -92,7 +92,6 @@ const Message = UiSchema.TaggedEnum({
   ShowedAll: {},
   Previewed: { preview: groupPreview(FleetView) },
   ChangedView: { view: FleetView, details: Schema.optionalKey(Schema.Boolean) },
-  LeftOverview: {},
   FinishedSave: { state: SaveState },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
@@ -167,7 +166,6 @@ export const FleetOverview = Html.component({
   model: Schema.Struct({
     ...PhoneView.fields,
     viewing: groupPreview(FleetView),
-    statsEntrance: Schema.Literals(["ready", "playing", "done"]),
     dialog: Schema.NullOr(GroupDialog),
     actions: Schema.NullOr(OpenContextMenu),
     drag: Schema.NullOr(GroupDrag),
@@ -201,7 +199,6 @@ export const FleetOverview = Html.component({
 })
   .make({
     init: () => ({
-      statsEntrance: "ready",
       phone: false,
       details: false,
       viewing: null,
@@ -209,13 +206,7 @@ export const FleetOverview = Html.component({
       actions: null,
       drag: null,
     }),
-    onPropsChange: ({ shown }, previous) =>
-      previous.shown && !shown ? Message.LeftOverview() : undefined,
     update: {
-      LeftOverview: ($) =>
-        $.evolve({
-          statsEntrance: $.model.statsEntrance === "playing" ? "done" : $.model.statsEntrance,
-        }),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
@@ -240,16 +231,8 @@ export const FleetOverview = Html.component({
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view, details = $.model.details }) => {
         const saved = savedView($.queries.preferences);
-        const { grouped, showStats } = saved;
 
-        const statsEntrance =
-          $.model.statsEntrance === "ready" && view.showStats && !showStats
-            ? "playing"
-            : $.model.statsEntrance === "playing"
-              ? "done"
-              : $.model.statsEntrance;
-
-        const next = $.evolve({ viewing: null, dialog: null, details, statsEntrance }).run(
+        const next = $.evolve({ viewing: null, dialog: null, details }).run(
           ...rememberDetails("fleet", { current: $.model.details, details }),
         );
 
@@ -259,7 +242,9 @@ export const FleetOverview = Html.component({
               Command.map(saveView($.queries.preferences, "fleet", view), (state) =>
                 Message.FinishedSave({ state }),
               ),
-              ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
+              ...(saved.grouped && !view.grouped
+                ? [narrow($.props.route, { group: undefined })]
+                : []),
             );
       },
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("fleet", state)),
@@ -291,7 +276,7 @@ export const FleetOverview = Html.component({
       watchPhoneView("fleet", Message.Resized),
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { phone, details, viewing, dialog, actions, drag, statsEntrance }) => {
+    view: (h, { phone, details, viewing, dialog, actions, drag }) => {
       const { sandboxes } = h.queries;
       const source = currentSnapshot(h.queries.fleet);
       const snapshot = source && { ...source, fleet: previewFleet(source.fleet, viewing?.groups) };
@@ -463,6 +448,17 @@ export const FleetOverview = Html.component({
       const foundMachines = sections.reduce((sum, { items }) => sum + items.length, 0);
       const narrowed = search.trim() !== "" || chosen.length > 0;
 
+      const allSections =
+        selection === null && !narrowed
+          ? sections
+          : fleetSections(fleet, machines, {
+              selection: null,
+              search: "",
+              filters: [],
+              view,
+              costs,
+            });
+
       const onlySandboxes = selection === sandboxGroup.id;
 
       const foundSandboxes = active === null ? 0 : listSandboxes(active, search).total;
@@ -518,6 +514,13 @@ export const FleetOverview = Html.component({
 
       return page.children(
         announcement,
+        FleetStats(h, {
+          key: "stats",
+          props: {
+            machines: allSections.flatMap(({ items }) => items.map(({ machine }) => machine)),
+            live: h.props.shown,
+          },
+        }),
         FilterBar(h, {
           key: "filters",
           shown: h.props.shown,
@@ -552,24 +555,12 @@ export const FleetOverview = Html.component({
               })
             : null,
           actions: [
-            h.button
-              .key("stats")
-              .attrs({ type: "button", "aria-expanded": view.showStats ? "true" : "false" })
-              .class(toolClass(view.showStats) + " max-md:hidden")
-              .on("click", changeView({ ...view, showStats: !view.showStats }))
-              .children(Icon(h, ChartColumn), "Stats"),
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
             UpdateAllAgents(h, { key: "updates", props: { fleet } }),
             addMachineLink(h, "max-md:sr-only"),
           ],
         }),
-        view.showStats &&
-          FleetStats(h, {
-            machines: sections.flatMap(({ items }) => items.map(({ machine }) => machine)),
-            simple,
-            animate: statsEntrance === "playing",
-          }),
         h.div
           .class("@container " + width.container)
           .onMount(

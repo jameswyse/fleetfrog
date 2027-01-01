@@ -1,16 +1,34 @@
+import { Layer, Option, Schedule, Schema, Sink, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component, Query } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { Cpu, HardDrive, MemoryStick, type IconNode } from "lucide";
 
+import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { plural } from "#/ui/plural.ts";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetStats } from "@fleetfrog/protocol/domain/fleetStats";
 
+import { fleetUtilization } from "./fleetUtilization.ts";
+import { ShownReadings, WatchedReadings } from "./liveReadings.ts";
 import { MachinesOnline } from "./MachinesOnline.ts";
-import { Pond } from "./Pond.ts";
-import { statFigure, statSuffix } from "./statFigure.ts";
+import { percent } from "./systemFormat.ts";
 
-import type { Html } from "effect/ui/html";
-
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+class FleetReadings extends Query.StreamService<FleetReadings>()("web/FleetReadings", {
+  args: {},
+  success: ShownReadings,
+  idleTimeToLive: 0,
+}) {
+  static readonly layer = this.toLayer(() =>
+    WatchedReadings.changes({}).pipe(
+      Stream.filter(AsyncResult.isSuccess),
+      Stream.map((result) => result.value),
+      Stream.aggregateWithin(Sink.last<ShownReadings>(), Schedule.spaced("2 seconds")),
+      Stream.filter(Option.isSome),
+      Stream.map((latest) => latest.value),
+    ),
+  ).pipe(Layer.provide(WatchedReadings.layer));
+}
 
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -33,95 +51,93 @@ function capacity(total: number, base: number) {
   return { value: format.format(amount), unit };
 }
 
-export function FleetStats<M>(
-  h: Html.H<M>,
-  {
-    machines,
-    simple,
-    animate,
-  }: {
-    readonly machines: readonly Machine[];
-    readonly simple: boolean;
-    readonly animate: boolean;
+export const FleetStats = Html.component({
+  name: "FleetStats",
+  props: Schema.Struct({ machines: Schema.Array(Machine), live: Schema.Boolean }),
+  model: Schema.Null,
+  message: Schema.Never,
+  queries: {
+    readings: { query: FleetReadings, args: ({ props }) => (props.live ? {} : undefined) },
   },
-) {
-  const stats = fleetStats(
-    machines.map(({ info, usage, includeInFleetStats }) => ({
-      system: info.system,
-      usage,
-      includeInFleetStats,
-    })),
-  );
+})
+  .make({
+    init: () => null,
+    update: () => null,
+    view: (h) => {
+      const { machines } = h.props;
 
-  const { cpuCores, memoryBytes, diskBytes } = stats;
-
-  function figure(
-    label: string,
-    shortLabel: string,
-    icon: IconNode,
-    reading: typeof cpuCores,
-    base?: number,
-  ) {
-    const partial = reading.machines !== stats.machines;
-    const size = base && reading.total !== null ? capacity(reading.total, base) : undefined;
-    const value = reading.total === null ? "–" : (size?.value ?? whole.format(reading.total));
-
-    return h.div
-      .class(
-        "min-w-0 md:border-s md:border-[color-mix(in_srgb,var(--section)_20%,transparent)] md:ps-4 xl:ps-[min(3.6vw,64px)]",
-      )
-      .children(
-        h.dt
-          .class(
-            "flex items-center gap-1 text-xs leading-[1.0625rem] font-medium @max-[15rem]:leading-tight md:gap-1.5 md:text-sm max-[365px]:text-[.6875rem]",
-          )
-          .children(
-            Icon(h, icon, "size-4.5 text-(--section) max-xl:hidden"),
-            partial ? h.span.class("max-lg:sr-only").children(label) : label,
-            partial && h.span.attr("aria-hidden", "true").class("lg:hidden").children(shortLabel),
-            partial &&
-              h.span
-                .class("text-[.625rem] font-normal text-ink-muted md:text-xs")
-                .attrs({
-                  title: `Reported by ${reading.machines} of ${plural(stats.machines, "machine")}`,
-                })
-                .children(
-                  h.span.class("sr-only").children(" reported by "),
-                  h.span.children(`${reading.machines} of ${stats.machines}`),
-                  h.span.class("sr-only").children(stats.machines === 1 ? " machine" : " machines"),
-                ),
-          ),
-        h.dd
-          .class(statFigure)
-          .children(
-            value.length > 4 ? h.span.class("text-[.9em]").children(value) : value,
-            size && h.span.class("ms-[.2em] " + statSuffix).children(size.unit),
-          ),
+      const stats = fleetStats(
+        machines.map(({ info, usage, includeInFleetStats }) => ({
+          system: info.system,
+          usage,
+          includeInFleetStats,
+        })),
       );
-  }
 
-  return h.section
-    .attr("aria-label", "Fleet stats")
-    .class(
-      "fleet-stats @container relative isolate overflow-hidden rounded-xl border border-line p-4 max-[365px]:px-2.5 md:flex md:min-h-[140px] md:items-stretch md:gap-[2vw] md:p-6 md:pe-[min(21vw,345px)] lg:ps-8",
-      !simple && animate && "pond-entrance",
-    )
-    .children(
-      !simple &&
-        (machines.length === 0
-          ? h.h2
-              .class(
-                "flex min-h-[38px] items-center text-[clamp(1rem,4.7vw,1.125rem)] font-semibold tracking-tight @min-[15rem]:whitespace-nowrap text-(--section) md:min-w-[7.5em] md:text-[clamp(1.125rem,1.55vw,1.5rem)]",
-              )
-              .children("No machines")
-          : MachinesOnline(h, machines)),
-      h.dl
-        .class("grid flex-1 @min-[15rem]:grid-cols-3 max-md:gap-1.5", !simple && "max-md:mt-4")
+      const usage = fleetUtilization(
+        machines,
+        AsyncResult.getOrElse(h.queries.readings, () => new Map()),
+      );
+
+      function figure(
+        label: string,
+        icon: IconNode,
+        reading: typeof stats.cpuCores,
+        used: number | null,
+        base?: number,
+      ) {
+        const { total } = reading;
+        const size = base && total !== null ? capacity(total, base) : undefined;
+        const partial = reading.machines > 0 && reading.machines < stats.machines;
+
+        return h.div
+          .class("fleet-stat")
+          .children(
+            h.dt.children(
+              Icon(h, icon),
+              label,
+              partial &&
+                h.small.children(
+                  h.span.class("sr-only").children(" reported by "),
+                  `${reading.machines} of ${stats.machines}`,
+                  h.span.class("sr-only").children(" machines"),
+                ),
+            ),
+            h.dd
+              .class("fleet-total")
+              .children(
+                total === null ? "–" : (size?.value ?? whole.format(total)),
+                total !== null &&
+                  h.span.children(" " + (size?.unit ?? (total === 1 ? "core" : "cores"))),
+              ),
+            total !== null &&
+              h.dd
+                .class("fleet-meter")
+                .children(
+                  h.span.children(
+                    used === null ? "–" : percent.format(used),
+                    h.span
+                      .class("sr-only")
+                      .children(
+                        used === null ? "No current reading" : " used by reporting machines",
+                      ),
+                  ),
+                  used !== null && Gauge(h, { share: used, problem: false }),
+                ),
+          );
+      }
+
+      return h.section
+        .attr("aria-label", "Fleet stats")
+        .class("fleet-stats")
         .children(
-          figure("CPU cores", "CPU", Cpu, cpuCores),
-          figure("Memory", "RAM", MemoryStick, memoryBytes, 1024),
-          figure("Disk space", "Disk", HardDrive, diskBytes, 1000),
-        ),
-      !simple && Pond(h),
-    );
-}
+          h.dl.children(
+            MachinesOnline(h, machines),
+            figure("Compute", Cpu, stats.cpuCores, usage.cpu),
+            figure("Memory", MemoryStick, stats.memoryBytes, usage.memory, 1024),
+            figure("Disk", HardDrive, stats.diskBytes, usage.disk, 1000),
+          ),
+        );
+    },
+  })
+  .pipe(Component.provide(FleetReadings.layer));

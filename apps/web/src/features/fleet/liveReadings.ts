@@ -20,8 +20,8 @@ const ShownReading = Schema.Struct({
 });
 export type ShownReading = typeof ShownReading.Type;
 
-const ShownReadings = Schema.ReadonlyMap(MachineId, ShownReading);
-type ShownReadings = typeof ShownReadings.Type;
+export const ShownReadings = Schema.ReadonlyMap(MachineId, ShownReading);
+export type ShownReadings = typeof ShownReadings.Type;
 
 const noReadings: ShownReadings = new Map();
 const topSpeedHeldFor = Duration.minutes(1);
