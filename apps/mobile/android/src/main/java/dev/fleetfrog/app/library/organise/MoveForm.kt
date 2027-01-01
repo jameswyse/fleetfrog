@@ -15,12 +15,11 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 private const val topLevel = "Top level"
-private const val searchedPages = 10
 private const val enoughFound = 20
 
 class FolderChoice(val place: LibraryPlace, val title: String, val path: List<String>)
 
-class FolderChoices(private val pages: Int, private val enough: Int, private val extra: suspend () -> List<FolderChoice> = { emptyList() },
+class FolderChoices(private val enough: Int, private val extra: suspend () -> List<FolderChoice> = { emptyList() },
                     private val wanted: (LibraryEntry) -> Boolean, private val read: suspend (String?) -> LibraryPage) {
     var folders by mutableStateOf(emptyList<LibraryEntry>())
         private set
@@ -44,8 +43,7 @@ class FolderChoices(private val pages: Int, private val enough: Int, private val
                 others = extra()
                 readOthers = true
             }
-            repeat(pages) {
-                if (!more || folders.size - before >= enough) return
+            while (more && folders.size - before < enough) {
                 val page = read(cursor)
                 val known = folders.mapTo(HashSet()) { it.id }
                 folders = folders + page.rows.filter { wanted(it) && known.add(it.id) }
@@ -84,6 +82,7 @@ class MoveForm(shown: LibraryEntry, val restoring: Boolean, private val request:
     val choices get() = search?.let { words -> found?.takeIf { it.first == words }?.second } ?: stop.inside.takeIf { search == null }
 
     fun listed(choices: FolderChoices): List<FolderChoice> {
+        if (choices === top.inside && choices.more) return emptyList()
         val existing = top.inside.folders.filter { it.isProjectFolder }.mapTo(HashSet()) { it.project }
         val missing = top.inside.others.filter { (it.place as LibraryPlace.Project).id !in existing }
         val words = search?.words
@@ -104,7 +103,7 @@ class MoveForm(shown: LibraryEntry, val restoring: Boolean, private val request:
 
     private fun wanted(candidate: LibraryEntry) = candidate.opensAsFolder && !candidate.archived && candidate.id != entry.id
 
-    private fun inside(folder: String?) = FolderChoices(Int.MAX_VALUE, Int.MAX_VALUE, if (folder == null) projects else ({ emptyList() }), ::wanted) { cursor ->
+    private fun inside(folder: String?) = FolderChoices(Int.MAX_VALUE, if (folder == null) projects else ({ emptyList() }), ::wanted) { cursor ->
         LibraryPage(request("/library/folders" + folder?.let { "/$it" }.orEmpty() + LibraryPage.query(cursor), null))
     }
 
@@ -113,14 +112,14 @@ class MoveForm(shown: LibraryEntry, val restoring: Boolean, private val request:
     suspend fun look() {
         val words = search ?: return
         if (found?.first == words) return
-        found = words to FolderChoices(searchedPages, enoughFound, wanted = ::wanted) { LibraryPage(request("/library/search", words.body(it))) }
+        found = words to FolderChoices(enoughFound, wanted = ::wanted) { LibraryPage(request("/library/search", words.body(it))) }
     }
 
     fun open(choice: FolderChoice) {
         problem = null
         val inside = when (val place = choice.place) {
             is LibraryPlace.Folder -> inside(place.id)
-            else -> FolderChoices(1, 1, wanted = ::wanted) { LibraryPage(emptyList(), null) }
+            else -> FolderChoices(1, wanted = ::wanted) { LibraryPage(emptyList(), null) }
         }
         stops.add(FolderStop(choice.place, choice.title, choice.path, inside))
     }

@@ -34,6 +34,7 @@ class MoveFormTest {
 
     @Test fun foldersComeWithProjectsThatHaveNoneYet() = runBlocking {
         val form = form(row(9, "Coast.pdf", folder = false, parent = id(4)))
+        assertEquals(emptyList<FolderChoice>(), form.listed(requireNotNull(form.choices)))
         assertEquals(listOf("Barn", "Maps", "orchard", "Tidebook"), form.titles())
         assertEquals(listOf("/projects", "/library/folders", "/library/folders?after=a"), asked)
         assertFalse(requireNotNull(form.choices).more)
