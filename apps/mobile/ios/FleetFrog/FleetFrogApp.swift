@@ -231,6 +231,7 @@ struct HubScreen: View {
                     }) {
                         WeeklySnapshot.save([])
                         if preview { adding = true }
+                        if let previous { await OfflineStore.shared.retire(previous.signIn) }
                         try? await hub.identify()
                         if let previous { _ = try? await previous.request("/logout", body: [:]) }
                         if preview, let first = try? await hub.read("/fleet", as: Fleet.self) {

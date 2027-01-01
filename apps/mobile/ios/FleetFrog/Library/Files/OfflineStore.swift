@@ -38,6 +38,7 @@ actor OfflineStore {
 
     private let root: URL
     private let now: @Sendable () -> Date
+    private var retired: Set<HubSignIn> = []
 
     init(root: URL, now: @escaping @Sendable () -> Date = { .now }) {
         self.root = root
@@ -58,6 +59,7 @@ actor OfflineStore {
     }
 
     func signedIn(_ signIn: HubSignIn, account: String, until: Date) throws {
+        guard !retired.contains(signIn) else { return }
         let record = Record(account: Self.digest(account), token: Self.digest(signIn.token), until: until)
         try write(record, for: signIn.origin)
         for place in Self.contents(of: folder(signIn.origin)) where ![record.account, "access.json"].contains(place.lastPathComponent) {
@@ -70,6 +72,8 @@ actor OfflineStore {
         record.token = nil
         try write(record, for: origin)
     }
+
+    func retire(_ signIn: HubSignIn) { retired.insert(signIn) }
 
     func heard(_ reply: Reply, from signIn: HubSignIn) {
         guard var record = record(signIn.origin), record.token == Self.digest(signIn.token) else { return }
