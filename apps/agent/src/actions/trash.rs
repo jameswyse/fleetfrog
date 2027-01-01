@@ -86,7 +86,9 @@ async fn remove_caches(
 
     for (index, entry) in inside.iter().enumerate() {
         let path = paths::resolve(folder, entry);
-        if device(&path) != folder_device || mounts.mounted_between(folder, &path) {
+        if (cfg!(target_os = "macos") && device(&path) != folder_device)
+            || mounts.mounted_between(folder, &path)
+        {
             problems.push(format!("{entry} is on a drive mounted inside this folder"));
             continue;
         }
