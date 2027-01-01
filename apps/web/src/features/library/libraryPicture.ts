@@ -1,14 +1,16 @@
+import { Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { CirclePlay, Globe, Layers } from "lucide";
+
 import { Icon } from "#/ui/Icon.ts";
+import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, libraryPreviewAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { excerptLines, type ExcerptLine } from "./excerptLines.ts";
 import { showsFileCount } from "./libraryLabels.ts";
 import { kinds } from "./libraryTypes.ts";
-import { pictureFit, pictureFrame } from "./pictureFit.ts";
 
-import type { Html } from "effect/ui/html";
-
-import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
 
 const largestThumbnail = 5_000_000;
 const longLine = 44;
@@ -126,51 +128,67 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several")
     );
 }
 
+function fileIcon<M>(h: Html.H<M>, kind: LibraryKind | "session", size: string) {
+  const className = "library-file-icon " + size;
+
+  if (kind === "session") {
+    return Icon(h, Layers, className);
+  }
+
+  if (kind === "video") {
+    return Icon(h, CirclePlay, className + " [&>path]:fill-current");
+  }
+
+  return Icon(h, kind === "website" ? Globe : kinds[kind].icon, className);
+}
+
+const Thumbnail = Html.component({
+  name: "LibraryThumbnail",
+  props: Schema.Struct({
+    src: Schema.String,
+    kind: LibraryKind,
+    size: Schema.String,
+  }),
+  model: Schema.Boolean,
+  message: Schema.Boolean,
+}).make({
+  init: () => false,
+  update: (_, failed) => failed,
+  view: (h, failed) => {
+    const { src, kind, size } = h.props;
+
+    return failed
+      ? fileIcon(h, kind, size)
+      : h.img
+          .attrs({ src, alt: "", loading: "lazy", decoding: "async", draggable: "false" })
+          .class("size-full object-cover")
+          .on("error", true);
+  },
+});
+
 export function libraryPicture<M>(
   h: Html.H<M>,
-  item: Pick<
-    LibraryListing,
-    "item" | "version" | "kind" | "files" | "lead" | "excerpt" | "preview" | "filesMissing"
-  >,
-  options: { readonly available: boolean; readonly iconClass: string },
+  { id, contents }: LibraryEntry,
+  { compact, session, size }: { compact: boolean; session: boolean; size: string },
 ) {
-  const { version, kind, lead, excerpt, preview, filesMissing } = item;
-  const readable = options.available && !filesMissing;
+  if (session || compact || !contents) {
+    return fileIcon(h, session ? "session" : (contents?.kind ?? "file"), size);
+  }
 
-  const image = (address: string, fit: string) =>
-    h.img
-      .key(address)
-      .attrs({ src: address, alt: "", loading: "lazy", decoding: "async", draggable: "false" })
-      .class(fit);
+  const { kind, version, lead, excerpt, preview, missing } = contents;
+  const image = (src: string) => Thumbnail(h, { key: kind + src, props: { src, kind, size } });
 
-  if (preview && options.available) {
-    return image(libraryPreviewAddress(item.item, version), "size-full object-contain");
+  if (preview) {
+    return image(libraryPreviewAddress(id, version));
   }
 
   if (excerpt !== null && (kind === "document" || kind === "tasks")) {
-    return excerptPage(h, excerpt, showsFileCount(item) ? "several" : "one");
+    return excerptPage(h, excerpt, showsFileCount(contents) ? "several" : "one");
   }
 
-  if (readable && lead.mediaType.startsWith("image/") && lead.size <= largestThumbnail) {
-    return image(libraryFileAddress(item.item, version, lead.path), pictureFit(lead));
+  if (!missing && lead?.mediaType.startsWith("image/") && lead.size <= largestThumbnail) {
+    return image(libraryFileAddress(id, version, lead.path));
   }
 
-  return Icon(h, kinds[kind].icon, options.iconClass);
-}
-
-export function rowPicture<M>(
-  h: Html.H<M>,
-  item: Pick<
-    LibraryListing,
-    "item" | "version" | "kind" | "files" | "lead" | "excerpt" | "preview" | "filesMissing"
-  >,
-  { available, compact }: { readonly available: boolean; readonly compact: boolean },
-) {
-  return h.span
-    .class(
-      pictureFrame +
-        " shrink-0 border border-line bg-canvas text-ink-muted " +
-        (compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md"),
-    )
-    .children(libraryPicture(h, item, { available, iconClass: compact ? "size-4" : "size-5" }));
+  return fileIcon(h, kind, size);
 }
