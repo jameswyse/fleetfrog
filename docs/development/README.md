@@ -79,7 +79,7 @@ apps/agent/dist/fleetfrog agent run
 pnpm verify
 ```
 
-This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
+This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. If a run is killed, its database stays until the next run on Linux removes it. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
 
 If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out two checks. The macOS agent tests run on pull requests to `main`. The installation upgrade test runs on pull requests whose base branch has `tests/compose/orchard.ts`.
 
