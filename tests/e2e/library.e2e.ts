@@ -390,7 +390,8 @@ testOwner(
       return route.abort();
     });
 
-    await screen.getByRole("main").getByRole("link", { name: "Trash", exact: true }).click();
+    await screen.getByRole("button", { name: /^Account menu/ }).click();
+    await link(screen, "Trash").click();
     await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     expect(
       await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
@@ -411,8 +412,9 @@ testOwner(
 
     await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
-    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
-    await button(screen, "Restore Pump lid").click();
+    await expect(screen.getByRole("heading", { name: "Trash", exact: true })).toBeVisible();
+    await button(screen, "Actions for Pump lid").click();
+    await screen.getByRole("menuitem", { name: "Restore", exact: true }).click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 
     await browser.goto(`${fleet.url}/library`);
@@ -593,13 +595,14 @@ testOwner(
     await expect(screen.getByText("Orders shipped.")).toBeVisible();
     await action("Restore");
     await expect(link(screen, "Shipping notes")).toBeHidden();
-    await link(screen, "Folders").click();
+    await link(screen, "Back to folders").click();
+    await expect(link(screen, "Archive")).toBeHidden();
     await expect(folder).toBeVisible();
     await action("Move to Trash");
     await expect(folder).toBeHidden();
     await link(screen, "Trash").click();
-    await button(screen, "Restore Shipping notes").click();
-    await expect(button(screen, "Restore Shipping notes")).toBeHidden();
+    await action("Restore");
+    await expect(link(screen, "Shipping notes")).toBeHidden();
     await browser.goto(`${fleet.url}/library`);
     await link(screen, "Folders").click();
     await expect(folder).toBeVisible();
@@ -644,8 +647,9 @@ testOwner(
     await expect(link(screen, "Pump")).toBeVisible();
     await expect(link(screen, "Valve")).toBeVisible();
     await link(screen, "Open Trash").click();
-    await button(screen, "Restore Irrigation").click();
-    await expect(button(screen, "Restore Irrigation")).toBeHidden();
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Restore", exact: true }).click();
+    await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 
     for (const [file, text] of [
       ["Pump", "Check the lid."],
@@ -701,8 +705,9 @@ testOwner(
     await expect(link(screen, "Download")).toHaveCount(0);
 
     await link(screen, "Open Trash").click();
-    await button(screen, "Restore Irrigation").click();
-    await expect(button(screen, "Restore Irrigation")).toBeHidden();
+    await button(screen, "Actions for Irrigation").click();
+    await screen.getByRole("menuitem", { name: "Restore", exact: true }).click();
+    await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
     await browser.goto(parentAddress);
     await button(screen, "Actions for Irrigation").click();
     await screen.getByRole("menuitem", { name: "Archive" }).click();
@@ -2377,11 +2382,22 @@ testOwner(
     await button(screen, "Actions for index.html").click();
     await screen.getByRole("menuitem", { name: "Move to Trash" }).click();
     await expect(link(screen, "index.html")).toBeHidden();
-    await link(screen, "Trash").click();
-    await button(screen, "Delete permanently index.html").click();
+    await browser.goto(`${fleet.url}/library?browse=trash`);
+
+    const erase = async () => {
+      await button(screen, "Actions for index.html").click();
+      await screen.getByRole("menuitem", { name: "Delete permanently" }).click();
+    };
+
+    await erase();
     await expect(dialog).toContainText("earlier versions of websites or folders");
     await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(button(screen, "Restore index.html")).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(link(screen, "index.html")).toBeVisible();
+
+    await erase();
+    await dialog.getByRole("button", { name: "Delete permanently" }).click();
+    await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
   },
 );
 

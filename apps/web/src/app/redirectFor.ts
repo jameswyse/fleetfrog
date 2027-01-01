@@ -1,6 +1,6 @@
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
 
-import { AppRoute, libraryTrashHref } from "./routes.ts";
+import { AppRoute, libraryTrashId } from "./routes.ts";
 
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
@@ -82,7 +82,7 @@ const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
   ["Cleanup", AppRoute.Trash.href()],
   ["CleanupTrash", AppRoute.Trash.href()],
   ["CleanupArchive", AppRoute.Archive.href()],
-  ["LibraryTrash", libraryTrashHref],
+  ["LibraryTrash", `${AppRoute.Trash.href()}#${libraryTrashId}`],
   ["RetiredVersions", AppRoute.Fleet.href({ search: { compare: true } })],
 ]);
 

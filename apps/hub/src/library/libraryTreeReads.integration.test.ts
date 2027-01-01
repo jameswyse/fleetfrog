@@ -33,7 +33,7 @@ import {
 import type { Layer } from "effect";
 
 import type { SaveToLibrary } from "@fleetfrog/protocol/library/libraryChanges";
-import type { LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
+import type { EntrySort, LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
 const byName = { by: "name", descending: false } as const;
 
@@ -291,6 +291,51 @@ test(
       assert.match(yield* search({ sha256 }), {
         entries: [{ name: "Notes", match: { version: 1, path: "a.md" } }],
       });
+    }),
+  ),
+);
+
+test(
+  "the Archive sorts by archive date, name and size across pages",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const old = yield* fileIn({ folder: plans }, "beds.md", "Beds");
+      const long = yield* fileIn({ project: orchard }, "Canopy.md", "Canopy of the old orchard");
+      const recent = yield* fileIn({ folder: plans }, "Apples.md", "Apples, by row");
+
+      for (const id of [recent, long, old]) {
+        yield* organize({ _tag: "Archive", id });
+      }
+
+      const sorted = Effect.fnUntraced(function* (sort: EntrySort) {
+        const names: string[] = [];
+        let after: LibraryTreeRead["Search"]["after"];
+
+        do {
+          const page = yield* search({ archived: true, sort, limit: 1, ...(after && { after }) });
+          names.push(...page.names);
+          after = page.next ?? undefined;
+        } while (after);
+
+        return names;
+      });
+
+      assert.deepEqual(yield* sorted({ by: "changed", descending: true }), [
+        "beds.md",
+        "Canopy.md",
+        "Apples.md",
+      ]);
+      assert.deepEqual(yield* sorted({ by: "name", descending: false }), [
+        "Apples.md",
+        "beds.md",
+        "Canopy.md",
+      ]);
+      assert.deepEqual(yield* sorted({ by: "size", descending: true }), [
+        "Canopy.md",
+        "Apples.md",
+        "beds.md",
+      ]);
     }),
   ),
 );

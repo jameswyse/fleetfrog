@@ -10,6 +10,7 @@ import { PathBar } from "#/ui/PathBar.ts";
 
 import { CopyLink } from "../CopyLink.ts";
 import { OpenItemTab, standaloneAddress } from "../OpenItemTab.ts";
+import { builtInFolders } from "./builtInFolders.ts";
 import { Entry, Request, addressOf, filesOf, downloadOf } from "./entry.ts";
 import { entryMenu } from "./entryMenu.ts";
 import { actionButtons } from "./mounts.ts";
@@ -24,16 +25,25 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const folders = AppRoute.Library.href({ search: { browse: "folders" } });
-const projects = AppRoute.Library.href({ search: { browse: "projects" } });
 const link = "inline-flex min-h-11 items-center text-ink-muted hover:text-ink hover:underline";
 
 const Crumb = Schema.Struct({ name: Schema.String, href: Schema.String });
 type Crumb = typeof Crumb.Type;
 
 const root = { name: "Folders", href: folders };
-const projectRoot = { name: "Projects", href: projects };
 
-export function folderAncestors(entry: Entry, known: LibraryFolders | null): readonly Crumb[] {
+const crumb = (id: keyof typeof builtInFolders): Crumb => {
+  const { name, href } = builtInFolders[id];
+
+  return { name, href };
+};
+
+export function folderAncestors(
+  entry: Entry,
+  known: LibraryFolders | null,
+  { trashed = false }: { readonly trashed?: boolean } = {},
+): readonly Crumb[] {
+  const shelf = trashed ? "trash" : entry.archived ? "archive" : null;
   const byId = new Map(known?.map((folder) => [folder.id, folder]));
   const ancestors: Crumb[] = [];
   let id = entry.parent;
@@ -41,17 +51,26 @@ export function folderAncestors(entry: Entry, known: LibraryFolders | null): rea
 
   while (id && index >= 0) {
     const folder = byId.get(id);
+
+    if (shelf && (shelf === "trash" ? !known || folder : !folder?.archived)) {
+      break;
+    }
+
     ancestors.push({ name: folder?.name ?? entry.path[index] ?? "", href: filesOf(id) });
     id = folder?.parent ?? null;
     index--;
   }
 
-  return [root, ...(entry.project ? [projectRoot] : []), ...ancestors.toReversed()];
+  return [
+    root,
+    ...(shelf ? [crumb(shelf)] : entry.project ? [crumb("projects")] : []),
+    ...ancestors.toReversed(),
+  ];
 }
 
-export function projectsHeader<M>(h: Html.H<M>) {
+export function builtInHeader<M>(h: Html.H<M>, id: keyof typeof builtInFolders) {
   return PathBar(h, {
-    name: "Projects",
+    name: builtInFolders[id].name,
     levels: [root],
     label: "Folder path",
     backLabel: "Back to folders",

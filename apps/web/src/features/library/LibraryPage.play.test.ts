@@ -35,6 +35,14 @@ const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const searchBox = HtmlLocator.role("searchbox", { name: "Search the Library" });
 
+const inTabs = Locator.inside(HtmlLocator.role("navigation", { name: "Library" }));
+const heading = (name: string) => HtmlLocator.role("heading", { name });
+
+const shelfSearch = (shelf: "Archive" | "Trash") =>
+  HtmlLocator.role("searchbox", { name: "Search " + shelf });
+
+const menuItem = (name: string) => HtmlLocator.role("menuitem", { name });
+
 const latest = (index: number) => AppRoute.LibraryItem({ params: { item: itemId(index) } });
 
 const twoVersions = [
@@ -2626,9 +2634,16 @@ test(
       yield* play.click(button("Show 1 archived item"));
       yield* TestHost.settle;
       assert.equal(address(), "/library?archived=true");
-      yield* play.expect(link("Recent")).toHaveAttribute("aria-current", "page");
+      yield* play.expect(link("Folders").pipe(inTabs)).toHaveAttribute("aria-current", "page");
+      yield* play.expect(heading("Archive")).toExist();
       yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(link("Connector lid")).toBeAbsent();
       yield* play.expect(Locator.text("Replaced by Connector lid")).toExist();
+      yield* play.type(shelfSearch("Archive"), "");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      assert.equal(address(), "/library?archived=true");
+      yield* play.expect(link("Connector lid")).toExist();
 
       yield* visit(
         AppRoute.Project.href({
@@ -2647,5 +2662,137 @@ test(
       yield* TestHost.settle;
       yield* play.expect(link("Connector lid")).toHaveCount(0);
     }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const foldersPage = AppRoute.Library({ search: { browse: "folders" } });
+
+test(
+  "Archive and Trash are folders at the end of Folders while they hold something, and never show in Recent",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, follow, change, address } = yield* openPage(AppRoute.Library());
+
+      yield* visit("/library?browse=folders");
+      yield* play.expect(link("Archive")).toBeAbsent();
+      yield* play.expect(link("Trash")).toBeAbsent();
+
+      yield* Ref.set(hub.archives, [archivedByAgent(itemId(2))]);
+      yield* Ref.set(hub.trashed, [
+        { item: itemId(1), version: null },
+        { item: itemId(3), version: 1 },
+      ]);
+      yield* change(orchardItems);
+      yield* play.expect(link("Archive")).toExist();
+      yield* play.expect(Locator.text("1 item")).toExist();
+      yield* play.expect(Locator.text("2 items")).toExist();
+
+      yield* follow(link("Trash"));
+      assert.equal(address(), "/library?browse=trash");
+      yield* play.expect(heading("Trash")).toExist();
+      yield* play.expect(link("Folders").pipe(inTabs)).toHaveAttribute("aria-current", "page");
+      yield* play.expect(link("Connector lid")).toExist();
+      yield* play.expect(link("Planting checklist · Version 1")).toExist();
+      yield* play.expect(button("Add")).toBeAbsent();
+
+      yield* follow(link("Back to folders"));
+      assert.equal(address(), "/library?browse=folders");
+
+      yield* follow(link("Archive"));
+      assert.equal(address(), "/library?archived=true");
+      yield* play.expect(heading("Archive")).toExist();
+      yield* play.expect(link("Pump report")).toExist();
+
+      yield* visit("/library");
+      yield* play.expect(link("Archive")).toBeAbsent();
+      yield* play.expect(link("Trash")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the Library's Trash searches and restores without leaving the Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address, change } = yield* openPage(
+        AppRoute.Library({ search: { browse: "trash" } }),
+      );
+
+      yield* Ref.set(hub.trashed, [
+        { item: itemId(1), version: null },
+        { item: itemId(2), version: null },
+        { item: itemId(3), version: null },
+      ]);
+      yield* change(orchardItems);
+      yield* TestHost.settle;
+
+      const openMenu = (name: string) =>
+        play.fire(button("Actions for " + name), "contextmenu", {
+          clientX: 20,
+          clientY: 20,
+          button: 2,
+        });
+
+      yield* play.type(shelfSearch("Trash"), "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(link("Connector lid")).toBeAbsent();
+      yield* play.type(shelfSearch("Trash"), "");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toExist();
+
+      yield* openMenu("Pump report");
+      yield* play.click(menuItem("Restore"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.edits, ["Restore"]);
+      yield* play.expect(link("Pump report")).toBeAbsent();
+
+      yield* play.expect(link("Connector lid")).toExist();
+      assert.equal(address(), "/library?browse=trash");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "sorting Archive or Trash keeps the order of Folders, and leaving one clears its search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, preferences, follow, change } = yield* openPage(foldersPage);
+      yield* Ref.set(hub.archives, [archivedByAgent(itemId(1)), archivedByAgent(itemId(2))]);
+      yield* change(orchardItems);
+      yield* TestHost.settle;
+      const before = (yield* SubscriptionRef.get(preferences.state)).library.sort;
+
+      yield* follow(link("Archive"));
+      yield* play.expect(button("Archived, sorted descending")).toExist();
+      yield* play.click(button("Sort by Name"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Name, sorted ascending")).toExist();
+      assert.match(hub.listed.at(-1), { archived: true, sort: { by: "title", descending: false } });
+      assert.deepEqual((yield* SubscriptionRef.get(preferences.state)).library.sort, before);
+
+      yield* play.type(shelfSearch("Archive"), "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toBeAbsent();
+      yield* follow(link("Back to folders"));
+      yield* play.expect(button("Projects")).toExist();
+      yield* play.expect(link("Pump report")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a compact row's description names its kind of file on a phone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(phoneWidth, true);
+      const { play } = yield* openPage(AppRoute.Library());
+      const about = play.root.get(link("Pump report")).attrs?.["aria-describedby"];
+      const description = play.root.get(Locator.attr("id", String(about)));
+      assert.match(Locator.textOf(description), /Document/u);
+    }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
   ),
 );

@@ -899,11 +899,15 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     SearchLibrary: (input) =>
       Effect.gen(function* () {
         yield* answering.await;
-        const { after: _, ...options } = input;
+        const { after: _, sort, ...options } = input;
+
+        const by = ({ name: "title", size: "size", changed: "saved" } as const)[
+          sort?.by ?? "changed"
+        ];
 
         const filter = {
           ...options,
-          sort: newest,
+          sort: sort ? { by, descending: sort.descending } : newest,
           ...(input.in && "project" in input.in && { projects: [input.in.project] as const }),
           ...(input.in &&
             "folder" in input.in &&

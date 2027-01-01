@@ -52,12 +52,14 @@ export function libraryFilters<M>({
   authors,
   places,
   project,
+  trash = false,
   onChange,
 }: {
   readonly search: LibrarySearch;
   readonly authors: readonly LibraryMaker[];
   readonly places: SessionPlaces;
   readonly project: string | null;
+  readonly trash?: boolean;
   readonly onChange: (patch: LibraryPatch) => M;
 }) {
   const key = (maker: LibraryMaker) => JSON.stringify(maker);
@@ -76,6 +78,37 @@ export function libraryFilters<M>({
         : [maker.app, maker.model, !maker.confirmed && "(reported)"].filter(Boolean).join(" ");
   };
 
+  const byType = singleFilter({
+    id: "type",
+    options: LibraryType.literals.map((value) => ({
+      value,
+      label: typeNames[value],
+      count: null,
+    })),
+    active: search.type,
+    label: (type) => typeNames[type],
+    onChange: (type) => onChange({ type }),
+  });
+
+  const byProject =
+    project === null &&
+    choiceFilter({
+      id: "project",
+      picture: (id) => (id === null ? undefined : places.projects.get(id)?.icon),
+      options: [null, ...places.projects.keys()].map((value) => ({
+        value,
+        label: projectOf(places, value).name,
+        count: null,
+      })),
+      active: search.projects,
+      label: (id) => projectOf(places, id).name,
+      onChange: (projects) => onChange({ projects }),
+    });
+
+  if (trash) {
+    return [byType, byProject];
+  }
+
   return [
     choiceFilter({
       id: "author",
@@ -84,36 +117,14 @@ export function libraryFilters<M>({
       label,
       onChange: (ids) => onChange({ authors: ids?.flatMap((id) => makers.get(id) ?? []) }),
     }),
-    singleFilter({
-      id: "type",
-      options: LibraryType.literals.map((value) => ({
-        value,
-        label: typeNames[value],
-        count: null,
-      })),
-      active: search.type,
-      label: (type) => typeNames[type],
-      onChange: (type) => onChange({ type }),
-    }),
+    byType,
     switchFilter({
       id: "pinned",
       on: Boolean(search.pinned),
       count: null,
       onChange: (on) => onChange({ pinned: on || undefined }),
     }),
-    project === null &&
-      choiceFilter({
-        id: "project",
-        picture: (id) => (id === null ? undefined : places.projects.get(id)?.icon),
-        options: [null, ...places.projects.keys()].map((value) => ({
-          value,
-          label: projectOf(places, value).name,
-          count: null,
-        })),
-        active: search.projects,
-        label: (id) => projectOf(places, id).name,
-        onChange: (projects) => onChange({ projects }),
-      }),
+    byProject,
     linkedChoices({
       id: "folder",
       active: search.folders,

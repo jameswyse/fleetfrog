@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Archive, Grid2x2, Grid3x3, Plus, Trash2, FolderPlus, Upload } from "lucide";
+import { Grid2x2, Grid3x3, Plus, FolderPlus, Upload } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -17,7 +17,7 @@ import { PageTabs } from "#/ui/PageTabs.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
-import { longestTitle, LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
+import { longestTitle, LibrarySort, LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { isFiltered } from "../overview/filters/pageFilters.ts";
@@ -46,12 +46,13 @@ import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { Choice } from "./adding/chosenFiles.ts";
 import { ArchiveItemDialog } from "./archive/ArchiveItemDialog.ts";
+import { builtInFolders } from "./browse/builtInFolders.ts";
 import { Collection, Scope, folderSort } from "./browse/Collection.ts";
 import { Drop, trackDrops } from "./browse/drag.ts";
 import { EditEntry, UndoEdit } from "./browse/EditEntry.ts";
 import { Entry, Request } from "./browse/entry.ts";
-import { listColumns, sorts } from "./browse/entryRow.ts";
-import { FolderHeader, folderAncestors, projectsHeader } from "./browse/FolderHeader.ts";
+import { listColumns, shelfDates, sorts } from "./browse/entryRow.ts";
+import { builtInHeader, FolderHeader, folderAncestors } from "./browse/FolderHeader.ts";
 import { Destination, keptAncestor } from "./browse/location.ts";
 import { RestoreTarget, Change, Organize, Outcome, Confirmation } from "./browse/organize.ts";
 import { RestoreLocation } from "./browse/RestoreLocation.ts";
@@ -67,9 +68,10 @@ import {
 import { UndoMove } from "./browse/UndoMove.ts";
 import { copyItemLink, announceResult, ItemResult } from "./itemRequests.ts";
 import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
-import { typedArgs } from "./libraryListing.ts";
-import { ReadStatus, typedText } from "./libraryQueries.ts";
-import { libraryFilter } from "./libraryView.ts";
+import { newestFirst, typedArgs } from "./libraryListing.ts";
+import { ReadStatus, ReadTrash, typedText } from "./libraryQueries.ts";
+import { libraryFilter, shelfOf } from "./libraryView.ts";
+import { TrashList } from "./trash/TrashList.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 const LibraryRoute = AppRoute.subset(["Library"]);
@@ -148,6 +150,11 @@ const withOrder = (saved: LibraryView, { sort, sections }: LibraryView) => ({
   sections,
 });
 
+const clearedFilters = (search: typeof LibraryRoute.Type.search, project: string | null) => ({
+  ...noFilters,
+  ...(project === null && shelfOf(search) === "archive" && { archived: true as const }),
+});
+
 function withFolderColumns(view: LibraryView): LibraryView {
   return {
     ...view,
@@ -201,6 +208,7 @@ export const LibraryOverview = Html.component({
   model: Schema.Struct({
     ...PhoneView.fields,
     viewing: viewDraft(LibraryView),
+    shelfSort: LibrarySort,
     grid: Schema.NullOr(
       Schema.Struct({ directory: Schema.NullOr(Entry), projects: Schema.Boolean }),
     ),
@@ -289,6 +297,7 @@ export const LibraryOverview = Html.component({
       phone: false,
       details: false,
       viewing: null,
+      shelfSort: newestFirst,
       grid:
         props.overview.search.browse === "projects" ? { projects: true, directory: null } : null,
       adding: null,
@@ -364,21 +373,26 @@ export const LibraryOverview = Html.component({
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
-          .emit(narrowTo(noFilters))
+          .emit(narrowTo(clearedFilters($.props.overview.search, $.props.project)))
           .run($.props.project === null ? focusToolbarSearch : focusSearch),
       ToggledView: ($, { draft }) => $.evolve({ viewing: draft }),
       ChangedView: ($, { view }) => {
         const { viewing, details: current } = $.model;
         const details = viewing?.details ?? current;
+        const stored = loadedValue($.queries.preferences)?.library ?? defaultLibraryView;
+        const onShelf = $.props.project === null && shelfOf($.props.overview.search) !== null;
+        const kept = onShelf ? { ...view, sort: stored.sort } : view;
 
-        const next = $.evolve({ viewing: null, details }).run(
-          ...rememberDetails("library", { current, details }),
-        );
+        const next = $.evolve({
+          viewing: null,
+          details,
+          ...(onShelf && { shelfSort: view.sort }),
+        }).run(...rememberDetails("library", { current, details }));
 
-        return Equal.equals(view, loadedValue($.queries.preferences)?.library ?? defaultLibraryView)
+        return Equal.equals(kept, stored)
           ? next
           : next.run(
-              Command.map(saveView($.queries.preferences, "library", view), (state) =>
+              Command.map(saveView($.queries.preferences, "library", kept), (state) =>
                 Message.FinishedSave({ state }),
               ),
             );
@@ -540,6 +554,7 @@ export const LibraryOverview = Html.component({
       h,
       {
         viewing,
+        shelfSort,
         grid: last,
         phone,
         details,
@@ -563,7 +578,9 @@ export const LibraryOverview = Html.component({
 
       const { projects, preferences } = h.queries;
       const places = loadedPlaces(projects) ?? noPlaces;
-      const saved = loadedValue(preferences)?.library ?? defaultLibraryView;
+      const stored = loadedValue(preferences)?.library ?? defaultLibraryView;
+      const shelf = project === null ? shelfOf(search) : null;
+      const saved = shelf ? { ...stored, sort: shelfSort } : stored;
       const { view } = listingView(saved, { viewing, phone, details });
       const showLayout = !phone || (viewing?.details ?? details);
       const edit = (next: LibraryView) => Message.ToggledView({ draft: editView(viewing, next) });
@@ -580,6 +597,7 @@ export const LibraryOverview = Html.component({
         authors: loadedValue(h.queries.authors) ?? [],
         places,
         project,
+        trash: shelf === "trash",
         onChange: (patch) => Message.Filtered({ patch }),
       });
 
@@ -590,7 +608,8 @@ export const LibraryOverview = Html.component({
       const directoryId = search.directory;
       const place = directoryId ? { folder: directoryId } : project ? { project } : null;
 
-      const filtered = typedText(typed) !== "" || isFiltered(filters) || search.archived;
+      const narrowed = typedText(typed) !== "" || isFiltered(filters);
+      const filtered = narrowed || search.archived;
 
       const gridPage = h.queries.gridPage;
       const loading = AsyncResult.isInitial(gridPage) && gridPage.waiting;
@@ -620,18 +639,25 @@ export const LibraryOverview = Html.component({
 
       const projectsOnly = pending ? last.projects : search.browse === "projects";
 
-      const base = visiblePlace
+      const order = typedText(typed) === "" && { sort: folderSort(view) };
+
+      const library = visiblePlace
         ? Scope.Folder({ place: visiblePlace, archived: false })
         : pending || search.browse
           ? Scope.Root({ projects: projectsOnly })
           : Scope.Recent();
 
-      const tree = !filtered && base._tag !== "Recent";
+      const base =
+        shelf === "archive"
+          ? Scope.Search({ text: noText, filter: { archived: true, sort: folderSort(view) } })
+          : library;
+
+      const tree = !filtered && !shelf && base._tag !== "Recent";
       const folderView = tree && !viewing?.preview ? withFolderColumns(view) : view;
       const editing = viewing?.view ?? (tree ? withFolderColumns(saved) : saved);
 
       const scope =
-        filtered && day
+        filtered && day && (shelf !== "archive" || narrowed)
           ? Scope.Search({
               text: typed,
               filter: {
@@ -640,6 +666,7 @@ export const LibraryOverview = Html.component({
                   Arr.isReadonlyArrayNonEmpty(search.authors) && { authors: search.authors }),
                 ...(place && { in: place }),
                 ...(search.pinned && { pinned: true }),
+                ...(shelf && order),
               },
             })
           : base;
@@ -655,7 +682,7 @@ export const LibraryOverview = Html.component({
           clearsAppHeader,
         );
 
-      const folders = Boolean(search.browse || search.directory);
+      const folders = Boolean(search.browse || search.directory || shelf);
 
       const navigation =
         project === null &&
@@ -673,11 +700,15 @@ export const LibraryOverview = Html.component({
           }),
         );
 
+      const searchLabel = search.directory
+        ? "Search this folder"
+        : shelf && `Search ${builtInFolders[shelf].name}`;
+
       const searchOptions: OverviewSearch<Message> = {
         shortcut: project === null,
         inputRef: searchRef,
-        label: search.directory ? "Search this folder" : "Search the Library",
-        ...(search.directory && { placeholder: "Search this folder" }),
+        label: searchLabel ?? "Search the Library",
+        ...(searchLabel && { placeholder: searchLabel }),
         value: Redacted.value(text),
         maxLength: longestTitle,
         onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
@@ -688,14 +719,17 @@ export const LibraryOverview = Html.component({
 
       return page.children(
         navigation,
-        projectsOnly && !visiblePlace && projectsHeader(h),
+        projectsOnly && !visiblePlace && builtInHeader(h, "projects"),
+        shelf && builtInHeader(h, shelf),
         directory?.folder &&
           h.div.attr("inert", pending ? "" : undefined).children(
             FolderHeader(h, {
               key: directory.id,
               props: {
                 entry: directory,
-                ancestors: folderAncestors(directory, ancestors),
+                ancestors: folderAncestors(directory, ancestors, {
+                  trashed: Boolean(opened?.trashedAt),
+                }),
                 preview: Boolean(h.props.preview),
                 trashed: Boolean(opened?.trashedAt),
                 canDownload,
@@ -712,7 +746,7 @@ export const LibraryOverview = Html.component({
           shown: h.props.shown,
           status: { text: null, hint: null, note: null, searching },
           filters,
-          onClear: Message.Filtered({ patch: noFilters }),
+          onClear: Message.Filtered({ patch: clearedFilters(search, project) }),
           search:
             project === null
               ? toolbarSearch(h, { ...searchOptions, shown: h.props.shown })
@@ -727,9 +761,16 @@ export const LibraryOverview = Html.component({
             DisplayOptions(h, {
               view: tree ? withFolderColumns(saved) : saved,
               ...(phone && { phoneDetails: details }),
-              defaultView: tree ? withFolderColumns(defaultLibraryView) : defaultLibraryView,
-              columns: listColumns(!tree),
-              offers: (column) => !tree || !projectsOnly || column !== "size",
+              defaultView: tree
+                ? withFolderColumns(defaultLibraryView)
+                : shelf
+                  ? { ...defaultLibraryView, sort: newestFirst }
+                  : defaultLibraryView,
+              columns: listColumns(!tree, shelf ?? undefined),
+              offers: (column) =>
+                shelf === "trash"
+                  ? column !== "machine" && column !== "created"
+                  : !tree || !projectsOnly || column !== "size",
               columnTitle: tree ? "Folder list columns" : "List columns",
 
               layout:
@@ -742,9 +783,15 @@ export const LibraryOverview = Html.component({
                   onChange: (layout) => edit(withLayout(editing, layout)),
                 }),
               order: [
-                tree &&
+                (tree || shelf === "trash" || (shelf && order)) &&
                   sortControl(h, {
-                    sorts: projectsOnly ? sorts.filter(({ by }) => by !== "size") : sorts,
+                    sorts: shelf
+                      ? sorts.map((sort) =>
+                          sort.by === "saved" ? { ...sort, label: shelfDates[shelf] } : sort,
+                        )
+                      : projectsOnly
+                        ? sorts.filter(({ by }) => by !== "size")
+                        : sorts,
                     sort:
                       editing.sort.by === "files"
                         ? { ...editing.sort, by: "saved" }
@@ -752,7 +799,11 @@ export const LibraryOverview = Html.component({
                           ? defaultLibraryView.sort
                           : editing.sort,
                     startsAscending: "title",
-                    onChange: (sort) => edit({ ...editing, sort: sort ?? defaultLibraryView.sort }),
+                    onChange: (sort) =>
+                      edit({
+                        ...editing,
+                        sort: sort ?? (shelf ? newestFirst : defaultLibraryView.sort),
+                      }),
                   }),
               ],
               draft: viewing,
@@ -768,18 +819,19 @@ export const LibraryOverview = Html.component({
                     : next,
                 ),
             }),
-            Menu(h, {
-              key: "add",
-              label: "Add",
-              open: menu,
-              onOpenChange: (open) => Message.Menu({ open }),
-              triggerClass: addButtonClass,
-              trigger: [Icon(h, Plus), h.span.class("max-md:sr-only").children("Add")],
-              content: [
-                MenuItem(h, Upload, "Upload files", Message.OpenedAdd()),
-                MenuItem(h, FolderPlus, "New folder", Message.Create()),
-              ],
-            }),
+            !shelf &&
+              Menu(h, {
+                key: "add",
+                label: "Add",
+                open: menu,
+                onOpenChange: (open) => Message.Menu({ open }),
+                triggerClass: addButtonClass,
+                trigger: [Icon(h, Plus), h.span.class("max-md:sr-only").children("Add")],
+                content: [
+                  MenuItem(h, Upload, "Upload files", Message.OpenedAdd()),
+                  MenuItem(h, FolderPlus, "New folder", Message.Create()),
+                ],
+              }),
           ],
         }),
         unavailable !== null && unavailableNotice(h, unavailable),
@@ -847,42 +899,48 @@ export const LibraryOverview = Html.component({
                 )
                 .children("Opening folder…"),
             h.div.attr("inert", pending ? "" : undefined).children(
-              Collection(h, {
-                key: JSON.stringify(base),
-                props: {
-                  owner,
-                  scope,
-                  base,
-                  project,
-                  view: folderView,
-                  after: null,
-                  depth: 0,
-                  dragging,
-                  expanded,
-                  fullName: insideKept,
-                  canDownload,
-                },
-                onEmit: {
-                  Toggled: ({ id }) => Message.Toggled({ id }),
-                  Sorted: ({ sort }) => changeView({ ...saved, sort }),
-                  Archived: () => Message.Filtered({ patch: { archived: true } }),
-                  Cleared: () => Message.ShowedAll(),
-                  Requested: ({ request }) => Message.Requested({ request }),
-                },
-              }),
+              shelf === "trash"
+                ? TrashList(h, {
+                    key: "trash",
+                    props: {
+                      owner,
+                      view,
+                      filter: {
+                        text,
+                        ...(search.type && { type: search.type }),
+                        ...(search.projects && { projects: search.projects }),
+                      },
+                    },
+                    onEmit: {
+                      Sorted: ({ sort }) => changeView({ ...saved, sort }),
+                      Cleared: () => Message.ShowedAll(),
+                    },
+                  })
+                : Collection(h, {
+                    key: shelf ?? JSON.stringify(base),
+                    props: {
+                      owner,
+                      scope,
+                      base,
+                      project,
+                      view: folderView,
+                      after: null,
+                      depth: 0,
+                      dragging,
+                      expanded,
+                      fullName: insideKept,
+                      canDownload,
+                      ...(shelf && { shelf }),
+                    },
+                    onEmit: {
+                      Toggled: ({ id }) => Message.Toggled({ id }),
+                      Sorted: ({ sort }) => changeView({ ...saved, sort }),
+                      Archived: () => Message.Filtered({ patch: { archived: true } }),
+                      Cleared: () => Message.ShowedAll(),
+                      Requested: ({ request }) => Message.Requested({ request }),
+                    },
+                  }),
             ),
-          ),
-        !project &&
-          !h.props.preview &&
-          h.div.class("flex justify-center gap-5 text-sm text-ink-muted").children(
-            h.a
-              .attr("href", AppRoute.Library.href({ search: { archived: true } }))
-              .class("inline-flex min-h-11 items-center gap-2 hover:text-ink")
-              .children(Icon(h, Archive), "Archive"),
-            h.a
-              .attr("href", libraryTrashHref)
-              .class("inline-flex min-h-11 items-center gap-2 hover:text-ink")
-              .children(Icon(h, Trash2), "Trash"),
           ),
         adding &&
           AddItem(h, {
@@ -919,5 +977,6 @@ export const LibraryOverview = Html.component({
       PrepareFolder.layer,
       Folders.layer,
       Found.layer,
+      ReadTrash.layer,
     ]),
   );

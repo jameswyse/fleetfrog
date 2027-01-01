@@ -10,6 +10,7 @@ import {
 
 import { openedFrom } from "../../projects/openedFrom.ts";
 import { downloadAddress } from "../itemDetails.ts";
+import { builtInFolder } from "./builtInFolders.ts";
 
 export const Entry = Schema.Struct({
   ...LibraryEntry.fields,
@@ -33,17 +34,24 @@ export const Request = Schema.Struct({
 });
 export type Request = typeof Request.Type;
 
-export const projectFolder = (entry: Entry) => entry.parent === null && entry.project !== null;
+export type RowEntry = Omit<Entry, "contents"> & {
+  readonly contents: Entry["contents"] | Pick<NonNullable<Entry["contents"]>, "kind" | "size">;
+  readonly size?: number;
+};
 
-export const nameOf = (entry: Entry) =>
+export const projectFolder = (entry: Pick<Entry, "parent" | "project">) =>
+  entry.parent === null && entry.project !== null;
+
+export const nameOf = (entry: Pick<Entry, "name" | "folder">) =>
   entry.folder ? entry.name : entry.name.replace(/(?<=.)\.[^./\s]{1,15}$/u, "");
 
 export const filesOf = (id: string) => AppRoute.Library.href({ search: { directory: id } });
 
-export const addressOf = (entry: Entry, project: string | null) =>
-  entry.folder && !entry.folder.opensTo && !entry.folder.keepTogether
+export const addressOf = (entry: Pick<Entry, "id" | "folder">, project: string | null) =>
+  builtInFolder(entry)?.href ??
+  (entry.folder && !entry.folder.opensTo && !entry.folder.keepTogether
     ? filesOf(entry.id)
-    : AppRoute.LibraryItem.href({ params: { item: entry.id }, search: openedFrom(project) });
+    : AppRoute.LibraryItem.href({ params: { item: entry.id }, search: openedFrom(project) }));
 
 export const downloadOf = (
   { id, contents, folder, archived }: Entry,

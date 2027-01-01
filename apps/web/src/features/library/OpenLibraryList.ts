@@ -5,6 +5,7 @@ import { AppRoute } from "#/app/routes.ts";
 
 import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { shelfOf } from "./libraryView.ts";
 
 export const ListedLibrary = Schema.Struct({
   overview: AppRoute.subset(["Library"]),
@@ -23,10 +24,19 @@ export const { Searched, RecentOrder } = Message;
 
 const unsearched: ListedLibrary = { overview: AppRoute.Library(), text: noText };
 
+function keepsSearch(next: ListedLibrary["overview"], previous: ListedLibrary["overview"]) {
+  const shelf = shelfOf(previous.search);
+
+  return (
+    next.search.directory === previous.search.directory &&
+    (shelfOf(next.search) === shelf || (shelf === null && shelfOf(next.search) === "archive"))
+  );
+}
+
 const listedAt = (route: AppRoute, listed: ListedLibrary): ListedLibrary =>
   route._tag === "Library"
     ? {
-        text: route.search.directory === listed.overview.search.directory ? listed.text : noText,
+        text: keepsSearch(route, listed.overview) ? listed.text : noText,
         overview: route,
       }
     : listed;

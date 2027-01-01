@@ -147,6 +147,7 @@ export const LibraryTreeRead = {
     from: Schema.optionalKey(Instant),
     to: Schema.optionalKey(Instant),
     sha256: Schema.optionalKey(Checksum),
+    sort: Schema.optionalKey(EntrySort),
     ...page,
   }),
   Entry: Schema.Struct({ id: Id, version: Schema.optionalKey(LibraryVersion.fields.version) }),

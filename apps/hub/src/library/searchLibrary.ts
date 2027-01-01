@@ -8,7 +8,7 @@ import { hasPhrase, phrasePattern } from "../history/searchText.ts";
 import { snapshot } from "../persistence/transaction.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { currentAuthors, versionSource } from "./libraryAuthors.ts";
-import { describeEntries, findFolder, readPage } from "./libraryEntries.ts";
+import { describeEntries, findFolder, readPage, sortKey } from "./libraryEntries.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 import {
   filesIn,
@@ -262,18 +262,23 @@ const findText = Effect.fnUntraced(function* (
 });
 
 const findEntries = Effect.fnUntraced(function* (
+  reader: LibraryReader,
   scope: Conditions,
   searched: SearchedText | undefined,
-  { after, limit }: Search,
+  { after, limit, archived, sort }: Search,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   if (!searched) {
+    const key = sort
+      ? sortKey(sql, reader, sort.by, archived ? sql`i.archived_at` : undefined)
+      : changed(sql);
+
     return yield* readPage(
       scope.tables,
-      sql`select i.id,0 as rank,${changed(sql)} as key,${scope.candidates} as candidates from ${scope.items} where ${scope.chosen}`,
+      sql`select i.id,0 as rank,${key} as key,${scope.candidates} as candidates from ${scope.items} where ${scope.chosen}`,
       { after, limit },
-      byNewest,
+      sort ?? byNewest,
     );
   }
 
@@ -364,7 +369,7 @@ export const searchLibrary = Effect.fn("Library.search")(function* (
       ? undefined
       : { text, within, common: yield* inSearch(text, isCommon(text)) };
 
-  const { page, next } = yield* inSearch(text, findEntries(scope, searched, input));
+  const { page, next } = yield* inSearch(text, findEntries(reader, scope, searched, input));
   const ids = page.map(({ id }) => id);
 
   const matches =
