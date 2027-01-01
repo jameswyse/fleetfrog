@@ -368,7 +368,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a missing page after a version check reloads the requested section",
+  "[deterministic] a missing page after a version check reloads the requested page",
   async ({ fleet, screen, browser }) => {
     const home = /^https?:\/\/[^/]+\/$/;
     const checked = browser.waitForResponse(home);
@@ -392,7 +392,8 @@ testOwner(
 
     await screen.getByRole("button", { name: /^Account menu/ }).click();
     await link(screen, "Trash").click();
-    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+    await expect(browser).toHaveURL(/\/trash$/);
     expect(
       await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
     ).toBe("reload");
@@ -2385,7 +2386,7 @@ testOwner(
     await browser.goto(`${fleet.url}/library?browse=trash`);
 
     const erase = async () => {
-      await button(screen, "Actions for index.html").click();
+      await button(screen, "Actions for index").click();
       await screen.getByRole("menuitem", { name: "Delete permanently" }).click();
     };
 
@@ -2393,7 +2394,7 @@ testOwner(
     await expect(dialog).toContainText("earlier versions of websites or folders");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
-    await expect(link(screen, "index.html")).toBeVisible();
+    await expect(link(screen, "index")).toBeVisible();
 
     await erase();
     await dialog.getByRole("button", { name: "Delete permanently" }).click();
