@@ -12,6 +12,8 @@ interface Scan {
   readonly usedGB: number;
   readonly containers?: number;
   readonly containersIncomplete?: boolean;
+  readonly containerParts?: ReadonlyArray<string>;
+  readonly sessions?: number;
   readonly repositories?: number;
   readonly checkouts?: ReadonlyArray<CheckoutDiskUse>;
   readonly items?: ReadonlyArray<LargeItem>;
@@ -25,6 +27,8 @@ const scan = (
     usedGB,
     containers = 20,
     containersIncomplete = false,
+    containerParts = ["Images"],
+    sessions = 5,
     repositories = 40,
     checkouts = [],
     items = [],
@@ -46,8 +50,9 @@ const scan = (
       kind: "containers",
       bytes: containers * 1e9,
       incomplete: containersIncomplete,
-      parts: [],
+      parts: containerParts.map((name) => ({ name, bytes: 1e9 })),
     },
+    { kind: "sessions", bytes: sessions * 1e9, incomplete: false, parts: [] },
     { kind: "repositories", bytes: repositories * 1e9, incomplete: false, parts: [] },
   ],
   checkouts,
@@ -116,6 +121,39 @@ test("says nothing when the earlier scan can't show what a folder or category he
   );
   assert.equal(
     growth({ usedGB: 400, containersIncomplete: true }, { usedGB: 460, containers: 70 }),
+    null,
+  );
+});
+
+test("containers a Mac can only read in part are compared when it read the same parts", () => {
+  const mac = { usedGB: 400, containersIncomplete: true };
+  const later = { ...mac, usedGB: 460, containers: 70 };
+
+  assert.deepEqual(growth(mac, later), ["containers", 50, false]);
+  assert.equal(growth({ ...mac, containerParts: ["Images", "Volumes"] }, later), null);
+});
+
+test("something counted elsewhere before isn't growth", () => {
+  const grown = { usedGB: 430 };
+
+  const storage = { ...grown, containers: 0, items: [item("/home/kit/.colima", 30)] };
+  assert.equal(growth({ usedGB: 400 }, storage), null);
+
+  const temporary = { ...item("/tmp/survey", 40), kind: "temporary" as const };
+  const inside = { ...item("/tmp/survey/map", 30), kind: "temporary" as const };
+  assert.equal(growth({ usedGB: 400, items: [temporary] }, { ...grown, items: [inside] }), null);
+
+  assert.equal(growth({ usedGB: 400, sessions: 0 }, { ...grown, sessions: 30 }), null);
+});
+
+test("says nothing when something it can't compare may have grown more", () => {
+  const items = (gigabytes: number) => [item("/home/kit/models", gigabytes)];
+
+  assert.equal(
+    growth(
+      { usedGB: 400, containersIncomplete: true, items: items(10) },
+      { usedGB: 480, containers: 70, items: items(36) },
+    ),
     null,
   );
 });

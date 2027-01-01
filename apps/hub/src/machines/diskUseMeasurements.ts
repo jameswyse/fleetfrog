@@ -54,6 +54,11 @@ const Attempt = Data.taggedEnum<Attempt>();
 
 type Attempts = ReadonlyMap<MachineId, Attempt>;
 
+const wasMeasuredFor = (
+  lowSince: DateTime.Utc,
+  { measuredAt }: { readonly measuredAt: DateTime.Utc },
+) => DateTime.isGreaterThanOrEqualTo(measuredAt, DateTime.subtract(lowSince, recentEnough));
+
 const encodeDiskUse = Schema.encodeSync(JsonColumn(DiskUse));
 const encodeGrowth = Schema.encodeSync(JsonColumn(DiskGrowth));
 
@@ -99,7 +104,9 @@ export class DiskUseMeasurements extends Context.Service<
   {
     readonly measureCopies: (machineId: MachineId) => Effect.Effect<CopyScan>;
     readonly latest: (machineId: MachineId) => Effect.Effect<DiskUse | null, StorageError>;
-    readonly growth: Effect.Effect<ReadonlyMap<MachineId, DiskGrowth>, StorageError>;
+    readonly growthSince: (
+      lowSince: ReadonlyMap<MachineId, DateTime.Utc>,
+    ) => Effect.Effect<ReadonlyMap<MachineId, DiskGrowth>, StorageError>;
     readonly measureSince: (
       machineId: MachineId,
       lowSince: DateTime.Utc,
@@ -406,23 +413,28 @@ export class DiskUseMeasurements extends Context.Service<
             Effect.withSpan("DiskUseMeasurements.measureCopies"),
           ),
         latest,
-        growth: sql`select machine_id as "machineId", growth_json as growth,
-            allows_repositories as "mayNameFolders"
-          from disk_use join machines on machines.id = machine_id
-          where growth_json is not null`.pipe(
-          Effect.flatMap(decodeGrowth),
-          Effect.map(
-            (rows) =>
-              new Map(
-                rows
-                  .filter(
-                    ({ growth, mayNameFolders }) => mayNameFolders || growth.grew._tag !== "Item",
-                  )
-                  .map(({ machineId, growth }) => [machineId, growth]),
-              ),
-          ),
-          Effect.withSpan("DiskUseMeasurements.growth"),
-        ),
+        growthSince: Effect.fn("DiskUseMeasurements.growthSince")(function* (lowSince) {
+          if (lowSince.size === 0) {
+            return new Map();
+          }
+
+          const rows = yield* sql`select machine_id as "machineId", growth_json as growth,
+              allows_repositories as "mayNameFolders"
+            from disk_use join machines on machines.id = machine_id
+            where growth_json is not null`.pipe(Effect.flatMap(decodeGrowth));
+
+          return new Map(
+            rows.flatMap(({ machineId, growth, mayNameFolders }) => {
+              const since = lowSince.get(machineId);
+
+              return since !== undefined &&
+                wasMeasuredFor(since, growth) &&
+                (mayNameFolders || growth.grew._tag !== "Item")
+                ? [[machineId, growth] as const]
+                : [];
+            }),
+          );
+        }),
         measureSince: Effect.fn("DiskUseMeasurements.measureSince")(
           function* (machineId, lowSince) {
             const since = DateTime.toEpochMillis(lowSince);
@@ -437,11 +449,10 @@ export class DiskUseMeasurements extends Context.Service<
             }
 
             const last = yield* latest(machineId);
-            const oldest = DateTime.subtract(lowSince, recentEnough);
 
             measuredSince.set(machineId, since);
 
-            if (last === null || DateTime.isLessThan(last.measuredAt, oldest)) {
+            if (last === null || !isNearlyFull(last) || !wasMeasuredFor(lowSince, last)) {
               yield* start(machineId, session, { automatic: false, restarts: 0 });
             }
           },

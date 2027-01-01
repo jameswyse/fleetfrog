@@ -16,7 +16,7 @@ import { Alerts } from "./alerts.ts";
 import { backupAnswers } from "./backupConditions.ts";
 import { checkoutAnswers } from "./checkoutConditions.ts";
 import { integrationAnswers } from "./integrationConditions.ts";
-import { machineAnswers, openHomeDiskAlerts } from "./machineConditions.ts";
+import { machineAnswers, homeDiskLowSince } from "./machineConditions.ts";
 
 import type { ConnectedIntegration } from "./integrationConditions.ts";
 
@@ -109,8 +109,10 @@ export const checkForAlerts = Effect.fn("checkForAlerts")(function* (hubStartedA
       Duration.isLessThan(DateTime.distance(tailscaleReadAt, now), longestCurrent));
 
   const diskUse = yield* DiskUseMeasurements;
-  const diskGrowth = yield* diskUse.growth;
   const alerts = yield* Alerts;
+  const open = yield* alerts.withDismissed({ role: "admin", signedIn: true });
+  const lowSince = homeDiskLowSince(open, fleet);
+  const diskGrowth = yield* diskUse.growthSince(lowSince);
 
   yield* alerts.settle([
     ...machineAnswers(fleet, { now, hubStartedAt, tailscaleCurrent, diskGrowth }),
@@ -119,10 +121,8 @@ export const checkForAlerts = Effect.fn("checkForAlerts")(function* (hubStartedA
     ...backupAnswers(backups),
   ]);
 
-  const open = yield* alerts.withDismissed({ role: "admin", signedIn: true });
-
-  for (const { machineId, startedAt } of openHomeDiskAlerts(open, fleet)) {
-    yield* diskUse.measureSince(machineId, startedAt);
+  for (const [machineId, since] of lowSince) {
+    yield* diskUse.measureSince(machineId, since);
   }
 });
 

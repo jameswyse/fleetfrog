@@ -69,22 +69,24 @@ function growthPath({ grew }: DiskGrowth, machine: Machine) {
 
 const diskSubject = (machine: Pick<Machine, "id">, disk: Disk) => `${machine.id}/${disk.name}`;
 
-export function openHomeDiskAlerts(
+export function homeDiskLowSince(
   open: ReadonlyArray<ActiveAlert>,
   { machines }: Pick<Fleet, "machines">,
-) {
-  return machines.flatMap((machine) => {
-    const homeDisk = machine.usage?.disks.find(({ holdsHome }) => holdsHome);
+): ReadonlyMap<MachineId, DateTime.Utc> {
+  const startedAt = new Map(
+    open.flatMap(({ condition, subject, startedAt: since }) =>
+      condition === "disk-nearly-full" ? [[subject, since] as const] : [],
+    ),
+  );
 
-    const alert =
-      homeDisk &&
-      open.find(
-        ({ condition, subject }) =>
-          condition === "disk-nearly-full" && subject === diskSubject(machine, homeDisk),
-      );
+  return new Map(
+    machines.flatMap((machine) => {
+      const homeDisk = machine.usage?.disks.find(({ holdsHome }) => holdsHome);
+      const since = homeDisk && startedAt.get(diskSubject(machine, homeDisk));
 
-    return alert ? [{ machineId: machine.id, startedAt: alert.startedAt }] : [];
-  });
+      return since ? [[machine.id, since] as const] : [];
+    }),
+  );
 }
 
 function diskAnswer(machine: Machine, disk: Disk, measured: DiskGrowth | undefined): AlertAnswer {

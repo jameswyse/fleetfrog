@@ -69,7 +69,10 @@ test(
       const sessions = yield* AgentSessions;
 
       assert.equal((yield* measurements.latest(machineId))?.groups[0]?.bytes, 20e9);
-      assert.equal((yield* measurements.growth).size, 0);
+
+      const measuredAt = DateTime.makeUnsafe("2027-01-10T00:00:00.000Z");
+      const growth = measurements.growthSince(new Map([[machineId, measuredAt]]));
+      assert.equal((yield* growth).size, 0);
 
       const commands = yield* sessions.connect({
         machineId,
@@ -95,7 +98,7 @@ test(
         result: {
           _tag: "Measured",
           use: {
-            measuredAt: DateTime.makeUnsafe("2027-01-10T00:00:00.000Z"),
+            measuredAt,
             disk: {
               name: "/",
               holdsHome: true,
@@ -110,7 +113,7 @@ test(
         },
       });
 
-      assert.match((yield* measurements.growth).get(machineId), {
+      assert.match((yield* growth).get(machineId), {
         grew: { _tag: "Group", kind: "containers" },
         bytes: 60e9,
         since: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),

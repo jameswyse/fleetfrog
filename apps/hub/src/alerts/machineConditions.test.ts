@@ -117,7 +117,7 @@ test("a full home disk says what grew most and leads to where that can be dealt 
 
   const grown = (grew: DiskGrowth["grew"], { atLeast = false, holdsHome = true } = {}) => {
     const [answer] = answersFor("disk-nearly-full", withDisk({ freeBytes: 30e9, holdsHome }), {
-      growth: { grew, bytes: 30e9, atLeast, since },
+      growth: { grew, bytes: 30e9, atLeast, since, measuredAt: now },
     });
 
     return answer?.state === "holds" ? [answer.detail, answer.fixPath] : null;

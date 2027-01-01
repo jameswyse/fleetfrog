@@ -557,6 +557,11 @@ const containersOn = (
   checkouts: [],
 });
 
+const growthSince = (lowSince: DateTime.Utc) =>
+  DiskUseMeasurements.use((measurements) =>
+    measurements.growthSince(new Map([[machineId, lowSince]])),
+  );
+
 test(
   "compares a nearly full disk with the last scan before it filled, until it has space again",
   testEffect(() =>
@@ -573,7 +578,7 @@ test(
           result: { _tag: "Measured", use },
         });
 
-        const growth = (yield* measurements.growth).get(machineId);
+        const growth = (yield* growthSince(use.measuredAt)).get(machineId);
 
         return growth ? [growth.bytes / 1e9, DateTime.formatIsoDateUtc(growth.since)] : null;
       });
@@ -595,6 +600,9 @@ test(
         null,
       );
       assert.deepEqual(yield* growthAfter(containersOn("2026-12-06", full)), [100, "2026-12-05"]);
+
+      const filledAgain = DateTime.makeUnsafe("2026-12-07");
+      assert.equal((yield* growthSince(filledAgain)).size, 0);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
@@ -633,6 +641,14 @@ test(
       yield* lowSince("2026-12-05T00:10:00Z");
       assert.equal(yield* waiting, 0);
       yield* lowSince("2026-12-05T04:00:00Z");
+      const stillFilling = containersOn("2026-12-05T04:03:00Z", { freeGB: 200, containersGB: 60 });
+      yield* measurements.receive({
+        machineId,
+        requestId: yield* nextMeasuring(commands),
+        result: { _tag: "Measured", use: stillFilling },
+      });
+
+      yield* lowSince("2026-12-05T04:10:00Z");
       yield* nextMeasuring(commands);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
@@ -672,7 +688,7 @@ test(
       const namesFolder = Effect.gen(function* () {
         const use = yield* measurements.latest(machineId);
 
-        return [use?.largeItems !== undefined, (yield* measurements.growth).has(machineId)];
+        return [use?.largeItems !== undefined, (yield* growthSince(at)).has(machineId)];
       });
 
       assert.deepEqual(yield* namesFolder, [true, true]);
