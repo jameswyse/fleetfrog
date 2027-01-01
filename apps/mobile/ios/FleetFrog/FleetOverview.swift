@@ -108,6 +108,7 @@ struct MachineMeters {
 }
 
 struct FleetRow: View {
+    let hub: Hub
     let machine: Fleet.Machine
     let stats: Bool
     let meters: MachineMeters?
@@ -118,7 +119,7 @@ struct FleetRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                MachinePicture(machine: machine)
+                MachinePicture(hub: hub, machine: machine)
                     .frame(width: 46, height: 42)
                     .matchedTransitionSource(id: machine.id, in: zoom)
                 VStack(alignment: .leading, spacing: 4) {

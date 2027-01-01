@@ -65,7 +65,9 @@ final class OfflineLibrary {
             }
             do { try await replace(saved, with: item) } catch {
                 if holds(saved.entry.id) { failure = error }
+                continue
             }
+            await saveIcon(of: item.entry)
         }
         if Task.isCancelled { return }
         if failure == nil || straightAway { problem = failure?.localizedDescription }
@@ -76,6 +78,7 @@ final class OfflineLibrary {
     func update(_ saved: LibraryItem) async throws -> LibraryItem {
         let item = try await latest(saved)
         try await replace(saved, with: item)
+        Task { await saveIcon(of: item.entry) }
         return await files.item(saved.entry.id, hub.signIn) ?? item
     }
 
@@ -94,7 +97,9 @@ final class OfflineLibrary {
     func save(_ item: LibraryItem) async {
         do { try await store(item, updating: false) } catch {
             failure = Failure(name: item.entry.name, problem: error.localizedDescription)
+            return
         }
+        await saveIcon(of: item.entry)
     }
 
     private func store(_ item: LibraryItem, updating: Bool) async throws {
@@ -114,6 +119,12 @@ final class OfflineLibrary {
             throw error
         }
         await read()
+    }
+
+    private func saveIcon(of entry: LibraryEntry) async {
+        guard let address = entry.iconUrl, await files.icon(of: entry, hub.signIn) == nil,
+              let icon = try? await hub.picture(address) else { return }
+        try? await files.saveIcon(icon, of: entry, hub.signIn)
     }
 
     func remove(_ id: String) async {

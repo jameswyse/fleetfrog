@@ -9,3 +9,10 @@ import Testing
     #expect(Dashboard.picture("https://example.org/picture.png") == nil)
     #expect(Dashboard.picture("origami") == nil)
 }
+
+@Test func machineDrawingsAreNamedAfterTheDashboardsChoice() {
+    #expect(Dashboard.drawing("nas-8") == "device_nas_8")
+    #expect(Dashboard.drawing("server") == "device_server")
+    #expect(Dashboard.drawing("../server") == nil)
+    #expect(Dashboard.drawing("") == nil)
+}

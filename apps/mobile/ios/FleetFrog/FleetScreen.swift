@@ -316,7 +316,7 @@ struct FleetScreen: View {
         ForEach(machines) { machine in
             let selected = width == .regular && (selection == .machine(machine.id) || (selection == nil && fleet?.machines.first?.id == machine.id))
             Button { selection = .machine(machine.id) } label: {
-                FleetRow(machine: machine, stats: stats, meters: meters(machine), zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
+                FleetRow(hub: hub, machine: machine, stats: stats, meters: meters(machine), zoom: zoom, hidden: width == .compact && !reduce && selection == .machine(machine.id)).foregroundStyle(Color.ink)
             }
             .contentShape(Rectangle())
             .hoverEffect(.highlight)
@@ -414,6 +414,7 @@ struct FleetScreen: View {
                         }
                     } label: {
                         HStack {
+                            if let icon = group.icon { ProjectGlyph(icon: icon, color: .group(group.color)) }
                             Text(group.name)
                             Spacer()
                             Image(systemName: search.isEmpty && collapsed.contains(group.id) ? "chevron.right" : "chevron.down").font(.caption)
@@ -548,7 +549,7 @@ struct MachineScreen: View {
     var body: some View {
         ListWithoutLines {
             HStack(spacing: 14) {
-                MachinePicture(machine: machine).frame(width: 60, height: 54)
+                MachinePicture(hub: hub, machine: machine).frame(width: 60, height: 54)
                 VStack(alignment: .leading, spacing: 4) {
                     if width == .compact { Text(machine.name).font(.title2.bold()).onScrollVisibilityChange { compact = !$0 } }
                     Text([machine.processor, machine.memory.flatMap { Int64(exactly: $0)?.formatted(.byteCount(style: .memory)) }].compactMap { $0 }.joined(separator: " · "))

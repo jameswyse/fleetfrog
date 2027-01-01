@@ -6,7 +6,7 @@ struct ProjectRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ProjectGlyph(icon: project.icon, color: color)
+            ProjectGlyph(icon: project.icon, color: color, picture: 30)
                 .frame(width: 42, height: 42)
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 5) {
@@ -49,7 +49,7 @@ struct ProjectScreen: View {
         ListWithoutLines {
             RefreshProblem(problem: page.problem, retry: load)
             HStack(spacing: 14) {
-                ProjectGlyph(icon: project.icon, color: color)
+                ProjectGlyph(icon: project.icon, color: color, picture: 36)
                     .frame(width: 52, height: 52)
                     .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 15))
                 VStack(alignment: .leading, spacing: 3) {

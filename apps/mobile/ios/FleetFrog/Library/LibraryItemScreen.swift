@@ -30,7 +30,7 @@ struct LibraryItemScreen: View {
             if let opened = page.value, opened.item.files.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
-                        LibraryFileList(opened: opened, page: page, recheck: load)
+                        LibraryFileList(page: page, recheck: load)
                     } label: {
                         Label("Files", systemImage: "list.bullet")
                     }
@@ -54,13 +54,13 @@ struct LibraryItemScreen: View {
         case .nothing:
             ContentUnavailableView("No files", systemImage: "doc")
         case .file(let file):
-            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: load).id(opened.item.version)
+            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: load).id(opened.item.readingID(of: file))
         case .images(let images):
             ScrollView {
                 LazyVStack(spacing: 18) {
                     ForEach(images) { file in
                         NavigationLink {
-                            LibraryFileScreen(file: file, opened: opened, page: page, recheck: load)
+                            LibraryFileScreen(file: file, page: page, recheck: load)
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name).id(file.sha256) }
@@ -89,13 +89,14 @@ struct LibraryItemScreen: View {
     }
 }
 
-private struct ClosesWithItem: ViewModifier {
+private struct WhileOpen<Content: View>: View {
     let page: PageLoad<Opened>
     let recheck: () async -> Void
+    @ViewBuilder let content: (Opened) -> Content
 
-    func body(content: Content) -> some View {
-        if page.value != nil {
-            content
+    var body: some View {
+        if let opened = page.value {
+            content(opened)
         } else if let problem = page.problem {
             FileProblem(problem: problem) { Task { await recheck() } }
         } else {
@@ -116,27 +117,27 @@ private struct ReadingArea: ViewModifier {
 }
 
 private struct LibraryFileList: View {
-    let opened: Opened
     let page: PageLoad<Opened>
     let recheck: () async -> Void
 
     var body: some View {
-        ListWithoutLines {
-            ForEach(opened.item.files.filter { !$0.deleted }) { file in
-                NavigationLink {
-                    LibraryFileScreen(file: file, opened: opened, page: page, recheck: recheck)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(file.name)
-                        let folder = file.path.split(separator: "/").dropLast().joined(separator: " / ")
-                        let size = file.missing ? "Missing" : Int64(file.size).formatted(.byteCount(style: .file))
-                        Text(folder.isEmpty ? size : folder + " · " + size).font(.subheadline).foregroundStyle(.secondary)
-                    }.padding(.vertical, 3)
-                }.disabled(file.missing)
-            }.listRowBackground(Color.card)
+        WhileOpen(page: page, recheck: recheck) { opened in
+            ListWithoutLines {
+                ForEach(opened.item.files.filter { !$0.deleted }) { file in
+                    NavigationLink {
+                        LibraryFileScreen(file: file, page: page, recheck: recheck)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(file.name)
+                            let folder = file.path.split(separator: "/").dropLast().joined(separator: " / ")
+                            let size = file.missing ? "Missing" : Int64(file.size).formatted(.byteCount(style: .file))
+                            Text(folder.isEmpty ? size : folder + " · " + size).font(.subheadline).foregroundStyle(.secondary)
+                        }.padding(.vertical, 3)
+                    }.disabled(file.missing)
+                }.listRowBackground(Color.card)
+            }
+            .projectListStyle()
         }
-        .projectListStyle()
-        .modifier(ClosesWithItem(page: page, recheck: recheck))
         .navigationTitle("Files")
         .hidesTabsWhileReading()
     }
@@ -144,17 +145,23 @@ private struct LibraryFileList: View {
 
 private struct LibraryFileScreen: View {
     let file: LibraryFile
-    let opened: Opened
     let page: PageLoad<Opened>
     let recheck: () async -> Void
 
     var body: some View {
-        LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: recheck)
-            .modifier(ClosesWithItem(page: page, recheck: recheck))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(ReadingArea())
-            .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
-            .hidesTabsWhileReading()
+        let shown = page.value?.item.current(file)
+        WhileOpen(page: page, recheck: recheck) { opened in
+            if let shown {
+                LibraryFileView(file: shown, listed: opened.item.files, files: opened.files, recheck: recheck)
+                    .id(opened.item.readingID(of: shown))
+            } else {
+                FileProblem(problem: HubError.removed.rawValue) { Task { await recheck() } }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(ReadingArea())
+        .navigationTitle(shown?.name ?? file.name).navigationBarTitleDisplayMode(.inline)
+        .hidesTabsWhileReading()
     }
 }
 

@@ -106,6 +106,19 @@ actor OfflineStore {
         return (try? FileManager.default.copyItem(at: saved, to: copy)).map { copy }
     }
 
+    func icon(of entry: LibraryEntry, _ signIn: HubSignIn) -> Data? {
+        guard let address = entry.iconUrl, let folder = openItems(signIn) else { return nil }
+        return try? Data(contentsOf: Self.icons(in: folder.appending(path: Self.digest(entry.id))).appending(path: Self.digest(address)))
+    }
+
+    func saveIcon(_ icon: Data, of entry: LibraryEntry, _ signIn: HubSignIn) throws {
+        guard let address = entry.iconUrl, let folder = openItems(signIn) else { return }
+        let place = folder.appending(path: Self.digest(entry.id))
+        guard Self.exists(Self.manifest(in: place)) else { return }
+        try prepare(Self.icons(in: place))
+        try Self.write(icon, to: Self.icons(in: place).appending(path: Self.digest(address)))
+    }
+
     func save(_ item: LibraryItem, _ signIn: HubSignIn, updating: Bool = false, download: @escaping ItemFiles.Download) async throws {
         guard let folder = openItems(signIn) else { throw OfflineError.interrupted }
         let place = folder.appending(path: Self.digest(item.entry.id))
@@ -129,6 +142,9 @@ actor OfflineStore {
             if !Self.exists(Self.record(in: self.folder(signIn.origin))) { forget(signIn.origin) }
             else if !Self.exists(Self.manifest(in: place)) { try? FileManager.default.removeItem(at: place) }
             throw error
+        }
+        for old in Self.contents(of: Self.icons(in: place)) where old.lastPathComponent != item.entry.iconUrl.map(Self.digest) {
+            try? FileManager.default.removeItem(at: old)
         }
         Self.removeCopies(in: Self.files(in: place), except: wanted)
         announce()
@@ -208,6 +224,8 @@ actor OfflineStore {
     private static func manifest(in folder: URL) -> URL { folder.appending(path: "item.json") }
 
     private static func files(in folder: URL) -> URL { folder.appending(path: "files", directoryHint: .isDirectory) }
+
+    private static func icons(in folder: URL) -> URL { folder.appending(path: "icons", directoryHint: .isDirectory) }
 
     private static func contents(of folder: URL) -> [URL] {
         (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []

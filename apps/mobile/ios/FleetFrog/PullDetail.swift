@@ -4,15 +4,23 @@ extension Color {
     static let card = pond(0xffffff, 0x1d211e)
 }
 
+extension Dashboard {
+    static func symbol(_ name: String) -> UIImage? {
+        icons[name].flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init)
+    }
+}
+
 struct ProjectGlyph: View {
     let icon: String?
     let color: Color
+    var picture: CGFloat = 24
 
     var body: some View {
         let name = icon ?? "box"
         if let data = Dashboard.picture(name), let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().scaledToFit().frame(width: 24, height: 24).accessibilityHidden(true)
-        } else if let png = Dashboard.icons[name], let data = Data(base64Encoded: png), let image = UIImage(data: data) {
+            Image(uiImage: image).resizable().scaledToFit().frame(width: picture, height: picture)
+                .clipShape(RoundedRectangle(cornerRadius: 5)).accessibilityHidden(true)
+        } else if let image = Dashboard.symbol(name) {
             Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
                 .frame(width: 24, height: 24).foregroundStyle(color).accessibilityHidden(true)
         } else {

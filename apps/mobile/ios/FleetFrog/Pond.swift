@@ -49,16 +49,25 @@ struct Art: View {
 }
 
 struct MachinePicture: View {
+    let hub: Hub
     let machine: Fleet.Machine
+    @Environment(\.displayScale) private var scale
+    @State private var chosen: UIImage?
+
     var body: some View {
-        let key = (machine.picture ?? "").replacingOccurrences(of: "-", with: "_")
-        if key.wholeMatch(of: /[a-z0-9_]{1,32}/) != nil,
-           let image = Art.image("device_" + key) {
-            Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
-        } else {
-            Image(systemName: machine.icon).resizable().scaledToFit().foregroundStyle(Color.reeds)
-                .accessibilityHidden(true)
+        Group {
+            if let address = machine.iconUrl, let image = chosen ?? HubPictures.known(address, hub: hub) {
+                Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8)).padding(3)
+            } else if let symbol = machine.icon.flatMap(Dashboard.symbol) {
+                Image(uiImage: symbol).renderingMode(.template).resizable().scaledToFit().foregroundStyle(Color.reeds).padding(5)
+            } else if let image = machine.picture.flatMap(Dashboard.drawing).flatMap(Art.image) {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                Image(systemName: machine.systemSymbol).resizable().scaledToFit().foregroundStyle(Color.reeds)
+            }
         }
+        .accessibilityHidden(true)
+        .task(id: machine.iconUrl) { chosen = await HubPictures.load(machine.iconUrl, hub: hub, longest: 60 * scale) }
     }
 }
 
