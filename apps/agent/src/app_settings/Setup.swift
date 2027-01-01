@@ -345,7 +345,7 @@ struct SetupView: View {
             Text("FleetFrog always shows CPU, memory and disk usage.").foregroundStyle(.secondary)
         }.padding(.horizontal, 8)
         VStack(alignment: .leading, spacing: 11) {
-            option("Repos", "See Git repos and their status in FleetFrog.", $model.choices.repositories)
+            option("Repos", "See Git repos and their status, and large files and folders, in FleetFrog.", $model.choices.repositories)
             Divider()
             option("AI coding agent sessions", "Send past and future chats with coding agents, tool calls, costs and plan limits to the hub.", $model.choices.sessions)
             if model.choices.sessions {

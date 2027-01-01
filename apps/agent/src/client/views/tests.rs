@@ -866,12 +866,17 @@ fn a_file_name_with_a_new_line_stays_on_its_own_row() {
 
 #[test]
 fn disk_use_shows_what_fills_the_disk() {
-    let answer = json!({"current": {"name": "barn", "blocked": null,
+    let mut answer = json!({"current": {"name": "barn", "blocked": null,
         "measurement": {"state": "Idle"}, "latest": {
             "measuredAt": "2026-06-10T01:00:00Z",
-            "disk": {"name": "/", "totalBytes": 1e12, "usedBytes": 4e11},
+            "disk": {"name": "/", "totalBytes": 1e12, "usedBytes": 4e11,
+                "nearlyFull": true},
             "groups": [{"kind": "containers", "bytes": 2e11, "incomplete": true, "parts": []}],
             "everythingElseBytes": 2e11, "copies": {"total": 0, "bytes": 0},
+            "otherLargeItems": [
+                {"path": "/orchard/old/target", "kind": "rebuildable", "bytes": 3e10},
+                {"path": "/orchard/seeds.img", "kind": "folder", "bytes": 2e9, "incomplete": true}],
+            "localSnapshots": 3,
             "unchangedForAMonth": {"total": 0, "bytes": 0}, "largestCopies": []}}});
     assert_eq!(
         at(
@@ -884,14 +889,31 @@ fn disk_use_shows_what_fills_the_disk() {
 barn
 400 GB used of 1.0 TB on / · measured 1h ago
 
-Containers       over 200 GB  ████████░░░░░░░░
-Everything else       200 GB  ████████░░░░░░░░
+Containers  over 200 GB  ████████░░░░░░░░
+
+Other large files and folders
+       SIZE  PATH
+      30 GB  /orchard/old/target  Can be rebuilt
+over 2.0 GB  /orchard/seeds.img
+
+3 Time Machine snapshots. Deleted files stay on the disk
+until their snapshots go. To delete snapshots, open Disk
+Utility and choose View › Show APFS Snapshots.
 
 Measure it again with
   fleetfrog actions run disk-use --target barn change=Start
 Use change=Copies to measure just the repos.
 "
     );
+
+    answer["current"]["latest"]["disk"]["nearlyFull"] = json!(false);
+    let roomy = at(
+        60,
+        "actions-list",
+        &answer,
+        json!({"area": "disk-use", "target": "barn"}),
+    );
+    assert!(!roomy.contains("snapshots"), "{roomy}");
 }
 
 #[test]

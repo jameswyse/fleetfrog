@@ -784,6 +784,25 @@ async fn allowing_a_folder_again_sends_its_sessions_while_a_damaged_list_sends_n
 }
 
 #[tokio::test]
+async fn a_damaged_list_keeps_the_names_of_large_folders_here() {
+    let mut world = World::new_in(std::path::Path::new("/var/tmp")).await;
+
+    fs::write(world.path("config/private-folders.json"), "{").unwrap();
+    world.start();
+    world
+        .until("the agent reports", |state| !state.reports.is_empty())
+        .await;
+    world.send(json!({"_tag": "MeasureDiskUse", "requestId": "damaged"}));
+    world
+        .until("the disk is measured", |state| !state.disk_use.is_empty())
+        .await;
+
+    let measured = world.state().disk_use[0]["use"].clone();
+    assert!(measured["groups"].is_array(), "{measured}");
+    assert!(measured["largeItems"].is_null(), "{measured}");
+}
+
+#[tokio::test]
 async fn choosing_a_folder_stops_an_upload_under_way() {
     let mut world = World::with_a_dashboard_open().await;
     let private = world.text_path("clients/acme");

@@ -80,7 +80,7 @@ impl Tier {
     pub fn explanation(self) -> &'static str {
         match self {
             Tier::Repositories => {
-                "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
+                "Report Git repos and their status to the hub, and the names and sizes of large files and folders. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
             }
             Tier::Git => {
                 "Fetch, pull, clone, switch branches and stash changes. These actions can change working files."
@@ -1022,6 +1022,33 @@ pub struct CheckoutDiskUse {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum LargeItemKind {
+    Folder,
+    Rebuildable,
+    Temporary,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct LargeItem {
+    pub path: String,
+    pub kind: LargeItemKind,
+    pub bytes: u64,
+    pub incomplete: bool,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeItems {
+    pub items: Vec<LargeItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub complete_above_bytes: Option<u64>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskUse {
@@ -1030,6 +1057,10 @@ pub struct DiskUse {
     pub shares_blocks: bool,
     pub groups: Vec<DiskUseGroup>,
     pub checkouts: Vec<CheckoutDiskUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub large_items: Option<LargeItems>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_snapshots: Option<usize>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
