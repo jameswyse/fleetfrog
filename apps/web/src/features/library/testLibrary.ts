@@ -37,6 +37,8 @@ import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpl
 
 import type { LibraryEntry, LibraryTreeRead } from "@fleetfrog/protocol/library/libraryEntries";
 
+import type { TrashedEntry } from "./trash/trashedEntry.ts";
+
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
 type Version = LibraryItem["versions"][number];
@@ -359,9 +361,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const interrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
 
-  const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget & { readonly trashedAt?: string }>>(
-    [],
-  );
+  const trashed = yield* Ref.make<
+    ReadonlyArray<
+      LibraryTarget & { readonly trashedAt?: string; readonly folder?: TrashedEntry["folder"] }
+    >
+  >([]);
 
   const archives = yield* Ref.make<ReadonlyArray<Archive>>([]);
   const saves: LibrarySave[] = [];

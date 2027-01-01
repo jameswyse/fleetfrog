@@ -1,3 +1,5 @@
+import { Equal } from "effect";
+
 import { LibraryTrash, type LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
 export const TrashedEntry = LibraryTrash.value;
@@ -10,7 +12,7 @@ export const targetKey = ({ item, version }: LibraryTarget) => `${item}-${versio
 export const targetName = ({ title, version }: TrashedEntry) =>
   version === null ? title : `version ${version} of ${title}`;
 
-export const findTrashed = (entries: readonly TrashedEntry[], chosen: TrashedEntry) =>
-  entries.find(
-    (entry) => targetKey(entry) === targetKey(chosen) && entry.trashedAt === chosen.trashedAt,
-  );
+const listed = (entry: TrashedEntry) => ({ ...entry, usedByOtherVersions: null });
+
+export const findUnchanged = (entries: readonly TrashedEntry[], chosen: TrashedEntry) =>
+  entries.find((entry) => Equal.equals(listed(entry), listed(chosen)));

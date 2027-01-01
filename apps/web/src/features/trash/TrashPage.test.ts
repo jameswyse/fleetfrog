@@ -594,11 +594,17 @@ test(
 );
 
 test(
-  "a permanent deletion closes when its item has been restored and deleted again",
+  "a permanent deletion closes when its item was deleted again or holds something new",
   testEffect(() =>
     Effect.gen(function* () {
       const library = yield* testLibraryHub();
-      const pump = { item: itemId(1), version: null };
+
+      const pump = {
+        item: itemId(1),
+        version: null,
+        folder: { files: 0, keepTogether: false },
+      };
+
       yield* Ref.set(library.trashed, [pump]);
       const { context: fleetContext } = yield* connectedFleet(trash);
       const owner = yield* Layer.build(Layer.merge(library.ownerLayer, Reactivity.layer));
@@ -610,18 +616,27 @@ test(
       );
 
       yield* TestHost.settle.pipe(Effect.provide(context));
-      const erase = button("Delete permanently Connector lid");
-      yield* play.click(erase);
-      yield* play.expect(dialog).toExist();
-      yield* Ref.set(library.trashed, [{ ...pump, trashedAt: "2026-09-02T07:00:00.000Z" }]);
 
-      yield* Reactivity.invalidate(["saves"]).pipe(
+      const refresh = Reactivity.invalidate(["saves"]).pipe(
         Effect.andThen(TestHost.settle),
         Effect.provide(context),
       );
 
-      assert.equal(play.root.all(dialog).length, 0);
-      assert.equal(play.root.all(erase).length, 1);
+      const erase = button("Delete permanently Connector lid");
+
+      for (const changed of [
+        { ...pump, trashedAt: "2026-09-02T07:00:00.000Z" },
+        { ...pump, folder: { files: 1, keepTogether: false } },
+      ]) {
+        yield* Ref.set(library.trashed, [pump]);
+        yield* refresh;
+        yield* play.click(erase);
+        assert.equal(play.root.all(dialog).length, 1);
+        yield* Ref.set(library.trashed, [changed]);
+        yield* refresh;
+        assert.equal(play.root.all(dialog).length, 0);
+        assert.equal(play.root.all(erase).length, 1);
+      }
     }),
   ),
 );

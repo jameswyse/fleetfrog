@@ -38,7 +38,7 @@ import { describeFailure } from "../libraryFailure.ts";
 import { ReadTrash, refreshTrash, typedText } from "../libraryQueries.ts";
 import { kinds, LibraryType } from "../libraryTypes.ts";
 import { TrashAction } from "./TrashAction.ts";
-import { findTrashed, targetKey, targetName, TrashedEntry } from "./trashedEntry.ts";
+import { findUnchanged, targetKey, targetName, TrashedEntry } from "./trashedEntry.ts";
 
 const Chosen = Schema.Struct({
   action: Schema.Literals(["Restore", "Erase"]),
@@ -178,7 +178,7 @@ export const TrashList = Html.component({
       const shown = sortTrash(all.filter(matches(filter)), savedView.sort);
       const places = loadedPlaces(h.queries.projects) ?? noPlaces;
       const grid = savedView.layout === "grid";
-      const live = chosen && findTrashed(all, chosen.entry);
+      const live = chosen && findUnchanged(all, chosen.entry);
       const current = shown.find((entry) => targetKey(entry) === menu?.target);
 
       const view = {

@@ -19,7 +19,12 @@ import { describeFailure } from "../library/libraryFailure.ts";
 import { ReadTrash, refreshTrash } from "../library/libraryQueries.ts";
 import { kinds } from "../library/libraryTypes.ts";
 import { TrashAction } from "../library/trash/TrashAction.ts";
-import { findTrashed, targetKey, targetName, TrashedEntry } from "../library/trash/trashedEntry.ts";
+import {
+  findUnchanged,
+  targetKey,
+  targetName,
+  TrashedEntry,
+} from "../library/trash/trashedEntry.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { emptyTrash, LoadingTrash, trashList, trashSection } from "./trashSection.ts";
@@ -121,7 +126,7 @@ export const LibraryTrash = Html.component({
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
 
-      const current = chosen && entries && findTrashed(entries, chosen.entry);
+      const current = chosen && entries && findUnchanged(entries, chosen.entry);
       const failure = failureOf(trash);
       const busy = chosen !== null;
 
