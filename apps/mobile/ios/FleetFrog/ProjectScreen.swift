@@ -189,19 +189,20 @@ struct ProjectScreen: View {
     }
 
     private func load() async {
-        var hasLibrary = false
         await page.load {
             guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
             let discovery = Hub(origin: hub.origin, token: "")
             let version = try await discovery.read("", as: MobileVersion.self)
             try Task.checkCancellation()
             if version.features?.contains("projectPages") == true {
-                hasLibrary = version.features?.contains("library") == true
-                return .overview(try await hub.read(path + "/overview", as: ProjectOverview.self))
+                let hasLibrary = version.features?.contains("library") == true
+                async let files: Void = { if hasLibrary { await loadFiles() } }()
+                let overview = try await hub.read(path + "/overview", as: ProjectOverview.self)
+                await files
+                return .overview(overview)
             }
             return .legacy(try await hub.read(path, as: Issues.self))
         }
-        if hasLibrary { await loadFiles() }
     }
 
     private func loadFiles() async {
