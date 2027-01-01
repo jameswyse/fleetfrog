@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
 import { localDockerArgs } from "./localDockerArgs.ts";
+import { ownerLabels, removeOrphanedPostgres } from "./ownedPostgres.ts";
 
 export function startPostgres(mode: "app" | "tests" = "app") {
   const testSetup =
@@ -20,6 +21,8 @@ export function startPostgres(mode: "app" | "tests" = "app") {
   const kill = () => spawnSync("docker", [...docker, "kill", id], { stdio: "ignore" });
   const close = () => execFileSync("docker", [...docker, "stop", id], { stdio: "ignore" });
 
+  removeOrphanedPostgres(docker);
+
   try {
     execFileSync(
       "docker",
@@ -30,6 +33,7 @@ export function startPostgres(mode: "app" | "tests" = "app") {
         "--detach",
         "--name",
         id,
+        ...ownerLabels(),
         "--publish",
         "127.0.0.1::5432",
         "--tmpfs",
