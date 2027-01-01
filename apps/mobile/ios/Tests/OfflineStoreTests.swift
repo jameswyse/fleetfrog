@@ -90,6 +90,24 @@ private struct Shelf {
     #expect(await shelf.names(other) == [] && shelf.stored().isEmpty)
 }
 
+@Test func aRemovalFoundWithAnotherSignInOrHubDeletesNothing() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    let earlier = HubSignIn(origin: pond.origin, token: "earlier")
+    let lake = HubSignIn(origin: "https://lake.example", token: "first")
+    try await shelf.signIn(earlier, account: "fern")
+    for hub in [pond, lake] {
+        try await shelf.signIn(hub)
+        try await shelf.save("notes", as: hub)
+    }
+    await shelf.store.remove("notes", earlier)
+    await shelf.store.remove("notes", HubSignIn(origin: "https://marsh.example", token: "first"))
+    #expect(shelf.stored().count == 2)
+    await shelf.store.remove("notes", pond)
+    #expect(await shelf.names() == [] && shelf.stored().count == 1)
+    #expect(await shelf.names(lake) == ["notes"])
+}
+
 @Test func signingOutRemovesOnlyThatHub() async throws {
     let shelf = Shelf()
     defer { shelf.remove() }
@@ -268,6 +286,24 @@ private struct Shelf {
     #expect(kept.files[0].path == "walks/track.md" && !kept.files[0].missing)
     #expect(await shelf.text("walks/track.md", "One", in: "notes") == "One")
     #expect(await shelf.text("b.md", "Two", in: "notes") == "Two")
+}
+
+@Test func lostFilesMatchTheirSavedCopyByItemBeforePath() throws {
+    func file(_ path: String, _ sha: String, id: String?, missing: Bool = false) -> LibraryFile {
+        LibraryFile(path: path, size: 3, mediaType: "text/markdown", sha256: sha, missing: missing, deleted: false, url: nil, itemId: id)
+    }
+    func holding(_ files: [LibraryFile]) -> LibraryItem {
+        LibraryItem(entry: madeUpEntry("notes"), version: 1, lead: nil, files: files)
+    }
+    let saved = holding([file("a.md", "first", id: "one")])
+    let renamed = holding([file("b.md", "edited", id: "one", missing: true)]).keepingFiles(from: saved).files[0]
+    #expect(renamed.path == "b.md" && renamed.sha256 == "first" && !renamed.missing)
+    let unrelated = holding([file("a.md", "other", id: "two", missing: true)])
+    #expect(unrelated.keepingFiles(from: saved) == unrelated)
+    #expect(!holding([file("a.md", "other", id: nil, missing: true)]).keepingFiles(from: saved).files[0].missing)
+    #expect(try JSONDecoder().decode(LibraryItem.self, from: JSONEncoder().encode(saved)) == saved)
+    let listed = #"{"id":"one","version":3,"path":"a.md","size":3,"mediaType":"text/markdown","sha256":null,"missing":true,"deleted":false,"url":null}"#
+    #expect(try JSONDecoder().decode(LibraryFile.self, from: Data(listed.utf8)).itemId == "one")
 }
 
 @Test func aFileDeletedOnTheHubIsNotKept() {

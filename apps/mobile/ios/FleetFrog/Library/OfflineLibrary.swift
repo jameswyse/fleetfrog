@@ -47,10 +47,10 @@ final class OfflineLibrary {
         ready = true
     }
 
-    func refresh() async {
+    func refresh(straightAway: Bool = false) async {
         if await store.access(hub.signIn) == .unknown { try? await hub.identify() }
         await read()
-        if let checked, checked.timeIntervalSinceNow > -900 { return }
+        if !straightAway, let checked, checked.timeIntervalSinceNow > -900 { return }
         for saved in items {
             do { try await update(saved.entry.id, from: saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
                 continue

@@ -132,7 +132,7 @@ struct LibraryScreen: View {
             if width == .regular && selection == nil {
                 selection = recent.value?.rows.lazy.flatMap(\.entries).first { $0.contents != nil }
             }
-        case .offline: await offline.read()
+        case .offline: await offline.refresh(straightAway: pulled)
         case .folders: if pulled { await folders.reload() } else { await folders.refresh() }
         }
     }

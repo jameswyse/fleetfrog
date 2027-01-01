@@ -50,10 +50,12 @@ struct LibraryItem: Codable, Equatable, Sendable {
         let held = saved.files.filter { !$0.missing && !$0.deleted }
         return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { file in
             guard file.missing, !file.deleted,
-                  let copy = held.first(where: { $0.sha256 == file.sha256 }) ?? held.first(where: { $0.path == file.path })
+                  let copy = held.first(where: { $0.sha256 == file.sha256 })
+                    ?? held.first(where: { $0.itemId != nil && $0.itemId == file.itemId })
+                    ?? held.first(where: { $0.path == file.path && ($0.itemId == nil || file.itemId == nil) })
             else { return file }
             return LibraryFile(path: file.path, size: copy.size, mediaType: copy.mediaType, sha256: copy.sha256,
-                               missing: false, deleted: false, url: copy.url)
+                               missing: false, deleted: false, url: copy.url, itemId: file.itemId)
         })
     }
 
@@ -71,6 +73,11 @@ struct LibraryFile: Codable, Identifiable, Hashable, Sendable {
     let sha256: String?
     let missing, deleted: Bool
     let url: String?
+    var itemId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case path, size, mediaType, sha256, missing, deleted, url, itemId = "id"
+    }
 
     var id: String { path }
     var name: String { path.split(separator: "/").last.map(String.init) ?? path }
