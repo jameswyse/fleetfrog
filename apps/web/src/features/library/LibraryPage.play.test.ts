@@ -332,6 +332,7 @@ test(
       yield* TestClock.adjust("300 millis");
       yield* TestHost.settle;
       yield* play.expect(button(/^Sort by Saved/)).toBeAbsent();
+      yield* play.click(button("Show more"));
       yield* TestHost.settle;
 
       const listed = play.root
@@ -1553,6 +1554,38 @@ test(
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
       yield* play.expect(Locator.text("Couldn’t refresh these files.")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new search never lists later results of the one before",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const titles = ["Pump one", "Pump two", "Seed one", "Seed two"];
+
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        pageSize: 1,
+        items: titles.map((title, index) =>
+          savedItem(index + 1, { title, kind: "document", files: [savedFile("note.md")] }),
+        ),
+      });
+
+      const search = (text: string) =>
+        play
+          .type(searchBox, text)
+          .pipe(Effect.andThen(TestClock.adjust("300 millis")), Effect.andThen(TestHost.settle));
+
+      yield* search("pump");
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(link(/^Pump /u)).length, 2);
+
+      yield* hub.laterPages.close;
+      yield* search("seed");
+      assert.equal(play.root.all(link(/^Seed /u)).length, 1);
+      assert.equal(play.root.all(link(/^Pump /u)).length, 0);
+      yield* hub.laterPages.open;
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

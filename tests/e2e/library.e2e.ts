@@ -589,8 +589,8 @@ testOwner(
 
     await chooseLayout(screen, "Regular");
 
-    const middleOf = async (name: string) => {
-      const box = await button(screen, name).boundingBox();
+    const middleOf = async (folder: ReturnType<typeof link>) => {
+      const box = await folder.boundingBox();
       assert(box);
 
       return { x: box.x + 10, y: box.y + box.height / 2 };
@@ -602,13 +602,13 @@ testOwner(
       }
     };
 
-    const from = await middleOf("Cuttings");
-    const to = await middleOf("Diagrams");
+    const from = await middleOf(button(screen, "Cuttings"));
+    const to = await middleOf(link(screen, "Diagrams"));
     await browser.mouse.move(from.x, from.y);
     await browser.mouse.down();
     await dragTo(from.x + 20, from.y);
     await expect(screen.getByRole("heading", { name: "Other projects" })).toBeVisible();
-    assert.deepEqual(await middleOf("Diagrams"), to);
+    assert.deepEqual(await middleOf(link(screen, "Diagrams")), to);
     await dragTo(to.x, to.y);
     await browser.mouse.up();
     await expect(button(screen, "Cuttings")).toBeHidden();

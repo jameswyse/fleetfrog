@@ -749,11 +749,14 @@ export const Collection = Html.component({
           }
 
           if (more && !pagedGrid) {
-            return nested(JSON.stringify(["next", view.sort, scope]), {
-              ...childProps,
-              scope,
-              after: next,
-            });
+            return nested(
+              JSON.stringify(["next", view.sort, scope._tag === "Search" ? next : scope]),
+              {
+                ...childProps,
+                scope,
+                after: next,
+              },
+            );
           }
 
           return h.button
@@ -1059,7 +1062,9 @@ export const Collection = Html.component({
                   .class("space-y-3")
                   .children(render(area)),
               ),
-            isOutdated(results) &&
+            !depth &&
+              !after &&
+              isOutdated(results) &&
               RefreshNotice(h, {
                 subject: "these files",
                 results,

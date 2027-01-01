@@ -364,6 +364,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const trashInterrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
   const organizing = yield* Latch.make(true);
+  const laterPages = yield* Latch.make(true);
 
   const trashed = yield* Ref.make<
     ReadonlyArray<
@@ -921,7 +922,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     SearchLibrary: (input) =>
       Effect.gen(function* () {
         yield* answering.await;
-        const { after: _, sort, ...options } = input;
+        const { after, sort, ...options } = input;
 
         const by = ({ name: "title", size: "size", changed: "saved" } as const)[
           sort?.by ?? "changed"
@@ -941,14 +942,27 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         requests.push(filter);
         const rows = yield* matching(filter);
 
-        const entries = rows
-          .filter((row) => !input.pinned || row.pinned)
-          .map((row) => ({ ...testEntry(row), ...(row.match && { match: row.match }) }));
+        const found = rows.filter((row) => !input.pinned || row.pinned);
+        const start = after ? found.findIndex((row) => row.item === after.id) + 1 : 0;
+        const page = found.slice(start, start + pageSize);
+        const last = page.at(-1);
+
+        if (after) {
+          yield* laterPages.await;
+        }
+
+        const entries = page.map((row) => ({
+          ...testEntry(row),
+          ...(row.match && { match: row.match }),
+        }));
 
         return {
           entries,
           archived: (yield* matching({ ...filter, archived: true })).length,
-          next: null,
+          next:
+            last && start + pageSize < found.length
+              ? { id: last.item, rank: 0, key: order[by](last) }
+              : null,
         };
       }),
     SaveToLibrary: ({ save, into, files }) =>
@@ -993,6 +1007,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     texts,
     trashed,
     archives,
+    laterPages,
     listed: requests,
     folderReads,
     undoRefusal,

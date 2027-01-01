@@ -15,7 +15,6 @@ export const Drop = UiSchema.TaggedEnum({
 type Drop = typeof Drop.Type;
 
 const entryType = "application/x-fleetfrog-entry";
-const holdsEntry = ({ types }: DataTransfer) => types.includes(entryType);
 
 export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElement) =>
   Stream.callback<Drop>((queue) =>
@@ -25,6 +24,9 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
         const opts = { signal: controller.signal };
         let target: Element | null = null;
         let active = false;
+        let lifted = false;
+
+        const holdsEntry = ({ types }: DataTransfer) => lifted && types.includes(entryType);
 
         const clear = () => {
           target?.removeAttribute("data-drop");
@@ -39,6 +41,7 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
           }
 
           active = false;
+          lifted = false;
         };
 
         const over = (event: DragEvent) => {
@@ -84,6 +87,7 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
               return;
             }
 
+            lifted = true;
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData("text/plain", event.target.textContent);
             event.dataTransfer.setData(entryType, "entry");
