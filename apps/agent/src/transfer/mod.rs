@@ -169,6 +169,23 @@ pub fn shutdown() {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn try_lock() -> Result<Option<std::fs::File>, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(std::path::Path::new(&config::config_directory()).join("transfer.lock"))
+        .map_err(|error| error.to_string())?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn start(id: String, replace: bool) -> Result<Reply, String> {
     let config = config::load_agent_config()
         .map_err(|_| EXPIRED)?
@@ -177,6 +194,8 @@ fn start(id: String, replace: bool) -> Result<Reply, String> {
     if transfers.stopping || transfers.recent.iter().any(|r| r.active()) {
         return Err(BUSY.into());
     }
+    #[cfg(target_os = "macos")]
+    let transfer = try_lock()?.ok_or(BUSY)?;
     let job = transfers.pending.remove(&id).ok_or(EXPIRED)?;
     if job.identity.machine != config.machine_id {
         return Err(
@@ -199,6 +218,8 @@ fn start(id: String, replace: bool) -> Result<Reply, String> {
     let handle = std::thread::Builder::new()
         .name("file-transfer".into())
         .spawn(move || {
+            #[cfg(target_os = "macos")]
+            let _transfer = transfer;
             let plan = &job.plan;
             audit::write(AuditEntry::FileTransfer {
                 id,
