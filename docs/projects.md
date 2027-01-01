@@ -64,9 +64,7 @@ If you use [T3 Code](https://t3.codes), FleetFrog can give it the same projects.
 3. Open a project to see its folders and old projects, and untick any change you don't want. Folders that aren't repos are marked, because T3 Code's agents can change files in them.
 4. Choose **Sync to T3 Code**.
 
-When a FleetFrog project combines repos that each had their own T3 Code project, the old projects are archived. That hides them from T3 Code's project pickers. Their threads stay in its sidebar under the old names, and you can still reply. To bring one back, open T3 Code's **Settings › Projects** and choose **Unarchive**.
-
-An old project stays while one of its threads is unfinished. One with its own scripts or settings starts unticked, because the combined project doesn't take them on.
+Old projects are selected for archiving when the combined project covers their folders. Untick any you want to keep in T3 Code's project pickers. Their threads stay in the sidebar under the old names, and you can still reply. Custom scripts and settings stay with the archived project. To bring a project back, choose **Unarchive** in T3 Code's **Settings › Projects**.
 
 FleetFrog never deletes a T3 Code project, thread or file. It leaves pins, default models and scripts alone, along with projects that match nothing in FleetFrog. The audit log keeps the old names and icons.
 

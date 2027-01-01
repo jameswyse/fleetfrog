@@ -128,11 +128,9 @@ export function changeDetails<M>(h: Html.H<M>, change: PlannedT3Change) {
       ];
     case "Archive":
       return [
-        h.span
-          .class("block font-medium")
-          .children(change.unfinished ? `Keep “${change.title}”` : `Archive “${change.title}”`),
+        h.span.class("block font-medium").children(`Archive “${change.title}”`),
         ...change.folders.map((folder) => h.span.key(folder).class("block", path).children(folder)),
-        note(change.unfinished ? "It has an unfinished thread." : null),
+        note(change.unfinished ? "Unfinished threads stay under this project." : null),
         note(describeOwnSettings(change.ownSettings)),
       ];
     case "FolderTaken":
@@ -244,6 +242,7 @@ export function planRows<M>(h: Html.H<M>, plan: T3ProjectsPlan, options: Options
         );
 
         const chosen = ticked.size;
+        const archives = [...ticked].filter((change) => change._tag === "Archive");
 
         const summaryOf = (matches: (change: PlannedT3Change) => boolean) =>
           summarise(
@@ -305,6 +304,16 @@ export function planRows<M>(h: Html.H<M>, plan: T3ProjectsPlan, options: Options
                           offered && blocked && " · ",
                           blocked,
                         ),
+                      !isOpen &&
+                        archives.some(({ unfinished }) => unfinished) &&
+                        h.span
+                          .class("block text-ink-muted")
+                          .children("Unfinished threads stay under their old projects."),
+                      !isOpen &&
+                        archives.some(({ ownSettings }) => describeOwnSettings(ownSettings)) &&
+                        h.span
+                          .class("block text-ink-muted")
+                          .children("Custom settings stay with their old projects."),
                     ),
                   columns.map(({ machineId, label }) => {
                     const machine = machines.find((each) => each.machineId === machineId);

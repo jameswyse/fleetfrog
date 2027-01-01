@@ -37,12 +37,12 @@ import { groupPreview, ProjectOptions } from "../groups/GroupOptions.ts";
 import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
-import { addButtonClass, toolClass } from "../overview/overviewMenus.ts";
+import { addButtonClass } from "../overview/overviewMenus.ts";
 import { overviewSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
-import { viewButton, viewTrigger } from "../overview/ViewDialog.ts";
+import { viewButton, viewButtonClass, viewTrigger } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
@@ -469,12 +469,13 @@ export const ProjectsOverview = Html.component({
               ) &&
               h.a
                 .key("sync-to-t3-code")
-                .attr("href", AppRoute.SyncToT3Code.href())
-                .class(toolClass(false))
-                .children(
-                  Icon(h, FolderSync),
-                  h.span.class("max-md:sr-only").children(syncToT3Code),
-                ),
+                .attrs({
+                  href: AppRoute.SyncToT3Code.href(),
+                  title: syncToT3Code,
+                  "aria-label": syncToT3Code,
+                })
+                .class(viewButtonClass)
+                .children(Icon(h, FolderSync)),
             h.button
               .key("create")
               .attr("type", "button")

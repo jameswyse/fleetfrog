@@ -74,7 +74,7 @@ test("combines single-repo projects across machines that hold different repos in
         "archive orchard-design",
         "archive orchard-infra",
       ],
-      Maple: ["update from orchard icon with orchard/worker", "(archive worker unfinished)"],
+      Maple: ["update from orchard icon with orchard/worker", "archive worker unfinished"],
       Cedar: ["add with Work/orchard-api, Work/orchard-jobs"],
     },
     Harbour: {
@@ -87,7 +87,7 @@ test("combines single-repo projects across machines that hold different repos in
         "archive harbour-charts",
         "archive harbour-tools",
       ],
-      Maple: ["update icon with Code/harbour-server", "(archive harbour-server)"],
+      Maple: ["update icon with Code/harbour-server", "archive harbour-server"],
       Cedar: ["update from harbour-server icon"],
     },
     Lantern: {
@@ -200,10 +200,11 @@ test("a parent folder counts as the project only while it holds nothing else", (
   });
 });
 
-test("starts leftovers with their own settings, or settings it couldn't read, unticked", () => {
+test("selects archives and shows any custom settings, even when the settings are unknown", () => {
   const none = { scripts: [], defaultModel: false, newThreads: false, others: 0 };
 
-  const unticked = [
+  const settings = [
+    none,
     { ...none, scripts: ["Start"] },
     { ...none, defaultModel: true },
     { ...none, newThreads: true },
@@ -211,7 +212,7 @@ test("starts leftovers with their own settings, or settings it couldn't read, un
     null,
   ];
 
-  for (const ownSettings of [none, ...unticked]) {
+  for (const ownSettings of settings) {
     const { page } = planT3Projects(
       [orchard],
       [
@@ -225,7 +226,7 @@ test("starts leftovers with their own settings, or settings it couldn't read, un
     const archive = page.projects[0]?.machines[0]?.changes[1];
 
     assert(archive?._tag === "Archive");
-    assert.equal(archive.chosen, ownSettings === none);
+    assert.equal(archive.chosen, true);
     assert.deepEqual(archive.ownSettings, ownSettings);
   }
 });
@@ -385,7 +386,7 @@ test("a change keeps its key until something about it differs", () => {
   ]);
 
   assert.equal(started[0], update);
-  assert.notEqual(started[1], archive);
+  assert.equal(started[1], archive);
 });
 
 test("shows every folder of an old project, and keeps one that gained a repo from elsewhere", () => {
@@ -500,7 +501,7 @@ test("doesn't tick a second project of the same name", () => {
     plan({ clones: orchardClones, projects: [inUse] }, testProject("Orchard", ["web", "api"])),
     {
       Orchard: {
-        Birch: ["(add beside Orchard with code/web, code/api)", "(archive Orchard unfinished)"],
+        Birch: ["add with code/web, code/api", "archive Orchard unfinished"],
       },
     },
   );
@@ -516,7 +517,7 @@ test("doesn't tick a second project of the same name", () => {
       testProject("Orchard", ["web", "api"]),
     ),
     {
-      Orchard: { Birch: ["(add beside Orchard with code/web, code/api)", "(archive Orchard)"] },
+      Orchard: { Birch: ["add with code/web, code/api", "archive Orchard"] },
     },
   );
 });

@@ -53,7 +53,20 @@ const read = Effect.gen(function* () {
     Effect.catchTag("ProjectsUnavailable", () => Effect.fail(new StorageUnavailable())),
   );
 
-  return { caller, plan, revision: revisionOf("SyncToT3Code", plan) };
+  const revision = revisionOf("SyncToT3Code", {
+    ...plan,
+    projects: plan.projects.map((project) => ({
+      ...project,
+      machines: project.machines.map((machine) => ({
+        ...machine,
+        changes: machine.changes.map((change) =>
+          change._tag === "Archive" ? { key: change.key, chosen: change.chosen } : change,
+        ),
+      })),
+    })),
+  });
+
+  return { caller, plan, revision };
 });
 
 export const readT3Sync = Effect.map(read, ({ plan, revision }) => ({
@@ -69,17 +82,14 @@ export const readT3Sync = Effect.map(read, ({ plan, revision }) => ({
       ...(Object.keys(definitions).length > 0 && { $defs: definitions }),
     },
   },
-  help: "These changes would make T3 Code's projects match FleetFrog's. Leave out keys to ask for every change marked chosen, or list the keys to include. Include a project's Add or Update with its Archive changes. Unfinished ones can't be archived yet. Give your person the link to approve the request.",
+  help: "These changes would make T3 Code's projects match FleetFrog's. Leave out keys to ask for every change marked chosen, or list the keys to include. Include a project's Add or Update with its Archive changes. Archived projects keep their threads and settings. Give your person the link to approve the request.",
 }));
 
 const isProjectChange = ({ _tag }: PlannedT3Change) => _tag === "Add" || _tag === "Update";
 
 function selectFrom({ machineId, changes }: MachineChanges, wanted: ReadonlySet<string> | null) {
   const picked = changes.filter(
-    (change) =>
-      change._tag !== "FolderTaken" &&
-      !(change._tag === "Archive" && change.unfinished) &&
-      (wanted?.has(change.key) ?? change.chosen),
+    (change) => change._tag !== "FolderTaken" && (wanted?.has(change.key) ?? change.chosen),
   );
 
   return changes.some(isProjectChange) && !picked.some(isProjectChange)
@@ -140,8 +150,7 @@ export const askForT3Sync = Effect.fn("Approvals.requestT3Sync")(function* (
 
   if (wanted && !wanted.isSubsetOf(new Set(changes.flatMap(({ keys }) => keys)))) {
     return yield* new InvalidAction({
-      reason:
-        "Some keys can't be included. Check that each one is listed, include a project's Add or Update with its Archive changes, and leave out unfinished ones.",
+      reason: "Use the listed keys and include a project's Add or Update with its Archive changes.",
     });
   }
 
@@ -196,11 +205,10 @@ function describeNotMade(notMade: NotMade) {
     reason._tag === "FolderUnavailable" ? showUnseen(reason.path) : [],
   );
 
-  const outdated = notMade.filter(
-    ({ reason }) => reason._tag === "ProjectChanged" || reason._tag === "Unfinished",
-  ).length;
+  const outdated = notMade.filter(({ reason }) => reason._tag === "ProjectChanged").length;
+  const needsUpdate = notMade.filter(({ reason }) => reason._tag === "Unfinished").length;
 
-  const unconfirmed = notMade.length - paths.length - outdated;
+  const unconfirmed = notMade.length - paths.length - outdated - needsUpdate;
   const [first, ...others] = new Set(paths);
   const more = others.length === 1 ? "1 other folder" : `${others.length} other folders`;
   const folders = others.length > 0 ? `${first} and ${more}` : first;
@@ -211,6 +219,8 @@ function describeNotMade(notMade: NotMade) {
   const sentences = [
     paths.length > 0 && `${skipped(paths.length)}, because the agent couldn't open ${folders}`,
     outdated > 0 && `${skipped(outdated)}, because T3 Code changed in the meantime`,
+    needsUpdate > 0 &&
+      `${skipped(needsUpdate)}. Update the FleetFrog agent to archive projects with unfinished threads`,
     unconfirmed > 0 &&
       `FleetFrog couldn't confirm ${unconfirmed === 1 ? "1 change" : `${unconfirmed} changes`}`,
   ].filter((sentence) => sentence !== false);

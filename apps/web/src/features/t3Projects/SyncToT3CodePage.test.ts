@@ -64,7 +64,6 @@ const orchard: PlannedT3Project = {
           key: "docs",
           title: "orchard-docs",
           folders: ["/code/orchard-docs"],
-          chosen: false,
           ownSettings: { ...inherited, scripts: ["Preview"] },
         },
         {
@@ -72,7 +71,6 @@ const orchard: PlannedT3Project = {
           key: "ios",
           title: "orchard-ios",
           folders: ["/code/orchard-ios"],
-          chosen: false,
           unfinished: true,
         },
       ],
@@ -170,27 +168,38 @@ test(
     Effect.gen(function* () {
       const { play, answerPlan, submit } = yield* openPage();
       yield* answerPlan(plan);
-      yield* play.expect(Locator.text("3 changes on 1 machine")).toExist();
+      yield* play.expect(Locator.text("5 changes on 1 machine")).toExist();
+      yield* play
+        .expect(Locator.text("Unfinished threads stay under their old projects."))
+        .toExist();
+      yield* play.expect(Locator.text("Custom settings stay with their old projects.")).toExist();
       yield* play.click(button(/^Orchard/));
       yield* play.expect(Locator.text(" · Not a repo")).toExist();
-      yield* play.expect(Locator.text("It has its own script “Preview”.")).toExist();
+      yield* play
+        .expect(Locator.text("The archived project keeps its script “Preview”."))
+        .toExist();
+      yield* play.expect(Locator.text("Unfinished threads stay under this project.")).toExist();
       yield* play.click(checkbox(/^Archive “orchard-docs”/));
       yield* play.click(checkbox("Sync Woodwork"));
 
       const { payload, report, end } = yield* submit;
       assert.deepEqual(payload, {
-        changes: [{ machineId: birch.id, keys: ["combine", "web", "docs"] }],
+        changes: [{ machineId: birch.id, keys: ["combine", "web", "ios"] }],
       });
       yield* play.expect(Locator.text("Syncing…")).toExist();
       yield* report({
         _tag: "Updated",
-        notMade: [{ key: "web", reason: { _tag: "Unfinished" } }],
+        notMade: [{ key: "ios", reason: { _tag: "Unfinished" } }],
         stopped: null,
       });
       yield* end;
       yield* play.expect(Locator.text("2 of 3 changes confirmed")).toExist();
-      yield* play.expect(Locator.text("orchard-web")).toExist();
-      yield* play.expect(Locator.text("It has an unfinished thread.")).toExist();
+      yield* play.expect(Locator.text("orchard-ios")).toExist();
+      yield* play
+        .expect(
+          Locator.text("Update the FleetFrog agent to archive projects with unfinished threads."),
+        )
+        .toExist();
 
       yield* play.click(button("Check again"));
       yield* answerPlan({ ...plan, projects: [], machines: plan.machines.slice(0, 1) });
@@ -200,16 +209,16 @@ test(
 );
 
 test(
-  "old projects stay unless their combined project is updated, and an unfinished one has no tick",
+  "archives including unfinished ones require the combined project update",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, answerPlan, submit } = yield* openPage();
       yield* answerPlan(plan);
       yield* play.click(button(/^Orchard/));
-      yield* play.expect(Locator.text("Keep “orchard-ios”")).toExist();
-      yield* play.expect(checkbox(/orchard-ios/)).toBeAbsent();
+      yield* play.expect(checkbox(/^Archive “orchard-ios”/)).toExist();
       yield* play.click(checkbox(/^Rename from “orchard-api”/));
       yield* play.expect(checkbox(/^Archive “orchard-web”/)).toHaveAttribute("disabled", "");
+      yield* play.expect(checkbox(/^Archive “orchard-ios”/)).toHaveAttribute("disabled", "");
 
       const { payload } = yield* submit;
       assert.deepEqual(payload, { changes: [{ machineId: birch.id, keys: ["add"] }] });
@@ -224,14 +233,13 @@ test(
       const { play, sent, answerPlan } = yield* openPage();
       yield* answerPlan(plan);
       const row = play.expect(button(/^Orchard/));
-      yield* row.toHaveText(/Update on Birch · Archive 1 old project · 1 old project must wait/u);
+      yield* row.toHaveText(/Update on Birch · Archive 3 old projects/u);
       yield* play.click(checkbox("Sync Orchard"));
-      yield* row.toHaveText(/Update on Birch · Archive 2 old projects · 1 old project must wait/u);
-      yield* play.expect(Locator.text("4 changes on 1 machine")).toExist();
+      yield* row.toHaveText(/Not selected: Update on Birch · Archive 3 old projects/u);
       yield* play.click(checkbox("Sync Orchard"));
-      yield* row.toHaveText(
-        /Not selected: Update on Birch · Archive 2 old projects · 1 old project must wait/u,
-      );
+      yield* row.toHaveText(/Update on Birch · Archive 3 old projects/u);
+      yield* play.expect(Locator.text("5 changes on 1 machine")).toExist();
+      yield* play.click(checkbox("Sync Orchard"));
       yield* play.click(checkbox("Sync Woodwork"));
       yield* play.expect(Locator.text("Nothing selected")).toExist();
       yield* play.expect(update).toHaveAttribute("disabled", "");
