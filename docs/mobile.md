@@ -4,7 +4,7 @@ Enter your hub hostname or the HTTPS address you use to open the dashboard. For 
 
 Start sign-in in the FleetFrog app. The browser opens your hub so you can sign in as usual, including through your identity provider. Check the address and account before connecting. Each hub has its own sign-in. You stay signed in for 30 days after the app last connects.
 
-The app can read machines, alerts, requests, usage, plan limits, session conversations, projects and pull requests. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
+The app can read machines, alerts, requests, usage, plan limits, session conversations, projects, pull requests and your Library. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
 
 On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
 
@@ -15,6 +15,8 @@ Drag across a machine's history to compare processor, memory and graphics readin
 Usage compares the last seven days in your device's time zone with the seven days before them. Tap a bar to see that day's totals. Tap it again to return to the week. Estimated costs are in US dollars. A ≥ marks a minimum when some prices are missing.
 
 The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
+
+Open **Library** to read saved documents, pictures, videos and websites. **Recent** lists what was last saved or opened, and **Folders** shows each project's files. Search covers names and text, and you can filter by type. Scripts and outside links don't work in saved websites.
 
 Search across pull requests or filter by **Review** or **Blocked**. On older hubs, search covers only the current page. Keep your search open and choose **Next page** to check the next set of results. Open checks on GitHub to see which jobs failed. Open a review or the comment count to read the conversation.
 
