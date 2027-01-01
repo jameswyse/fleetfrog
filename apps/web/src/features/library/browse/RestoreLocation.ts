@@ -12,6 +12,8 @@ import { Destination, locationField, missingDestination } from "./location.ts";
 import { Change, Confirmation, Organize, Outcome, RestoreTarget } from "./organize.ts";
 import { Folders } from "./treeQueries.ts";
 
+import type { LibraryFolders, LibraryPlace } from "@fleetfrog/protocol/library/libraryEntries";
+
 const Message = UiSchema.TaggedEnum({
   Moved: { to: Destination },
   Submitted: {},
@@ -21,6 +23,17 @@ const Message = UiSchema.TaggedEnum({
 
 const Events = UiSchema.TaggedEnum({ Closed: {}, Restored: {} });
 const heading = Html.ref("Restore Library item", "h2");
+
+const restoreTo = ({ _tag, id }: typeof RestoreTarget.Type, to: LibraryPlace) =>
+  Change.Apply({ steps: [{ _tag, id, to }] });
+
+function explainFolder(folders: LibraryFolders, id: string | undefined) {
+  const archived = folders.find((folder) => folder.id === id && folder.archived);
+
+  return archived
+    ? `The original folder, "${archived.name}", stays archived. Restoring moves this item to the folder you choose.`
+    : "The original folder is no longer available.";
+}
 
 export const RestoreLocation = Html.component({
   name: "RestoreLocation",
@@ -53,7 +66,7 @@ export const RestoreLocation = Html.component({
               Organize.make({
                 owner,
                 previewOnly: true,
-                action: Change.Apply({ steps: [{ ...target, to }] }),
+                action: restoreTo(target, to),
               }),
               (outcome) => Message.Finished({ outcome }),
             ),
@@ -77,7 +90,7 @@ export const RestoreLocation = Html.component({
           Command.map(
             Organize.make({
               owner,
-              action: Change.Apply({ steps: [{ ...target, to }] }),
+              action: restoreTo(target, to),
               accepted: confirmation?.readers ?? [],
             }),
             (outcome) => Message.Finished({ outcome }),
@@ -115,7 +128,9 @@ export const RestoreLocation = Html.component({
         dismissible: !busy,
         content: [
           h.div.class("space-y-4 text-sm").children(
-            !previous && h.p.children("The original folder is no longer available."),
+            !previous &&
+              folders &&
+              h.p.class("wrap-anywhere").children(explainFolder(folders, target.unavailableFolder)),
             empty
               ? h.p.children("Create a folder in the Library first.")
               : locationField(h, {
