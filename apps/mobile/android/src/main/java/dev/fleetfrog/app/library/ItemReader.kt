@@ -31,8 +31,11 @@ import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.failure
 import dev.fleetfrog.app.library.comments.CommentsLine
 import dev.fleetfrog.app.library.comments.CommentsPage
+import dev.fleetfrog.app.library.comments.typingOnShortScreen
 import dev.fleetfrog.app.library.organise.LibraryOverflow
 import dev.fleetfrog.app.library.organise.LocalOrganiser
+import dev.fleetfrog.app.library.versions.VersionsPage
+import dev.fleetfrog.app.library.versions.VersionLine
 import dev.fleetfrog.app.projectPadding
 import dev.fleetfrog.app.sectionColor
 import kotlinx.coroutines.CancellationException
@@ -93,11 +96,11 @@ fun LibraryActions(path: LibraryPath) {
     val files = open.files
     if (saved != null && files != null && step.kind == LibraryStepKind.Item) SaveAction(saved, item, files)
     val file = when (step.kind) {
-        LibraryStepKind.Item -> item.opening.takeIf { item.pictures.isEmpty() }
+        LibraryStepKind.Item, LibraryStepKind.Version -> item.opening.takeIf { item.pictures.isEmpty() }
         LibraryStepKind.File -> item.files.firstOrNull { it.path == step.target }
         else -> null
     }
-    if (step.kind == LibraryStepKind.Item && item.files.size > 1) ReaderAction("files", "Files") { path.showContents() }
+    if (path.showsItem && item.files.size > 1) ReaderAction("files", "Files") { path.showContents() }
     val place = file?.takeUnless { it.viewer == Viewer.Website && item.files.size > 1 }?.let(open.downloaded::get)
     if (place != null) ReaderAction("share-2", "Share") { scope.launch { context.send(place, file.mediaType, Intent.ACTION_SEND) } }
     val entry = open.entry
@@ -121,26 +124,45 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val item = open.item
     val files = open.files
     val problem = open.problem
+    val older = open.older
+    val states = key(open.id) { rememberSaveableStateHolder() }
     if (item == null || files == null) {
-        if (problem != null) FileProblem(problem) { retry++ } else LoadingBar(Modifier.fillMaxWidth())
+        Column {
+            if (older != null) VersionLine(older, path::showVersions, path::viewLatest)
+            if (problem != null) FileProblem(problem) { retry++ } else LoadingBar(Modifier.fillMaxWidth())
+        }
         return
     }
-    rememberSaveableStateHolder().SaveableStateProvider(path.depth.toString() + step.target) {
+    val reads = path.showsItem || step.kind == LibraryStepKind.File || step.kind == LibraryStepKind.Contents
+    states.SaveableStateProvider("$older/${path.depth}/${step.target}") {
         Column(Modifier.fillMaxSize()) {
-            if (step.kind != LibraryStepKind.Comments) problem?.let { Retry(it) { retry++ } }
-            if (step.kind != LibraryStepKind.Comments) saved?.problems?.get(open.id)?.let {
+            val latest: (() -> Unit)? = if (older == null) null else path::viewLatest
+            if (path.showsItem && organiser != null) {
+                VersionLine((older ?: item.version)?.takeIf { older != null || it > 1 }, path::showVersions, latest) {
+                    CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
+                }
+            } else if (older != null && !(step.kind == LibraryStepKind.Comments && typingOnShortScreen())) VersionLine(older, path::showVersions, latest)
+            if (reads) problem?.let { Retry(it) { retry++ } }
+            if (reads && older == null) saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
                 else Retry("Couldn't save ${item.entry.name} offline. $it") { saved.save(item, files) }
             }
             when (step.kind) {
                 LibraryStepKind.Contents -> ContentsList(item, path::open)
                 LibraryStepKind.Comments -> if (organiser != null) CommentsPage(organiser.comments.on(open.id), organiser, item.version, refresh)
+                LibraryStepKind.Versions -> VersionsPage(open.history, item.version, refresh to item.version, { address ->
+                    try {
+                        hub.request(address)
+                    } catch (error: HubProblem) {
+                        if (error.expired) expired()
+                        throw error
+                    }
+                }, changed = { retry++ }) { if (it.number == open.history.latest) path.viewLatest() else path.open(it.number) }
                 LibraryStepKind.File -> {
                     val file = item.files.firstOrNull { it.path == step.target }
                     if (file == null) FileMessage("No longer in this item", null) else FileReader(open, file, files) { retry++ }
                 }
                 else -> {
-                    if (organiser != null) CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
                     val opening = item.opening
                     when {
                         item.pictures.isNotEmpty() -> Gallery(item.pictures, files, path::open)

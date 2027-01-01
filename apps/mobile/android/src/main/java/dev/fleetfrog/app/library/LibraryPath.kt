@@ -9,10 +9,11 @@ import androidx.compose.runtime.setValue
 import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.HubProblem
 import dev.fleetfrog.app.failure
+import dev.fleetfrog.app.library.versions.VersionHistory
 import kotlinx.coroutines.CancellationException
 import java.io.File
 
-enum class LibraryStepKind { ProjectFiles, Item, Contents, File, Comments }
+enum class LibraryStepKind { ProjectFiles, Item, Contents, File, Comments, Versions, Version }
 
 data class LibraryStep(val kind: LibraryStepKind, val target: String, val title: String)
 
@@ -25,9 +26,14 @@ class LibraryPath(saved: List<String> = emptyList()) {
 
     val step get() = steps.lastOrNull()
     val depth get() = steps.size
-    val item get() = steps.lastOrNull { it.kind == LibraryStepKind.Item }
-        ?.takeIf { step?.kind != LibraryStepKind.ProjectFiles }?.let { items.getOrPut(it.target) { OpenItem(it.target) } }
-    val title get() = step?.let { if (it.kind == LibraryStepKind.Item) item?.entry?.name ?: it.title else it.title }
+    private val LibraryStep.opensItem get() = kind == LibraryStepKind.Item || kind == LibraryStepKind.Version
+    private val itemStep get() = steps.lastOrNull { it.kind == LibraryStepKind.Item }
+    val showsItem get() = step?.opensItem == true
+    val item get() = itemStep?.takeIf { step?.kind != LibraryStepKind.ProjectFiles }?.let { latest ->
+        val version = steps.last { it.opensItem }.takeIf { it.kind == LibraryStepKind.Version }?.target
+        items.getOrPut(latest.target + version?.let { "/$it" }.orEmpty()) { OpenItem(latest.target, version?.toInt()) }
+    }
+    val title get() = step?.let { if (it.opensItem) item?.entry?.name ?: it.title else it.title }
 
     fun open(entry: LibraryEntry) = push(LibraryStepKind.Item, entry.id, entry.name)
     fun show(entry: LibraryEntry) {
@@ -38,6 +44,13 @@ class LibraryPath(saved: List<String> = emptyList()) {
 
     fun showProjectFiles() = push(LibraryStepKind.ProjectFiles, "", "Files")
     fun showComments() = push(LibraryStepKind.Comments, "", "Comments")
+    fun showVersions() {
+        if (steps.none { it.kind == LibraryStepKind.Versions }) push(LibraryStepKind.Versions, "", "Versions")
+        else while (step?.kind != LibraryStepKind.Versions) back()
+    }
+
+    fun open(version: Int) = push(LibraryStepKind.Version, version.toString(), itemStep?.title.orEmpty())
+    fun viewLatest() { while (step != null && step?.kind != LibraryStepKind.Item) back() }
     fun showContents() = push(LibraryStepKind.Contents, "", "Files")
     fun open(file: LibraryFile) = push(LibraryStepKind.File, file.path, file.name)
 
@@ -45,7 +58,11 @@ class LibraryPath(saved: List<String> = emptyList()) {
 
     fun back() {
         val left = steps.removeLastOrNull()
-        if (left?.kind == LibraryStepKind.Item) items.remove(left.target)
+        when (left?.kind) {
+            LibraryStepKind.Item -> items.remove(left.target)
+            LibraryStepKind.Version -> items.remove(itemStep?.target + "/" + left.target)
+            else -> Unit
+        }
     }
 
     fun leave(item: String) {
@@ -57,7 +74,8 @@ class LibraryPath(saved: List<String> = emptyList()) {
     fun saved() = ArrayList(steps.flatMap { listOf(it.kind.name, it.target, it.title) })
 }
 
-class OpenItem(val id: String) {
+class OpenItem(val id: String, val older: Int? = null) {
+    val history = VersionHistory(id)
     var item by mutableStateOf<LibraryItem?>(null)
         private set
     var entry by mutableStateOf<LibraryEntry?>(null)
@@ -80,6 +98,7 @@ class OpenItem(val id: String) {
     suspend fun refresh(context: Context, hub: Hub, current: SavedFiles?, expired: () -> Unit) {
         val saved = current?.takeIf { it.belongsTo(hub) }
         problem = null
+        if (older != null) return readOlder(older, context, hub, saved, expired)
         if (offline && saved?.has(id) != true) show(null, null)
         saved?.files(id)?.let { (copy, files) ->
             if (item == null || (offline && item?.sameFiles(copy) != true)) show(copy, files, offline = true)
@@ -101,6 +120,20 @@ class OpenItem(val id: String) {
             }
             if (refused?.itemUnavailable == true) saved?.gone(id)
             if (item == null || saved?.has(id) != true) problem = failure(error)
+            if (refused?.expired == true) expired()
+        }
+    }
+
+    private suspend fun readOlder(version: Int, context: Context, hub: Hub, saved: SavedFiles?, expired: () -> Unit) {
+        try {
+            val read = LibraryItem(hub.request("/library/items/$id/versions/$version"))
+            if (item?.sameFiles(read) == true) entry = read.entry else show(read, LibraryCache.files(context, hub, saved, read))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val refused = error as? HubProblem
+            if (refused?.expired == true || refused?.missing == true) show(null, null)
+            problem = failure(error)
             if (refused?.expired == true) expired()
         }
     }

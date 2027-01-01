@@ -46,7 +46,7 @@ import java.time.Instant
 fun CommentsLine(comments: ItemComments, refresh: Int, open: () -> Unit) {
     LaunchedEffect(comments, refresh) { comments.load() }
     val count = comments.open.size
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 20.dp),
+    Row(Modifier.clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 20.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         ProjectGlyph("message-square", MaterialTheme.colorScheme.onSurfaceVariant, 18.dp)
         Text(when (count) { 0 -> "Comments"; 1 -> "1 comment"; else -> "$count comments" },
@@ -54,13 +54,19 @@ fun CommentsLine(comments: ItemComments, refresh: Int, open: () -> Unit) {
     }
 }
 
+@Composable
+private fun isShortScreen() = LocalConfiguration.current.screenHeightDp < 480
+
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun typingOnShortScreen() = isShortScreen() && WindowInsets.isImeVisible
+
 @Composable
 fun CommentsPage(comments: ItemComments, organiser: LibraryOrganiser, version: Int?, refresh: Int) {
     val scope = rememberCoroutineScope()
     val edits = organiser.editor.access == LibraryAccess.Allowed
     val earlier = remember(comments) { comments.added }
-    val short = LocalConfiguration.current.screenHeightDp < 480
+    val short = isShortScreen()
     val problem = comments.problem ?: if (comments.tooLong) "Comments can have up to 10,000 characters." else null
     LaunchedEffect(comments, refresh) { comments.load() }
     LaunchedEffect(comments, organiser.online) { if (organiser.online && comments.unread != null) comments.load() }
@@ -87,7 +93,7 @@ fun CommentsPage(comments: ItemComments, organiser: LibraryOrganiser, version: I
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
             val unread = comments.unread ?: unreachable.takeIf { !organiser.online }
             when {
-                short && WindowInsets.isImeVisible -> Unit
+                typingOnShortScreen() -> Unit
                 unread != null -> Retry(unread) { scope.launch { comments.load() } }
                 else -> FormProblem(problem, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             }
