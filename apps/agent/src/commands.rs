@@ -292,7 +292,7 @@ fn service_command(arguments: &[String], json: bool) -> ExitCode {
     let runtime = runtime();
 
     match arguments.first().map(String::as_str) {
-        Some("install") => match runtime.block_on(service::install()) {
+        Some("install") => match runtime.block_on(service::install(None)) {
             Ok(definition) if json => {
                 client::output_line(json!({"installed":true,"definition":definition}))
             }
