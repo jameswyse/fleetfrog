@@ -44,6 +44,8 @@ import dev.fleetfrog.app.R
 import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.SectionTitle
 import dev.fleetfrog.app.columnWidth
+import dev.fleetfrog.app.library.organise.LibraryChange
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.relative
 import dev.fleetfrog.app.sectionColor
 import dev.fleetfrog.app.selectionColor
@@ -93,6 +95,18 @@ class LibraryTab(private val hub: Hub, expired: () -> Unit, view: LibraryView = 
         results = search to found
     }
 
+    private val edits = FollowedEdits()
+
+    suspend fun follow(applied: List<LibraryChange>) = edits.follow(applied, { change ->
+        recent.edit(change::applyTo)
+        folders.edit(change::applyTo)
+        results?.second?.edit(change::applyTo)
+    }) {
+        results?.second?.reread()
+        if (recent.rows != null) recent.reload { request("/library/recent", null) }
+        folders.reread()
+    }
+
     suspend fun load(everything: Boolean) {
         val shown = if (search == null) folders else results?.takeIf { it.first == search }?.second
         when {
@@ -131,6 +145,9 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, signIn: (Uri) -> Unit, reading: 
 
     LaunchedEffect(tab, search) { tab.find(search) }
     LaunchedEffect(tab, tab.view, search == null, lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) tab.load(everything = false) }
+
+    val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
+    LaunchedEffect(tab, applied.size) { tab.follow(applied) }
 
     LaunchedEffect(lifecycle) { if (lifecycle == Lifecycle.State.RESUMED) refresh++ }
 
@@ -248,9 +265,9 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
         LibraryView.Recent -> LibraryColumn(tab.recent.scroll) {
             views()
             recentRows(hub, tab.recent, shown, tab.reader::show, retry)
-            if (tab.recent.rows == null && tab.recent.problem != null && saved?.open == true && saved.copies.isNotEmpty()) {
+            if (tab.recent.rows == null && tab.recent.problem != null && saved?.open == true && saved.listed.isNotEmpty()) {
                 item { SectionTitle("Saved offline") }
-                savedRows(hub, savedEntries(saved.copies.values, "", null), shown, tab.reader::show)
+                savedRows(hub, savedEntries(saved.listed, "", null), shown, tab.reader::show)
             }
         }
         LibraryView.Folders -> LibraryColumn(tab.folders.scroll) {
@@ -279,7 +296,7 @@ private fun LazyListScope.offlineRows(hub: Hub, saved: SavedFiles?, tab: Library
     if (saved?.locked == true) return item {
         ListMessage("Saved files are locked", "Sign in again to open them.") { TextButton(signIn) { Text("Sign in again") } }
     }
-    val items = saved?.copies?.values.orEmpty()
+    val items = saved?.listed.orEmpty()
     if (items.isEmpty()) return item { ListMessage("No saved files", "Open a file and choose Save offline.") }
     saved?.endsSoon?.let { ends ->
         val day = DateTimeFormatter.ofPattern("d MMMM").format(ends.atZone(ZoneId.systemDefault()))

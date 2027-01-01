@@ -27,7 +27,7 @@ class LibraryPath(saved: List<String> = emptyList()) {
     val depth get() = steps.size
     val item get() = steps.lastOrNull { it.kind == LibraryStepKind.Item }
         ?.takeIf { step?.kind != LibraryStepKind.ProjectFiles }?.let { items.getOrPut(it.target) { OpenItem(it.target) } }
-    val title get() = step?.let { if (it.kind == LibraryStepKind.Item) item?.item?.entry?.name ?: it.title else it.title }
+    val title get() = step?.let { if (it.kind == LibraryStepKind.Item) item?.entry?.name ?: it.title else it.title }
 
     fun open(entry: LibraryEntry) = push(LibraryStepKind.Item, entry.id, entry.name)
     fun show(entry: LibraryEntry) {
@@ -47,6 +47,10 @@ class LibraryPath(saved: List<String> = emptyList()) {
         if (left?.kind == LibraryStepKind.Item) items.remove(left.target)
     }
 
+    fun leave(item: String) {
+        while (steps.any { it.kind == LibraryStepKind.Item && it.target == item }) back()
+    }
+
     fun pager(key: String, read: suspend (String?) -> LibraryPage) = pagers.getOrPut(key) { LibraryPager(read) }
 
     fun saved() = ArrayList(steps.flatMap { listOf(it.kind.name, it.target, it.title) })
@@ -54,6 +58,8 @@ class LibraryPath(saved: List<String> = emptyList()) {
 
 class OpenItem(val id: String) {
     var item by mutableStateOf<LibraryItem?>(null)
+        private set
+    var entry by mutableStateOf<LibraryEntry?>(null)
         private set
     var files by mutableStateOf<ItemFiles?>(null)
         private set
@@ -66,6 +72,7 @@ class OpenItem(val id: String) {
         files = from
         downloaded.clear()
         item = shown
+        entry = shown?.entry
         this.offline = offline
     }
 
@@ -78,6 +85,7 @@ class OpenItem(val id: String) {
         }
         try {
             val latest = hub.libraryItem(id)
+            if (item != null) entry = latest.entry
             val copy = saved?.update(latest)
             if (item?.sameFiles(copy?.first ?: latest) != true) {
                 if (copy != null) show(copy.first, copy.second, offline = true)

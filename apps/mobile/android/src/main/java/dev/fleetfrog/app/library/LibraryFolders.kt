@@ -31,6 +31,17 @@ class LibraryFolders(private val read: suspend (folder: String?, cursor: String?
 
     suspend fun refresh() = load { (it.rows?.size ?: 0) <= pageSize }
 
+    fun edit(change: (LibraryEntry) -> LibraryEntry?) = (expanded.values + root).forEach { it.edit(change) }
+
+    suspend fun reread() {
+        val place = scroll.firstVisibleItemIndex
+        val offset = scroll.firstVisibleItemScrollOffset
+        val first = rows.getOrNull(place)?.key
+        root.reread()
+        expanded.values.toList().forEach { it.reread() }
+        if (first != null && scroll.firstVisibleItemIndex == place && rows.getOrNull(place)?.key != first) scroll.requestScrollToItem(place, offset)
+    }
+
     private suspend fun load(stale: (LibraryPager) -> Boolean) {
         val open = ArrayDeque(listOf(root))
         while (open.isNotEmpty()) {

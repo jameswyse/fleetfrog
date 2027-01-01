@@ -11,13 +11,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.ProjectGlyph
 import dev.fleetfrog.app.hubPicture
+import dev.fleetfrog.app.library.organise.LibraryMenu
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.relative
 import dev.fleetfrog.app.sectionColor
 
@@ -63,7 +66,13 @@ fun LibraryRow(hub: Hub, entry: LibraryEntry, details: List<String?>, modifier: 
     val highlight = if (selected == null) Modifier else Modifier.padding(4.dp).clip(RoundedCornerShape(14.dp))
         .background(if (selected) selectionColor() else Color.Transparent).semantics { this.selected = selected }
     val state = if (expanded == null) Modifier else Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-    Row(highlight.fillMaxWidth().then(state).clickable(enabled = open != null) { open?.invoke() }.then(modifier).heightIn(min = 56.dp)
+    val organiser = LocalOrganiser.current?.takeIf { title == null && it.shown }
+    var menu by remember { mutableStateOf(false) }
+    val working = organiser?.editor?.working == entry.id && title == null
+    Box {
+    if (organiser != null) LibraryMenu(organiser, entry, menu) { menu = false }
+    Row(highlight.fillMaxWidth().then(state).combinedClickable(enabled = open != null || organiser != null, onLongClickLabel = organiser?.let { "More" },
+        onLongClick = organiser?.let { { menu = true } }) { open?.invoke() }.then(modifier).alpha(if (working) .5f else 1f).heightIn(min = 56.dp)
         .padding(horizontal = if (selected == null) 14.dp else 10.dp, vertical = if (selected == null) 9.dp else 5.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (LocalDensity.current.fontScale < 1.6f) LibraryIcon(hub, entry)
@@ -83,6 +92,7 @@ fun LibraryRow(hub: Hub, entry: LibraryEntry, details: List<String?>, modifier: 
         }
         if (expanded != null) Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     }
 }
 

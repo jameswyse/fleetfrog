@@ -29,6 +29,8 @@ import dev.fleetfrog.app.MessageBlock
 import dev.fleetfrog.app.ProjectGlyph
 import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.failure
+import dev.fleetfrog.app.library.organise.LibraryOverflow
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.projectPadding
 import dev.fleetfrog.app.sectionColor
 import kotlinx.coroutines.CancellationException
@@ -96,6 +98,8 @@ fun LibraryActions(path: LibraryPath) {
     if (step.kind == LibraryStepKind.Item && item.files.size > 1) ReaderAction("files", "Files") { path.showContents() }
     val place = file?.takeUnless { it.viewer == Viewer.Website && item.files.size > 1 }?.let(open.downloaded::get)
     if (place != null) ReaderAction("share-2", "Share") { scope.launch { context.send(place, file.mediaType, Intent.ACTION_SEND) } }
+    val entry = open.entry
+    if (step.kind == LibraryStepKind.Item && entry != null) LibraryOverflow(entry)
 }
 
 @Composable
@@ -105,7 +109,12 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val context = LocalContext.current
     var retry by remember(open) { mutableIntStateOf(0) }
     val saved = LocalSavedFiles.current
-    LaunchedEffect(open, refresh, retry, saved?.has(open.id), saved?.copies?.get(open.id)) { open.refresh(context, hub, saved, expired) }
+    val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
+    val earlier = remember(open) { applied.size }
+    LaunchedEffect(open, refresh, retry, saved?.has(open.id), saved?.copies?.get(open.id), applied.size) {
+        if (applied.drop(earlier).any { it.item == open.id && it.leavesLists }) path.leave(open.id)
+        else open.refresh(context, hub, saved, expired)
+    }
     val item = open.item
     val files = open.files
     val problem = open.problem

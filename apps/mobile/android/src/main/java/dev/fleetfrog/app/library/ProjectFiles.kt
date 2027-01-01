@@ -17,6 +17,7 @@ import dev.fleetfrog.app.HubProblem
 import dev.fleetfrog.app.LoadingBar
 import dev.fleetfrog.app.Note
 import dev.fleetfrog.app.Retry
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 import dev.fleetfrog.app.projectPadding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -68,7 +69,9 @@ fun ProjectFiles(hub: Hub, project: String, path: LibraryPath, refresh: Int, exp
         }
     }
     val scope = rememberCoroutineScope()
+    val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
     LaunchedEffect(pager, refresh) { pager.refresh(refresh) }
+    LaunchedEffect(pager, applied.size) { pager.follow(applied) }
     LazyColumn(Modifier.fillMaxSize(), pager.scroll, contentPadding = projectPadding()) {
         pagerRows(hub, pager, "No files", scope, ::projectFileDetails, path::open)
     }

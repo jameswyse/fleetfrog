@@ -23,6 +23,9 @@ import androidx.lifecycle.viewModelScope
 import dev.fleetfrog.app.library.LibraryCache
 import dev.fleetfrog.app.library.LibraryTab
 import dev.fleetfrog.app.library.SavedFiles
+import dev.fleetfrog.app.library.organise.LibraryAccess
+import dev.fleetfrog.app.library.organise.LibraryEditor
+import dev.fleetfrog.app.library.organise.UnansweredChange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -93,6 +96,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private val savedFiles = File(application.noBackupFilesDir, "library")
     var saved by mutableStateOf<SavedFiles?>(null)
         private set
+    var editor by mutableStateOf<LibraryEditor?>(null)
+        private set
+    private val unansweredChanges = File(application.noBackupFilesDir, "library-changes")
     var hasLibrary by mutableStateOf(false)
         private set
     var pullReading by mutableStateOf<Reading?>(null)
@@ -145,7 +151,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     fun load() = perform {
         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
         val stored = withContext(Dispatchers.IO) { storage.load().also { SavedFiles.keepOnly(savedFiles, it.map(Hub::origin)) } }
+        withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, stored.map(Hub::signInKey)) }
         openSaved(stored.firstOrNull())
+        openEditor(stored.firstOrNull())
         hubs = stored
         restoreLibrary()
         ready = true
@@ -167,6 +175,35 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+    }
+
+    private suspend fun openEditor(hub: Hub?) {
+        editor?.close()
+        editor = hub?.let {
+            val place = "organise " + hub.origin
+            val (key, access) = preferences.getString(place, null)?.split(' ').orEmpty().let { it.getOrNull(0) to it.getOrNull(1) }
+            LibraryEditor(UnansweredChange(unansweredChanges, hub.signInKey), saved, viewModelScope,
+                access = LibraryAccess.entries.firstOrNull { it.name == access && key == hub.signInKey } ?: LibraryAccess.Hidden,
+                accessChanged = { preferences.edit().putString(place, hub.signInKey + " " + it.name).apply() }) { path, body ->
+                try {
+                    hub.request(path, body)
+                } catch (error: HubProblem) {
+                    if (error.expired) reload()
+                    throw error
+                }
+            }
+        }?.also { it.load() }
+    }
+
+    private suspend fun findAccess(hub: Hub, features: List<String>) {
+        val current = editor?.takeIf { hub === hubs.firstOrNull() } ?: return
+        val access = when {
+            "libraryEdits" !in features -> LibraryAccess.Hidden
+            current.confirmed -> return
+            hub.request("/sign-in").optBoolean("canOrganizeLibrary") -> LibraryAccess.Allowed
+            else -> LibraryAccess.ReadOnly
+        }
+        if (current === editor) current.found(access)
     }
 
     private suspend fun confirmAccount(hub: Hub) {
@@ -192,6 +229,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         val found = try {
             val features = hub.features()
             if ("signIn" in features) confirmAccount(hub)
+            findAccess(hub, features)
             "library" in features
         } catch (error: CancellationException) {
             throw error
@@ -208,11 +246,12 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         withContext(Dispatchers.IO) {
             storage.reset()
             SavedFiles.keepOnly(savedFiles, emptyList())
+            UnansweredChange.keepOnly(unansweredChanges, emptyList())
         }
         ready = true
     }
 
-    private fun perform(action: suspend () -> Unit) {
+    private fun perform(failed: (String) -> Unit = {}, action: suspend () -> Unit) {
         if (busy) return
         busy = true
         problem = null
@@ -223,6 +262,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 throw error
             } catch (error: Exception) {
                 problem = message(error)
+                failed(message(error))
             } finally {
                 busy = false
             }
@@ -232,7 +272,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private fun message(error: Exception) =
         (error as? HubProblem)?.message ?: "Couldn't connect. Check the hub address and your network, then try again."
 
-    fun connect(address: String, open: (Uri) -> Unit) = perform {
+    fun connect(address: String, open: (Uri) -> Unit, failed: (String) -> Unit = {}) = perform(failed) {
         val signIn = SignIn(address)
         pending = signIn
         try {
@@ -276,8 +316,10 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         if (updated.firstOrNull() !== hubs.firstOrNull()) {
             WeeklyLimits.save(getApplication(), emptyList())
             HubPictures.clear()
+            editor?.close()
             saved?.close()
             withContext(Dispatchers.IO) {
+                UnansweredChange.keepOnly(unansweredChanges, updated.map(Hub::signInKey))
                 LibraryCache.clear(getApplication())
                 SavedFiles.keepOnly(savedFiles, updated.map(Hub::origin))
             }
@@ -291,6 +333,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun show(updated: List<Hub>, first: Fleet?) {
         openSaved(updated.firstOrNull())
+        openEditor(updated.firstOrNull())
         generation++
         updates = FleetUpdates()
         fleet = first

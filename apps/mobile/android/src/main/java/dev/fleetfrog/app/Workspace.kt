@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -19,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.fleetfrog.app.library.LibraryBrowser
 import dev.fleetfrog.app.library.LocalSavedFiles
+import dev.fleetfrog.app.library.organise.LibraryOrganiser
+import dev.fleetfrog.app.library.organise.LibraryOrganising
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 
 @Composable
 fun HubMenu(model: FleetModel, refresh: () -> Unit) {
@@ -81,7 +85,11 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     val green = sectionColor("green")
     val surface = MaterialTheme.colorScheme.surfaceContainer
     BackHandler(screen != Screen.Fleet) { model.navigate(Screen.Fleet) }
-    CompositionLocalProvider(LocalSavedFiles provides model.saved) { BoxWithConstraints(Modifier.fillMaxSize()) {
+    val editor = model.editor
+    val organiser = remember(hub, editor) {
+        editor?.let { LibraryOrganiser(it, hub) { model.connect(hub.origin, open, it::tell) } }
+    }
+    CompositionLocalProvider(LocalSavedFiles provides model.saved, LocalOrganiser provides organiser) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 840.dp
         Row {
             if (rail) NavigationRail(containerColor = surface) {
@@ -99,6 +107,7 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
                         else if (screen == Screen.Library) LibraryBrowser(hub, model, open) { readingSession = it }
                         else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
+                    organiser?.let { LibraryOrganising(it, Modifier.align(Alignment.BottomCenter), barBelow = !rail && !readingSession) }
                 }
                 if (!rail && !readingSession) NavigationBar(containerColor = surface) {
                     destinations.forEach { item ->

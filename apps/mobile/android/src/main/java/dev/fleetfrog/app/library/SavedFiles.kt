@@ -70,6 +70,8 @@ class SavedFiles(
     private var held by mutableStateOf(false)
     private var checked: Instant? = null
     private var checking = false
+    private var edits = 0
+    private var leaving by mutableStateOf<Set<String>>(emptySet())
     private var signIn by mutableStateOf<SavedSignIn?>(null)
     val problems = mutableStateMapOf<String, String>()
     var copies by mutableStateOf<Map<String, LibraryItem>>(emptyMap())
@@ -83,6 +85,10 @@ class SavedFiles(
     fun belongsTo(hub: Hub) = !closed && signInKey == hub.signInKey
     fun has(id: String) = open && id in copies
     fun saving(id: String) = id in jobs
+    val listed get() = copies.values.filter { it.entry.id !in leaving }
+
+    fun hold(id: String) { leaving = leaving + id }
+    fun release(id: String) { leaving = leaving - id }
 
     fun files(id: String): Pair<LibraryItem, ItemFiles>? {
         val item = copies[id]?.takeIf { open } ?: return null
@@ -146,21 +152,32 @@ class SavedFiles(
         if (!early && checked?.let { now() < it + checkEvery } == true) return
         checking = true
         try {
-            for (id in copies.keys.toList()) {
-                try {
-                    update(details(id), quiet = true)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    val refused = error as? HubProblem
-                    if (refused?.expired == true || (error is IOException && refused == null)) return
-                    if (refused?.itemUnavailable == true) remove(id)
-                }
-            }
-            checked = now()
+            val edited = edits
+            for (id in copies.keys.toList()) if (id !in leaving && !check(id)) return
+            if (edited == edits && leaving.isEmpty()) checked = now()
         } finally {
             checking = false
         }
+    }
+
+    suspend fun edited(id: String, holdsItems: Boolean) {
+        edits++
+        checked = null
+        if (closed || !open) return
+        if (holdsItems) updateAll(early = true) else if (id in copies) check(id)
+    }
+
+    private suspend fun check(id: String): Boolean {
+        try {
+            update(details(id), quiet = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val refused = error as? HubProblem
+            if (refused?.expired == true || (error is IOException && refused == null)) return false
+            if (refused?.itemUnavailable == true) remove(id)
+        }
+        return true
     }
 
     suspend fun update(latest: LibraryItem, quiet: Boolean = false): Pair<LibraryItem, ItemFiles>? {
