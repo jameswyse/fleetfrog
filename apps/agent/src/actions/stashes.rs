@@ -1,5 +1,6 @@
 //! The stash trash: dropping stashes into it, and restoring or purging them.
 
+use crate::checkout_disks::{ClosedFolders, Mounts};
 use crate::git::CheckoutLocation;
 use crate::process::{GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
@@ -19,6 +20,7 @@ pub async fn stash_including_untracked(
     if !crate::discovery::git_metadata_survives(path, std::path::Path::new(path)) {
         return Err(GitError::Failed("Move the separate Git directory outside the checkout before stashing or discarding changes.".into()));
     }
+    check_stash_empties_no_drive(path, UntrackedFiles::Stashed).await?;
     run_git_action(
         GitAction::new(
             path,
@@ -28,6 +30,51 @@ pub async fn stash_including_untracked(
         context.cancel,
     )
     .await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UntrackedFiles {
+    Stashed,
+    LeftInPlace,
+}
+
+pub async fn check_stash_empties_no_drive(
+    path: &str,
+    untracked_files: UntrackedFiles,
+) -> Result<(), GitError> {
+    let mounts = Mounts::under(path, ClosedFolders::Skipped)
+        .await
+        .map_err(GitError::Failed)?;
+
+    for mount in mounts.iter().filter(|mount| *mount != path) {
+        let in_any_case = format!(":(icase,literal){mount}");
+        let pathspec = format!(":(literal){mount}");
+        let staged = [
+            "diff-index",
+            "--cached",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=A",
+            "HEAD",
+            "--",
+            &in_any_case,
+        ];
+        let untracked = ["clean", "--dry-run", "-d", "--", &pathspec];
+        let clears_drive = !run_git(path, &staged).await?.is_empty()
+            || untracked_files == UntrackedFiles::Stashed
+                && run_git(path, &untracked)
+                    .await?
+                    .lines()
+                    .any(|line| line.starts_with("Would remove "));
+
+        if clears_drive {
+            return Err(GitError::Failed(format!(
+                "Stashing or discarding now would also clear the drive mounted at {mount}. Nothing was changed. Unmount the drive, or unstage its files, add its folder to .gitignore and commit that, then try again."
+            )));
+        }
+    }
+
+    Ok(())
 }
 
 pub async fn check_stash_overwrites_nothing(path: &str) -> Result<(), GitError> {

@@ -11,6 +11,7 @@ const capacity = Schema.Struct({ machines: Schema.Int, total: number });
 export const MobileSignInV1 = Schema.Struct({
   accountId: Schema.String,
   expiresAt: Schema.String,
+  canOrganizeLibrary: Schema.Boolean,
 });
 
 export const MobileFleetV1 = Schema.Struct({
