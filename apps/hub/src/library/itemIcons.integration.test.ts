@@ -120,6 +120,33 @@ test(
 );
 
 test(
+  "redoing a folder's creation still finds its picture after something else is deleted for good",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const plans = randomUUID();
+      const old = yield* newFolder("Old");
+
+      const made = yield* organize(
+        { _tag: "CreateFolder", id: plans, name: "Plans", in: null },
+        { _tag: "SetIcon", id: plans, icon: png },
+      );
+
+      const undone = yield* undo(made.change);
+      yield* organize({ _tag: "Trash", id: old });
+      yield* eraseFromLibrary({ item: old, version: null });
+      yield* undo(undone.change);
+
+      assert.equal(
+        (yield* sql`select 1 from library_items i join library_icons p
+          on i.icon='image:'||p.sha256 where i.id=${plans}`).length,
+        1,
+      );
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
   "a project's folder keeps the project's icon, and unknown or oversized icons are refused",
   liveEffect(() =>
     Effect.gen(function* () {

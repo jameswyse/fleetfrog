@@ -51,7 +51,8 @@ export const dropUnusedPictures = Effect.fnUntraced(function* (owner: UserId) {
   yield* sql`delete from library_icons p where p.owner=${owner} and not exists (
       select 1 from library_items i where i.owner=p.owner and i.icon=${pictureIcon("")}||p.sha256
     ) and not exists (
-      select 1 from library_change_steps s join library_items i on i.id=s.item_id
-      where i.owner=p.owner and ${pictureIcon("")}||p.sha256 in (s.before->>'icon',s.after->>'icon')
+      select 1 from library_change_steps s join library_changes c on c.id=s.change_id
+      where c.owner=p.owner and (s.item_id is not null or s.before->>'removed' is not null)
+        and ${pictureIcon("")}||p.sha256 in (s.before->>'icon',s.after->>'icon')
     )`;
 });
