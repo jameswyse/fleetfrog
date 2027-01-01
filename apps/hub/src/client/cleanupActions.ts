@@ -360,7 +360,7 @@ const replaced = "The copy at this path isn't the one you inspected any more. In
 const noStashes = { total: 0, items: [] };
 
 const longestCloneLookup = Duration.seconds(5);
-const cloneLookupsAtOnce = 8;
+const lookupsPerMachine = 8;
 
 const clonesUnchecked =
   " Some machines didn't say in time which clones borrow Git history from their copies. Inspect a copy to find out before you archive it.";
@@ -662,12 +662,15 @@ export function cleanupActions(
     const found = new Map<string, Inspection["borrowingClones"]>();
 
     yield* Effect.forEach(
-      copies,
-      ({ machineId, path }) =>
-        findBorrowingClones(machineId, path).pipe(
-          Effect.map((clones) => found.set(location(machineId, path), clones ?? undefined)),
-        ),
-      { concurrency: cloneLookupsAtOnce, discard: true },
+      Map.groupBy(copies, ({ machineId }) => machineId).values(),
+      Effect.forEach(
+        ({ machineId, path }) =>
+          findBorrowingClones(machineId, path).pipe(
+            Effect.map((clones) => found.set(location(machineId, path), clones ?? undefined)),
+          ),
+        { concurrency: lookupsPerMachine, discard: true },
+      ),
+      { concurrency: "unbounded", discard: true },
     ).pipe(Effect.timeoutOption(longestCloneLookup));
 
     const breaking = [...found.values()].find((clones) => clones !== undefined);
