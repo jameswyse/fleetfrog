@@ -62,21 +62,21 @@ impl Places {
                 .into_iter()
                 .filter_map(|folder| folder.canonicalize().ok())
                 .filter(|folder| disk.holds(folder));
-            let mut places = Places::new(
+
+            Places::new(
                 &disk.home,
                 temporary,
+                disk.mount_points(),
                 cfg!(target_os = "macos"),
                 MINIMUM_BYTES,
-            );
-
-            places.skipped.extend(disk.mount_points());
-            places
+            )
         })
     }
 
     pub fn new(
         home: &Path,
         temporary: impl IntoIterator<Item = PathBuf>,
+        mount_points: HashSet<PathBuf>,
         mac: bool,
         minimum_bytes: u64,
     ) -> Places {
@@ -84,19 +84,20 @@ impl Places {
             folders.iter().map(|folder| home.join(folder)).collect()
         };
         let mut starts = vec![(home.to_path_buf(), LargeItemKind::Folder)];
-        let mut skipped = HashSet::new();
+        let mut skipped = mount_points;
 
         if mac {
-            skipped = below_home(MAC_FOLDERS_THAT_PROMPT);
+            skipped.extend(below_home(MAC_FOLDERS_THAT_PROMPT));
             skipped.insert(home.join(MAC_LIBRARY));
             starts.extend(
                 MAC_LIBRARY_WITHOUT_PROMPTS
                     .iter()
                     .map(|folder| home.join(folder))
                     .filter(|folder| {
-                        folder
-                            .canonicalize()
-                            .is_ok_and(|resolved| resolved == *folder)
+                        !skipped.contains(folder)
+                            && folder
+                                .canonicalize()
+                                .is_ok_and(|resolved| resolved == *folder)
                     })
                     .map(|folder| (folder, LargeItemKind::Folder)),
             );
@@ -177,6 +178,12 @@ struct Visit {
 }
 
 impl Visit {
+    fn is_mostly_small(&self, places: &Places) -> bool {
+        let large: u64 = self.large.iter().map(|item| item.bytes).sum();
+
+        self.bytes >= places.minimum_bytes && large < self.bytes / 2
+    }
+
     fn item(&self, kind: LargeItemKind) -> Option<LargeItem> {
         large_item(&self.path, self.bytes, self.incomplete, kind)
     }
@@ -298,7 +305,11 @@ impl Walk {
 
                 let inside_rebuildable = open.iter().any(|outer| outer.rebuildable);
                 let Some(outer) = open.last_mut() else {
-                    items.append(&mut current.large);
+                    if *kind == LargeItemKind::Temporary && current.is_mostly_small(places) {
+                        items.extend(current.item(*kind));
+                    } else {
+                        items.append(&mut current.large);
+                    }
                     break;
                 };
                 let is_large = current.bytes >= places.minimum_bytes;
@@ -322,8 +333,15 @@ impl Walk {
         }
 
         items.sort_by_key(|item| Reverse(item.bytes));
+
+        let largest_left_out = items.get(MAXIMUM_ITEMS).map(|item| item.bytes);
+
         items.truncate(MAXIMUM_ITEMS);
 
-        Ok(LargeItems { finished, items })
+        Ok(LargeItems {
+            items,
+            complete_above_bytes: finished
+                .then_some(largest_left_out.unwrap_or(places.minimum_bytes)),
+        })
     }
 }

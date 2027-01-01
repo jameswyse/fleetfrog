@@ -90,7 +90,10 @@ export const DiskUse = Schema.Struct({
   groups: ReportedList(DiskUseGroup),
   checkouts: ReportedList(CheckoutDiskUse),
   largeItems: Schema.optionalKey(
-    Schema.Struct({ finished: Schema.Boolean, items: ReportedList(LargeItem, maximumLargeItems) }),
+    Schema.Struct({
+      items: ReportedList(LargeItem, maximumLargeItems),
+      completeAboveBytes: Schema.optionalKey(Amount),
+    }),
   ),
   localSnapshots: Schema.optionalKey(Amount),
 });

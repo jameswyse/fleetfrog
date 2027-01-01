@@ -138,7 +138,7 @@ export function sampleDiskUse(machine: SimMachine, now: DateTime.Utc): DiskUse |
       }),
     ],
     checkouts: checkouts.toSorted(largestFirst),
-    largeItems: { finished: true, items: largeItems(machine, share) },
+    largeItems: { items: largeItems(machine, share), completeAboveBytes: 1e9 },
     ...(mac && { localSnapshots: 14 }),
   };
 }

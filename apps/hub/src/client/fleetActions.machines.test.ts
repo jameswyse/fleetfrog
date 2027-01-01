@@ -256,7 +256,6 @@ test(
           },
         ],
         largeItems: {
-          finished: true,
           items: [
             {
               path: "/orchard/old/target",

@@ -83,7 +83,6 @@ const diskUse: DiskUse = {
     { ...copy("part-read", 6, 45), incomplete: true },
   ],
   largeItems: {
-    finished: true,
     items: [
       {
         path: "/work-old/pump/target",

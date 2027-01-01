@@ -472,7 +472,7 @@ fn find_large_items(
 }
 
 fn on_linux(home: &Path) -> large_items::Places {
-    large_items::Places::new(home, Vec::new(), false, LARGE_BYTES)
+    large_items::Places::new(home, Vec::new(), HashSet::new(), false, LARGE_BYTES)
 }
 
 fn named(home: &Sandbox, found: &LargeItems) -> Vec<(String, LargeItemKind)> {
@@ -504,7 +504,7 @@ fn names_an_old_build_folder_outside_every_repository() {
 
     let found = find_large_items(&home, &[], on_linux);
 
-    assert!(found.finished);
+    assert_eq!(found.complete_above_bytes, Some(LARGE_BYTES));
     assert_eq!(
         named(&home, &found),
         [("old/pump/target".into(), LargeItemKind::Rebuildable)]
@@ -548,7 +548,7 @@ fn names_large_temporary_files() {
 
     let temporary = PathBuf::from(home.path("temporary"));
     let found = find_large_items(&home, &[], |home| {
-        large_items::Places::new(home, [temporary], false, LARGE_BYTES)
+        large_items::Places::new(home, [temporary], HashSet::new(), false, LARGE_BYTES)
     });
 
     assert_eq!(
@@ -561,7 +561,47 @@ fn names_large_temporary_files() {
 }
 
 #[test]
-fn never_opens_a_folder_that_makes_macos_ask_for_permission() {
+fn names_the_temporary_folder_when_many_small_files_fill_it() {
+    let home = Sandbox::new();
+
+    for service in 0..5 {
+        write(&home.path(&format!("temporary/{service}/part")), LARGE / 4);
+    }
+
+    let temporary = PathBuf::from(home.path("temporary"));
+    let found = find_large_items(&home, &[], |home| {
+        large_items::Places::new(home, [temporary], HashSet::new(), false, LARGE_BYTES)
+    });
+
+    assert_eq!(
+        named(&home, &found),
+        [("temporary".into(), LargeItemKind::Temporary)]
+    );
+}
+
+#[test]
+fn keeps_the_ten_largest_and_says_what_size_it_lists_from() {
+    let home = Sandbox::new();
+
+    for plot in 1..=12 {
+        write(
+            &home.path(&format!("{plot}/seeds")),
+            LARGE + plot * 64 * 1024,
+        );
+    }
+
+    let found = find_large_items(&home, &[], on_linux);
+
+    assert_eq!(found.items.len(), 10);
+    assert!(
+        found
+            .complete_above_bytes
+            .is_some_and(|bytes| bytes > LARGE_BYTES && bytes < found.items[9].bytes)
+    );
+}
+
+#[test]
+fn never_opens_a_mounted_drive_or_a_folder_that_makes_macos_ask_for_permission() {
     let home = Sandbox::new();
 
     for folder in [
@@ -586,9 +626,12 @@ fn never_opens_a_folder_that_makes_macos_ask_for_permission() {
     write(&home.path("Library/Caches/player/large"), LARGE);
     write(&home.path("Library/Developer/Simulator/large"), LARGE);
     write(&home.path(".machines/large"), LARGE);
+    write(&home.path("Library/Android/large"), LARGE);
+    write(&home.path("drive/large"), LARGE);
 
+    let mounted = HashSet::from(["Library/Android", "drive"].map(|path| home.path(path).into()));
     let found = find_large_items(&home, &[], |home| {
-        large_items::Places::new(home, Vec::new(), true, LARGE_BYTES)
+        large_items::Places::new(home, Vec::new(), mounted, true, LARGE_BYTES)
     });
 
     assert_eq!(
@@ -625,7 +668,7 @@ fn keeps_what_it_found_when_time_runs_out() {
         .find_large_items(&on_linux(Path::new(&home.path(""))), Instant::now())
         .unwrap();
 
-    assert!(!found.finished);
+    assert_eq!(found.complete_above_bytes, None);
     assert_eq!(found.items.len(), 1);
 }
 

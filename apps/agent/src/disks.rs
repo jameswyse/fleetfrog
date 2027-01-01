@@ -2,7 +2,7 @@
 pub(crate) mod mac;
 mod thin;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -367,7 +367,7 @@ impl HomeDisk {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn mount_points(&self) -> Vec<PathBuf> {
+    pub fn mount_points(&self) -> HashSet<PathBuf> {
         self.mounts
             .iter()
             .map(|mount| PathBuf::from(&mount.point))
@@ -375,7 +375,7 @@ impl HomeDisk {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn mount_points(&self) -> Vec<PathBuf> {
+    pub fn mount_points(&self) -> HashSet<PathBuf> {
         mac::mounted_volumes()
             .unwrap_or_default()
             .into_iter()

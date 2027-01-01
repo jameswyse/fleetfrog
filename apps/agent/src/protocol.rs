@@ -80,7 +80,7 @@ impl Tier {
     pub fn explanation(self) -> &'static str {
         match self {
             Tier::Repositories => {
-                "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
+                "Report Git repos and their status to the hub, and the names and sizes of large files and folders. If you've already allowed Git actions or cleaning up repos and package caches, those work again too."
             }
             Tier::Git => {
                 "Fetch, pull, clone, switch branches and stash changes. These actions can change working files."
@@ -1041,9 +1041,11 @@ pub struct LargeItem {
 
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct LargeItems {
-    pub finished: bool,
     pub items: Vec<LargeItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub complete_above_bytes: Option<u64>,
 }
 
 #[cfg_attr(test, derive(Deserialize))]

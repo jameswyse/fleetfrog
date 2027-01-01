@@ -26,8 +26,14 @@ pub use readiness::Readiness;
 use walk::{Stopped, Walk};
 
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
-const ROOTLESS_DOCKER: &str = ".local/share/docker";
-const LARGE_ITEMS_LIMIT: Duration = Duration::from_secs(50 * 60);
+const LARGE_ITEMS_LIMIT: Duration = Duration::from_secs(10 * 60);
+const LARGE_ITEMS_END: Duration = Duration::from_secs(50 * 60);
+const DOCKER_STORAGE: [&str; 4] = [
+    ".local/share/docker",
+    ".docker/desktop",
+    ".colima",
+    ".orbstack",
+];
 
 pub struct MeasuredFolders {
     pub checkouts: Vec<CheckoutLocation>,
@@ -272,7 +278,7 @@ async fn measure_folders(
     repositories_only: bool,
     measures_docker: bool,
 ) -> Option<Result<Measured, Stopped>> {
-    let until = Instant::now() + LARGE_ITEMS_LIMIT;
+    let end = Instant::now() + LARGE_ITEMS_END;
     let (sender, measured) = tokio::sync::oneshot::channel();
     let stop = stop.clone();
 
@@ -287,7 +293,7 @@ async fn measure_folders(
             .flatten();
         let (mut starts, mut claimed) = Starts::claim(folders, &disk);
         if measures_docker {
-            claimed.insert(disk.home.join(ROOTLESS_DOCKER));
+            claimed.extend(DOCKER_STORAGE.map(|folder| disk.home.join(folder)));
         }
         if repositories_only {
             starts.package_caches.clear();
@@ -299,6 +305,8 @@ async fn measure_folders(
         let measured = runtime
             .block_on(measure_starts(starts, &mut walk))
             .and_then(|measured| {
+                let until = end.min(Instant::now() + LARGE_ITEMS_LIMIT);
+
                 Ok(Measured {
                     large_items: places
                         .map(|places| walk.find_large_items(&places, until))

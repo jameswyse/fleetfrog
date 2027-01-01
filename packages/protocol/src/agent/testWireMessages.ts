@@ -836,7 +836,7 @@ const diskUse = {
 const diskUseWithLargeItems = {
   ...diskUse,
   largeItems: {
-    finished: true,
+    completeAboveBytes: 1_000_000_000,
     items: ["folder", "rebuildable", "temporary"].map((kind) => ({
       path: `/fixture/${kind}`,
       kind,
