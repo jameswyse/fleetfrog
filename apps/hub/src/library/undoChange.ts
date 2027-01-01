@@ -353,7 +353,10 @@ const checkPlaces = Effect.fnUntraced(function* (tree: LibraryTree, items: reado
     const chain = tree.chainFrom(id);
     const top = chain.at(-1);
     const isCurrent = !item.trashed && !item.released && item.archive === null;
-    const lost = isCurrent && item.parent !== null && tree.stateOf(item.parent) !== "Current";
+
+    const lost =
+      isCurrent &&
+      (item.parent === null ? !item.isFolder : tree.stateOf(item.parent) !== "Current");
 
     if (lost || !top || top.parent !== null || (yield* hasLostReference(tree, item))) {
       changed.push({ id, name: labelOf(item) });

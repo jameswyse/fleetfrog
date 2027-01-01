@@ -15,7 +15,7 @@ export const itemsToErase = (sql: SqlClient.SqlClient, roots: Statement.Fragment
     ${roots}
     union
     select i.id from library_items i join doomed d on i.parent_id=d.id
-    where i.trashed_at is null and not i.released
+    where i.trashed_at is null and i.archived_at is null and not i.released
   )`;
 
 export const listedElsewhere = (
