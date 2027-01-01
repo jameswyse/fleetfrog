@@ -106,6 +106,11 @@ struct MoveSheet: View {
                 return
             }
             self.unanswered = nil
+            guard unanswered.explains(latest) else {
+                moving = false
+                movedTo = latest
+                return
+            }
             entry = latest
             if isAlreadyHere { return dismiss() }
         }

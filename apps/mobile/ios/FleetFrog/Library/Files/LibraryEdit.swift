@@ -12,6 +12,14 @@ enum LibraryPlace: Codable, Hashable, Sendable {
         case .project(let id): ["project": id]
         }
     }
+
+    fileprivate func holds(_ entry: LibraryEntry) -> Bool {
+        switch self {
+        case .top: entry.parent == nil
+        case .folder(let id): entry.parent == id
+        case .project(let id): entry.project == id && entry.path.count == 1
+        }
+    }
 }
 
 struct LibraryEdit: Codable, Hashable, Sendable {
@@ -53,6 +61,15 @@ struct LibraryEdit: Codable, Hashable, Sendable {
         return changed
     }
 
+    func explains(_ latest: LibraryEntry) -> Bool {
+        switch action {
+        case .details(let name, let description):
+            [entry.name, name].contains(latest.name) && [entry.description, description].contains(latest.description)
+        case .move(let place, _): latest.parent == entry.parent || place.holds(latest)
+        case .pin, .archive, .restore, .trash: true
+        }
+    }
+
     private var takesAway: Bool { action == .archive || action == .trash }
 
     private func holds(_ other: LibraryEntry) -> Bool {
@@ -83,6 +100,12 @@ struct LibraryEdit: Codable, Hashable, Sendable {
         case .restore: "Couldn't restore \(name)."
         case .trash: "Couldn't move \(name) to the Trash."
         }
+    }
+}
+
+extension [LibraryEdit] {
+    func stillHiding(_ unconfirmed: [LibraryEntry], unfinished: [LibraryEdit]) -> [LibraryEdit] {
+        filter { trash in unfinished.contains(trash) || unconfirmed.contains { trash.applied(to: $0) == nil } }
     }
 }
 

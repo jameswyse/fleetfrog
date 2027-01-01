@@ -62,9 +62,11 @@ final class OfflineLibrary {
         if !straightAway, let checked, checked.timeIntervalSinceNow > -900 { return }
         var failure: (any Error)?
         var reachedHub = true
+        var unconfirmed: [LibraryEntry] = []
         for saved in items {
             let item: LibraryItem
             do { item = try await latest(saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
+                if holds(saved.entry.id) { unconfirmed.append(saved.entry) }
                 continue
             } catch {
                 failure = error
@@ -78,7 +80,7 @@ final class OfflineLibrary {
             await saveIcon(of: item.entry)
         }
         if Task.isCancelled { return }
-        if reachedHub { trashed.removeAll { !unfinishedTrash.contains($0) } }
+        if reachedHub { trashed = trashed.stillHiding(unconfirmed, unfinished: unfinishedTrash) }
         if failure == nil || straightAway { problem = failure?.localizedDescription }
         let checkAgain = !reachedHub || (straightAway && failure != nil)
         checked = checkAgain || items.isEmpty ? nil : .now
@@ -166,7 +168,8 @@ struct OfflineScope<Content: View>: View {
     }
 
     var body: some View {
-        LibraryEditScope(hub: hub, offline: offline, reconnect: reconnect) { content.id(offline.timesLocked) }
+        LibraryEditScope(hub: hub, offline: offline, reconnect: reconnect) { content }
+            .id(offline.timesLocked)
             .environment(offline)
             .task(id: phase) { if phase == .active { await offline.refresh() } }
             .onReceive(NotificationCenter.default.publisher(for: OfflineStore.changed).receive(on: RunLoop.main)) { _ in

@@ -122,8 +122,7 @@ struct EditEntrySheet: View {
             return false
         }
         unanswered = nil
-        let after = sent.applied(to: original)
-        if [original.name, after?.name].contains(latest.name) && [original.description, after?.description].contains(latest.description) {
+        if sent.explains(latest) {
             original = latest
             return true
         }

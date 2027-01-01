@@ -336,3 +336,51 @@ func repliesAreSortedByWhatTheyMean(status: Int, body: String, meaning: String) 
     #expect(!entry(path: ["Tidebook"], project: "p").isProjectFolder)
     #expect(!entry(path: [], project: nil).isProjectFolder)
 }
+
+@MainActor @Test func foldersThatSwappedPlacesDoNotRepeatForever() async {
+    func folder(_ id: String, in parent: String?) -> LibraryEntry {
+        LibraryEntry(id: id, name: id, project: nil, path: parent.map { [$0] } ?? [], pinned: false, changedAt: coast.changedAt,
+                     folder: .init(keepTogether: false, files: 0), contents: nil, previewUrl: nil, parent: parent)
+    }
+    var inside: [String?: [LibraryEntry]] = [nil: [folder("A", in: nil)], "A": [folder("B", in: "A")], "B": []]
+    var held: String?
+    let folders = LibraryFolders { place, _ in
+        while let waiting = held, waiting == place { await Task.yield() }
+        return LibraryPage(rows: inside[place] ?? [], next: nil)
+    }
+    await folders.reload()
+    await folders.toggle(folder("A", in: nil))
+    await folders.toggle(folder("A", in: nil))
+    inside = [nil: [folder("B", in: nil)], "A": [], "B": [folder("A", in: "B")]]
+    await folders.reload()
+    await folders.toggle(folder("B", in: nil))
+    held = "A"
+    let opening = Task { await folders.toggle(folder("A", in: "B")) }
+    while !folders.expanded.contains("A") { await Task.yield() }
+    #expect(folders.rows.map(\.id) == ["/B", "/B/A"])
+    held = nil
+    await opening.value
+    #expect(folders.rows.map(\.id) == ["/B", "/B/A", "/B/A/empty"])
+}
+
+@Test func anUnansweredEditOnlyExplainsItsOwnChange() {
+    func entry(name: String = "Coast.pdf", description: String? = nil, parent: String?, project: String? = nil, path: [String] = ["Tidebook", "Maps"]) -> LibraryEntry {
+        LibraryEntry(id: "f", name: name, project: project, path: path, pinned: false, changedAt: coast.changedAt,
+                     folder: nil, contents: nil, previewUrl: nil, parent: parent, description: description)
+    }
+    let moved = edit(.move(to: .folder("b"), name: "Charts"))
+    #expect(moved.explains(coast) && moved.explains(entry(parent: "b")) && !moved.explains(entry(parent: "c")))
+    let toProject = edit(.move(to: .project("p2"), name: "Reef"))
+    #expect(toProject.explains(entry(parent: "r", project: "p2", path: ["Reef"])))
+    #expect(!toProject.explains(entry(parent: "s", project: "p2", path: ["Reef", "Surveys"])))
+    let renamed = edit(.details(name: "Shore.pdf", description: nil))
+    #expect(renamed.explains(coast) && renamed.explains(entry(name: "Shore.pdf", parent: "d")))
+    #expect(!renamed.explains(entry(name: "Reef.pdf", parent: "d")) && !renamed.explains(entry(description: "2026 survey", parent: "d")))
+}
+
+@Test func aTrashedFileStaysHiddenUntilTheHubConfirmsIt() {
+    let trash = edit(.trash)
+    #expect([trash].stillHiding([coast], unfinished: []) == [trash])
+    #expect([trash].stillHiding([], unfinished: [trash]) == [trash])
+    #expect([trash].stillHiding([], unfinished: []).isEmpty)
+}

@@ -66,13 +66,13 @@ final class LibraryFolders {
         return pager
     }
 
-    private func rows(in pager: LibraryPager, at place: String, depth: Int) -> [Row] {
+    private func rows(in pager: LibraryPager, at place: String, depth: Int, inside ancestors: Set<String> = []) -> [Row] {
         var result: [Row] = []
-        for entry in pager.rows ?? [] {
+        for entry in pager.rows ?? [] where !ancestors.contains(entry.id) {
             let id = place + "/" + entry.id
             result.append(Row(id: id, depth: depth, content: .entry(entry)))
             if entry.opensAsFolder, expanded.contains(entry.id), let inside = folders[entry.id] {
-                result += rows(in: inside, at: id, depth: depth + 1)
+                result += rows(in: inside, at: id, depth: depth + 1, inside: ancestors.union([entry.id]))
             }
         }
         if pager.rows == nil || pager.next != nil || pager.problem != nil {
