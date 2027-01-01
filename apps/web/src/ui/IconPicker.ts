@@ -159,7 +159,7 @@ export const IconPicker = Html.component({
       icon !== null &&
         Button(h, {
           disabled,
-          className: "mt-3 shrink-0",
+          className: "mt-3 shrink-0 short:sm:absolute short:sm:end-0 short:sm:top-0 short:sm:mt-0",
           onPress: Message.ChangedIcon({ icon: null }),
         }).children("Reset icon"),
     );

@@ -28,6 +28,8 @@ Use **View options › Groups** to create a group or edit several groups togethe
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
+Search **Logos** by name, abbreviation or category. Try `k8s` for Kubernetes, `osx` for macOS or `databases` to browse related logos. The current logo comes first when you reopen the picker.
+
 Machine icons save as soon as you choose them. For a Fleet group, you can try several icons before you choose **Apply**. Press Escape once to return to the group and again to discard your edits. Resetting a machine icon restores automatic detection.
 
 ## Add a machine

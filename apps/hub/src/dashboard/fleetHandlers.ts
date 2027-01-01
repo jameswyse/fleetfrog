@@ -39,7 +39,7 @@ import { checkContainerUpdates, watchContainers } from "../machines/containers.t
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
-import { earlierGroup } from "../machines/machineGroupStore.ts";
+import { displayedGroup, groupIconMode } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
@@ -135,12 +135,15 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   })),
                 }));
 
-            const supported = headers[iconHeader]
-              ? visible
-              : Stream.map(visible, (change) => ({
-                  ...change,
-                  groups: change.groups.map(earlierGroup),
-                }));
+            const iconMode = groupIconMode(headers[iconHeader]);
+
+            const supported =
+              iconMode === "open"
+                ? visible
+                : Stream.map(visible, (change) => ({
+                    ...change,
+                    groups: change.groups.map((group) => displayedGroup(group, iconMode)),
+                  }));
 
             return view === "batched" ? batchFleetChanges(supported) : supported;
           }),
@@ -240,14 +243,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
       SetMachineIcon: (input) =>
         machineSettings.SetMachineIcon(input).pipe(commitMachineChange(), rpcStorage),
       SaveMachineGroups: (input, { headers }) =>
-        saveGroups(input, !headers[iconHeader]).pipe(
+        saveGroups(input, groupIconMode(headers[iconHeader])).pipe(
           Effect.andThen(feed.invalidate),
           Effect.uninterruptible,
           rpcStorage,
         ),
       SaveMachineGroup: (input, { headers }) =>
         machineSettings
-          .SaveMachineGroup({ ...input, legacyIcons: !headers[iconHeader] })
+          .SaveMachineGroup({ ...input, iconMode: groupIconMode(headers[iconHeader]) })
           .pipe(commitMachineChange(), rpcStorage),
       ArrangeMachineGroups: (input) =>
         machineSettings.ArrangeMachineGroups(input).pipe(commitMachineChange(), rpcStorage),

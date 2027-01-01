@@ -5,6 +5,8 @@ import {
   type ProjectAppearance,
 } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
+import { knownIcon } from "../icons/iconPictures.ts";
+
 import type { SqlClient } from "effect/sql";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -15,6 +17,15 @@ export const saveAppearance = Effect.fnUntraced(function* (
   projectId: string,
   { groupId, icon, revision }: ProjectAppearance,
 ) {
+  if (!knownIcon(icon)) {
+    const [unchanged] = yield* sql`select 1 from project_appearance where owner=${owner}
+        and project_id=${projectId} and icon=${icon} for update`;
+
+    if (!unchanged) {
+      return false;
+    }
+  }
+
   if (groupId !== null) {
     const [group] =
       yield* sql`select id from directory_groups where owner=${owner} and id=${groupId}`;

@@ -1,16 +1,11 @@
-import {
-  isDeviceName,
-  isLogoName,
-  type DeviceName,
-  type LogoName,
-} from "@fleetfrog/protocol/domain/iconCatalogue";
+import { isDeviceName, type DeviceName } from "@fleetfrog/protocol/domain/iconCatalogue";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineKind } from "@fleetfrog/protocol/domain/machine";
 
 export type ShownIcon =
   | { readonly _tag: "Device"; readonly name: DeviceName }
-  | { readonly _tag: "Logo"; readonly name: LogoName }
+  | { readonly _tag: "Logo"; readonly name: string }
   | { readonly _tag: "Symbol"; readonly name: string }
   | { readonly _tag: "Image"; readonly id: string };
 
@@ -65,12 +60,7 @@ export function shownIcon({ customIcon, info }: Pick<Machine, "customIcon" | "in
       return isDeviceName(name) ? { _tag: "Device", name } : detectedIcon(info);
     }
 
-    case "Logo": {
-      const { name } = customIcon;
-
-      return isLogoName(name) ? { _tag: "Logo", name } : detectedIcon(info);
-    }
-
+    case "Logo":
     case "Symbol":
     case "Image":
       return customIcon;

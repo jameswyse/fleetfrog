@@ -34,6 +34,7 @@ fn about(area: &str) -> &'static str {
         "sandboxes" => "Cloud sandbox readings and connections",
         "backups" => "Destination, schedule, retention and recent runs",
         "machines" => "A machine's name, purpose, Archive folder and repos",
+        "icons" => "Find logos and devices by name or category",
         "machine-groups" => "How machines are grouped",
         _ => "",
     }
@@ -344,6 +345,15 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         }
         ("prices", None) => prices(page, answer)?,
         ("prices", Some(_)) => price(page, current)?,
+        ("icons", _) => {
+            page.prose(0, Tone::Plain, answer["help"].as_str()?, None);
+            let matches = current.as_object()?;
+            if matches.is_empty() {
+                page.note("No icons match. Try a shorter name.");
+            } else {
+                values(page, matches, &[]);
+            }
+        }
         ("machine-groups", _) => groups(page, current)?,
         ("repos", _) => layout(page, current)?,
         ("github", _) => {

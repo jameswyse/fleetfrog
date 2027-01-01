@@ -277,6 +277,7 @@ test(
         "delete-project",
         "delete-record",
         "library-version",
+        "icons",
         "requests",
       ]);
     }),

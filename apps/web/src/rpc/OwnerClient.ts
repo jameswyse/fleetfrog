@@ -19,7 +19,7 @@ import {
   ProjectsUnavailable,
   SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
+import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { LibraryItemMissing, LibraryVersionMissing } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -169,9 +169,10 @@ export class OwnerClient extends Context.Service<
     this,
     Effect.flatMap(SessionService, (session) =>
       makeOwnerClient((owner) =>
-        makeClient({ url: "", headers: { [iconHeader]: "1", "x-fleetfrog-owner": owner } }).pipe(
-          Effect.map((client) => connection(client, session.refresh())),
-        ),
+        makeClient({
+          url: "",
+          headers: { [iconHeader]: iconVersion, "x-fleetfrog-owner": owner },
+        }).pipe(Effect.map((client) => connection(client, session.refresh()))),
       ),
     ),
   );

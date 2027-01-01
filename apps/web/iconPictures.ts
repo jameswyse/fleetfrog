@@ -1,33 +1,47 @@
 import { hash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 
 import sharp from "sharp";
 
-import { artNames } from "@fleetfrog/protocol/domain/savedIcon";
+import { devices } from "@fleetfrog/protocol/domain/iconCatalogue";
+import { logos } from "@fleetfrog/protocol/domain/logoSearch";
+
+import { sharedLogos } from "./sharedLogos.ts";
 
 export const lookup = new URL("../hub/src/icons/pictures.json", import.meta.url);
+export const pack = new URL("pictures.bin", lookup);
 
-export async function pictureSource(key: string) {
+export const artNames = [
+  ...Object.keys(devices).map((name) => "device:" + name),
+  ...logos.map(({ name }) => "logo:" + name),
+].toSorted();
+
+export function pictureSource(key: string) {
   const [kind, name] = key.split(":");
-  const logo = kind === "logo";
-  const svg = await readFile(new URL(`public/icons/${kind}s/${name}.svg`, import.meta.url));
 
-  return { svg, logo };
+  return readFileSync(new URL(`public/icons/${kind}s/${name}.svg`, import.meta.url));
 }
 
-export function fingerprint(svg: Buffer, png: string) {
-  return hash("sha256", Buffer.concat([svg, Buffer.from(png, "base64")]));
+export function fingerprint(data: Buffer) {
+  return hash("sha256", data, "base64");
 }
 
 async function generatePictures() {
+  for (const [key, svg] of await sharedLogos()) {
+    await writeFile(new URL(`public/icons/logos/${key}.svg`, import.meta.url), svg);
+  }
+
   const entries = [];
+  const pictures = [];
 
   for (const key of artNames) {
-    const { svg, logo } = await pictureSource(key);
+    const svg = pictureSource(key);
+    const logo = key.startsWith("logo:");
     const size = logo ? 46 : 64;
     const background = logo ? "#f5f5f5" : "#00000000";
 
-    const mark = await sharp(svg, { density: 144 })
+    const mark = await sharp(svg, { density: 96 })
       .resize(size, size, { fit: "contain", background })
       .png()
       .toBuffer();
@@ -37,10 +51,11 @@ async function generatePictures() {
       .png()
       .toBuffer();
 
-    const png = bytes.toString("base64");
-    entries.push([key, { png, fingerprint: fingerprint(svg, png) }]);
+    pictures.push(bytes);
+    entries.push([key, [bytes.length, fingerprint(bytes), fingerprint(svg)]]);
   }
 
+  await writeFile(pack, Buffer.concat(pictures));
   await writeFile(lookup, JSON.stringify(Object.fromEntries(entries), null, 2) + "\n");
 }
 

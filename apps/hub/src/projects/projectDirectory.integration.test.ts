@@ -4,7 +4,7 @@ import { Effect, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
-import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
+import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installation } from "../client/testInstallation.ts";
@@ -25,7 +25,7 @@ test(
   "a dashboard opened before an upgrade gets each update from a request that ends",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, url } = yield* installation;
+      const { signIn, url, sql } = yield* installation;
       const cookie = yield* signIn("owner");
       const client = yield* makeClient({ url, headers: { cookie } });
 
@@ -37,15 +37,38 @@ test(
       assert.match(yield* watch, [{ directory: { groups: [] } }]);
       yield* client("SaveGroup", { group: garden, projects: [] });
       assert.match(yield* watch, [{ directory: { groups: [garden] } }]);
-      const modern = yield* makeClient({ url, headers: { cookie, [iconHeader]: "1" } });
-      const named = { ...garden, icon: "logo:docker" };
+      const modern = yield* makeClient({ url, headers: { cookie, [iconHeader]: iconVersion } });
+      const named = { ...garden, icon: "logo:apple" };
       yield* modern("SaveGroup", { group: named, projects: [] });
       const [older] = yield* watch;
       const equivalent = older?.directory?.groups[0];
       assert(equivalent?.icon?.startsWith("data:image/png;base64,") && equivalent);
+      const previous = yield* makeClient({ url, headers: { cookie, [iconHeader]: "1" } });
+      assert.match(yield* previous("WatchProjects", {}).pipe(Stream.runCollect), [
+        { directory: { groups: [equivalent] } },
+      ]);
       yield* client("SaveGroup", { group: equivalent, projects: [] });
       assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
         { directory: { groups: [named] } },
+      ]);
+      const future = { ...garden, icon: "logo:newer-mark" };
+      const invalid = yield* Effect.flip(modern("SaveGroup", { group: future, projects: [] }));
+      assert.equal(invalid._tag, "Conflict");
+      yield* sql`update directory_groups set icon=${future.icon} where id=${garden.id}`;
+      assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
+        { directory: { groups: [future] } },
+      ]);
+      assert.match(yield* watch, [{ directory: { groups: [{ ...garden, icon: null }] } }]);
+      yield* previous("SaveGroup", {
+        group: { ...garden, icon: null, name: "Orchard" },
+        projects: [],
+      });
+      assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
+        { directory: { groups: [{ ...future, name: "Orchard" }] } },
+      ]);
+      yield* modern("SaveGroup", { group: { ...future, name: "Greenhouse" }, projects: [] });
+      assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
+        { directory: { groups: [{ ...future, name: "Greenhouse" }] } },
       ]);
     }),
   ),

@@ -9,7 +9,7 @@ import {
   LiveProjects,
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
+import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { FileTransfers } from "../agents/fileTransfers.ts";
@@ -168,10 +168,10 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       );
     });
 
-    const arrange = (change: DirectoryChange) =>
+    const arrange = (change: DirectoryChange, legacyIcons = false) =>
       requireOwner.pipe(
         Effect.flatMap((caller) =>
-          manageDirectory(caller, change).pipe(Effect.ensuring(notify(caller.owner))),
+          manageDirectory(caller, change, legacyIcons).pipe(Effect.ensuring(notify(caller.owner))),
         ),
         rpcStorage,
       );
@@ -340,7 +340,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
                   return {
                     ...projectSnapshot(saved, fleet, yield* caller.projects),
                     directory:
-                      directory && !headers[iconHeader]
+                      directory && headers[iconHeader] !== iconVersion
                         ? {
                             ...directory,
                             groups: directory.groups.map(withPicture),
@@ -357,11 +357,24 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
         ),
       Create: (input) => edit({ ...input, _tag: "Create" }),
       Rename: (input, { headers }) =>
-        edit({
-          ...input,
-          ...(!headers[iconHeader] &&
-            input.appearance && { appearance: fromEarlierDashboard(input.appearance) }),
-          _tag: "Rename",
+        Effect.gen(function* () {
+          const caller = yield* CurrentCaller;
+
+          if (caller._tag !== "Owner" || headers[iconHeader] === iconVersion || !input.appearance) {
+            return yield* edit({ ...input, _tag: "Rename" });
+          }
+
+          const directory = yield* readDirectory(caller.owner).pipe(rpcStorage);
+
+          const stored = directory?.appearances.find(
+            ({ projectId }) => projectId === input.projectId,
+          );
+
+          return yield* edit({
+            ...input,
+            appearance: fromEarlierDashboard(input.appearance, stored?.icon),
+            _tag: "Rename",
+          });
         }),
       Delete: (input) => edit({ ...input, _tag: "Delete" }),
       Link: (input) => edit({ ...input, _tag: "Link" }),
@@ -372,24 +385,13 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       RemoveReference: (input) => edit({ ...input, _tag: "RemoveReference" }),
       OrderServices: (input) => edit({ ...input, _tag: "OrderServices" }),
       SaveGroups: (input, { headers }) =>
-        arrange({
-          ...input,
-          groups: headers[iconHeader] ? input.groups : input.groups.map(fromEarlierDashboard),
-          _tag: "SaveGroups",
-        }),
+        arrange({ ...input, _tag: "SaveGroups" }, headers[iconHeader] !== iconVersion),
       SaveGroup: (input, { headers }) =>
-        arrange({
-          ...input,
-          group: headers[iconHeader] ? input.group : fromEarlierDashboard(input.group),
-          _tag: "SaveGroup",
-        }),
+        arrange({ ...input, _tag: "SaveGroup" }, headers[iconHeader] !== iconVersion),
       ArrangeGroups: (input) => arrange({ ...input, _tag: "ArrangeGroups" }),
       DeleteGroup: (input) => arrange({ ...input, _tag: "DeleteGroup" }),
       SetAppearance: (input, { headers }) =>
-        arrange({
-          ...(headers[iconHeader] ? input : fromEarlierDashboard(input)),
-          _tag: "SetAppearance",
-        }),
+        arrange({ ...input, _tag: "SetAppearance" }, headers[iconHeader] !== iconVersion),
       ListGrants: () =>
         requireOwner.pipe(
           Effect.flatMap(({ owner }) => listGrants(owner)),
