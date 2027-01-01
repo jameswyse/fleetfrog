@@ -2,22 +2,26 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
 import { Effect, Option, Stream } from "effect";
 
 import hubPackage from "../../apps/hub/package.json" with { type: "json" };
 import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
+import { agentBinary } from "../../tools/e2e/environment.ts";
 import { git } from "../../tools/e2e/repositories.ts";
-import { step, temporaryInstallations } from "./installation.ts";
+import { query, refusalOf, step, temporaryInstallations } from "./installation.ts";
 import { checkOrchard, machineConnects } from "./orchard.ts";
 import { installReleasedAgent, lastTwoReleases } from "./releasedAgent.ts";
 import { useLibraryFromCli } from "./releasedCli.ts";
 
 import type { Fleet } from "../../packages/protocol/src/domain/fleet.ts";
+import type { Installation } from "./installation.ts";
 import type * as orchardTests from "./orchard.ts";
 
 type EarlierTests = Pick<typeof orchardTests, "plantOrchard" | "pairMachine" | "machineConnects">;
+type GoingBackTests = Pick<typeof orchardTests, "checkOrchard" | "recoverOwner">;
 
 function isEarlierTests(tests: unknown): tests is EarlierTests {
   return (
@@ -32,7 +36,19 @@ function isEarlierTests(tests: unknown): tests is EarlierTests {
   );
 }
 
-const [image, earlierImage, earlierCheckout] = process.argv.slice(2);
+function hasGoingBackTests(tests: EarlierTests): tests is EarlierTests & GoingBackTests {
+  return (
+    "checkOrchard" in tests &&
+    typeof tests.checkOrchard === "function" &&
+    "recoverOwner" in tests &&
+    typeof tests.recoverOwner === "function"
+  );
+}
+
+const {
+  values: { "go-back": goBack },
+  positionals: [image, earlierImage, earlierCheckout],
+} = parseArgs({ allowPositionals: true, options: { "go-back": { type: "boolean" } } });
 
 if (image === undefined || earlierImage === undefined || earlierCheckout === undefined) {
   throw new Error(
@@ -59,7 +75,7 @@ process.once("exit", () => rmSync(earlierAgent, { force: true }));
 const { directory, install } = await temporaryInstallations();
 const earlier = install("upgraded", earlierImage, { composeFile });
 
-const orchard = await step("The earlier version saved a project and Library files", async () => {
+const planted = await step("The earlier version saved a project and Library files", async () => {
   await earlier.start();
 
   return tests.plantOrchard(earlier);
@@ -75,17 +91,69 @@ for (const release of [latest, previous]) {
     mkdirSync(folderOf(release));
     installReleasedAgent(release, path.dirname(earlierAgent), folderOf(release));
     copyFileSync(earlierAgent, cliOf(release));
-    machines.use(await tests.pairMachine(earlier, orchard, folderOf(release)));
-    await tests.machineConnects(earlier, orchard);
+    machines.use(await tests.pairMachine(earlier, planted, folderOf(release)));
+    await tests.machineConnects(earlier, planted);
   });
 }
 
+const newestMigration = (hub: Installation) =>
+  String(query(hub, "select max(migration_id) from hub.effect_sql_migrations"));
+
+const migrationBefore = newestMigration(earlier);
 const upgraded = install("upgraded", image, { composeFile });
 
 await step("The new version kept them, and the owner's sign-in", async () => {
   await upgraded.start();
-  await checkOrchard(upgraded, orchard, 1);
+  await checkOrchard(upgraded, planted, 1);
 });
+
+async function goBackThenUpgrade(earlierTests: EarlierTests) {
+  assert(
+    hasGoingBackTests(earlierTests),
+    `${earlierOrchard.pathname} doesn't export checkOrchard and recoverOwner`,
+  );
+
+  const changedDatabase = newestMigration(upgraded) !== migrationBefore;
+  upgraded.compose(["stop", "hub"]);
+
+  const returned = changedDatabase
+    ? await step("The earlier version refused the newer database, then went back", async () => {
+        assert.match(refusalOf(earlier, "node dist/main.mjs"), /fleetfrog-hub undo-upgrade/);
+        earlier.compose(["run", "--rm", "hub", "fleetfrog-hub", "undo-upgrade"]);
+        await earlier.start();
+
+        return {
+          orchard: { ...planted, cookie: await earlierTests.recoverOwner(earlier) },
+          revision: 1,
+        };
+      })
+    : await step("The earlier version started again on the same database", async () => {
+        await earlier.start();
+
+        return { orchard: planted, revision: 2 };
+      });
+
+  await step("The earlier version still had the project, files and machines", async () => {
+    await earlierTests.checkOrchard(earlier, returned.orchard, returned.revision);
+    await earlierTests.machineConnects(earlier, returned.orchard);
+  });
+
+  await step("The new version upgraded it again", async () => {
+    await upgraded.start();
+    await checkOrchard(upgraded, returned.orchard, returned.revision + 1);
+    await machineConnects(upgraded, returned.orchard);
+  });
+
+  return returned.orchard;
+}
+
+const orchard = goBack ? await goBackThenUpgrade(tests) : planted;
+
+if (goBack) {
+  await step("This version's CLI saved, found, read and removed Library files", () =>
+    useLibraryFromCli(agentBinary, path.join(directory, "cli"), upgraded, orchard),
+  );
+}
 
 for (const release of [latest, previous]) {
   await step(`The ${release} CLI saved, found, read and removed Library files`, () =>

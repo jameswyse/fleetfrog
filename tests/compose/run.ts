@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { setUpOwner } from "../../tools/e2e/environment.ts";
 import { startStorage } from "./bucket.ts";
-import { step, temporaryInstallations } from "./installation.ts";
+import { query, refusalOf, step, temporaryInstallations } from "./installation.ts";
 import { bundleWithAnotherMigration } from "./newerVersion.ts";
 import {
   checkOrchard,
@@ -17,28 +17,11 @@ import {
 } from "./orchard.ts";
 import { composeFileWithPostgres17 } from "./postgres17.ts";
 
-import type { Installation } from "./installation.ts";
-
 const [image] = process.argv.slice(2);
 
 if (image === undefined) {
   throw new Error("Name the hub image to test, such as pnpm test:compose fleetfrog-hub:test.");
 }
-
-function refusalOf({ compose }: Installation, command: string, input?: Uint8Array) {
-  try {
-    compose(["run", "--rm", "-T", "hub", "sh", "-c", `${command} 2>&1`], input);
-  } catch (error) {
-    assert(error instanceof Error && "stdout" in error);
-
-    return String(error.stdout);
-  }
-
-  throw new Error(`${command} went ahead`);
-}
-
-const query = ({ compose }: Installation, statement: string) =>
-  compose(["exec", "-T", "postgres", "psql", "-U", "fleetfrog", "-c", statement]);
 
 const { directory, install } = await temporaryInstallations();
 

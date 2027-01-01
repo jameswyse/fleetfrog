@@ -2,7 +2,7 @@
 pub(crate) mod mac;
 mod thin;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -313,6 +313,21 @@ fn read_mounts() -> Vec<Mount> {
     parse_mounts(&String::from_utf8_lossy(&mountinfo))
 }
 
+#[cfg(not(target_os = "macos"))]
+const REMOTE: [&str; 9] = [
+    "9p",
+    "afs",
+    "ceph",
+    "cifs",
+    "fuse",
+    "glusterfs",
+    "lustre",
+    "nfs",
+    "smb",
+];
+#[cfg(target_os = "macos")]
+const MAC_DATA_VOLUME: &str = "/System/Volumes/Data";
+
 const COPY_ON_WRITE: [&str; 4] = ["btrfs", "xfs", "bcachefs", "zfs"];
 
 pub struct HomeDisk {
@@ -338,6 +353,34 @@ impl HomeDisk {
                 .and_then(|home| Ok(home.dev() == std::fs::metadata(folder)?.dev()))
                 .unwrap_or(false),
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn may_walk_home(&self) -> bool {
+        self.mount(&self.home)
+            .is_some_and(|mount| !REMOTE.iter().any(|remote| mount.kind.starts_with(remote)))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn may_walk_home(&self) -> bool {
+        self.holds(Path::new(MAC_DATA_VOLUME)) && mac::mounted_volumes().is_some()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn mount_points(&self) -> HashSet<PathBuf> {
+        read_mounts()
+            .into_iter()
+            .map(|mount| mount.point.into())
+            .collect()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn mount_points(&self) -> HashSet<PathBuf> {
+        mac::mounted_volumes()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|volume| volume.point.into())
+            .collect()
     }
 
     pub fn shares_blocks(&self) -> bool {

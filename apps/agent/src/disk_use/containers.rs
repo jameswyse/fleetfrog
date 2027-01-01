@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::disks::HomeDisk;
 use crate::process::run_tool;
@@ -64,7 +64,26 @@ fn group(mut parts: Vec<DiskUsePart>, incomplete: bool) -> DiskUseGroup {
     }
 }
 
-pub async fn measure(home: &str, disk: &HomeDisk) -> Option<DiskUseGroup> {
+const STORAGE: [&str; 4] = [
+    ".local/share/docker",
+    ".docker/desktop",
+    ".colima",
+    ".orbstack",
+];
+
+pub struct Containers {
+    pub group: DiskUseGroup,
+    pub storage: Option<PathBuf>,
+}
+
+fn storage_in(home: &Path, socket: &Path, root: &Path) -> Option<PathBuf> {
+    STORAGE
+        .iter()
+        .map(|folder| home.join(folder))
+        .find(|folder| socket.starts_with(folder) || root.starts_with(folder))
+}
+
+pub async fn measure(home: &str, disk: &HomeDisk) -> Option<Containers> {
     let docker = async |arguments: &[&str]| run_tool("docker", home, arguments).await.ok();
     let host = docker(&[
         "context",
@@ -74,12 +93,13 @@ pub async fn measure(home: &str, disk: &HomeDisk) -> Option<DiskUseGroup> {
     ])
     .await?;
 
-    if !host.starts_with("unix://") {
-        return None;
-    }
+    let socket = host.trim().strip_prefix("unix://")?;
 
     let Some(root) = docker(&["info", "--format", "{{.DockerRootDir}}"]).await else {
-        return Some(group(Vec::new(), true));
+        return Some(Containers {
+            group: group(Vec::new(), true),
+            storage: None,
+        });
     };
     let in_virtual_machine = cfg!(target_os = "macos");
 
@@ -102,7 +122,14 @@ pub async fn measure(home: &str, disk: &HomeDisk) -> Option<DiskUseGroup> {
 
     parts.extend(parse_unshared_build_cache(&build_cache.unwrap_or_default()));
 
-    Some(group(parts, incomplete))
+    let storage = (!parts.is_empty())
+        .then(|| storage_in(&disk.home, Path::new(socket), Path::new(root.trim())))
+        .flatten();
+
+    Some(Containers {
+        group: group(parts, incomplete),
+        storage,
+    })
 }
 
 #[cfg(test)]
@@ -122,6 +149,25 @@ mod tests {
             parts,
             [("Images".into(), 12_500_000_000), ("Volumes".into(), 1_250),]
         );
+    }
+
+    #[test]
+    fn finds_only_the_storage_of_the_docker_it_measured() {
+        let home = Path::new("/home/kit");
+        let storage = |socket, root| storage_in(home, Path::new(socket), Path::new(root));
+
+        assert_eq!(
+            storage("/home/kit/.colima/default/docker.sock", "/var/lib/docker"),
+            Some("/home/kit/.colima".into())
+        );
+        assert_eq!(
+            storage(
+                "/run/user/1000/docker.sock",
+                "/home/kit/.local/share/docker"
+            ),
+            Some("/home/kit/.local/share/docker".into())
+        );
+        assert_eq!(storage("/run/docker.sock", "/var/lib/docker"), None);
     }
 
     #[test]
