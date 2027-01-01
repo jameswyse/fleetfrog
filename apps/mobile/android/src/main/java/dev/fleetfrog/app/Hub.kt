@@ -11,25 +11,42 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.fleetfrog.app.library.LibraryFile
+import dev.fleetfrog.app.library.LibraryItem
+import dev.fleetfrog.app.library.copyUpTo
+import dev.fleetfrog.app.library.hex
+import dev.fleetfrog.app.library.libraryItemUnavailable
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.SocketTimeoutException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class HubProblem(message: String, val expired: Boolean = false, val missing: Boolean = false) : IOException(message)
+class HubProblem(
+    message: String,
+    val expired: Boolean = false,
+    val missing: Boolean = false,
+    val cursorRefused: Boolean = false,
+    val itemUnavailable: Boolean = false,
+) : IOException(message)
+
+private const val mobileApi = "/mobile/v1"
 
 class Hub(val origin: String, private val token: String) {
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
-    private fun connection(path: String) = (URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection).apply {
+    private fun connection(path: String) = (URL(origin + mobileApi + path).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = false
         useCaches = false
         connectTimeout = 15000
@@ -56,11 +73,39 @@ class Hub(val origin: String, private val token: String) {
             when (connection.responseCode) {
                 200 -> connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
                 204 -> JSONObject()
-                401 -> throw HubProblem("Your sign-in has ended.", expired = true)
-                404 -> throw HubProblem(if (path.startsWith("/sessions/") || path.startsWith("/projects/"))
-                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true)
-                else -> throw HubProblem("Check the hub address and try again.")
+                else -> throw connection.refusal(path)
             }
+        }
+    }
+
+    suspend fun libraryItem(id: String) = LibraryItem(request("/library/items/" + UUID.fromString(id)))
+
+    suspend fun <T : Any> libraryBytes(address: String, timeout: Long = Long.MAX_VALUE, read: (InputStream) -> T): T {
+        if (!address.startsWith("$mobileApi/library/items/")) throw HubProblem("Couldn't read the hub's reply.")
+        val path = address.removePrefix(mobileApi)
+        val connection = connection(path)
+        return connection.exchange(timeout) {
+            if (connection.responseCode != 200) throw connection.refusal(path)
+            connection.inputStream.use(read)
+        }
+    }
+
+    val signInKey by lazy { hex(MessageDigest.getInstance("SHA-256").digest("$origin\n$token".toByteArray())) }
+
+    suspend fun download(file: LibraryFile, place: File) = libraryBytes(requireNotNull(file.url)) { input ->
+        place.outputStream().use { input.copyUpTo(file.size, it) }
+        Unit
+    }
+
+    private fun HttpURLConnection.refusal(path: String): HubProblem {
+        val library = path.substringBefore('?').split('/').contains("library")
+        return when (responseCode) {
+            401 -> HubProblem("Your sign-in has ended.", expired = true)
+            404 -> HubProblem(if (library || path.startsWith("/sessions/") || path.startsWith("/projects/"))
+                "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true,
+                itemUnavailable = path.startsWith("/library/items/") &&
+                    libraryItemUnavailable(errorStream?.bufferedReader()?.use { it.readText() }))
+            else -> HubProblem("Check the hub address and try again.", cursorRefused = responseCode == 400 && library)
         }
     }
 }
@@ -79,6 +124,8 @@ internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000
             }
         }
     } ?: throw SocketTimeoutException()
+
+internal fun urlEncoded(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
 private const val encoding = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
 

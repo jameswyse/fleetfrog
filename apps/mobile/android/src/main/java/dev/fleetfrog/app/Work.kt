@@ -143,7 +143,7 @@ fun pullPath(page: Int, filter: PullFilter, query: String, details: Boolean) = b
     append("?page=").append(page)
     if (details) {
         append("&filter=").append(filter.name.lowercase())
-        if (query.isNotBlank()) append("&q=").append(java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20"))
+        if (query.isNotBlank()) append("&q=").append(urlEncoded(query.trim()))
     }
 }
 
@@ -251,21 +251,27 @@ class WorkPage(json: JSONObject, screen: Screen) {
 
 sealed interface Turn { val ordinal: Int }
 
-class Span(json: JSONObject) {
-    val text = json.getString("text")
-    val style = json.text("style")
-    val href = json.text("href")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+fun webHref(address: String?) = address?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
+data class Span(val text: String, val style: String? = null, val href: String? = null) {
+    constructor(json: JSONObject) : this(json.getString("text"), json.text("style"), webHref(json.text("href")))
 }
 
-class MessageBlock(json: JSONObject) {
-    val depth = json.optInt("depth").coerceIn(0, 5)
-    val kind = json.getString("kind")
-    val marker = json.text("marker")
-    val spans = json.items("spans", ::Span)
-    val rows = json.optJSONArray("rows")?.let { rows -> List(rows.length()) { index ->
-        val row = rows.getJSONArray(index)
-        List(row.length()) { row.getString(it) }
-    } }.orEmpty()
+data class MessageBlock(
+    val kind: String,
+    val spans: List<Span> = emptyList(),
+    val marker: String? = null,
+    val depth: Int = 0,
+    val rows: List<List<String>> = emptyList(),
+    val level: Int? = null,
+) {
+    constructor(json: JSONObject) : this(
+        json.getString("kind"), json.items("spans", ::Span), json.text("marker"), json.optInt("depth").coerceIn(0, 5),
+        json.optJSONArray("rows")?.let { rows -> List(rows.length()) { index ->
+            val row = rows.getJSONArray(index)
+            List(row.length()) { row.getString(it) }
+        } }.orEmpty(),
+    )
 }
 
 class Message(json: JSONObject) : Turn {

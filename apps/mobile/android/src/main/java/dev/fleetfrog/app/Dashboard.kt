@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -25,7 +26,7 @@ internal object Dashboard {
 }
 
 @Composable
-fun ProjectGlyph(icon: String?, tint: Color) {
+fun ProjectGlyph(icon: String?, tint: Color, width: Dp = 25.dp) {
     val name = icon ?: "box"
     val picture = name.length <= 32768 && name.startsWith("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABA")
     val bitmap = remember(name) {
@@ -35,7 +36,7 @@ fun ProjectGlyph(icon: String?, tint: Color) {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
         }
     }
-    val size = Modifier.size(25.dp)
+    val size = Modifier.size(width)
     when {
         bitmap == null -> Icon(painterResource(R.drawable.mark_folder), null, size, tint)
         picture -> Image(bitmap, null, size)

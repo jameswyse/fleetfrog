@@ -19,6 +19,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import dev.fleetfrog.app.library.LibraryCache
+import dev.fleetfrog.app.library.LibraryPictures
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -130,6 +132,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     init { load() }
 
     fun load() = perform {
+        withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
         hubs = withContext(Dispatchers.IO) { storage.load() }
         ready = true
         refresh()
@@ -202,7 +205,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun save(updated: List<Hub>) {
         withContext(Dispatchers.IO) { storage.save(updated) }
-        if (updated.firstOrNull() !== hubs.firstOrNull()) WeeklyLimits.save(getApplication(), emptyList())
+        if (updated.firstOrNull() !== hubs.firstOrNull()) {
+            WeeklyLimits.save(getApplication(), emptyList())
+            LibraryPictures.clear()
+            withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+        }
     }
 
     private suspend fun select(updated: List<Hub>) {

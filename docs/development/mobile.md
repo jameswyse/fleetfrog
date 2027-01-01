@@ -40,6 +40,14 @@ pnpm exec gradle -p apps/mobile/android testDebugUnitTest assembleDebug
 
 Use an emulator with a browser that supports Custom Tabs.
 
+With an emulator running, check that a saved website can't reach the network with
+
+```sh
+pnpm exec gradle -p apps/mobile/android connectedDebugAndroidTest
+```
+
+It opens a made-up hostile site in the website viewer and uninstalls the debug app afterwards.
+
 ## Conversation pages
 
 The mobile reader starts at `/mobile/v1/sessions/{session}/0` and follows `next` for later messages. When a page offers `canJump`, the app can go straight to `/mobile/v1/sessions/{session}/ending/latest`. Pass the returned `previous` value in place of `latest` to read the preceding page. Both directions return messages in chronological order. The cursor includes the first event to fetch. Setup and tool results don't count towards the page limit.

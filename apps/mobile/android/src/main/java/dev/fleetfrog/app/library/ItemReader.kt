@@ -1,0 +1,201 @@
+package dev.fleetfrog.app.library
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.text.format.Formatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import dev.fleetfrog.app.Hub
+import dev.fleetfrog.app.HubProblem
+import dev.fleetfrog.app.LoadingBar
+import dev.fleetfrog.app.MessageBlock
+import dev.fleetfrog.app.ProjectGlyph
+import dev.fleetfrog.app.Retry
+import dev.fleetfrog.app.failure
+import dev.fleetfrog.app.projectPadding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private const val largestAutomaticDownload = 20_000_000
+
+private fun Context.send(place: File, mediaType: String, action: String) {
+    val address = FileProvider.getUriForFile(this, "$packageName.library", place)
+    val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.clipData = ClipData.newRawUri(null, address)
+    if (action == Intent.ACTION_SEND) intent.setType(mediaType).putExtra(Intent.EXTRA_STREAM, address)
+    else intent.setDataAndType(address, mediaType)
+    startActivity(Intent.createChooser(intent, null))
+}
+
+@Composable
+private fun ReaderAction(icon: String, label: String, action: () -> Unit) {
+    IconButton(action, Modifier.semantics { contentDescription = label }) { ProjectGlyph(icon, LocalContentColor.current, 23.dp) }
+}
+
+@Composable
+fun LibraryActions(path: LibraryPath) {
+    val open = path.item ?: return
+    val item = open.item ?: return
+    val context = LocalContext.current
+    val step = path.step ?: return
+    val file = when (step.kind) {
+        LibraryStepKind.Item -> item.opening.takeIf { item.pictures.isEmpty() }
+        LibraryStepKind.File -> item.files.firstOrNull { it.path == step.target }
+        else -> null
+    }
+    if (step.kind == LibraryStepKind.Item && item.files.size > 1) ReaderAction("files", "Files", path::showContents)
+    val place = file?.takeUnless { it.viewer == Viewer.Website && item.files.size > 1 }?.let(open.downloaded::get)
+    if (place != null) ReaderAction("share-2", "Share") { context.send(place, file.mediaType, Intent.ACTION_SEND) }
+}
+
+@Composable
+fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
+    val open = path.item ?: return
+    val step = path.step ?: return
+    val context = LocalContext.current
+    var retry by remember(open) { mutableIntStateOf(0) }
+    LaunchedEffect(open, refresh, retry) { open.refresh(context, hub, expired) }
+    val item = open.item
+    val files = open.files
+    val problem = open.problem
+    if (item == null || files == null) {
+        if (problem != null) FileProblem(problem) { retry++ } else LoadingBar(Modifier.fillMaxWidth())
+        return
+    }
+    rememberSaveableStateHolder().SaveableStateProvider(path.depth.toString() + step.target) {
+        Column(Modifier.fillMaxSize()) {
+            problem?.let { Retry(it) { retry++ } }
+            when (step.kind) {
+                LibraryStepKind.Contents -> ContentsList(item, path::open)
+                LibraryStepKind.File -> {
+                    val file = item.files.firstOrNull { it.path == step.target }
+                    if (file == null) FileMessage("No longer in this item", null) else FileReader(open, file, files) { retry++ }
+                }
+                else -> {
+                    val opening = item.opening
+                    when {
+                        item.pictures.isNotEmpty() -> Gallery(item.pictures, files, path::open)
+                        opening != null -> FileReader(open, opening, files) { retry++ }
+                        else -> FileMessage("No files", null)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Gallery(pictures: List<LibraryFile>, files: ItemFiles, open: (LibraryFile) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = projectPadding(),
+        verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        items(pictures, key = { it.path }) { file ->
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().clickable { open(file) }.padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (file.viewer == Viewer.Image) FilePicture(files, file, null)
+                Text(file.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContentsList(item: LibraryItem, open: (LibraryFile) -> Unit) {
+    val context = LocalContext.current
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = projectPadding()) {
+        items(item.files, key = { it.path }) { file ->
+            val folder = file.path.substringBeforeLast('/', "").replace("/", " / ")
+            val size = if (file.missing) "Missing" else Formatter.formatShortFileSize(context, file.size)
+            ListItem({ Text(file.name) }, if (file.missing) Modifier else Modifier.clickable { open(file) },
+                supportingContent = { Text(listOf(folder, size).filter { it.isNotEmpty() }.joinToString(" · ")) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent))
+            HorizontalDivider()
+        }
+    }
+}
+
+private sealed interface Shown {
+    class Markdown(val blocks: List<MessageBlock>) : Shown
+    class Text(val text: String) : Shown
+    class Picture(val bitmap: Bitmap) : Shown
+    class Pdf(val pages: PdfPages) : Shown
+    data object Site : Shown
+    data object Video : Shown
+    data object Other : Shown
+}
+
+private fun read(file: LibraryFile, place: File): Shown = when (file.viewer) {
+    Viewer.Markdown -> readableText(place.readBytes())?.let { Shown.Markdown(markdownBlocks(it)) }
+    Viewer.Text, Viewer.Unknown -> readableText(place.readBytes())?.let(Shown::Text)
+    Viewer.Image -> decodePicture(android.graphics.ImageDecoder.createSource(place), 4096)?.let(Shown::Picture)
+    Viewer.Pdf -> runCatching { Shown.Pdf(PdfPages(place)) }.getOrNull()
+    Viewer.Website, Viewer.Drawing -> Shown.Site
+    Viewer.Video -> Shown.Video
+    Viewer.Unsupported -> null
+} ?: Shown.Other
+
+@Composable
+private fun FileReader(open: OpenItem, file: LibraryFile, files: ItemFiles, reread: () -> Unit) {
+    val context = LocalContext.current
+    val waits = file.size > largestAutomaticDownload || file.viewer == Viewer.Unsupported
+    var requested by rememberSaveable(file.sha256) { mutableStateOf(false) }
+    var attempt by remember(files, file) { mutableIntStateOf(0) }
+    var shown by remember(files, file) { mutableStateOf<Shown?>(null) }
+    var problem by remember(files, file) { mutableStateOf<String?>(null) }
+    var checked by remember(open, file.path) { mutableStateOf(false) }
+    LaunchedEffect(files, file, requested, attempt) {
+        if (waits && !requested) return@LaunchedEffect
+        problem = null
+        try {
+            val place = files.open(file.path)
+            shown = withContext(Dispatchers.IO) { read(file, place) }
+            open.downloaded[file] = place
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            problem = failure(error)
+            if ((error as? HubProblem)?.missing == true && !checked) {
+                checked = true
+                reread()
+            }
+        }
+    }
+    val issue = problem
+    when (val view = shown) {
+        is Shown.Markdown -> MarkdownFile(view.blocks, file, requireNotNull(open.item).files, files)
+        is Shown.Text -> TextFile(view.text)
+        is Shown.Picture -> ImageFile(view.bitmap, file.name)
+        is Shown.Pdf -> PdfFile(view.pages)
+        Shown.Site -> WebsiteView(files, file)
+        Shown.Video -> open.downloaded[file]?.let { place -> VideoFile(place) { shown = Shown.Other } }
+        Shown.Other -> FileMessage(file.name, "FleetFrog can't show this type of file.") {
+            val place = open.downloaded[file]
+            if (place != null) TextButton({ context.send(place, file.mediaType, Intent.ACTION_VIEW) }) { Text("Open in another app") }
+        }
+        null -> when {
+            issue != null -> FileProblem(issue) { attempt++ }
+            waits && !requested -> FileMessage(file.name,
+                if (file.viewer == Viewer.Unsupported) "FleetFrog can't show this type of file." else null) {
+                Button({ requested = true }) { Text("Download (" + Formatter.formatShortFileSize(context, file.size) + ")") }
+            }
+            else -> LoadingBar(Modifier.fillMaxWidth())
+        }
+    }
+}
