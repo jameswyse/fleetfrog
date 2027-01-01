@@ -655,7 +655,6 @@ private fun Problems(hub: Hub, project: Project) {
                             if (issue.workarounds.isNotEmpty()) issue.workarounds.forEach { RichBlock(it) } else Text(text)
                         }
                     }
-                    if (bottom == 0.dp) HorizontalDivider(Modifier.padding(start = 16.dp))
                 }
             }
         }
