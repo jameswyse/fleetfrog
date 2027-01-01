@@ -17,7 +17,12 @@ export const PurgeSelection = Schema.Struct({
   checkoutBytes: Schema.Finite,
   total: Schema.Int,
   staying: Schema.Array(
-    Schema.Struct({ machine: Schema.String, count: Schema.Int, reason: Schema.String }),
+    Schema.Struct({
+      machineId: MachineId,
+      machine: Schema.String,
+      count: Schema.Int,
+      reason: Schema.String,
+    }),
   ),
 });
 
@@ -100,9 +105,9 @@ export const PurgeDialog = confirmation(
             "Commits nothing else holds are removed when Git next cleans up the repository. ",
           "This can't be undone.",
         ),
-        ...staying.map(({ machine, count: left, reason }) =>
+        ...staying.map(({ machineId, machine, count: left, reason }) =>
           h.p
-            .key(machine)
+            .key(machineId)
             .children(`${plural(left, "item")} on ${machine} will stay in the Trash. ${reason}.`),
         ),
       ],

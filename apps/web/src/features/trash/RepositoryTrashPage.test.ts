@@ -193,20 +193,22 @@ test(
 );
 
 test(
-  "Empty Trash names what it deletes and what stays on an offline machine",
+  "Empty Trash names what it deletes and what stays on each offline machine, even with the same name",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openTrash({
         ...withTrash,
         machines: [
           { ...machine, trash: [trashed] },
-          {
-            ...machine,
-            id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000001"),
-            customName: "Barn",
-            connection: { _tag: "Offline", lastSeenAt: at },
-            trash: [trashed],
-          },
+          ...["aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002"].map(
+            (id) => ({
+              ...machine,
+              id: MachineId.make(id),
+              customName: "Barn",
+              connection: { _tag: "Offline" as const, lastSeenAt: at },
+              trash: [trashed],
+            }),
+          ),
         ],
       });
 
@@ -216,8 +218,10 @@ test(
           Locator.text("1 checkout, 1 branch and 1 stash will be deleted permanently."),
         ),
       );
-      assert(
-        play.root.query(Locator.text("1 item on Barn will stay in the Trash. Machine offline.")),
+      assert.equal(
+        play.root.all(Locator.text("1 item on Barn will stay in the Trash. Machine offline."))
+          .length,
+        2,
       );
     }),
   ),

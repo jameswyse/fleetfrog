@@ -8,6 +8,7 @@ import { machineBlocker } from "../actions/actionAvailability.ts";
 
 import type { ActionRun, RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 function activeRunOn(active: ReadonlyArray<ActionRun>, entry: TrashEntry) {
   return active.find(
@@ -66,7 +67,10 @@ export function purgeableEntries(rows: ReturnType<typeof repositoryTrashRows>) {
 }
 
 export function stayingInTrash(rows: ReturnType<typeof repositoryTrashRows>) {
-  const machines = new Map<string, { machine: string; count: number; reason: string }>();
+  const machines = new Map<
+    MachineId,
+    { machineId: MachineId; machine: string; count: number; reason: string }
+  >();
 
   for (const { entry, run } of rows) {
     const { id } = entry.machine;
@@ -74,6 +78,7 @@ export function stayingInTrash(rows: ReturnType<typeof repositoryTrashRows>) {
 
     if (run === undefined && reason !== null) {
       machines.set(id, {
+        machineId: id,
         machine: machineLabel(entry.machine),
         count: (machines.get(id)?.count ?? 0) + 1,
         reason,
