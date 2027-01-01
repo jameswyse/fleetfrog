@@ -24,11 +24,7 @@ import { TailscaleDevice } from "./tailscale.ts";
 import { RecordedTrashedCheckout } from "./trash.ts";
 
 export const Connection = Schema.TaggedUnion({
-  Online: {
-    since: Schema.DateTimeUtc,
-    capabilities: AgentCapabilities,
-    hasCurrentUsage: Schema.optionalKey(Schema.Literal(true)),
-  },
+  Online: { since: Schema.DateTimeUtc, capabilities: AgentCapabilities },
   Offline: {
     lastPermissions: Schema.optionalKey(Schema.Array(Tier)),
     lastSeenAt: Schema.NullOr(Schema.DateTimeUtc),

@@ -518,10 +518,7 @@ export const FleetOverview = Html.component({
           key: "stats",
           props: {
             machines: allSections.flatMap(({ items }) => items.map(({ machine }) => machine)),
-            live:
-              h.props.shown &&
-              AsyncResult.isSuccess(h.queries.fleet) &&
-              h.queries.fleet.value.status === "Live",
+            live: h.props.shown,
           },
         }),
         FilterBar(h, {

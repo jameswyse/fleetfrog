@@ -18,6 +18,7 @@ import { testSessionHub } from "../sessions/testSessions.ts";
 import { usageCosting } from "../usage/testUsage.ts";
 import { FleetPage, FleetRoute } from "./FleetPage.ts";
 import { fleetUtilization } from "./fleetUtilization.ts";
+import { applyReadings } from "./liveReadings.ts";
 import { sandboxGroup } from "./sandboxGroup.ts";
 import {
   cloud,
@@ -493,7 +494,7 @@ const pi = {
   info: { ...machine.info, agentVersion: fleet.hubVersion, system: raspberryPi },
 };
 
-test("only current online reports contribute to each weighted percentage", () => {
+test("each percentage weights the readings shown for included online machines", () => {
   const pool = {
     name: "pool",
     holdsHome: true,
@@ -502,11 +503,8 @@ test("only current online reports contribute to each weighted percentage", () =>
     purgeableBytes: 10,
   };
 
-  const connection = { ...machine.connection, hasCurrentUsage: true as const };
-
   const small = {
     ...pi,
-    connection,
     usage: {
       sampledAt: DateTime.makeUnsafe("2026-08-31T23:45:00Z"),
       cpuUsedShare: 1,
@@ -517,7 +515,6 @@ test("only current online reports contribute to each weighted percentage", () =>
 
   const large = {
     ...pi,
-    connection,
     id: laptopId,
     info: {
       ...pi.info,
@@ -549,26 +546,30 @@ test("only current online reports contribute to each weighted percentage", () =>
     memory: null,
     disk: null,
   });
-  assert.deepEqual(fleetUtilization([{ ...small, connection: machine.connection }], new Map()), {
+
+  const beforeFirstReport = applyReadings(new Map(), {
+    at: machine.pairedAt,
+    changed: [{ machineId: pi.id, usage: small.usage, stopped: false }],
+  });
+
+  assert.deepEqual(fleetUtilization([pi], beforeFirstReport), {
     cpu: null,
     memory: null,
     disk: null,
   });
-
-  const stopped = new Map([
-    [
-      small.id,
-      {
-        machineId: small.id,
-        usage: small.usage,
-        stopped: true,
-        receivedAt: machine.pairedAt,
-        topSpeed: { bytesPerSecond: 0, at: machine.pairedAt },
-      },
-    ],
-  ]);
-
-  assert.deepEqual(fleetUtilization([small], stopped), { cpu: null, memory: null, disk: 0.7 });
+  assert.deepEqual(
+    fleetUtilization(
+      [
+        {
+          ...small,
+          diskFigure: { _tag: "OneDisk", name: "data" },
+          usage: { ...small.usage, disks: [pool, { ...pool, name: "data", freeBytes: 80 }] },
+        },
+      ],
+      new Map(),
+    ),
+    { cpu: 1, memory: 1, disk: 0.1 },
+  );
   assert.deepEqual(
     fleetUtilization([{ ...small, usage: { ...small.usage, cpuUsedShare: null } }], new Map()),
     { cpu: null, memory: 1, disk: 0.7 },
@@ -576,7 +577,7 @@ test("only current online reports contribute to each weighted percentage", () =>
 });
 
 test(
-  "the meters take the latest live reading every two seconds and drop stopped reports",
+  "the meters follow the displayed row every two seconds, including when updates pause",
   testEffect(() =>
     withFleet(
       ({ play, dashboard }) =>
@@ -616,13 +617,32 @@ test(
             "10% used by reporting machines",
             "25% used by reporting machines",
           ]);
-          yield* send(0.1, { stopped: true });
+          yield* send(0.4, { stopped: true });
           yield* TestHost.settle;
           yield* TestClock.adjust("2 seconds");
           yield* TestHost.settle;
-          assert.deepEqual(meters(), ["–No current reading", "–No current reading"]);
+          assert.contains(Locator.textOf(play.root.get(link("pi"))), "40%");
+          assert.deepEqual(meters(), [
+            "40% used by reporting machines",
+            "25% used by reporting machines",
+          ]);
         }),
-      { shown: { ...fleet, machines: [pi] } },
+      {
+        shown: {
+          ...fleet,
+          machines: [
+            {
+              ...pi,
+              usage: {
+                sampledAt: machine.pairedAt,
+                cpuUsedShare: null,
+                memoryUsedBytes: null,
+                disks: [],
+              },
+            },
+          ],
+        },
+      },
     ),
   ),
 );

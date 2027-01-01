@@ -64,7 +64,7 @@ export const FleetStats = Html.component({
     init: () => null,
     update: () => null,
     view: (h) => {
-      const { machines, live } = h.props;
+      const { machines } = h.props;
 
       const stats = fleetStats(
         machines.map(({ info, usage, includeInFleetStats }) => ({
@@ -74,12 +74,10 @@ export const FleetStats = Html.component({
         })),
       );
 
-      const usage = live
-        ? fleetUtilization(
-            machines,
-            AsyncResult.getOrElse(h.queries.readings, () => new Map()),
-          )
-        : null;
+      const usage = fleetUtilization(
+        machines,
+        AsyncResult.getOrElse(h.queries.readings, () => new Map()),
+      );
 
       function figure(
         label: string,
@@ -135,9 +133,9 @@ export const FleetStats = Html.component({
         .children(
           h.dl.children(
             MachinesOnline(h, machines),
-            figure("Compute", Cpu, stats.cpuCores, usage?.cpu ?? null),
-            figure("Memory", MemoryStick, stats.memoryBytes, usage?.memory ?? null, 1024),
-            figure("Disk", HardDrive, stats.diskBytes, usage?.disk ?? null, 1000),
+            figure("Compute", Cpu, stats.cpuCores, usage.cpu),
+            figure("Memory", MemoryStick, stats.memoryBytes, usage.memory, 1024),
+            figure("Disk", HardDrive, stats.diskBytes, usage.disk, 1000),
           ),
         );
     },

@@ -1,11 +1,13 @@
-import { disksForTotal, diskUsedBytes } from "@fleetfrog/protocol/domain/disk";
+import { diskUsedBytes, shownDisk } from "@fleetfrog/protocol/domain/disk";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
-import { currentReading, type ShownReadings } from "./liveReadings.ts";
+import { currentUsage } from "./fleetView.ts";
+import { withLiveReading, type ShownReadings } from "./liveReadings.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 function share(used: number, total: number) {
-  return total > 0 ? Math.min(1, used / total) : null;
+  return total > 0 ? used / total : null;
 }
 
 export function fleetUtilization(machines: readonly Machine[], readings: ShownReadings) {
@@ -17,38 +19,37 @@ export function fleetUtilization(machines: readonly Machine[], readings: ShownRe
   let disk = 0;
 
   for (const machine of machines) {
-    const {
-      connection,
-      info: { system },
-      usage,
-      includeInFleetStats,
-    } = machine;
-
-    if (!includeInFleetStats || connection._tag !== "Online") {
+    if (!machine.includeInFleetStats) {
       continue;
     }
 
-    const current = currentReading(readings, machine);
-    const report = connection.hasCurrentUsage ? usage : null;
-    const reading = current?.stopped ? null : (current?.usage ?? report);
+    const usage = currentUsage(withLiveReading(machine, readings.get(machine.id) ?? null));
 
-    if (system && reading) {
-      if (reading.cpuUsedShare !== null) {
+    if (!usage) {
+      continue;
+    }
+
+    const { system } = machine.info;
+
+    if (system) {
+      const shares = usageShares(usage, system);
+
+      if (shares.cpu !== null) {
         cores += system.cpu.cores;
-        busyCores += system.cpu.cores * reading.cpuUsedShare;
+        busyCores += system.cpu.cores * shares.cpu;
       }
 
-      if (reading.memoryUsedBytes !== null) {
+      if (shares.memory !== null) {
         memory += system.memoryBytes;
-        usedMemory += Math.min(system.memoryBytes, reading.memoryUsedBytes);
+        usedMemory += system.memoryBytes * shares.memory;
       }
     }
 
-    if (report) {
-      for (const drive of disksForTotal(report.disks)) {
-        disk += drive.totalBytes;
-        usedDisk += diskUsedBytes(drive);
-      }
+    const drive = shownDisk(usage.disks, machine.diskFigure);
+
+    if (drive) {
+      disk += drive.totalBytes;
+      usedDisk += diskUsedBytes(drive);
     }
   }
 

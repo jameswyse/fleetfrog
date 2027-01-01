@@ -10,7 +10,7 @@ You can search and sort the list, and organise machines into groups. The filter 
 
 The stats at the top of Fleet cover all paired machines, even when you search, choose a group or filter the list. Point at a bar to see the machine's name and status, or click to open it. With a keyboard, Tab to the bars, use the arrow keys to move between machines and press Enter to open one. On a touch screen, tap or slide across the bars, then tap the name to open the machine.
 
-Totals include the last known capacity of offline machines. **7 of 9** means seven of the nine included machines have reported that figure. Percentages show how much of the reporting machines' capacity is in use. Only online machines with current readings count towards each percentage. A dash means there's no reading.
+Totals include the last known capacity of offline machines. **7 of 9** means seven of the nine included machines have reported that figure. Percentages use the readings shown for online machines, weighted by capacity. If you choose a single disk for a machine, only that disk counts towards the percentage. A dash means there's no reading.
 
 If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone. The guest still counts under **Machines**.
 

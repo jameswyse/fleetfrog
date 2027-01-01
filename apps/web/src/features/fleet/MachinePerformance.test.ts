@@ -442,26 +442,3 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
-
-test(
-  "an old connection's live reading cannot override a new full report",
-  testEffect(() =>
-    Effect.gen(function* () {
-      assert(machine.connection._tag === "Online");
-
-      const reconnected = {
-        ...measured(1),
-        connection: { ...machine.connection, since: minute(1) },
-      };
-
-      const { play, report } = yield* openPanel(reconnected, {}, []);
-
-      yield* report({
-        machineId: machine.id,
-        usage: { ...measured(0).usage, cpuUsedShare: 0.87 },
-        stopped: false,
-      });
-      assert.equal(Locator.textOf(play.root.get(button(/^CPU/))), "CPU 42%42%");
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);

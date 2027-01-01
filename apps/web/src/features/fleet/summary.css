@@ -198,11 +198,13 @@
     border-radius: 0.09375rem;
   }
   .fleet-machines:has(a:nth-of-type(16)) {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(10, 1fr);
     gap: 1px;
   }
   .fleet-machines:has(a:nth-of-type(16)) a {
+    position: static;
     padding: 0;
   }
 }
