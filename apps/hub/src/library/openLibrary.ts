@@ -16,6 +16,11 @@ export const marks = {
 
 const marked = (sql: Sql, on: Statement.Fragment) => sql`case when ${on} then i.id end`;
 
+const withoutFolder = (sql: Sql) => sql`(f.in_trash and ${marks.archive(sql)})`;
+
+const fromFolder = (sql: Sql, column: Statement.Fragment) =>
+  sql`case when not ${withoutFolder(sql)} then ${column} end`;
+
 export function openLibrary(sql: Sql, { owner, projects }: LibraryReach) {
   const kept = marks.kept(sql);
   const archived = marks.archive(sql);
@@ -30,17 +35,22 @@ export function openLibrary(sql: Sql, { owner, projects }: LibraryReach) {
       where i.owner=${owner} and i.is_folder and i.parent_id is null
         ${projects === "all" ? sql`` : sql`and i.project_id=any(${projects}::text[])`}
       union all
-      select i.id,f.project,f.names||i.name,f.inside||i.id,coalesce(f.kept,${marked(sql, kept)}),
-        coalesce(f.archived,${marked(sql, archived)}),coalesce(f.trashed,${marked(sql, trashed)}),
-        f.in_kept or ${kept},f.in_archive or ${archived},f.in_trash or ${trashed}
+      select i.id,f.project,f.names||i.name,f.inside||i.id,
+        coalesce(${fromFolder(sql, sql`f.kept`)},${marked(sql, kept)}),
+        coalesce(${fromFolder(sql, sql`f.archived`)},${marked(sql, archived)}),
+        coalesce(${fromFolder(sql, sql`f.trashed`)},${marked(sql, trashed)}),
+        f.in_kept and not ${withoutFolder(sql)} or ${kept},f.in_archive or ${archived},
+        f.in_trash and not ${archived} or ${trashed}
       from folders f join library_items i on i.parent_id=f.id where i.is_folder
     ), items as not materialized (
       select i.*,coalesce(f.project,i.project_id) as project,coalesce(f.names,'{}') as names,
         coalesce(i.name,(select names[1] from folders where id=i.id)) as title,
-        f.kept as kept_in,coalesce(f.archived,${marked(sql, archived)}) as archived,
-        coalesce(f.trashed,${marked(sql, trashed)}) as trashed,coalesce(f.in_kept,false) as in_kept,
+        ${fromFolder(sql, sql`f.kept`)} as kept_in,
+        coalesce(${fromFolder(sql, sql`f.archived`)},${marked(sql, archived)}) as archived,
+        coalesce(${fromFolder(sql, sql`f.trashed`)},${marked(sql, trashed)}) as trashed,
+        coalesce(f.in_kept and not ${withoutFolder(sql)},false) as in_kept,
         (coalesce(f.in_archive,false) or ${archived}) as in_archive,
-        (coalesce(f.in_trash,false) or ${trashed}) as in_trash
+        (coalesce(f.in_trash and not ${archived},false) or ${trashed}) as in_trash
       from library_items i left join folders f on f.id=i.parent_id
       where i.owner=${owner} and (f.id is not null or ${
         projects === "all"
@@ -89,7 +99,8 @@ export const filesIn = (
               select 1 from library_items o join library_versions w on w.id=l.version_id
                 left join folders f on f.id=o.parent_id
               where o.id=l.file_id and (o.left_out_of=w.item_id
-                or o.trashed_at is null and not o.released and not f.in_trash))`
+                or o.trashed_at is null and not o.released and f.id is not null
+                  and (o.archived_at is not null or not f.in_trash)))`
       }
   )`;
 

@@ -323,7 +323,13 @@ export const LibraryTrash = Schema.Array(
     trashedAt: Schema.String,
     erasedAfter: Schema.String,
     usedByOtherVersions: Schema.optionalKey(Schema.Boolean),
-    folder: Schema.NullOr(Schema.Struct({ keepTogether: Schema.Boolean, files: Count })),
+    folder: Schema.NullOr(
+      Schema.Struct({
+        keepTogether: Schema.Boolean,
+        files: Count,
+        archived: Schema.optionalKey(Count),
+      }),
+    ),
   }),
 );
 

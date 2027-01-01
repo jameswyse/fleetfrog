@@ -127,7 +127,7 @@ Ask your agent to show an item, such as "Show me the lid that fitted". In a clie
 
 Archive a file or folder that's been replaced or turned out to be wrong, so people and agents stop finding it. Choose **Archive**, and pick its replacement if it has one. Archiving moves it out of the folder it was in and frees its name. Agents can archive and restore files and folders too.
 
-Archived files and folders are kept until you restore or delete them, and their links still work. To see them, open **Archive** at the end of **Folders**. It lists where each one came from and what replaced it, newest first. To restore one or move it to the Trash, open its menu. If its name has been taken, it gets a new name such as **Backlog 2**.
+Archived files and folders are kept until you restore or delete them, even if you delete the folder they came from, and their links still work. To see them, open **Archive** at the end of **Folders**. It lists where each one came from and what replaced it, newest first. To restore one or move it to the Trash, open its menu. If its old folder has been deleted, you may need to choose where it goes. If its name has been taken, it gets a new name such as **Backlog 2**.
 
 ## Delete a file or folder
 
