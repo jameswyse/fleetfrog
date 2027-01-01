@@ -3,7 +3,7 @@ import SwiftUI
 
 @available(macOS 14, *)
 enum AppLocation {
-    case installed(startManualService: Bool)
+    case installed(startService: Bool)
     case open(URL)
     case move
     case readOnly
@@ -22,7 +22,7 @@ enum AppLocation {
         guard let identifier = Bundle.main.bundleIdentifier,
               copy.resolvingSymlinksInPath().path == Bundle.main.bundleURL.resolvingSymlinksInPath().path
         else { return false }
-        if case .installed(startManualService: true) = current(identifier: identifier, service: service, failed: []) {
+        if case .installed(startService: true) = current(identifier: identifier, service: service, failed: []) {
             return true
         }
         return false
@@ -58,10 +58,10 @@ enum AppLocation {
         let registered = service.flatMap(registeredApp)
         if let copy = registered, matches(copy) {
             return copy.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path
-                ? .installed(startManualService: true) : .open(copy)
+                ? .installed(startService: true) : .open(copy)
         }
         let here = inApplications(app)
-        if here && canUpdate(app) { return .installed(startManualService: registered == nil) }
+        if here && canUpdate(app) { return .installed(startService: registered == nil) }
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
             .compactMap(\.bundleURL)
         let installed = folders.map { $0.appending(path: "FleetFrog.app") }
@@ -142,7 +142,7 @@ public func checkLocation(
 
     @MainActor func open(failed: Set<String>) {
         switch AppLocation.current(identifier: id, service: registration, failed: failed) {
-        case .installed(let startManualService): openHere(startManualService)
+        case .installed(let startService): openHere(startService)
         case .open(let url):
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.allowsRunningApplicationSubstitution = false

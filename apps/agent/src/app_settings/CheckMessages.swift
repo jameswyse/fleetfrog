@@ -28,6 +28,8 @@ struct CheckMessages {
             .removeFolder(.receive, "/Users/kermit/FleetFrog Inbox"),
             .start,
             .registerAndStart,
+            .quit(cancelTransfer: false),
+            .quit(cancelTransfer: true),
         ]
 
         for choice in choices {

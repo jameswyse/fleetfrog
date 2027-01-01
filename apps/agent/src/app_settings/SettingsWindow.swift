@@ -74,6 +74,7 @@ private struct SettingsView: View {
             }
         }
         .frame(minWidth: 660, minHeight: 440)
+        .disabled(model.quitting)
         .task {
             while !Task.isCancelled {
                 await model.refresh()

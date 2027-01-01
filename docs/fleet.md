@@ -152,6 +152,8 @@ fleetfrog agent allow repositories
 
 A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
 
+If you installed the Mac app, open **Settings…** from the frog menu and choose **Quit FleetFrog** in **General** to take this Mac offline. Open FleetFrog to reconnect. If **Start at login** is on, FleetFrog also reconnects the next time you log in.
+
 Each limit shows how much is left and when it resets. The mark on its bar shows how much would be left at a steady pace. If you're using it faster than that, the bar stops short of the mark and the percentage turns amber. It turns red at 10% or less. Hover over a limit to see whether it will run out early and exactly when it resets.
 
 FleetFrog checks your limits when you open the menu. Click **Refresh** to check again, up to once a minute.

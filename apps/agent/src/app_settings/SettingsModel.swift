@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import ServiceManagement
 
@@ -74,11 +74,15 @@ private struct Answer: Decodable {
     let shown: Shown
     let code: String?
 
-    private enum Key: CodingKey { case code }
+    let confirmQuit: Bool
+
+    private enum Key: CodingKey { case code, confirmQuit }
 
     init(from decoder: Decoder) throws {
         shown = try Shown(from: decoder)
-        code = try decoder.container(keyedBy: Key.self).decodeIfPresent(String.self, forKey: .code)
+        let result = try decoder.container(keyedBy: Key.self)
+        code = try result.decodeIfPresent(String.self, forKey: .code)
+        confirmQuit = try result.decode(Bool.self, forKey: .confirmQuit)
     }
 }
 
@@ -111,6 +115,7 @@ enum Choice {
     case removeFolder(Tier, String)
     case start
     case registerAndStart
+    case quit(cancelTransfer: Bool)
 }
 
 extension Choice: Encodable {
@@ -142,6 +147,7 @@ extension Choice: Encodable {
         case let .removeFolder(tier, folder): try container.encode(["removeFolder": Shared(tier: tier, folder: folder)])
         case .start: try container.encode("start")
         case .registerAndStart: try container.encode("registerAndStart")
+        case let .quit(cancelTransfer): try container.encode(["quit": cancelTransfer])
         }
     }
 }
@@ -154,6 +160,8 @@ private let changes = DispatchQueue(label: "net.fleetfrog.settings", qos: .userI
 final class SettingsModel {
     private(set) var shown: Shown?
     var pane: Pane? = .general
+    var isAskingToQuit = false
+    private(set) var quitting = false
     var isAskingAboutManagement = false
     var isAskingAboutFolder = false
     private(set) var folderToShare = ""
@@ -182,6 +190,21 @@ final class SettingsModel {
         choose(choice) { [self] answer in
             if let problem = answer.shown.problem { self.problem = problem }
             if let code = answer.code { self.code = code }
+        }
+    }
+
+    func quit(cancelTransfer: Bool = false) {
+        guard !saving, !quitting else { return }
+        quitting = true
+        choose(.quit(cancelTransfer: cancelTransfer)) { [self] answer in
+            if let problem = answer.shown.problem {
+                self.problem = problem
+            } else if answer.confirmQuit {
+                isAskingToQuit = true
+            } else {
+                NSApp.terminate(nil)
+            }
+            quitting = false
         }
     }
 

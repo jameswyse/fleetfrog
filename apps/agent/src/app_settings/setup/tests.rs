@@ -602,6 +602,44 @@ esac
     }
 }
 
+#[test]
+fn quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation() {
+    if !isolated("quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation") {
+        return;
+    }
+    set_up_previous("11111111-1111-4111-8111-111111111111");
+    let job = service::launch_agent().unwrap();
+    let files = [
+        job.path,
+        config::config_path(),
+        policy::policy_path(),
+        crate::transfer::access::file(),
+    ];
+    let before = files.each_ref().map(|path| fs::read(path).unwrap());
+    let quit = |cancel| {
+        serde_json::from_str::<Value>(&super::super::answer(Some(
+            &json!({"quit": cancel}).to_string(),
+        )))
+        .unwrap()
+    };
+    let calls = || fs::read_to_string(home().join("calls")).unwrap();
+    let update = crate::update::settings_lock(true).unwrap();
+    assert_eq!(quit(false)["updating"], true);
+    assert!(!home().join("calls").exists());
+    drop(update);
+    let _transfer = crate::transfer::try_lock().unwrap().unwrap();
+    assert_eq!(quit(false)["confirmQuit"], true);
+    assert_eq!(calls(), "print\n");
+    assert_eq!(quit(true)["problem"], Value::Null);
+    assert_eq!(calls(), "print\nprint\nbootout\nprint\n");
+    super::super::start_on_open();
+    let stopped = quit(false);
+    assert_eq!(stopped["problem"], Value::Null);
+    assert_eq!(stopped["confirmQuit"], false);
+    assert_eq!(calls(), "print\nprint\nbootout\nprint\nprint\n");
+    assert_eq!(files.each_ref().map(|path| fs::read(path).unwrap()), before);
+}
+
 #[tokio::test]
 async fn changing_hub_keeps_the_previous_connection_until_approval_and_requires_linking_again() {
     if !isolated(
@@ -774,7 +812,7 @@ fn opening_a_manual_installation_starts_the_agent_to_finish_a_staged_update() {
     service::set_start_at_login(false).unwrap();
     fs::write(home().join("config/agent-update.json"),json!({"executable":"/old","inode":1,"previous":"1","version":"2","suffix":"0000000000000000","checksum":"unused","started":false}).to_string()).unwrap();
     assert_eq!(defaults()["step"], "updating");
-    super::super::start_if_manual();
+    super::super::start_on_open();
     assert_eq!(
         fs::read_to_string(home().join("calls")).unwrap(),
         "bootstrap\nkickstart\n"

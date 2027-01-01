@@ -399,7 +399,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" != true ]; then
-            echo "::error::This run's draft is no longer available. Check the release for v$VERSION before retrying."
+            echo "::error::Couldn't confirm this run's draft for v$VERSION. Check that the original draft still exists before retrying."
             exit 1
           fi
           docker buildx imagetools create --tag "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)

@@ -318,6 +318,26 @@ pub(super) async fn stop_current() -> Result<(), String> {
     Ok(())
 }
 
+pub(super) async fn quit(cancel_transfer: bool) -> Result<bool, String> {
+    let running = running().await?;
+    if running.is_none() {
+        return Ok(true);
+    }
+    if !Job::read()?.is_some_and(|job| job.current()) {
+        return Err(OTHER_COPY.into());
+    }
+    let _idle = if cancel_transfer {
+        None
+    } else {
+        let Some(idle) = crate::transfer::try_lock()? else {
+            return Ok(false);
+        };
+        Some(idle)
+    };
+    stop(running).await?;
+    Ok(true)
+}
+
 pub(super) async fn remove() -> Result<(), String> {
     let _update = editable()?;
     let _lock = policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;

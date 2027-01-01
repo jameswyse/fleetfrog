@@ -824,11 +824,11 @@ fn follow_agent() {
     });
 }
 
-extern "C" fn open_by_person(start_manual_service: bool) {
+extern "C" fn open_by_person(start_service: bool) {
     let mtm = MainThreadMarker::new().unwrap();
     OPENED_BY_PERSON.store(true, Ordering::Relaxed);
-    if start_manual_service {
-        std::thread::spawn(app_settings::start_if_manual);
+    if start_service {
+        std::thread::spawn(app_settings::start_on_open);
     }
     app_settings::open(mtm);
     follow_agent();

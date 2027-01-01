@@ -103,6 +103,22 @@ struct GeneralSection: View {
                 }
             }
             LabeledContent("Mac name", value: Host.current().localizedName ?? "")
+            LabeledContent {
+                Button("Quit FleetFrog") { model.quit() }
+                    .disabled(model.saving)
+                    .alert("Quit FleetFrog?", isPresented: $model.isAskingToQuit) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Quit FleetFrog", role: .destructive) { model.quit(cancelTransfer: true) }
+                    } message: {
+                        Text("Quitting will cancel the file transfer.")
+                    }
+            } label: {
+                Text(shown.launchAgent.map { $0.startAtLogin && !$0.blocked } == true
+                    ? "Quitting takes this Mac offline until you open FleetFrog again or next log in."
+                    : "Quitting takes this Mac offline until you open FleetFrog again.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
         if shown.unreadablePermissions != nil {
             Section { UnreadablePermissions(shown: shown) }

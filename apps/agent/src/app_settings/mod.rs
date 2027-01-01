@@ -123,13 +123,22 @@ enum Choice {
     RemoveFolder { tier: Tier, folder: String },
     Start,
     RegisterAndStart,
+    Quit(bool),
 }
 
 #[derive(Serialize)]
 struct Answer {
     #[serde(flatten)]
     shown: Shown,
+    #[serde(flatten)]
+    result: Changes,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Changes {
     code: Option<String>,
+    confirm_quit: bool,
 }
 
 #[derive(Serialize)]
@@ -273,8 +282,9 @@ impl Shown {
     }
 }
 
-fn apply(choice: Choice) -> Result<Option<String>, String> {
+fn apply(choice: Choice) -> Result<Changes, String> {
     let _update = installation::editable()?;
+    let mut changes = Changes::default();
     match choice {
         Choice::Permission { tier, allow } => save(Change::permission(tier, allow)?),
         Choice::LeaveOut { folder } => save(Change::exclude(&folder)?),
@@ -292,9 +302,9 @@ fn apply(choice: Choice) -> Result<Option<String>, String> {
             crate::menu_bar::show_links(shows);
             Ok(())
         }
-        Choice::ShowCode => return access::linking_code().map(Some),
+        Choice::ShowCode => access::linking_code().map(|code| changes.code = Some(code)),
         Choice::CreateCode => {
-            return access::set_up(Group::New, &[]).map(|joined| joined.new_code);
+            access::set_up(Group::New, &[]).map(|joined| changes.code = joined.new_code)
         }
         Choice::Link { code } => access::set_up(Group::Join(code.trim().into()), &[]).map(drop),
         Choice::LinkAgain => access::set_up(Group::Join(access::linking_code()?), &[]).map(drop),
@@ -306,8 +316,14 @@ fn apply(choice: Choice) -> Result<Option<String>, String> {
         }
         Choice::Start => start(false),
         Choice::RegisterAndStart => start(true),
-    }
-    .map(|()| None)
+        Choice::Quit(cancel_transfer) => {
+            let mut quitting = QUITTING.lock().unwrap();
+            *quitting = settings_runtime()?.block_on(installation::quit(cancel_transfer))?;
+            changes.confirm_quit = !*quitting;
+            Ok(())
+        }
+    }?;
+    Ok(changes)
 }
 
 fn add_folder(tier: Tier, folder: String) -> Result<(), String> {
@@ -348,9 +364,13 @@ pub fn change_menu_bar(change: impl FnOnce(&mut settings::Settings)) -> Result<(
     Ok(())
 }
 
-pub fn start_if_manual() {
-    if !installation::legacy()
-        && service::launch_agent().is_some_and(|agent| !agent.start_at_login)
+static QUITTING: Mutex<bool> = Mutex::new(false);
+
+pub fn start_on_open() {
+    let quitting = QUITTING.lock().unwrap();
+    if !*quitting
+        && service::launch_agent().is_some()
+        && !installation::legacy()
         && let Err(error) = start(false)
     {
         log::warning("Could not start the agent when opening FleetFrog", error);
@@ -364,14 +384,18 @@ fn needs_registration() -> bool {
     }
 }
 
+fn settings_runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+}
+
 fn start(register: bool) -> Result<(), String> {
     if installation::legacy() {
         return Err("Reopen FleetFrog to switch to this app.".into());
     }
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
+    let runtime = settings_runtime()?;
     if needs_registration() {
         if !register {
             return Err("Choose Register and start to use this copy of FleetFrog.".into());
@@ -397,20 +421,20 @@ fn start(register: bool) -> Result<(), String> {
 }
 
 fn answer(choice: Option<&str>) -> String {
-    let answer = choice.map_or(Ok(None), |choice| {
+    let answer = choice.map_or(Ok(Changes::default()), |choice| {
         serde_json::from_str(choice)
             .map_err(|error| error.to_string())
             .and_then(apply)
             .inspect_err(|problem| log::warning("Could not make a change from Settings", problem))
     });
-    let (code, problem) = match answer {
-        Ok(code) => (code, None),
-        Err(problem) => (None, Some(problem)),
+    let (result, problem) = match answer {
+        Ok(result) => (result, None),
+        Err(problem) => (Changes::default(), Some(problem)),
     };
 
     serde_json::to_string(&Answer {
         shown: Shown::now(problem),
-        code,
+        result,
     })
     .unwrap()
 }
@@ -573,6 +597,8 @@ mod tests {
                 },
                 Choice::Start,
                 Choice::RegisterAndStart,
+                Choice::Quit(false),
+                Choice::Quit(true),
             ]
         );
     }
@@ -601,7 +627,7 @@ mod tests {
         assert_eq!(off["launchAgent"]["startAtLogin"], false);
         assert!(!login.exists());
         assert!(!calls.exists());
-        start_if_manual();
+        start_on_open();
         let started = std::fs::read_to_string(&calls).unwrap();
         assert!(
             started
@@ -614,10 +640,19 @@ mod tests {
 
         let on = after(r#"{"startAtLogin":true}"#);
         assert_eq!(on["launchAgent"]["startAtLogin"], true);
-        assert_eq!(std::fs::read_to_string(login).unwrap(), "existing service");
+        assert_eq!(std::fs::read_to_string(&login).unwrap(), "existing service");
         assert!(!manual.exists());
-        start_if_manual();
-        assert_eq!(std::fs::read_to_string(calls).unwrap(), started);
+        start_on_open();
+        let calls = std::fs::read_to_string(calls).unwrap();
+        let reopened = calls.strip_prefix(&started).unwrap();
+        assert!(
+            reopened
+                .lines()
+                .next()
+                .unwrap()
+                .ends_with(login.to_str().unwrap())
+        );
+        assert!(reopened.contains("kickstart "));
     }
 
     #[test]
