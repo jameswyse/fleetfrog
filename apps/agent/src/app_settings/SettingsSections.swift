@@ -146,6 +146,14 @@ struct GeneralSection: View {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: shown.log)]) }
             }
         }
+        Section {
+            HStack {
+                Button("Change hub…") { SettingsWindow.shared.show(.change) }
+                    .disabled(shown.needsRegistration || shown.launchAgent == nil)
+                Spacer()
+                Button("Remove from this Mac…", role: .destructive) { SettingsWindow.shared.show(.remove) }
+            }.disabled(model.saving)
+        }
     }
 }
 

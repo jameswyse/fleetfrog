@@ -381,8 +381,10 @@ impl Controller {
         let state = self.ivars();
         let visible = snapshot.visible;
 
+        if !app_settings::follow(&snapshot) {
+            return;
+        }
         state.notifications.follow(&snapshot, send);
-        app_settings::follow(&snapshot);
         self.refresh_settings(&snapshot);
         state.snapshot.replace(Some(snapshot));
 
@@ -844,6 +846,12 @@ fn was_opened_by_a_person(launch: &NSNotification) -> bool {
 pub fn show_links(shows: bool) {
     SHOWS_LINKS.store(shows, Ordering::Relaxed);
     send(Event::ShowedLinks(shows));
+}
+
+pub fn show_after_switch(snapshot: Snapshot) {
+    DispatchQueue::main().exec_async(move || {
+        autoreleasepool(|_| with_controller(|controller| controller.receive(snapshot)));
+    });
 }
 
 pub fn reload_settings() {

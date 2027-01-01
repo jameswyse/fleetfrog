@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc as channel, oneshot};
 use url::Url;
 
+use super::installation;
 use crate::audit::{self, AuditEntry};
 use crate::config::{self, AgentConfig, ConfigUnavailable};
 use crate::menu_bar::HubState;
@@ -31,6 +32,10 @@ struct Choices {
     files: bool,
     #[serde(skip_serializing)]
     excluded: Vec<String>,
+    #[serde(skip_serializing)]
+    changing: Option<String>,
+    #[serde(skip_serializing)]
+    additions: Vec<String>,
 }
 
 impl Choices {
@@ -60,6 +65,7 @@ impl Choices {
     }
 
     fn save(&self) -> Result<(), String> {
+        let _update = installation::editable()?;
         let _lock =
             policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
         ensure_new_install()?;
@@ -87,16 +93,20 @@ fn folder_problem(error: ConfigUnavailable) -> String {
     )
 }
 
+fn valid_folder(path: &str) -> bool {
+    std::path::Path::new(path).is_absolute()
+        && paths::resolve("/", path) == path
+        && !path.contains('\0')
+}
+
 fn edit_folder(path: &str, leave_out: bool) -> Result<(), String> {
+    let _update = installation::editable()?;
     let _lock = policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
     ensure_new_install()?;
     policy::load_policy().map_err(unavailable)?;
     policy::change_locked(&[], &[Tier::Sessions]).map_err(unavailable)?;
     if leave_out {
-        if !std::path::Path::new(path).is_absolute()
-            || paths::resolve("/", path) != path
-            || path.contains('\0')
-        {
+        if !valid_folder(path) {
             return Err("Choose a folder to leave out. Session sharing is off.".into());
         }
         private_folders::keep_locked(private_folders::named(path)).map_err(folder_problem)?;
@@ -143,6 +153,9 @@ fn pending(config: &AgentConfig) -> Option<Pending> {
 }
 
 pub fn needed() -> bool {
+    if installation::legacy() || installation::updating() {
+        return true;
+    }
     match config::load_agent_config() {
         Ok(None) => !service::is_installed(),
         Ok(Some(config)) => pending(&config).is_some(),
@@ -151,6 +164,13 @@ pub fn needed() -> bool {
 }
 
 fn defaults() -> Value {
+    if installation::updating() {
+        return json!({"step":"updating"});
+    }
+    if installation::legacy() {
+        super::LATEST.lock().unwrap().switching = true;
+        return json!({"step":"offerSwitch","address":hub_name(),"version":installation::previous_version()});
+    }
     let policy = policy::load_policy();
     let resume = config::load_agent_config().ok().flatten();
     let address = if let Some(config) = &resume {
@@ -167,6 +187,12 @@ fn defaults() -> Value {
     let on = |tier| policy.as_ref().is_ok_and(|p| p.allows(tier));
     json!({"step":"choose", "address":address, "git":on(Tier::Git), "cleanup":on(Tier::Cleanup),
         "resume": resume.is_some(), "leftOut":left_out(), "draft":saved["draft"], "unconfirmed":saved["unconfirmed"]})
+}
+
+fn hub_name() -> Option<String> {
+    let config = config::load_agent_config().ok()??;
+    let url = Url::parse(&config.agent_url).ok()?;
+    Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
 }
 
 fn endpoint(choices: &Choices) -> Result<(Url, Option<PairingInvite>), String> {
@@ -291,17 +317,26 @@ impl Connection {
     }
 
     async fn run(&mut self, choices: Choices, cancel: oneshot::Receiver<()>) -> Result<(), String> {
-        let pending = if let Some(config) = config::load_agent_config().map_err(unavailable)? {
-            pending(&config).ok_or("This Mac is already paired. Reopen FleetFrog.")?
+        let previous = config::load_agent_config().map_err(unavailable)?;
+        let pending = if let Some(config) = &previous
+            && choices.changing.is_none()
+        {
+            pending(config).ok_or("This Mac is already paired. Reopen FleetFrog.")?
         } else {
             config::ensure_config_writable().map_err(unavailable)?;
-            choices.save()?;
+            if let Some(machine) = &choices.changing {
+                if previous.as_ref().map(|config| &config.machine_id) != Some(machine) {
+                    return Err("The pairing changed. Reopen FleetFrog.".into());
+                }
+            } else {
+                choices.save()?;
+            }
             let checked = tokio::select! {
                 biased;
                 _ = cancel => return Ok(()),
                 checked = self.approve(&choices) => checked?,
             };
-            let Some(paired) = pair(checked, &choices).await? else {
+            let Some(paired) = pair(checked, &choices, previous.as_ref()).await? else {
                 let _ = self.progress.send(json!({"step":"unconfirmed"}));
                 return Ok(());
             };
@@ -325,9 +360,24 @@ fn ensure_new_install() -> Result<(), String> {
 async fn pair(
     checked: pairing::CheckedInvite,
     choices: &Choices,
+    previous: Option<&AgentConfig>,
 ) -> Result<Option<Pending>, String> {
+    let _update = installation::editable()?;
     let _lock = policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
-    ensure_new_install()?;
+    if previous.is_some() {
+        if !choices.additions.iter().all(|path| valid_folder(path)) {
+            return Err("Choose a folder to leave out.".into());
+        }
+        if config::load_agent_config().map_err(unavailable)?.as_ref() != previous
+            || super::needs_registration()
+            || installation::legacy()
+        {
+            return Err("The pairing changed. Reopen FleetFrog.".into());
+        }
+        policy::load_policy().map_err(unavailable)?;
+    } else {
+        ensure_new_install()?;
+    }
     let excluded = private_folders::load().map_err(unavailable)?.paths();
     if choices
         .excluded
@@ -336,20 +386,24 @@ async fn pair(
     {
         return Err("The folders to leave out changed. Check them and try again.".into());
     }
-    choices.remember(true, None)?;
+    choices.remember(previous.is_none(), None)?;
     let roots = if choices.repositories {
         machine::suggest_discovery_roots()
     } else {
         Vec::new()
     };
-    let result = pairing::redeem(checked, |info| {
-        if choices.repositories && policy::may_show_repositories() {
-            roots.clone()
-        } else {
-            info.hide_repositories();
-            Vec::new()
-        }
-    })
+    let result = pairing::redeem(
+        checked,
+        machine::machine_info(choices.repositories).await,
+        |info| {
+            if choices.repositories && (previous.is_some() || policy::may_show_repositories()) {
+                roots.clone()
+            } else {
+                info.hide_repositories();
+                Vec::new()
+            }
+        },
+    )
     .await;
     let (config, features) = match result {
         Err(PairError::HubUnreachable(message))
@@ -358,7 +412,9 @@ async fn pair(
             return Ok(None);
         }
         Err(error) => {
-            choices.remember(false, None)?;
+            if previous.is_none() {
+                choices.remember(false, None)?;
+            }
             return Err(pairing_problem(error));
         }
         Ok(reply) => reply,
@@ -373,8 +429,43 @@ async fn pair(
         repositories: choices.repositories && features.as_ref().is_some_and(|f| !f.repositories),
         sessions: choices.sessions && features.is_some_and(|f| !f.sessions),
     };
-    choices.remember(true, Some(&pending))?;
-    config::save_agent_config(&config).map_err(unavailable)?;
+    if let Some(old) = previous {
+        let current = policy::load_policy().map_err(unavailable)?;
+        let same = old.machine_id == config.machine_id && old.agent_url == config.agent_url;
+        let (allow, deny): (Vec<_>, Vec<_>) = Tier::ALL.into_iter().partition(|tier| match tier {
+            Tier::Sessions => choices.sessions,
+            Tier::Send | Tier::Receive => same && choices.files && current.allows(*tier),
+            _ => choices.allows_before_exclusions(*tier, current.allows(Tier::Update)),
+        });
+        let same_id = old.machine_id == config.machine_id;
+        if !same_id {
+            choices.remember(true, Some(&pending))?;
+        }
+        installation::stop_current().await?;
+        let save = || -> Result<(), String> {
+            let mut before_pairing = deny.clone();
+            before_pairing.push(Tier::Sessions);
+            policy::change_locked(&[], &before_pairing).map_err(unavailable)?;
+            for path in &choices.additions {
+                private_folders::keep_locked(private_folders::named(path)).map_err(unavailable)?;
+            }
+            config::save_agent_config(&config).map_err(unavailable)?;
+            if same_id {
+                choices.remember(true, Some(&pending))?;
+            }
+            policy::change_locked(&allow, &deny).map_err(unavailable)?;
+            Ok(())
+        };
+        if let Err(problem) = save() {
+            if config::load_agent_config().is_ok_and(|current| current.as_ref() == Some(old)) {
+                let _ = service::start().await;
+            }
+            return Err(problem);
+        }
+    } else {
+        choices.remember(true, Some(&pending))?;
+        config::save_agent_config(&config).map_err(unavailable)?;
+    }
     audit::write(AuditEntry::Paired {
         agent_url: config.agent_url,
         machine_id: config.machine_id,
@@ -383,6 +474,7 @@ async fn pair(
 }
 
 async fn start(pending: &Pending) -> Result<(), String> {
+    let _update = installation::editable()?;
     {
         let _lock = policy::lock_policy().map_err(unavailable)?;
         let config = config::load_agent_config().map_err(unavailable)?;
@@ -395,7 +487,7 @@ async fn start(pending: &Pending) -> Result<(), String> {
         policy::load_policy().map_err(unavailable)?;
         private_folders::load().map_err(unavailable)?;
         if !service::is_installed() {
-            service::register_app().map_err(|_| "Couldn't save the background service. Check your LaunchAgents folder and try again.")?;
+            service::register_app(installation::login_path().await).map_err(|_| "Couldn't save the background service. Check your LaunchAgents folder and try again.")?;
         }
     }
     if super::needs_registration() {
@@ -408,7 +500,13 @@ async fn start(pending: &Pending) -> Result<(), String> {
         .map_err(|_| "Couldn't start FleetFrog. Try again or reopen the app.".into())
 }
 
-fn launch(choices: Choices) -> Attempt {
+enum Operation {
+    Connect(Choices),
+    Switch,
+    Remove,
+}
+
+fn launch(operation: Operation) -> Attempt {
     let (progress, updates) = mpsc::channel();
     let (cancel, cancelled) = oneshot::channel();
     let (confirm, confirmations) = channel::unbounded_channel();
@@ -421,7 +519,11 @@ fn launch(choices: Choices) -> Attempt {
             .enable_all()
             .build()
             .map_err(|_| "Reopen FleetFrog to try again.".to_owned())
-            .and_then(|runtime| runtime.block_on(connection.run(choices, cancelled)));
+            .and_then(|runtime| match operation {
+                Operation::Connect(choices) => runtime.block_on(connection.run(choices, cancelled)),
+                Operation::Switch => runtime.block_on(installation::switch()),
+                Operation::Remove => runtime.block_on(installation::remove()),
+            });
         let message = match result {
             Ok(()) => json!({"step":"finished"}),
             Err(problem) => {
@@ -441,12 +543,20 @@ fn message(input: Option<&str>) -> Value {
     let mut current = CURRENT.lock().unwrap();
     match input {
         Some("defaults") => return defaults(),
+        Some("change") => {
+            let config = config::load_agent_config().ok().flatten();
+            return json!({"step":"change","machine":config.map(|c|c.machine_id),"address":hub_name(),"leftOut":left_out()});
+        }
+        Some("switch") if current.is_none() => *current = Some(launch(Operation::Switch)),
+        Some("remove") if current.is_none() => *current = Some(launch(Operation::Remove)),
+        Some("updating") => return json!({"step":"updating","updating":installation::updating()}),
         Some(command) if command.starts_with("leaveOut ") || command.starts_with("include ") => {
             let (action, path) = command.split_once(' ').unwrap();
             let problem = edit_folder(path, action == "leaveOut").err();
             return json!({"step":"choose","leftOut":left_out(),"problem":problem});
         }
         Some("complete") => {
+            installation::link_after_connection();
             let _ = std::fs::remove_file(pending_path());
             return Value::Null;
         }
@@ -454,6 +564,10 @@ fn message(input: Option<&str>) -> Value {
             if let Some(attempt) = current.as_ref() {
                 let _ = attempt.confirm.send(command["confirm ".len()..].into());
             }
+        }
+        Some("dismiss") => {
+            *current = None;
+            return Value::Null;
         }
         Some("cancel") => {
             if let Some(attempt) = current.as_mut() {
@@ -474,7 +588,9 @@ fn message(input: Option<&str>) -> Value {
                     Err(problem) => json!({"step":"problem","problem":problem}),
                 };
             }
-            Ok(choices) if current.is_none() => *current = Some(launch(choices)),
+            Ok(choices) if current.is_none() => {
+                *current = Some(launch(Operation::Connect(choices)))
+            }
             _ => return json!({"step":"problem","problem":"Reopen FleetFrog to try again."}),
         },
         None => {}

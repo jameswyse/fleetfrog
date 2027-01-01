@@ -1,4 +1,6 @@
+mod installation;
 mod setup;
+pub(crate) use installation::{guard_uninstall, remove_link, switch_agent};
 mod window;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,11 +22,15 @@ use crate::{log, policy, private_folders, service};
 
 static LATEST: Mutex<Latest> = Mutex::new(Latest {
     snapshot: None,
+    switching: false,
+    link_when_connected: false,
     offered_limits: BTreeSet::new(),
     notifications_blocked: false,
 });
 
 struct Latest {
+    switching: bool,
+    link_when_connected: bool,
     snapshot: Option<Snapshot>,
     offered_limits: BTreeSet<&'static str>,
     notifications_blocked: bool,
@@ -37,8 +43,18 @@ impl Latest {
     }
 }
 
-pub fn follow(snapshot: &Snapshot) {
-    LATEST.lock().unwrap().follow(snapshot);
+pub fn follow(snapshot: &Snapshot) -> bool {
+    let mut latest = LATEST.lock().unwrap();
+    latest.follow(snapshot);
+    if latest.switching {
+        return false;
+    }
+    if latest.link_when_connected && matches!(snapshot.hub, HubState::Connected) {
+        latest.link_when_connected = false;
+        drop(latest);
+        std::thread::spawn(installation::link_after_connection);
+    }
+    true
 }
 
 #[derive(Serialize)]
@@ -123,6 +139,7 @@ struct Shown {
     version: String,
     launch_agent: Option<service::LaunchAgent>,
     needs_registration: bool,
+    updating: bool,
     live: Live,
     permissions: BTreeMap<&'static str, Permission>,
     unreadable_permissions: Option<String>,
@@ -229,6 +246,7 @@ impl Shown {
             version: agent_build(),
             launch_agent: service::launch_agent(),
             needs_registration: needs_registration(),
+            updating: installation::updating(),
             permissions: permissions.into(),
             unreadable_permissions: policy.as_ref().err().map(|error| error.path.clone()),
             unreadable_left_out: left_out.as_ref().err().map(|error| error.path.clone()),
@@ -256,6 +274,7 @@ impl Shown {
 }
 
 fn apply(choice: Choice) -> Result<Option<String>, String> {
+    let _update = installation::editable()?;
     match choice {
         Choice::Permission { tier, allow } => save(Change::permission(tier, allow)?),
         Choice::LeaveOut { folder } => save(Change::exclude(&folder)?),
@@ -323,13 +342,15 @@ fn save(change: Change) -> Result<(), String> {
 }
 
 pub fn change_menu_bar(change: impl FnOnce(&mut settings::Settings)) -> Result<(), String> {
+    let _update = installation::editable()?;
     settings::change(change).map_err(|error| error.to_string())?;
     crate::menu_bar::reload_settings();
     Ok(())
 }
 
 pub fn start_if_manual() {
-    if service::launch_agent().is_some_and(|agent| !agent.start_at_login)
+    if !installation::legacy()
+        && service::launch_agent().is_some_and(|agent| !agent.start_at_login)
         && let Err(error) = start(false)
     {
         log::warning("Could not start the agent when opening FleetFrog", error);
@@ -344,6 +365,9 @@ fn needs_registration() -> bool {
 }
 
 fn start(register: bool) -> Result<(), String> {
+    if installation::legacy() {
+        return Err("Reopen FleetFrog to switch to this app.".into());
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -352,7 +376,9 @@ fn start(register: bool) -> Result<(), String> {
         if !register {
             return Err("Choose Register and start to use this copy of FleetFrog.".into());
         }
+        LATEST.lock().unwrap().link_when_connected = true;
         return runtime.block_on(service::install()).map(drop).map_err(|_| {
+            LATEST.lock().unwrap().link_when_connected = false;
             "Couldn't register FleetFrog. Check your LaunchAgents folder and try again.".into()
         });
     }
@@ -414,6 +440,7 @@ mod tests {
             .env("FLEETFROG_INSTANCE", "settings-test")
             .env("FLEETFROG_CONFIG_DIR", home.path("config"))
             .env("HOME", home.path(""))
+            .env("SHELL", home.path("shell"))
             .env("XDG_STATE_HOME", home.path("state"))
             .output()
             .unwrap();
