@@ -37,6 +37,7 @@ import dev.fleetfrog.app.library.organise.FormProblem
 import dev.fleetfrog.app.library.organise.LibraryAccess
 import dev.fleetfrog.app.library.organise.LibraryOrganiser
 import dev.fleetfrog.app.relative
+import dev.fleetfrog.app.unreachable
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -84,13 +85,13 @@ fun CommentsPage(comments: ItemComments, organiser: LibraryOrganiser, version: I
             if (comments.showsResolved) commentRows(comments, resolved, version, edits, organiser.online)
         }
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
-            val unread = comments.unread
+            val unread = comments.unread ?: unreachable.takeIf { !organiser.online }
             when {
                 short && WindowInsets.isImeVisible -> Unit
                 unread != null -> Retry(unread) { scope.launch { comments.load() } }
                 else -> FormProblem(problem, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             }
-            if (edits) Composer(comments, short, problem != null) {
+            if (edits) Composer(comments, short, problem != null, locked = comments.sending || !organiser.online) {
                 if (comments.sending) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 else IconButton({ comments.send(version) }, enabled = comments.sendable && organiser.online) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
             }
@@ -100,13 +101,13 @@ fun CommentsPage(comments: ItemComments, organiser: LibraryOrganiser, version: I
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Composer(comments: ItemComments, short: Boolean, wrong: Boolean, send: @Composable () -> Unit) {
+private fun Composer(comments: ItemComments, short: Boolean, wrong: Boolean, locked: Boolean, send: @Composable () -> Unit) {
     val prompt = "Add a comment"
-    if (!short) return OutlinedTextField(comments.text, comments::write, Modifier.fillMaxWidth().padding(bottom = 12.dp), readOnly = comments.sending,
+    if (!short) return OutlinedTextField(comments.text, comments::write, Modifier.fillMaxWidth().padding(bottom = 12.dp), readOnly = locked,
         isError = wrong, label = { Text(prompt) }, maxLines = 6, shape = MaterialTheme.shapes.large, trailingIcon = send)
     val touches = remember { MutableInteractionSource() }
     BasicTextField(comments.text, comments::write, Modifier.fillMaxWidth().padding(bottom = 2.dp).semantics { contentDescription = prompt },
-        readOnly = comments.sending, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), maxLines = 3,
+        readOnly = locked, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), maxLines = 3,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), interactionSource = touches) { field ->
         OutlinedTextFieldDefaults.DecorationBox(comments.text, field, enabled = true, singleLine = false, visualTransformation = VisualTransformation.None,
             interactionSource = touches, isError = wrong, placeholder = { Text(prompt) }, trailingIcon = send,

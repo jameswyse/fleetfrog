@@ -293,6 +293,27 @@ class LibraryEditorTest {
         }
     }
 
+    @Test fun anotherDestinationAfterALostReplyStillAsksBeforeUndoingSomeoneElsesMove() = editing {
+        editor().apply {
+            move(entry())
+            val open = form as MoveForm
+            val drafts = "00000000-0000-4000-8000-0000000000d3"
+            val logs = "00000000-0000-4000-8000-0000000000d4"
+            open.open(FolderChoice(LibraryPlace.Folder(charts), "Charts", listOf("Tidebook")))
+            replies += listOf(loses, refuses(409, """{"reason":"ChangedSince","entries":[{"id":"$sampleId","name":"Coast.pdf"}]}"""),
+                item(entry(parent = drafts, path = listOf("Tidebook", "Drafts"))))
+            submit()
+            settle()
+            open.open(FolderChoice(LibraryPlace.Folder(logs), "Logs", listOf("Tidebook")))
+            submit()
+            settle()
+            assertEquals(maps, step().getString("was"))
+            assertNotEquals(changes[0].getString("change"), changes[1].getString("change"))
+            assertEquals("Coast.pdf is now in Tidebook / Drafts.", question?.text)
+            assertEquals(2, changes.size)
+        }
+    }
+
     @Test fun aTakenNameStaysInTheFormAndAnotherNameGetsANewId() = editing {
         editor().apply {
             edit(entry())

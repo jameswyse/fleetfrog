@@ -175,8 +175,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 hub.ended = { disconnected ->
                     files.lock()
                     if (disconnected) viewModelScope.launch {
+                        if (hub === hubs.firstOrNull()) removeEditor()
                         files.clear()
-                        comments?.close()
                         val others = hubs.filter { it !== hub }
                         CommentDrafts.keepOnly(commentDrafts, others.map(Hub::origin))
                         withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, others.map(Hub::signInKey)) }
@@ -188,12 +188,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun openEditor(hub: Hub?) {
+        if (hub == null) return removeEditor()
         closeEditor()
-        if (hub == null) {
-            editor = null
-            comments = null
-            return
-        }
         val place = "organise " + hub.origin
         val (key, access) = preferences.getString(place, null)?.split(' ').orEmpty().let { it.getOrNull(0) to it.getOrNull(1) }
         val request: suspend (String, JSONObject?) -> JSONObject = { path, body ->
@@ -217,6 +213,12 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private fun closeEditor() {
         editor?.close()
         comments?.close()
+    }
+
+    private fun removeEditor() {
+        closeEditor()
+        editor = null
+        comments = null
     }
 
     private suspend fun findAccess(hub: Hub, features: List<String>) {
