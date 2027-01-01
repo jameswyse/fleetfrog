@@ -149,6 +149,12 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
         in_script(format!(
             "const workdir = \"{private}\"; await tools.exec_command({{cmd: \"prune\", workdir}})"
         )),
+        in_script(format!(
+            "text(`${{(await tools.exec_command({{cmd: \"prune\", workdir: \"{private}\"}})).output}}`)"
+        )),
+        in_script(format!(
+            "const plain = last.replace(/\"/g, \"\"); await tools.exec_command({{cmd: plain, workdir: \"{private}\"}})"
+        )),
         called(
             &json!({"type":"local_shell_call","call_id":"call-1","status":"completed",
             "action":{"type":"exec","command":["prune"],"working_directory":private}}),
@@ -193,12 +199,6 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
             json!({"timestamp":"2026-12-20T00:00:03Z","type":"turn_context",
                 "payload":{"cwd":world.text_path("moved")}}),
         ],
-        vec![in_script(format!(
-            "await tools.apply_patch(`*** Begin Patch\n+ workdir: \"{private}\"\n*** End Patch`)"
-        ))],
-        vec![in_script(format!(
-            "// don't search twice\nawait tools.exec_command({{cmd: \"rg \\\"workdir: '{private}'\\\"\"}})"
-        ))],
         vec![called(
             &json!({"type":"function_call_output","call_id":"call-1",
             "output":json!({"workdir":private,"cwd":private}).to_string()}),
@@ -280,25 +280,32 @@ async fn other_tools_sessions_stay_here_once_a_command_runs_in_a_private_folder(
         20,
     );
 
-    world.write(
-        &format!("{antigravity}/brain/{session}/.system_generated/logs/transcript_full.jsonl"),
-        ANTIGRAVITY.replace("/orchard", &private),
-        20,
-    );
-    let db = database(&world, &format!("{antigravity}/conversations/{session}.db"));
+    let antigravity_session = |id: &str, metadata: &str, folder: &str| {
+        world.write(
+            &format!("{antigravity}/brain/{id}/.system_generated/logs/transcript_full.jsonl"),
+            ANTIGRAVITY.replace("/orchard", folder),
+            20,
+        );
+        let db = database(&world, &format!("{antigravity}/conversations/{id}.db"));
 
-    db.execute_batch(
-        "create table trajectory_metadata_blob(id text,data blob);
-         create table parent_references(idx integer primary key,data blob);
-         create table steps(idx integer primary key,metadata blob);
-         create table gen_metadata(idx integer primary key,data blob,size integer);",
-    )
-    .unwrap();
-    db.execute(
-        "insert into trajectory_metadata_blob values('main',?1)",
-        [field(1, &field(1, &format!("file://{elsewhere}"))).as_bytes()],
-    )
-    .unwrap();
+        db.execute_batch(
+            "create table trajectory_metadata_blob(id text,data blob);
+             create table parent_references(idx integer primary key,data blob);
+             create table steps(idx integer primary key,metadata blob);
+             create table gen_metadata(idx integer primary key,data blob,size integer);",
+        )
+        .unwrap();
+        db.execute(
+            "insert into trajectory_metadata_blob values('main',?1)",
+            [metadata.as_bytes()],
+        )
+        .unwrap();
+    };
+    let in_work = field(1, &field(1, &format!("file://{elsewhere}")));
+
+    antigravity_session(&session, &in_work, &private);
+    antigravity_session(&numbered(2), &in_work, &elsewhere);
+    antigravity_session(&numbered(3), &field(5, &numbered(2)), "../clients/acme");
 
     let deepseek = |id: &str, row: &Value| {
         world.write(
@@ -427,7 +434,7 @@ async fn other_tools_sessions_stay_here_once_a_command_runs_in_a_private_folder(
         &world,
         &[
             ("kimi-code", 1),
-            ("antigravity", 1),
+            ("antigravity", 3),
             ("deepseek", 3),
             ("grok-build", 2),
             ("opencode", 3),

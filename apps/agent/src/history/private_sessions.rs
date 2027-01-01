@@ -369,9 +369,13 @@ impl PrivateSessions {
             self.facts
                 .unplaced
                 .extend(visited.worked.folders.iter().cloned());
-            self.facts
-                .unplaced
-                .extend(visited.worked.command_places().map(Cow::into_owned));
+            self.facts.unplaced.extend(
+                visited
+                    .worked
+                    .command_places()
+                    .into_iter()
+                    .map(Cow::into_owned),
+            );
         }
 
         self.facts.files.insert(file.path.clone(), visited);

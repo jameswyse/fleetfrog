@@ -156,6 +156,10 @@ fn is_forgotten_worktree(folder: &str) -> bool {
 }
 
 pub fn places_of(folder: &str) -> Result<Places, Silent> {
+    if !folder.starts_with('/') {
+        return Ok(Places::Unclear);
+    }
+
     let recorded = folder;
     let folder = paths::resolve("/", recorded);
     let resolved = paths::resolve_existing(&folder).map_err(|_| Silent)?;

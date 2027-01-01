@@ -52,20 +52,16 @@ fn arguments_in(text: &Value, names: &[&str]) -> Option<String> {
 }
 
 fn folders_in_script(script: &str) -> Vec<Cow<'_, str>> {
-    static FOLDER_OR_TEXT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(concat!(
-            r#"(?:\bworkdir|"workdir"|'workdir')\s*[:=]\s*"#,
-            r#"(?:("(?:[^"\\\n]|\\.)*")|'([^'\\\n]*)'|`([^`\\$]*)`)"#,
-            r#"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`"#,
-        ))
-        .unwrap()
+    static FOLDER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"\bworkdir["']?\s*[:=]\s*(?:("(?:[^"\\]|\\.)*")|'([^'\\]*)'|`([^`\\$]*)`)"#)
+            .unwrap()
     });
 
     if !script.contains("workdir") {
         return Vec::new();
     }
 
-    FOLDER_OR_TEXT
+    FOLDER
         .captures_iter(script)
         .filter_map(|found| {
             if let Some(quoted) = found.get(1) {
@@ -206,19 +202,19 @@ impl WorkedFolders {
         Ok(())
     }
 
-    pub(super) fn command_places(&self) -> impl Iterator<Item = Cow<'_, str>> {
-        let (known, relative): (Vec<_>, Vec<_>) = self
-            .commands
+    pub(super) fn command_places(&self) -> BTreeSet<Cow<'_, str>> {
+        self.commands
             .iter()
-            .partition(|folder| folder.starts_with('/'));
-
-        known
-            .into_iter()
-            .map(|folder| Cow::Borrowed(folder.as_str()))
-            .chain(relative.into_iter().flat_map(|folder| {
-                self.folders
-                    .iter()
-                    .map(move |session| Cow::Owned(format!("{session}/{folder}")))
-            }))
+            .flat_map(|folder| {
+                if folder.starts_with('/') || self.folders.is_empty() {
+                    vec![Cow::Borrowed(folder.as_str())]
+                } else {
+                    self.folders
+                        .iter()
+                        .map(|session| Cow::Owned(format!("{session}/{folder}")))
+                        .collect()
+                }
+            })
+            .collect()
     }
 }
