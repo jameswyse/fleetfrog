@@ -601,6 +601,50 @@ for (const { title, hiddenColumns, online, offline: seen } of uptimeRows) {
 }
 
 test(
+  "an offline machine keeps its cores, memory and last disk use, but not its CPU and memory use",
+  testEffect(() => {
+    const usage = {
+      cpuUsedShare: 0.25,
+      memoryUsedBytes: 2 * 1024 ** 3,
+      disks: [
+        { name: "Disk", holdsHome: true, totalBytes: 4e12, freeBytes: 1e11, purgeableBytes: 0 },
+      ],
+      sampledAt: DateTime.makeUnsafe("2026-09-01T23:00:00Z"),
+    };
+
+    const system = { ...raspberryPi, memoryBytes: 8 * 1024 ** 3 };
+    const reporting = { ...pi, info: { ...pi.info, system }, usage };
+
+    return withFleet(
+      ({ play, dashboard, preferences }) =>
+        Effect.gen(function* () {
+          const row = () => Locator.textOf(play.root.get(link("pi")));
+
+          assert.match(row(), /25%.*25%.*98%.*nearly full/s);
+
+          yield* SubscriptionRef.set(
+            dashboard.state,
+            live({ ...fleet, machines: [{ ...reporting, connection: offline.connection }] }),
+          );
+
+          for (const compact of [false, true]) {
+            yield* SubscriptionRef.update(preferences.state, (saved) => ({
+              ...saved,
+              fleet: { ...saved.fleet, compact },
+            }));
+            yield* TestHost.settle;
+            assert.match(row(), /4 cores.*8 GB.*98%, 3.9 of 4 TB, when last online/s);
+            assert.notContains(row(), "25%");
+            assert.notContains(row(), "nearly full");
+            assert(play.root.query(Locator.attr("title", "When last online")));
+          }
+        }),
+      { shown: { ...fleet, machines: [reporting] } },
+    );
+  }),
+);
+
+test(
   "a Raspberry Pi's row names its board, and a search for its processor still finds it",
   testEffect(() =>
     withFleet(

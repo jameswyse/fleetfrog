@@ -35,7 +35,7 @@ import type { RecentCosts } from "../usage/recentCosts.ts";
 export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
 export type MachineFilter = typeof MachineFilter.Type;
 
-interface CurrentReadings {
+interface MachineReadings {
   readonly cpu: number | null;
   readonly memory: number | null;
   readonly disk: number | null;
@@ -46,7 +46,7 @@ interface CurrentReadings {
   readonly temperature: number | null;
 }
 
-export interface DescribedMachine extends CurrentReadings {
+export interface DescribedMachine extends MachineReadings {
   readonly machine: Machine;
   readonly name: string;
   readonly groupId: Machine["groupId"];
@@ -83,18 +83,18 @@ export function currentValues(machine: Machine, metric: ChartedMetric) {
   return valuesOf({ ...usageShares(usage, machine.info.system), network, cpuCelsius }, metric);
 }
 
-export function currentReadings(machine: Machine): CurrentReadings {
-  const { info, diskFigure } = machine;
+export function machineReadings(machine: Machine): MachineReadings {
+  const { info, usage, diskFigure } = machine;
   const current = currentUsage(machine);
   const shares = current && usageShares(current, info.system);
-  const shown = current && shownDisk(current.disks, diskFigure);
+  const shown = usage && shownDisk(usage.disks, diskFigure);
 
   return {
     cpu: shares?.cpu ?? null,
     memory: shares?.memory ?? null,
     disk: shown && diskShare(shown),
     diskName: shown?.name ?? null,
-    diskNearlyFull: shown !== null && isDiskPast(nearlyFullDisk.starts, shown),
+    diskNearlyFull: current !== null && shown !== null && isDiskPast(nearlyFullDisk.starts, shown),
     nearlyFullDisks: current?.disks.filter((disk) => isDiskPast(nearlyFullDisk.starts, disk)) ?? [],
     network: current?.networkSpeed ?? null,
     temperature: current?.cpuCelsius ?? null,
@@ -107,7 +107,7 @@ function describe(
   copies: ReadonlyArray<MachineCheckout>,
 ): DescribedMachine {
   const { info } = machine;
-  const readings = currentReadings(machine);
+  const readings = machineReadings(machine);
 
   const repositories =
     machine.repositoryTotals ?? machineRepositoryTotals(copies.map(({ checkout }) => checkout));

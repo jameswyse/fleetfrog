@@ -7,7 +7,7 @@ import { tabVisible } from "#/rpc/tabVisible.ts";
 import { LiveReading, type LiveReadings } from "@fleetfrog/protocol/domain/liveReadings";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { currentReadings } from "./fleetView.ts";
+import { machineReadings } from "./fleetView.ts";
 import { describeReadingAmount, percent } from "./systemFormat.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -109,11 +109,11 @@ export function describeLiveReading(
 ) {
   const live = liveReadingOf(readings, stored.id);
   const machine = withLiveReading(stored, live);
-  const storedShare = currentReadings(stored)[reading];
+  const storedShare = machineReadings(stored)[reading];
 
   return {
     machine,
-    share: currentReadings(machine)[reading],
+    share: machineReadings(machine)[reading],
     stopped: live?.stopped ?? false,
     spoken:
       storedShare === null

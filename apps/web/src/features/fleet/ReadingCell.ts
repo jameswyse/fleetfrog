@@ -5,7 +5,7 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { describeReadingAmount, percent } from "./systemFormat.ts";
+import { describeCapacity, describeReadingAmount, percent } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -26,6 +26,14 @@ export function missingReading<M>(h: Html.H<M>, unread: string) {
       h.span.class("sr-only").children(unread),
     );
 }
+
+const readingLabel = <M>(h: Html.H<M>, reading: ReadingMetric) =>
+  reading === "memory"
+    ? [
+        h.span.class("md:hidden").children("RAM "),
+        h.span.class("max-md:hidden").children("Memory "),
+      ]
+    : readingLabels[reading] + " ";
 
 export function ReadingCell<M>(
   h: Html.H<M>,
@@ -80,14 +88,7 @@ export function ReadingCell<M>(
             .children(Icon(h, readingIcons[reading], "size-3.75")),
           h.span
             .class("text-ink-muted md:@max-md:sr-only @machines:sr-only max-md:text-xs")
-            .children(
-              reading === "memory"
-                ? [
-                    h.span.class("md:hidden").children("RAM "),
-                    h.span.class("max-md:hidden").children("Memory "),
-                  ]
-                : readingLabels[reading] + " ",
-            ),
+            .children(readingLabel(h, reading)),
           share === null
             ? missingReading(h, unread)
             : h.span
@@ -122,6 +123,13 @@ export function ReadingCell<M>(
     );
 }
 
+export function capacityCell<M>(h: Html.H<M>, reading: ReadingMetric, amount: string) {
+  return h.span
+    .key(reading)
+    .class(overviewCell + "col-span-2 text-[0.8125rem] text-ink-muted @max-machines:self-start")
+    .children(h.span.class("block @machines:sr-only").children(readingLabel(h, reading)), amount);
+}
+
 export function MachineReadingCell<M>(
   h: Html.H<M>,
   {
@@ -130,6 +138,26 @@ export function MachineReadingCell<M>(
   }: Omit<Parameters<typeof ReadingCell>[1], "unread" | "amount"> & { readonly machine: Machine },
 ) {
   const { reading, share, stopped = false } = options;
+
+  if (machine.connection._tag !== "Online") {
+    const capacity = describeCapacity(machine, reading);
+    const amount = share === null ? null : describeReadingAmount(machine, reading);
+
+    return capacity !== null
+      ? capacityCell(h, reading, capacity)
+      : ReadingCell(h, {
+          ...options,
+          unread: unreadNote(machine),
+          amount,
+          past: true,
+          ...(share !== null && {
+            title: "When last online",
+            spoken: [percent.format(share), amount, "when last online"]
+              .filter((part) => part !== null)
+              .join(", "),
+          }),
+        });
+  }
 
   return ReadingCell(h, {
     ...options,

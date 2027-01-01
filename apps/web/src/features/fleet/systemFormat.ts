@@ -152,6 +152,19 @@ export function describeReadingAmount(machine: Machine, metric: ReadingMetric): 
   }[metric];
 }
 
+export function describeCapacity(
+  { info: { system } }: Machine,
+  metric: ReadingMetric,
+): string | null {
+  return system === null
+    ? null
+    : {
+        cpu: describeProcessorCount(system),
+        memory: formatExactMemory(system.memoryBytes),
+        disk: null,
+      }[metric];
+}
+
 export function freeMemory({ usage, info: { system } }: Machine): string | null {
   const usedBytes = usage?.memoryUsedBytes ?? null;
 

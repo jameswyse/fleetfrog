@@ -18,7 +18,7 @@ import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadDiskHistory, refreshDiskHistory } from "./diskHistory.ts";
 import { describeDiskPlace } from "./diskNames.ts";
 import { diskTrend } from "./diskTrend.ts";
-import { currentReadings } from "./fleetView.ts";
+import { machineReadings } from "./fleetView.ts";
 import { shownTab } from "./machineTabs.ts";
 import {
   describeDiskAmount,
@@ -151,7 +151,7 @@ export const MachineDisks = Html.component({
     view: (h) => {
       const { machine } = h.props;
       const disks = machine.usage?.disks ?? [];
-      const { nearlyFullDisks } = currentReadings(machine);
+      const { nearlyFullDisks } = machineReadings(machine);
       const result = h.queries.history;
       const history = loadedValue(result) ?? [];
 
