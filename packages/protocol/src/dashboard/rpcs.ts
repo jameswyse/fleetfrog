@@ -310,6 +310,12 @@ export type RefreshTarget = typeof RefreshTarget.Type;
 
 export { AgentEndpoint, NewMachineSettings } from "./adminSettings.ts";
 
+export const ApprovalTarget = Schema.Union([
+  MachineId,
+  NewMachineSettings,
+  Schema.Struct({ platform: Schema.Literal("mac-app"), machineId: Schema.NullOr(MachineId) }),
+]);
+
 export const PairingOffer = Schema.Struct({
   code: Schema.String,
   endpoint: PairingDetails.fields.endpoint,
@@ -565,7 +571,7 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("ApproveMachine", {
     payload: {
       challenge: PairingRequest.fields.challenge,
-      target: Schema.Union([MachineId, NewMachineSettings]),
+      target: ApprovalTarget,
     },
     success: MachineApproval,
     error: Schema.Union([TailscaleServeUnavailable, MachineNotFound, MachineAlreadyApproved]),

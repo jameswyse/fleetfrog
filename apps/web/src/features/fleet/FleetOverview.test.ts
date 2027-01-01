@@ -17,6 +17,8 @@ import { testAlert } from "../alerts/testAlerts.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { usageCosting } from "../usage/testUsage.ts";
 import { FleetPage, FleetRoute } from "./FleetPage.ts";
+import { fleetUtilization } from "./fleetUtilization.ts";
+import { applyReadings } from "./liveReadings.ts";
 import { sandboxGroup } from "./sandboxGroup.ts";
 import {
   cloud,
@@ -174,65 +176,52 @@ const withFleet = <A, E, R>(
     );
   }).pipe(Effect.provide(TestHost.layer()));
 
+const panel = HtmlLocator.role("region", { name: "Fleet stats" });
+
 test(
-  "the Stats button and View options save the same preference",
+  "the first machine prompt has no stats panel",
   testEffect(() =>
-    withFleet(({ play, preferences: { saves } }) =>
-      Effect.gen(function* () {
-        const stats = button("Stats");
-        const panel = Locator.text("CPU cores");
-        yield* play.expect(panel).toBeAbsent();
-        yield* play.expect(stats).toHaveAttribute("aria-expanded", "false");
-        yield* play.click(stats);
-        assert.deepEqual(yield* Queue.take(saves), { fleet: { showStats: true } });
-        yield* play.expect(stats).toBeFocused();
-        yield* play.expect(stats).toHaveAttribute("aria-expanded", "true");
-        yield* play.expect(panel).toExist();
-        yield* play.click(button("View options"));
-        const toggle = HtmlLocator.role("switch", { name: "Show fleet stats" });
-        yield* play.expect(toggle).toHaveAttribute("aria-checked", "true");
-        yield* play.click(toggle);
-        yield* play.click(button("Apply"));
-        assert.deepEqual(yield* Queue.take(saves), { fleet: { showStats: false } });
-        yield* play.expect(panel).toBeAbsent();
-      }),
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(Locator.text("No machines yet")).toExist();
+          assert(!play.root.query(panel));
+        }),
+      { shown: { ...fleet, machines: [] } },
     ),
   ),
 );
 
-test(
-  "returning from a machine keeps the totals without replaying the pond entrance",
-  testEffect(() =>
-    withFleet(({ play, history, router }) =>
-      Effect.gen(function* () {
-        const entrance = Locator.className("pond-entrance");
-        yield* play.click(button("Stats"));
-        assert(play.root.query(entrance));
-        yield* router.navigate(AppRoute.Machine.href({ params: { machineId: machine.id } }));
-        yield* TestHost.settle;
-        history.go(-1);
-        yield* TestHost.settle;
-        assert(!play.root.query(entrance));
-        yield* play.expect(Locator.text("CPU cores")).toExist();
-      }),
+for (const count of [1, 30]) {
+  test(
+    `the stats show ${count} machines before any reports arrive`,
+    testEffect(() =>
+      withFleet(
+        ({ play }) =>
+          Effect.gen(function* () {
+            yield* play.expect(button("Stats")).toBeAbsent();
+            assert.equal(play.root.all(Locator.attr("aria-label", /: online$/)).length, count);
+            assert.deepEqual(play.root.all(Locator.className("fleet-total")).map(Locator.textOf), [
+              `${count}/${count} online`,
+              "–",
+              "–",
+              "–",
+            ]);
+          }),
+        {
+          shown: {
+            ...fleet,
+            machines: Array.from({ length: count }, (_, index) => ({
+              ...machine,
+              id: MachineId.make(`aaaaaaab-0000-4000-8000-${String(index).padStart(12, "0")}`),
+              customName: `node-${index}`,
+            })),
+          },
+        },
+      ),
     ),
-  ),
-);
-
-test(
-  "reports missing from all three figures leave the included machine count intact",
-  testEffect(() =>
-    withFleet(({ play }) =>
-      Effect.gen(function* () {
-        yield* play.click(button("Stats"));
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "2 of 2 machines online" }))
-          .toExist();
-        assert.equal(play.root.all(Locator.text("0 of 2", { exact: true })).length, 3);
-      }),
-    ),
-  ),
-);
+  );
+}
 
 test(
   "the stats show a bar for each machine in table order, and update when one goes offline",
@@ -241,16 +230,13 @@ test(
       Effect.gen(function* () {
         const bars = () =>
           play.root
-            .all(Locator.attr("title", /: (online|offline)$/))
-            .map(({ attrs }) => [attrs?.title, attrs?.href]);
+            .all(Locator.attr("aria-label", /: (online|offline)$/))
+            .map(({ attrs }) => [attrs?.["aria-label"], attrs?.href]);
 
         const nasPage = AppRoute.Machine.href({ params: { machineId: machine.id } });
         const laptopPage = AppRoute.Machine.href({ params: { machineId: laptopId } });
 
-        yield* play.click(button("Stats"));
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "2 of 2 machines online" }))
-          .toExist();
+        yield* play.expect(Locator.text("2 of 2 machines online")).toExist();
         assert.deepEqual(bars(), [
           ["nas: online", nasPage],
           ["laptop: online", laptopPage],
@@ -266,9 +252,7 @@ test(
           }),
         );
         yield* TestHost.settle;
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "1 of 2 machines online" }))
-          .toExist();
+        yield* play.expect(Locator.text("1 of 2 machines online")).toExist();
         assert.deepEqual(bars(), [
           ["nas: online", nasPage],
           ["laptop: offline", laptopPage],
@@ -279,38 +263,24 @@ test(
 );
 
 test(
-  "stats follow the group and search, counting every machine online and leaving excluded ones out of the totals",
+  "the whole fleet stays in the stats through group and search changes, excluding guest capacity",
   testEffect(() =>
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
-          const figures = () => play.root.all(Locator.tag("dd")).map(Locator.textOf);
-          yield* play.click(button("Stats"));
-          yield* play
-            .expect(HtmlLocator.role("heading", { name: "2 of 3 machines online" }))
-            .toExist();
+          const figures = () => Locator.textOf(play.root.get(panel));
+          const all = figures();
+          assert.contains(all, "2 of 3 machines online");
+          assert.contains(all, "1 of 2");
+          assert.contains(all, "2 TB");
           yield* play.click(button(/^Homelab\d/));
-          yield* play
-            .expect(HtmlLocator.role("heading", { name: "1 of 2 machines online" }))
-            .toExist();
-          assert.deepEqual(figures(), ["–", "–", "2TB"]);
-
+          assert.equal(figures(), all);
           yield* play.type(searchBox, "guest");
           yield* play.expect(link("guest")).toExist();
-          yield* play
-            .expect(HtmlLocator.role("heading", { name: "1 of 1 machine online" }))
-            .toExist();
-          assert.deepEqual(figures(), ["–", "–", "–"]);
-
+          assert.equal(figures(), all);
           yield* play.type(searchBox, "missing");
           yield* play.expect(Locator.text("No machines match.")).toExist();
-          yield* play.expect(HtmlLocator.role("heading", { name: "No machines" })).toExist();
-          assert.deepEqual(figures(), ["–", "–", "–"]);
-          yield* play.click(button("Show all machines"));
-          yield* play
-            .expect(HtmlLocator.role("heading", { name: "2 of 3 machines online" }))
-            .toExist();
-          assert.deepEqual(figures(), ["–", "–", "2TB"]);
+          assert.equal(figures(), all);
         }),
       {
         shown: {
@@ -524,6 +494,159 @@ const pi = {
   info: { ...machine.info, agentVersion: fleet.hubVersion, system: raspberryPi },
 };
 
+test("each percentage weights the readings shown for included online machines", () => {
+  const pool = {
+    name: "pool",
+    holdsHome: true,
+    totalBytes: 100,
+    freeBytes: 20,
+    purgeableBytes: 10,
+  };
+
+  const small = {
+    ...pi,
+    usage: {
+      sampledAt: DateTime.makeUnsafe("2026-08-31T23:45:00Z"),
+      cpuUsedShare: 1,
+      memoryUsedBytes: 4 * 1024 ** 3,
+      disks: [pool, { ...pool, name: "guest", thinPool: "pool" }],
+    },
+  };
+
+  const large = {
+    ...pi,
+    id: laptopId,
+    info: {
+      ...pi.info,
+      system: {
+        ...raspberryPi,
+        cpu: { ...raspberryPi.cpu, cores: 12 },
+        memoryBytes: 16 * 1024 ** 3,
+      },
+    },
+    usage: {
+      ...small.usage,
+      cpuUsedShare: 0,
+      memoryUsedBytes: 0,
+      disks: [{ ...pool, totalBytes: 900, freeBytes: 900, purgeableBytes: 0 }],
+    },
+  };
+
+  const disconnected = { ...small, connection: offline.connection };
+
+  assert.deepEqual(
+    fleetUtilization(
+      [small, large, disconnected, { ...small, includeInFleetStats: false }, pi],
+      new Map(),
+    ),
+    { cpu: 0.25, memory: 0.2, disk: 0.07 },
+  );
+  assert.deepEqual(fleetUtilization([disconnected], new Map()), {
+    cpu: null,
+    memory: null,
+    disk: null,
+  });
+
+  const beforeFirstReport = applyReadings(new Map(), {
+    at: machine.pairedAt,
+    changed: [{ machineId: pi.id, usage: small.usage, stopped: false }],
+  });
+
+  assert.deepEqual(fleetUtilization([pi], beforeFirstReport), {
+    cpu: null,
+    memory: null,
+    disk: null,
+  });
+  assert.deepEqual(
+    fleetUtilization(
+      [
+        {
+          ...small,
+          diskFigure: { _tag: "OneDisk", name: "data" },
+          usage: { ...small.usage, disks: [pool, { ...pool, name: "data", freeBytes: 80 }] },
+        },
+      ],
+      new Map(),
+    ),
+    { cpu: 1, memory: 1, disk: 0.1 },
+  );
+  assert.deepEqual(
+    fleetUtilization([{ ...small, usage: { ...small.usage, cpuUsedShare: null } }], new Map()),
+    { cpu: null, memory: 1, disk: 0.7 },
+  );
+});
+
+test(
+  "the meters follow the displayed row every two seconds, including when updates pause",
+  testEffect(() =>
+    withFleet(
+      ({ play, dashboard }) =>
+        Effect.gen(function* () {
+          const { id } = yield* takeRequest(dashboard.sent, "WatchLiveReadings");
+
+          const send = (cpuUsedShare: number, { stopped = false } = {}) =>
+            dashboard.write({
+              _tag: "Chunk",
+              clientId: 0,
+              requestId: id,
+              values: [
+                {
+                  at: machine.pairedAt,
+                  changed: [
+                    {
+                      machineId: pi.id,
+                      usage: { cpuUsedShare, memoryUsedBytes: 1024 ** 3 },
+                      stopped,
+                    },
+                  ],
+                },
+              ],
+            });
+
+          const meters = () => play.root.all(Locator.className("fleet-meter")).map(Locator.textOf);
+
+          yield* send(0.9);
+          yield* TestHost.settle;
+          yield* TestClock.adjust("1 second");
+          yield* send(0.1);
+          yield* TestHost.settle;
+          assert.deepEqual(meters(), ["–No current reading", "–No current reading"]);
+          yield* TestClock.adjust("1 second");
+          yield* TestHost.settle;
+          assert.deepEqual(meters(), [
+            "10% used by reporting machines",
+            "25% used by reporting machines",
+          ]);
+          yield* send(0.4, { stopped: true });
+          yield* TestHost.settle;
+          yield* TestClock.adjust("2 seconds");
+          yield* TestHost.settle;
+          assert.contains(Locator.textOf(play.root.get(link("pi"))), "40%");
+          assert.deepEqual(meters(), [
+            "40% used by reporting machines",
+            "25% used by reporting machines",
+          ]);
+        }),
+      {
+        shown: {
+          ...fleet,
+          machines: [
+            {
+              ...pi,
+              usage: {
+                sampledAt: machine.pairedAt,
+                cpuUsedShare: null,
+                memoryUsedBytes: null,
+                disks: [],
+              },
+            },
+          ],
+        },
+      },
+    ),
+  ),
+);
+
 const steadyPi = {
   ...pi,
   info: {
@@ -636,6 +759,13 @@ test(
             assert.match(row(), /4 cores.*8 GB.*98%, 3.9 of 4 TB, when last online/s);
             assert.notContains(row(), "25%");
             assert.notContains(row(), "nearly full");
+            assert.deepEqual(play.root.all(Locator.className("fleet-total")).map(Locator.textOf), [
+              "0/1 online",
+              "4 cores",
+              "8 GB",
+              "4 TB",
+            ]);
+            assert.notContains(Locator.textOf(play.root.get(panel)), "%");
             assert(play.root.query(Locator.attr("title", "When last online")));
           }
         }),

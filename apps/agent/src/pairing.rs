@@ -10,7 +10,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable};
-use crate::core_protocol::{CoreRequest, PairingFailure, Request};
+use crate::core_protocol::{CoreRequest, MachineInfo, PairingFailure, Request};
 use crate::http::{OpenError, open_stream};
 use crate::hub::{hub_endpoint, post_json, post_quantum, tls};
 use crate::machine::read_machine_info;
@@ -254,15 +254,9 @@ pub async fn redeem(
         url,
         certificate_pem,
     }: CheckedInvite,
-    suggested_roots: Vec<String>,
+    repository_details: impl Fn(&mut MachineInfo) -> Vec<String>,
 ) -> Result<AgentConfig, PairError> {
-    let info = read_machine_info().await;
-    let request = CoreRequest::Pair {
-        code: invite.code,
-        info,
-        suggested_roots,
-    }
-    .message(0);
+    let mut info = read_machine_info().await;
     let post_quantum_fingerprint = certificate_pem
         .as_ref()
         .and(invite.post_quantum_fingerprint.as_deref());
@@ -271,7 +265,15 @@ pub async fn redeem(
             &hub_endpoint(&url, "pair"),
             certificate_pem.as_deref(),
             post_quantum_fingerprint,
-            &request.to_string(),
+            || {
+                CoreRequest::Pair {
+                    code: invite.code.clone(),
+                    suggested_roots: repository_details(&mut info),
+                    info: info.clone(),
+                }
+                .message(0)
+                .to_string()
+            },
         )
         .await
     })

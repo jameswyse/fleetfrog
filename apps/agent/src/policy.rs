@@ -159,6 +159,10 @@ pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
     Ok(policy)
 }
 
+pub fn may_show_repositories() -> bool {
+    load_policy().is_ok_and(|policy| policy.allows(Tier::Repositories))
+}
+
 fn create_policy_lock(file: &str) -> std::io::Result<()> {
     let staged = format!("{file}.{}.tmp", crate::random_suffix());
     let handle = std::fs::OpenOptions::new()
@@ -343,9 +347,22 @@ pub async fn pair_and_allow(
     // The code is spent on first use, so confirm the policy can be changed before redeeming it.
     drop(lock_policy().map_err(PolicyPairError::Policy)?);
 
-    let config = redeem(checked, suggest_discovery_roots())
-        .await
-        .map_err(PolicyPairError::Pairing)?;
+    let show_repos = || allow.contains(&Tier::Repositories) || may_show_repositories();
+    let roots = if show_repos() {
+        suggest_discovery_roots()
+    } else {
+        Vec::new()
+    };
+    let config = redeem(checked, |info| {
+        if show_repos() {
+            roots.clone()
+        } else {
+            info.hide_repositories();
+            Vec::new()
+        }
+    })
+    .await
+    .map_err(PolicyPairError::Pairing)?;
     let _lock = lock_policy().map_err(PolicyPairError::Policy)?;
 
     save_agent_config(&config)

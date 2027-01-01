@@ -32,7 +32,11 @@ export const MachineApproval = Schema.Struct({
 });
 export type MachineApproval = typeof MachineApproval.Type;
 
-export const PairingExchange = Schema.Struct({ code: nonce, verifier: nonce });
+export const PairingExchange = Schema.Struct({
+  code: nonce,
+  verifier: nonce,
+  platform: Schema.optionalKey(Schema.Literal("mac-app")),
+});
 
 export type PairingAnswer = { readonly code: string } | { readonly error: "access_denied" };
 

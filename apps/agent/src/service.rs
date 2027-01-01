@@ -70,7 +70,7 @@ fn launchd_plist_path() -> String {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchAgent {
-    path: String,
+    pub path: String,
     pub start_at_login: bool,
 }
 

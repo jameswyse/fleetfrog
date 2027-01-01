@@ -91,11 +91,11 @@ async fn run_session(
             read_machine_info().await
         })
         .await;
-    let Some(info) = prepared else {
+    let Some(mut info) = prepared else {
         client.close().await;
         return SessionEnd::Closed;
     };
-    let (session, capabilities) = features.begin(&client, &info);
+    let (session, capabilities) = features.begin(&client, &mut info);
     let live_usage_seconds = watch::channel(None).0;
     let live_usage = tokio::spawn(live_usage::report(
         client.clone(),

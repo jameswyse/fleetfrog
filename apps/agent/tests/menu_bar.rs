@@ -218,9 +218,14 @@ async fn the_menu_runs_as_an_app_while_its_agent_runs_as_background_work() {
 
     until_the_hub_is_read(&world).await;
 
-    let menu = until_the_menu_runs(&world).await;
+    let menu = until_menus(
+        &world,
+        "one menu runs above background priority",
+        |menus| matches!(menus, [menu] if menu.has_an_agent && menu.priority > BACKGROUND_WORK),
+    )
+    .await
+    .remove(0);
 
-    assert!(menu.priority > BACKGROUND_WORK, "{menu:?}");
     assert!(
         !output("lsappinfo", &["info", &output("lsappinfo", &["front"])]).contains(&menu.pid),
         "it came to the front"
@@ -399,6 +404,17 @@ impl App {
 
     fn program(&self) -> String {
         format!("{}/Contents/MacOS/FleetFrog", self.path)
+    }
+
+    fn register_in(&self, world: &World) {
+        world.write(
+            "Library/LaunchAgents/net.fleetfrog.agent-dev.plist",
+            format!(
+                r#"<plist version="1.0"><dict><key>ProgramArguments</key><array><string>{}</string><string>agent</string><string>run</string></array></dict></plist>"#,
+                self.program()
+            ),
+            0,
+        );
     }
 
     fn agent(&self, world: &World) -> tokio::process::Command {
@@ -642,12 +658,53 @@ async fn opening_a_download_starts_the_installed_app_in_a_linked_applications_fo
     let installed = App::packaged(&world, "Apps").await;
     std::os::unix::fs::symlink(world.path("Apps"), world.path("Applications")).unwrap();
     let download = App::packaged(&world, "Downloads").await;
+    download.register_in(&world);
     download.open_as_a_person_does();
     let running = installed.until_one_runs().await;
     installed.until_its_windows_are(&running, "Settings").await;
     download
         .until("the download has quit", <[_]>::is_empty)
         .await;
+}
+
+#[tokio::test]
+async fn opening_either_copy_shows_settings_in_the_app_the_service_uses() {
+    for from in ["Downloads", "Applications"] {
+        let world = World::new().await;
+        let mut registered = App::packaged(&world, "Applications").await;
+        let renamed = world.text_path("Applications/FleetFrog Local.app");
+        std::fs::rename(&registered.path, &renamed).unwrap();
+        registered.path = renamed;
+        let other = App::packaged(&world, "Applications").await;
+        let download = App::packaged(&world, "Downloads").await;
+        registered.register_in(&world);
+
+        let opened = if from == "Downloads" {
+            &download
+        } else {
+            &other
+        };
+        opened.open_as_a_person_does();
+        let running = registered.until_one_runs().await;
+        registered.until_its_windows_are(&running, "Settings").await;
+        opened.until("the other copy quits", <[_]>::is_empty).await;
+        assert!(other.running().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn opening_a_working_installation_when_the_registered_copy_is_broken() {
+    let world = World::new().await;
+    let mut registered = App::packaged(&world, "Applications").await;
+    let renamed = world.text_path("Applications/FleetFrog Local.app");
+    std::fs::rename(&registered.path, &renamed).unwrap();
+    registered.path = renamed;
+    registered.register_in(&world);
+    std::fs::rename(registered.program(), world.path("missing")).unwrap();
+    let other = App::packaged(&world, "Applications").await;
+    other.open_as_a_person_does();
+    let running = other.until_one_runs().await;
+    other.until_its_windows_are(&running, "Settings").await;
 }
 
 #[tokio::test]

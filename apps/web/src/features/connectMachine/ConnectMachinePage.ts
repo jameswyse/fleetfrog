@@ -13,7 +13,7 @@ import { FrogMark } from "#/ui/Logo.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { Select } from "#/ui/Select.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { NewMachineSettings } from "@fleetfrog/protocol/dashboard/rpcs";
+import { ApprovalTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -33,8 +33,6 @@ import type { View } from "effect/ui";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
-const Target = Schema.Union([MachineId, NewMachineSettings]);
-
 export const ConnectMessage = UiSchema.TaggedEnum({
   ReceivedFleet: {},
   ChoseExisting: { existing: Schema.Boolean },
@@ -49,7 +47,7 @@ export const ConnectMessage = UiSchema.TaggedEnum({
 });
 
 export class ApproveMachine extends Command.Service<ApproveMachine>()("ConnectMachine/approve", {
-  args: { request: PairingRequest, target: Target },
+  args: { request: PairingRequest, target: ApprovalTarget },
   success: ConnectMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -128,14 +126,25 @@ const Model = Schema.Struct({
   failure: Schema.NullOr(Schema.String),
 });
 
-const isWindows = ({ platform }: PairingRequest) => platform === "windows";
+const isMacApp = ({ platform }: PairingRequest) => platform === "mac-app";
 
-function chosenTarget({ existing, machine, settings }: typeof Model.Type, request: PairingRequest) {
+function chosenTarget(
+  { existing, machine, settings }: typeof Model.Type,
+  request: PairingRequest,
+): typeof ApprovalTarget.Type | null {
+  if (existing && machine === null) {
+    return null;
+  }
+
+  if (isMacApp(request)) {
+    return { platform: "mac-app", machineId: existing ? machine : null };
+  }
+
   if (existing) {
     return machine;
   }
 
-  if (isWindows(request)) {
+  if (request.platform === "windows") {
     return { purpose: null, features: { repositories: false, sessions: false } };
   }
 
@@ -156,10 +165,17 @@ const declineButton = (h: H) =>
 function approvalForm(
   h: H,
   model: typeof Model.Type,
-  { name, windows, fleet, now }: { name: string; windows: boolean; fleet: Fleet; now: number },
+  {
+    name,
+    request,
+    fleet,
+    now,
+  }: { name: string; request: PairingRequest; fleet: Fleet; now: number },
 ) {
   const { existing, machine, settings, failure } = model;
   const busy = h.isRunning(ApproveMachine);
+  const windows = request.platform === "windows";
+  const mac = isMacApp(request);
   const chosen = fleet.machines.find(({ id }) => id === machine);
   const turnsOff = windows && (chosen?.features.repositories || chosen?.features.sessions);
 
@@ -182,9 +198,11 @@ function approvalForm(
       h.p
         .class("text-pretty")
         .children(
-          windows
-            ? windowsReports
-            : "It will report its hardware and usage to this hub. The permissions chosen on that machine decide what the hub can do there.",
+          mac
+            ? `${name} will send hardware and usage details to ${new URL(request.hub).host}. Your choices on this Mac control what else it shares.`
+            : windows
+              ? windowsReports
+              : "It will report its hardware and usage to this hub. The permissions chosen on that machine decide what the hub can do there.",
         ),
       h.p
         .class("rounded-lg bg-changes-soft p-3 text-changes")
@@ -234,7 +252,9 @@ function approvalForm(
               chosen !== undefined &&
               (chosen.features.sessions || !supports(chosen, "sessions")) &&
               h.p.children(
-                `${name} sends this hub its past and future coding sessions, unless you turn that off there first. They go to the account that already gets sessions from ${nameAmong(chosen, fleet.machines, now)}, which may not be yours. `,
+                mac
+                  ? `If you share sessions, the account that already gets sessions from ${nameAmong(chosen, fleet.machines, now)} will get this Mac's past and future coding sessions. That account may not be yours. `
+                  : `${name} sends this hub its past and future coding sessions, unless you turn that off there first. They go to the account that already gets sessions from ${nameAmong(chosen, fleet.machines, now)}, which may not be yours. `,
                 guideLink(
                   h,
                   "Keep sessions on the machine",
@@ -243,6 +263,7 @@ function approvalForm(
               ),
           )
         : !windows &&
+            !mac &&
             NewMachineFields(h, {
               settings,
               disabled: busy,
@@ -256,7 +277,9 @@ function approvalForm(
           Button(h, { type: "submit", tone: "primary", disabled: busy }).children(
             existing
               ? `Reconnect ${chosen === undefined ? "machine" : nameAmong(chosen, fleet.machines, now)}`
-              : `Add ${name}`,
+              : mac
+                ? "Add this Mac"
+                : `Add ${name}`,
           ),
           declineButton(h),
         ),
@@ -297,7 +320,12 @@ export const ConnectMachinePage = Html.component({
 
         const { answer, machine, approvedAt } = $.props.route.search;
 
-        if ($.model.paired !== null || answer !== "approved" || approvedAt === undefined) {
+        if (
+          isMacApp($.props.route.search) ||
+          $.model.paired !== null ||
+          answer !== "approved" ||
+          approvedAt === undefined
+        ) {
           return $.model;
         }
 
@@ -349,28 +377,28 @@ export const ConnectMachinePage = Html.component({
     view: (h, model) => {
       const { route, mayAdd, origin } = h.props;
       const { answer, hub } = route.search;
+      const mac = isMacApp(route.search);
       const name = route.search.name.trim() || "This machine";
       const fleet = currentFleet(h.queries.fleet);
       const now = AsyncResult.getOrElse(h.queries.now, () => Date.now());
 
       const page = (title: string, ...content: View.Children<typeof ConnectMessage.Type, never>) =>
-        h.main
-          .class("flex min-h-dvh flex-col items-center px-4 py-10")
-          .children(
-            h.div
-              .class("w-full max-w-xl space-y-5 text-sm wrap-anywhere")
-              .children(
-                FrogMark(h, "mx-auto h-auto w-20"),
-                h.h1
-                  .ref(heading)
-                  .attr("tabindex", "-1")
-                  .class(
-                    "text-center text-2xl font-semibold tracking-tight text-balance outline-none",
-                  )
-                  .children(title),
-                ...content,
-              ),
-          );
+        h.main.class("flex min-h-dvh flex-col items-center px-4 py-10").children(
+          h.div
+            .class("w-full space-y-5 text-sm wrap-anywhere")
+            .class(mac ? "mt-8 max-w-[31rem]" : "max-w-xl")
+            .children(
+              FrogMark(h, mac ? "mx-auto h-auto w-16" : "mx-auto h-auto w-20"),
+              h.h1
+                .ref(heading)
+                .attr("tabindex", "-1")
+                .class(
+                  "text-center text-2xl font-semibold tracking-tight text-balance outline-none",
+                )
+                .children(title),
+              ...content,
+            ),
+        );
 
       const text = (...content: ReadonlyArray<string>) =>
         h.p.class("text-center text-ink-muted text-pretty").children(...content);
@@ -400,6 +428,10 @@ export const ConnectMachinePage = Html.component({
       }
 
       if (answer === "approved") {
+        if (mac) {
+          return page("Mac approved", text(`Continue in FleetFrog on ${name}.`));
+        }
+
         return page(
           `${name} is approved`,
           h.p.attr("role", "status").class("text-center").children("Waiting for it to connect…"),
@@ -436,8 +468,8 @@ export const ConnectMachinePage = Html.component({
       }
 
       return page(
-        `Add ${name} to your fleet?`,
-        approvalForm(h, model, { name, windows: isWindows(route.search), fleet, now }),
+        mac ? "Add this Mac to your fleet?" : `Add ${name} to your fleet?`,
+        approvalForm(h, model, { name, request: route.search, fleet, now }),
       );
     },
   })

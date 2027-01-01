@@ -9,6 +9,182 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use support::World;
 
+async fn pairing_payload(world: &World, options: &[&str]) -> Value {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let invite = URL_SAFE_NO_PAD.encode(
+        json!({
+            "agentUrl": format!("ws://{}", listener.local_addr().unwrap()),
+            "code": "fixture",
+            "certificateFingerprint": null,
+        })
+        .to_string(),
+    );
+    let mut pairing = world
+        .command(&["agent", "pair", &format!("ffp1_{invite}")])
+        .args(options)
+        .spawn()
+        .unwrap();
+    let request = async {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut length = None;
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("Content-Length: ") {
+                length = Some(value.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; length.unwrap()];
+        reader.read_exact(&mut body).await.unwrap();
+        serde_json::from_slice::<Value>(&body).unwrap()
+    };
+    let request = tokio::time::timeout(Duration::from_secs(20), request)
+        .await
+        .unwrap();
+    assert!(!pairing.wait().await.unwrap().success());
+    assert_eq!(request["tag"], "Pair");
+    request["payload"].clone()
+}
+
+#[tokio::test]
+async fn pairing_and_connecting_skip_git_and_github_when_repos_are_off() {
+    let mut world = World::new().await;
+    world.program(
+        "git",
+        "#!/bin/sh\necho git >> \"$HOME/probes\"\necho 'git version 2.42.0'\n",
+    );
+    world.program(
+        "gh",
+        "#!/bin/sh\necho gh >> \"$HOME/probes\"\necho reedfrog\n",
+    );
+    world.write("Projects/notes", "", 0);
+    let enabled = pairing_payload(&world, &[]).await;
+    assert_eq!(enabled["suggestedRoots"], json!(["~/Projects"]));
+    assert_eq!(enabled["info"]["githubCli"]["login"], "reedfrog");
+    assert_eq!(enabled["info"]["system"]["versions"]["git"], "2.42.0");
+    let log = world.path("probes");
+    let probes = || std::fs::read_to_string(&log).unwrap();
+    let before = probes();
+
+    world.write(
+        "config/policy.json",
+        r#"{"allowedTiers":[],"deniedTiers":["repositories","sessions"]}"#,
+        0,
+    );
+    let disabled = pairing_payload(&world, &[]).await;
+    assert_eq!(disabled["suggestedRoots"], json!([]));
+    world.start();
+    world
+        .until("the hub receives the machine details", |state| {
+            state.requests.iter().any(|tag| tag == "Heartbeat")
+        })
+        .await;
+    let connect = world
+        .state()
+        .received
+        .iter()
+        .map(|text| serde_json::from_str::<Value>(text).unwrap())
+        .find(|message| message["tag"] == "Connect")
+        .unwrap();
+    for info in [&disabled["info"], &connect["payload"]["info"]] {
+        assert_eq!(info["githubCli"]["_tag"], "Unavailable");
+        assert_eq!(info["system"]["versions"]["git"], Value::Null);
+    }
+    assert_eq!(probes(), before);
+}
+
+#[tokio::test]
+async fn pairing_with_explicit_permission_suggests_roots_without_changing_the_old_policy() {
+    let world = World::new().await;
+    world.write("Projects/notes", "", 0);
+    let denied = r#"{"allowedTiers":[],"deniedTiers":["repositories"]}"#;
+    world.write("config/policy.json", denied, 0);
+    let request = pairing_payload(&world, &["--allow", "repositories"]).await;
+    assert_eq!(request["suggestedRoots"], json!(["~/Projects"]));
+    assert_eq!(
+        std::fs::read_to_string(world.path("config/policy.json")).unwrap(),
+        denied
+    );
+}
+
+#[tokio::test]
+async fn pairing_with_repos_off_then_allowing_them_reads_github_without_restarting() {
+    let mut world = World::new().await;
+    world.repository(
+        "Projects/orchard",
+        Some("https://github.com/example/orchard.git"),
+    );
+    world.write(
+        "config/policy.json",
+        r#"{"allowedTiers":[],"deniedTiers":["repositories"]}"#,
+        0,
+    );
+    world.program(
+        "gh",
+        r#"#!/bin/sh
+echo "$1 $2" >> "$HOME/github"
+while [ ! -f "$HOME/resume" ]; do sleep 0.1; done
+echo reedfrog
+"#,
+    );
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+    world
+        .until("the hub sees no folders", |state| {
+            discoveries(state).last() == Some(&(0, 0))
+        })
+        .await;
+    assert!(!world.path("github").exists());
+    assert!(
+        world
+            .command(&["agent", "allow", "repositories"])
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    world
+        .until("the hub sees the checkout", |state| {
+            discoveries(state).last() == Some(&(1, 1))
+        })
+        .await;
+    world.write("resume", "", 0);
+    world
+        .until("GitHub checks start", |_| {
+            std::fs::read_to_string(world.path("github"))
+                .is_ok_and(|calls| calls.contains("api graphql"))
+        })
+        .await;
+    assert_eq!(world.state().connections, 1);
+}
+
+#[tokio::test]
+async fn pairing_discards_repo_details_if_access_changes_during_the_github_check() {
+    let world = World::new().await;
+    world.write("Projects/notes", "", 0);
+    world.program("git", "#!/bin/sh\necho 'git version 2.42.0'\n");
+    world.program(
+        "gh",
+        r#"#!/bin/sh
+echo '{"allowedTiers":[],"deniedTiers":["repositories"]}' > "$FLEETFROG_CONFIG_DIR/policy.json"
+echo reedfrog
+"#,
+    );
+
+    let request = pairing_payload(&world, &[]).await;
+    assert!(world.path("config/policy.json").exists());
+    assert_eq!(request["suggestedRoots"], json!([]));
+    assert_eq!(request["info"]["githubCli"]["_tag"], "Unavailable");
+    assert_eq!(request["info"]["system"]["versions"]["git"], Value::Null);
+}
+
 #[tokio::test]
 async fn pairing_again_applies_new_permissions_only_to_the_new_hub() {
     let mut first = World::new().await;

@@ -3,12 +3,21 @@ import SwiftUI
 
 @available(macOS 14, *)
 enum AppLocation {
-    case installed
+    case installed(startManualService: Bool)
     case open(URL)
     case move
     case readOnly
 
-    @MainActor static func current(identifier: String) -> AppLocation {
+    private static func registeredApp(service: String) -> URL? {
+        guard let data = FileManager.default.contents(atPath: service),
+              let job = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let program = job["Program"] as? String ?? (job["ProgramArguments"] as? [String])?.first,
+              program.hasPrefix("/"), program.hasSuffix(".app/Contents/MacOS/FleetFrog")
+        else { return nil }
+        return URL(fileURLWithPath: String(program.dropLast("/Contents/MacOS/FleetFrog".count)), isDirectory: true)
+    }
+
+    @MainActor static func current(identifier: String, service: String?, failed: Set<String>) -> AppLocation {
         let home = ProcessInfo.processInfo.environment["HOME"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser
         let folders = [
@@ -26,16 +35,27 @@ enum AppLocation {
                 && FileManager.default.isDeletableFile(atPath: url.path)
         }
 
+        func matches(_ url: URL) -> Bool {
+            guard !failed.contains(url.resolvingSymlinksInPath().path),
+                  inApplications(url), canUpdate(url), let bundle = Bundle(url: url),
+                  bundle.bundleIdentifier == identifier, let program = bundle.executablePath
+            else { return false }
+            return FileManager.default.isExecutableFile(atPath: program)
+        }
+
         let app = Bundle.main.bundleURL
+        let registered = service.flatMap(registeredApp)
+        if let copy = registered, matches(copy) {
+            return copy.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path
+                ? .installed(startManualService: true) : .open(copy)
+        }
         let here = inApplications(app)
-        if here && canUpdate(app) { return .installed }
+        if here && canUpdate(app) { return .installed(startManualService: registered == nil) }
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
             .compactMap(\.bundleURL)
         let installed = folders.map { $0.appending(path: "FleetFrog.app") }
         let known = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: identifier)
-        if let copy = (running + installed + known).first(where: {
-            inApplications($0) && canUpdate($0) && Bundle(url: $0)?.bundleIdentifier == identifier
-        }) {
+        if let copy = (running + installed + known).first(where: matches) {
             return .open(copy)
         }
         return here ? .readOnly : .move
@@ -101,11 +121,17 @@ private final class MoveWindow: NSObject, NSWindowDelegate {
 }
 
 @_cdecl("fleetfrog_check_location")
-public func checkLocation(_ identifier: UnsafePointer<CChar>) -> Bool {
-    guard #available(macOS 14, *) else { return false }
-    return MainActor.assumeIsolated {
-        switch AppLocation.current(identifier: String(cString: identifier)) {
-        case .installed: return true
+public func checkLocation(
+    _ identifier: UnsafePointer<CChar>, _ service: UnsafePointer<CChar>?,
+    _ openHere: @escaping @convention(c) (Bool) -> Void
+) {
+    guard #available(macOS 14, *) else { return }
+    let id = String(cString: identifier)
+    let registration = service.map { String(cString: $0) }
+
+    @MainActor func open(failed: Set<String>) {
+        switch AppLocation.current(identifier: id, service: registration, failed: failed) {
+        case .installed(let startManualService): openHere(startManualService)
         case .open(let url):
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.allowsRunningApplicationSubstitution = false
@@ -117,13 +143,13 @@ public func checkLocation(_ identifier: UnsafePointer<CChar>) -> Bool {
                     if opened?.bundleURL?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path {
                         NSApp.terminate(nil)
                     } else {
-                        MoveWindow.shared.show(readOnly: false)
+                        open(failed: failed.union([url.resolvingSymlinksInPath().path]))
                     }
                 }
             }
         case .move: MoveWindow.shared.show(readOnly: false)
         case .readOnly: MoveWindow.shared.show(readOnly: true)
         }
-        return false
     }
+    MainActor.assumeIsolated { open(failed: []) }
 }
