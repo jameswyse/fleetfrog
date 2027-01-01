@@ -594,6 +594,39 @@ test(
 );
 
 test(
+  "a permanent deletion closes when its item has been restored and deleted again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      const pump = { item: itemId(1), version: null };
+      yield* Ref.set(library.trashed, [pump]);
+      const { context: fleetContext } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(Layer.merge(library.ownerLayer, Reactivity.layer));
+      const context = Context.merge(fleetContext, owner);
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: false }).pipe(
+        Effect.provide(router),
+        Effect.provide(context),
+      );
+
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      const erase = button("Delete permanently Connector lid");
+      yield* play.click(erase);
+      yield* play.expect(dialog).toExist();
+      yield* Ref.set(library.trashed, [{ ...pump, trashedAt: "2026-09-02T07:00:00.000Z" }]);
+
+      yield* Reactivity.invalidate(["saves"]).pipe(
+        Effect.andThen(TestHost.settle),
+        Effect.provide(context),
+      );
+
+      assert.equal(play.root.all(dialog).length, 0);
+      assert.equal(play.root.all(erase).length, 1);
+    }),
+  ),
+);
+
+test(
   "the Library trash asks before sharing a restored version and otherwise restores it in one click",
   testEffect(() =>
     Effect.gen(function* () {

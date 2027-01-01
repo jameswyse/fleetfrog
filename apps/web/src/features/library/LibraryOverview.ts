@@ -820,6 +820,7 @@ export const LibraryOverview = Html.component({
                 ),
             }),
             !shelf &&
+              !opened?.trashedAt &&
               Menu(h, {
                 key: "add",
                 label: "Add",

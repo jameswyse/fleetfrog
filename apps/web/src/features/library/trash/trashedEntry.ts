@@ -10,5 +10,7 @@ export const targetKey = ({ item, version }: LibraryTarget) => `${item}-${versio
 export const targetName = ({ title, version }: TrashedEntry) =>
   version === null ? title : `version ${version} of ${title}`;
 
-export const findTrashed = (entries: readonly TrashedEntry[], target: LibraryTarget) =>
-  entries.find((entry) => targetKey(entry) === targetKey(target));
+export const findTrashed = (entries: readonly TrashedEntry[], chosen: TrashedEntry) =>
+  entries.find(
+    (entry) => targetKey(entry) === targetKey(chosen) && entry.trashedAt === chosen.trashedAt,
+  );

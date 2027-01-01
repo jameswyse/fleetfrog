@@ -358,7 +358,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
-  const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget>>([]);
+
+  const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget & { readonly trashedAt?: string }>>(
+    [],
+  );
+
   const archives = yield* Ref.make<ReadonlyArray<Archive>>([]);
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
@@ -588,7 +592,6 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           all
             .filter((other) => other.item === target.item)
             .map(({ title, kind, project, versions }) => ({
-              ...target,
               title,
               path: [],
               kind,
@@ -598,6 +601,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
               trashedAt: "2026-09-01T07:00:00.000Z",
               erasedAfter: "2026-10-01T07:00:00.000Z",
               folder: null,
+              ...target,
             })),
         ),
       ),
