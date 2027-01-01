@@ -332,6 +332,7 @@ test(
             now: yield* DateTime.now,
             hubStartedAt: DateTime.makeUnsafe(0),
             tailscaleCurrent: false,
+            diskGrowth: new Map(),
           });
 
           const alert = alerts.find(

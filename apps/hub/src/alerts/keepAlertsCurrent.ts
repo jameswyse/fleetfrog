@@ -7,6 +7,7 @@ import { BucketBackups } from "../backups/bucketBackups.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { GithubReadings } from "../github/githubReadings.ts";
 import { GithubStore } from "../github/githubStore.ts";
+import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { TailscaleReadings } from "../tailscale/tailscaleReadings.ts";
@@ -15,7 +16,7 @@ import { Alerts } from "./alerts.ts";
 import { backupAnswers } from "./backupConditions.ts";
 import { checkoutAnswers } from "./checkoutConditions.ts";
 import { integrationAnswers } from "./integrationConditions.ts";
-import { machineAnswers } from "./machineConditions.ts";
+import { machineAnswers, homeDiskLowSince } from "./machineConditions.ts";
 
 import type { ConnectedIntegration } from "./integrationConditions.ts";
 
@@ -107,14 +108,22 @@ export const checkForAlerts = Effect.fn("checkForAlerts")(function* (hubStartedA
     (tailscaleReadAt !== null &&
       Duration.isLessThan(DateTime.distance(tailscaleReadAt, now), longestCurrent));
 
-  yield* Alerts.use(({ settle }) =>
-    settle([
-      ...machineAnswers(fleet, { now, hubStartedAt, tailscaleCurrent }),
-      ...checkoutAnswers(fleet),
-      ...integrationAnswers(integrations, { connections, readings }, now),
-      ...backupAnswers(backups),
-    ]),
-  );
+  const diskUse = yield* DiskUseMeasurements;
+  const alerts = yield* Alerts;
+  const open = yield* alerts.withDismissed({ role: "admin", signedIn: true });
+  const lowSince = homeDiskLowSince(open, fleet);
+  const diskGrowth = yield* diskUse.growthSince(lowSince);
+
+  yield* alerts.settle([
+    ...machineAnswers(fleet, { now, hubStartedAt, tailscaleCurrent, diskGrowth }),
+    ...checkoutAnswers(fleet),
+    ...integrationAnswers(integrations, { connections, readings }, now),
+    ...backupAnswers(backups),
+  ]);
+
+  for (const [machineId, since] of lowSince) {
+    yield* diskUse.measureSince(machineId, since);
+  }
 });
 
 export const keepAlertsCurrent = Effect.gen(function* () {

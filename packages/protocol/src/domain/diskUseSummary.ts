@@ -2,11 +2,21 @@ import { DateTime } from "effect";
 
 import { diskUsedBytes } from "./disk.ts";
 
-import type { CheckoutDiskUse, DiskUse } from "./diskUse.ts";
+import type { CheckoutDiskUse, DiskUse, DiskUseKind } from "./diskUse.ts";
 import type { Fleet, Repository } from "./fleet.ts";
 import type { MachineId } from "./machine.ts";
 
 const unchangedDays = 30;
+
+export const diskUseLabels = {
+  repositories: "Repositories",
+  rebuildable: "Dependencies and build output",
+  sessions: "Agent sessions",
+  containers: "Containers",
+  "package-caches": "Package caches",
+  trash: "Trash",
+  archive: "Archive",
+} satisfies Record<DiskUseKind, string>;
 
 const totalBytes = (sizes: ReadonlyArray<{ readonly bytes: number }>) =>
   sizes.reduce((total, { bytes }) => total + bytes, 0);

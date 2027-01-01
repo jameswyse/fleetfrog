@@ -16,6 +16,7 @@ struct Conversation: Decodable {
         let depth: Int?
         let spans: [Span]
         let rows: [[String]]?
+        var level: Int?
 
         struct Span: Decodable {
             let text: String

@@ -12,7 +12,7 @@ Open [the iOS project](../../apps/mobile/ios/FleetFrog.xcodeproj) in Xcode. Choo
 pnpm exec xcodebuild -project apps/mobile/ios/FleetFrog.xcodeproj -scheme FleetFrog -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test interrupted reads, project pictures and hub selection across windows and layouts without opening the simulator.
+Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test interrupted reads, project pictures, hub selection across windows and layouts, and the isolation of saved websites without opening the simulator.
 
 For the UI tests, run KeyboardTests in Xcode with the local demo open. On iPhone, start on Projects to check that leaving and reopening a project loads its problems. On a full-screen iPad, start on Fleet to check the machine details, arrow keys and Command-F.
 

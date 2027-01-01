@@ -29,6 +29,7 @@ struct ProjectScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @State private var page = PageLoad<Content>()
+    @State private var recentFiles = PageLoad<[LibraryEntry]>()
     @State private var scrolled = false
     @State private var destination: Destination?
 
@@ -91,6 +92,18 @@ struct ProjectScreen: View {
     @ViewBuilder private func summary(_ overview: ProjectOverview) -> some View {
         let counts = overview.counts
         links(overview.links)
+        let files = recentFiles.value ?? []
+        if !files.isEmpty || recentFiles.problem != nil {
+            Section {
+                RefreshProblem(problem: recentFiles.problem, retry: loadFiles)
+                ForEach(files.prefix(3)) { ProjectFileLink(hub: hub, entry: $0) }
+                if files.count > 3 {
+                    NavigationLink("See all files") { ProjectFiles(hub: hub, path: path) }
+                }
+            } header: {
+                Text("Recent files").font(.headline).textCase(nil)
+            }.listRowBackground(Color.card)
+        }
         if counts.openProblems > 0 {
             Section {
                 if let problem = overview.openProblem { ProblemLink(problem: problem, showStatus: false) }
@@ -171,15 +184,22 @@ struct ProjectScreen: View {
     }
 
     private func load() async {
+        var hasLibrary = false
         await page.load {
             guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
             let discovery = Hub(origin: hub.origin, token: "")
             let version = try await discovery.read("", as: MobileVersion.self)
             try Task.checkCancellation()
             if version.features?.contains("projectPages") == true {
+                hasLibrary = version.features?.contains("library") == true
                 return .overview(try await hub.read(path + "/overview", as: ProjectOverview.self))
             }
             return .legacy(try await hub.read(path, as: Issues.self))
         }
+        if hasLibrary { await loadFiles() }
+    }
+
+    private func loadFiles() async {
+        await recentFiles.load { try await hub.read(path + "/library/recent", as: LibraryPage.self).rows }
     }
 }

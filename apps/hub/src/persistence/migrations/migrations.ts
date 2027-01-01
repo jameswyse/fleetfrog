@@ -184,6 +184,7 @@ import { fleetUptimeColumn } from "./0186_fleetUptimeColumn.ts";
 import { iconArt } from "./0187_iconArt.ts";
 import { openIconNames } from "./0188_openIconNames.ts";
 import { libraryIcons } from "./0190_libraryIcons.ts";
+import { diskGrowth } from "./0189_diskGrowth.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -372,4 +373,5 @@ export const migrations = {
   "0187_iconArt": iconArt,
   "0188_openIconNames": openIconNames,
   "0190_libraryIcons": libraryIcons,
+  "0189_diskGrowth": diskGrowth,
 };

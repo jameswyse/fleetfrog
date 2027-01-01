@@ -5,6 +5,8 @@ import SwiftUI
 struct FleetFrogApp: App {
     @State private var hubs: SavedHubs<Hub>?
 
+    init() { LibraryCache.clear() }
+
     var body: some Scene {
         WindowGroup {
             HubWindow(hubs: $hubs).tint(Color.linkBlue)
@@ -159,6 +161,7 @@ struct HubScreen: View {
                 }.allowsHitTesting(false).transition(.identity)
             }
         }
+        .onChange(of: hubs.first) { LibraryCache.clear() }
         .alert(
             "Couldn't sign out",
             isPresented: Binding(get: { unreachable != nil }, set: { if !$0 { unreachable = nil } }),

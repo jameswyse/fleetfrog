@@ -72,3 +72,12 @@ import Testing
     #expect(page.value == 1)
     #expect(page.problem == nil)
 }
+
+@MainActor @Test func aRemovedItemStaysHiddenAfterAFailedRetry() async {
+    let page = PageLoad<Int>()
+    await page.load { 1 }
+    await page.load { throw HubError.removed }
+    #expect(page.value == nil && page.problem == HubError.removed.rawValue)
+    await page.load { throw HubError.connection }
+    #expect(page.value == nil && page.problem == HubError.connection.rawValue)
+}
