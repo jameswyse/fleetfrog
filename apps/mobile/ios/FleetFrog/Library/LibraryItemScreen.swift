@@ -11,17 +11,13 @@ struct LibraryItemScreen: View {
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
     @State private var attempt = 0
-    @State private var comments: LibraryComments
     @Environment(OfflineLibrary.self) private var offline
     @Environment(LibraryEdits.self) private var edits
+    @Environment(CommentsByItem.self) private var commentsByItem
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented
 
-    init(hub: Hub, entry: LibraryEntry) {
-        self.hub = hub
-        self.entry = entry
-        _comments = State(initialValue: LibraryComments(hub: hub, item: entry.id))
-    }
+    private var comments: LibraryComments { commentsByItem[entry.id] }
 
     var body: some View {
         Group {

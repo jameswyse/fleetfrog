@@ -16,8 +16,10 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     var arrivesAnyway = false
     var heldList: [LibraryComment]?
 
-    func comments() -> LibraryComments {
-        LibraryComments(.init(
+    func comments() -> LibraryComments { LibraryComments(service) }
+
+    var service: LibraryComments.Service {
+        .init(
             load: {
                 if let old = self.heldList {
                     while self.heldList != nil { await Task.yield() }
@@ -38,7 +40,7 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
                 return .comments(self.rows)
             },
             draft: { self.kept },
-            keep: { self.kept = $0 }))
+            keep: { self.kept = $0 })
     }
 }
 
@@ -203,4 +205,23 @@ func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
     comments.write("Check the scale")
     await comments.send(version: 3)
     #expect(comments.loadProblem == nil && comments.problem == nil)
+}
+
+@MainActor @Test func everyScreenSharesAnItemsDraft() {
+    let notes = Notes(), items = CommentsByItem { _ in notes.service }
+    items["a"].write("Check the scale")
+    #expect(items["a"].draft.text == "Check the scale" && items["b"].draft.text.isEmpty)
+}
+
+@MainActor @Test(arguments: [true, false]) func aResolveThatWorkedNoLongerSaysItFailed(_ resolved: Bool) async {
+    let notes = Notes(), comments = notes.comments()
+    notes.rows = [comment("m1", "Check the scale", resolved: !resolved)]
+    await comments.load()
+    notes.failures = [.lost]
+    await comments.resolve(notes.rows[0], resolved)
+    await comments.load()
+    #expect(comments.problem != nil)
+    notes.rows = [comment("m1", "Check the scale", resolved: resolved)]
+    await comments.load()
+    #expect(comments.problem == nil)
 }

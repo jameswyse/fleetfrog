@@ -37,6 +37,21 @@ enum CommentsReply: Sendable {
 }
 
 @MainActor @Observable
+final class CommentsByItem {
+    @ObservationIgnored private var opened: [String: LibraryComments] = [:]
+    @ObservationIgnored private let service: @MainActor (_ item: String) -> LibraryComments.Service
+
+    init(_ service: @escaping @MainActor (_ item: String) -> LibraryComments.Service) { self.service = service }
+
+    subscript(item: String) -> LibraryComments {
+        if let comments = opened[item] { return comments }
+        let comments = LibraryComments(service(item))
+        opened[item] = comments
+        return comments
+    }
+}
+
+@MainActor @Observable
 final class LibraryComments {
     struct Service {
         let load: @MainActor () async -> CommentsReply
@@ -57,6 +72,7 @@ final class LibraryComments {
 
     @ObservationIgnored private let service: Service
     @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var failedToResolve: (id: String, resolved: Bool)?
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
     init(_ service: Service) { self.service = service }
@@ -105,6 +121,7 @@ final class LibraryComments {
         changes += 1
         defer { adding = false }
         problem = nil
+        failedToResolve = nil
         if let earlier = draft.unansweredText, earlier != text {
             let id = draft.id
             guard case .comments(let latest) = await service.load() else { return say(.lost, "add the comment") }
@@ -134,6 +151,7 @@ final class LibraryComments {
         changes += 1
         defer { resolving = false }
         problem = nil
+        failedToResolve = nil
         let before = rows
         rows = rows?.map { row in
             guard row.id == comment.id else { return row }
@@ -149,6 +167,7 @@ final class LibraryComments {
                 show(latest)
                 if !latest.contains(where: { $0.id == comment.id }) { return }
             }
+            failedToResolve = (comment.id, resolved)
             say(reply, resolved ? "resolve the comment" : "reopen the comment")
         }
     }
@@ -171,6 +190,10 @@ final class LibraryComments {
     private func show(_ latest: [LibraryComment]) {
         rows = latest
         loadProblem = nil
+        if let failed = failedToResolve, latest.contains(where: { $0.id == failed.id && ($0.resolvedAt != nil) == failed.resolved }) {
+            failedToResolve = nil
+            problem = nil
+        }
         guard let sent = draft.unansweredText, latest.contains(where: { $0.id == draft.id }) else { return }
         problem = nil
         draft = sent == trimmed ? CommentDraft() : CommentDraft(text: draft.text)

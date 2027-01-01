@@ -1,14 +1,19 @@
 import SwiftUI
 
-extension LibraryComments {
-    convenience init(hub: Hub, item: String) {
-        let drafts = OfflineStore.shared
-        self.init(Service(
-            load: { await hub.comments(on: item) },
-            add: { await hub.comments(on: item, body: try? JSONEncoder().encode($0)) },
-            resolve: { await hub.comments(on: item, "/" + $0, body: try? JSONEncoder().encode(["resolved": $1])) },
-            draft: { await drafts.draft(for: item, hub.signIn) },
-            keep: { await drafts.keep($0, for: item, hub.signIn) }))
+extension CommentsByItem {
+    convenience init(hub: Hub) {
+        func drafts() async -> OfflineStore {
+            if await OfflineStore.shared.access(hub.signIn) == .unknown { try? await hub.identify() }
+            return .shared
+        }
+        self.init { item in
+            LibraryComments.Service(
+                load: { await hub.comments(on: item) },
+                add: { await hub.comments(on: item, body: try? JSONEncoder().encode($0)) },
+                resolve: { await hub.comments(on: item, "/" + $0, body: try? JSONEncoder().encode(["resolved": $1])) },
+                draft: { await drafts().draft(for: item, hub.signIn) },
+                keep: { await drafts().keep($0, for: item, hub.signIn) })
+        }
     }
 }
 
@@ -20,7 +25,7 @@ struct CommentsLine: View {
     @Environment(\.librarySheet) private var sheet
 
     var body: some View {
-        Button { sheet.wrappedValue = .comments(entry, version: version, comments) } label: {
+        Button { sheet.wrappedValue = .comments(entry, version: version) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "bubble").accessibilityHidden(true)
                 Text("Comments")
@@ -39,17 +44,11 @@ struct CommentsLine: View {
 struct CommentsSheet: View {
     let entry: LibraryEntry
     let version: Int?
-    @State private var comments: LibraryComments
+    let comments: LibraryComments
     @State private var showsResolved = false
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.connectAgain) private var connectAgain
     @Environment(\.dismiss) private var dismiss
-
-    init(hub: Hub, entry: LibraryEntry, version: Int?, comments: LibraryComments?) {
-        self.entry = entry
-        self.version = version
-        _comments = State(initialValue: comments ?? LibraryComments(hub: hub, item: entry.id))
-    }
 
     var body: some View {
         NavigationStack {
