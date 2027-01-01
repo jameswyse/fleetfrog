@@ -133,9 +133,11 @@ define_class!(
     unsafe impl NSApplicationDelegate for Controller {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, notification: &NSNotification) {
-            if was_opened_by_a_person(notification) {
-                open_by_person(self.mtm());
+            if was_opened_by_a_person(notification) && !open_by_person(self.mtm()) {
+                return;
             }
+            let build = running_build();
+            std::thread::spawn(move || stay_with_agent(&build));
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
@@ -812,10 +814,14 @@ fn show_without_agent() {
     });
 }
 
-fn open_by_person(mtm: MainThreadMarker) {
+fn open_by_person(mtm: MainThreadMarker) -> bool {
+    if !app_settings::check_location(mtm) {
+        return false;
+    }
     OPENED_BY_PERSON.store(true, Ordering::Relaxed);
     std::thread::spawn(app_settings::start_if_manual);
     app_settings::open(mtm);
+    true
 }
 
 fn was_opened_by_a_person(launch: &NSNotification) -> bool {
@@ -902,15 +908,12 @@ fn running_build() -> Build {
 
 pub fn open() -> ExitCode {
     if application::is_installed_app() {
-        let build = running_build();
-
         OPENED.get_or_init(Instant::now);
         return start(|| {
             with_controller(|controller| {
                 NSApplication::sharedApplication(controller.mtm())
                     .setDelegate(Some(ProtocolObject::from_ref(controller)));
             });
-            std::thread::spawn(move || stay_with_agent(&build));
         });
     }
 

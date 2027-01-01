@@ -14,8 +14,14 @@ static IS_OPEN: AtomicBool = AtomicBool::new(false);
 static IS_CLOSED_FOR_GOOD: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
+    fn fleetfrog_check_location(identifier: *const c_char) -> bool;
     fn fleetfrog_open_settings();
     fn fleetfrog_close_settings();
+}
+
+pub fn check_location(_: MainThreadMarker) -> bool {
+    let identifier = CString::new(crate::installed_app::identifier()).unwrap();
+    unsafe { fleetfrog_check_location(identifier.as_ptr()) }
 }
 
 pub fn open(_: MainThreadMarker) {
