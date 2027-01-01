@@ -655,7 +655,7 @@ test(
 );
 
 test(
-  "names of large folders stay hidden once their machine stops showing repos",
+  "repos and large folders stay unnamed once their machine stops showing repos",
   testEffect(() =>
     Effect.gen(function* () {
       const measurements = yield* DiskUseMeasurements;
@@ -671,6 +671,7 @@ test(
 
       const withFolder = (freeGB: number, folderGB: number): DiskUse => ({
         ...containersOn("2026-12-01", { freeGB, containersGB: 10 }),
+        checkouts: diskUse(40).checkouts,
         largeItems: {
           items: [{ path: "/work-old", kind: "folder", bytes: folderGB * 1e9, incomplete: false }],
         },
@@ -688,12 +689,16 @@ test(
       const namesFolder = Effect.gen(function* () {
         const use = yield* measurements.latest(machineId);
 
-        return [use?.largeItems !== undefined, (yield* growthSince(at)).has(machineId)];
+        return [
+          use?.checkouts.length !== 0,
+          use?.largeItems !== undefined,
+          (yield* growthSince(at)).has(machineId),
+        ];
       });
 
-      assert.deepEqual(yield* namesFolder, [true, true]);
+      assert.deepEqual(yield* namesFolder, [true, true, true]);
       yield* allowRepositories(false);
-      assert.deepEqual(yield* namesFolder, [false, false]);
+      assert.deepEqual(yield* namesFolder, [false, false, false]);
       assert.equal((yield* measurements.latest(machineId))?.groups[0]?.bytes, 10e9);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),

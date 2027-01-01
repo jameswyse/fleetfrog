@@ -1605,3 +1605,25 @@ test(
     }),
   ),
 );
+
+test(
+  "a file that moved to another project doesn't name the folder it was uploaded in",
+  libraryTest(() =>
+    Effect.gen(function* () {
+      const id = yield* fileIn({ project: barn }, "Ledgers/plan.md", "Plan");
+      yield* organize({ _tag: "Move", id, to: { project: orchard } });
+
+      const { entry, shown } = yield* openFromLibrary({ id }).pipe(limitedTo(orchard));
+      const { entries } = yield* searchLibrary({ text: "Ledgers" }).pipe(limitedTo(orchard));
+
+      assert(shown);
+      assert.equal(shown.lead, "plan.md");
+      assert.deepEqual(
+        shown.files.map(({ path }) => path),
+        ["plan.md"],
+      );
+      assert.equal(entry.contents?.lead?.path, "plan.md");
+      assert.equal(entries.length, 0);
+    }),
+  ),
+);
