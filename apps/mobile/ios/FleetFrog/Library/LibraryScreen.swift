@@ -9,7 +9,7 @@ struct LibraryScreen: View {
     @AppStorage("libraryView") private var view = Mode.recent
     @State private var recent = PageLoad<LibraryRecent>()
     @State private var folders: LibraryFolders
-    @State private var results: LibraryPager?
+    @State private var results: LibraryFolders?
     @State private var text = ""
     @State private var kind: LibrarySearch.Kind?
     @State private var selection: LibraryEntry?
@@ -22,10 +22,12 @@ struct LibraryScreen: View {
     init(hub: Hub, reconnect: @escaping () -> Void) {
         self.hub = hub
         self.reconnect = reconnect
-        _folders = State(initialValue: LibraryFolders { folder, cursor in
-            let path = "/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor)
-            return try await hub.read(path, as: LibraryPage.self)
-        })
+        _folders = State(initialValue: LibraryFolders { try await Self.page(of: $0, after: $1, hub: hub) })
+    }
+
+    private static func page(of folder: String?, after cursor: String?, hub: Hub) async throws -> LibraryPage {
+        let path = "/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor)
+        return try await hub.read(path, as: LibraryPage.self)
     }
 
     private var search: LibrarySearch? { LibrarySearch(text: text, kind: kind) }
@@ -42,7 +44,9 @@ struct LibraryScreen: View {
                         ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                    if view == .recent { activity } else { tree }
+                    if view == .recent { activity } else {
+                        tree(folders) { entry, _ in [entry.kindName, entry.opensAsFolder ? nil : entry.changed] }
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -68,7 +72,7 @@ struct LibraryScreen: View {
                 }
             }
             .navigationLinkIndicatorVisibility(.hidden)
-            .refreshable { await load() }
+            .refreshable { await load(pulled: true) }
             .navigationSplitViewColumnWidth(360)
         } detail: {
             NavigationStack {
@@ -88,13 +92,14 @@ struct LibraryScreen: View {
                 return
             }
             if !text.isEmpty { do { try await Task.sleep(for: .milliseconds(280)) } catch { return } }
-            let pager = LibraryPager { cursor in
+            let found = LibraryFolders { folder, cursor in
+                if let folder { return try await Self.page(of: folder, after: cursor, hub: hub) }
                 var page = search
                 page.after = cursor
                 return try await hub.searchLibrary(page)
             }
-            await pager.reload()
-            if !Task.isCancelled { results = pager }
+            await found.reload()
+            if !Task.isCancelled { results = found }
         }
         .task(id: Refresh(mode: view, active: phase == .active)) { if phase == .active { await load() } }
     }
@@ -104,30 +109,30 @@ struct LibraryScreen: View {
         let active: Bool
     }
 
-    private func load() async {
-        if search != nil, let results { return await results.reload() }
+    private func load(pulled: Bool = false) async {
+        if search != nil {
+            if pulled { await results?.reload() } else { await results?.refresh() }
+            return
+        }
         switch view {
         case .recent:
             await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
             if width == .regular && selection == nil {
                 selection = recent.value?.rows.lazy.flatMap(\.entries).first { $0.contents != nil }
             }
-        case .folders: await folders.reload()
+        case .folders: if pulled { await folders.reload() } else { await folders.refresh() }
         }
     }
 
-    @ViewBuilder private func found(_ pager: LibraryPager) -> some View {
-        if pager.rows?.isEmpty == true && pager.problem == nil {
+    @ViewBuilder private func found(_ results: LibraryFolders) -> some View {
+        if results.root.rows?.isEmpty == true && results.root.problem == nil {
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView("No \(kind?.rawValue.lowercased() ?? "files")", systemImage: "books.vertical").listRowBackground(Color.clear)
             } else {
                 ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
             }
         } else {
-            ForEach(pager.rows ?? []) { entry in
-                row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.changed]) }
-            }
-            PagerEnd(pager: pager, reconnect: reconnect)
+            tree(results) { entry, depth in depth == 0 ? [place(entry), entry.changed] : [entry.kindName, entry.changed] }
         }
     }
 
@@ -165,32 +170,30 @@ struct LibraryScreen: View {
         }
     }
 
-    private var tree: some View {
+    private func tree(_ folders: LibraryFolders, detail: @escaping (LibraryEntry, Int) -> [String?]) -> some View {
         Section {
             ForEach(folders.rows) { item in
-                switch item {
-                case .entry(let entry, let depth):
-                    let inset = indent(depth)
+                let depth = item.depth, inset = CGFloat(min(depth, 5)) * 20
+                switch item.content {
+                case .entry(let entry):
                     if entry.opensAsFolder {
                         Disclosure(open: folders.expanded.contains(entry.id)) {
                             Task { await folders.toggle(entry) }
                         } label: {
-                            LibraryRow(hub: hub, entry: entry, detail: [entry.kindName]).padding(.leading, inset)
+                            LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset)
                         }
                     } else {
-                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [entry.kindName, entry.changed]).padding(.leading, inset) }
+                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset) }
                     }
-                case .empty(let folder, let depth):
-                    Text(folder.isEmpty ? "No files" : "This folder is empty").foregroundStyle(.secondary)
-                        .padding(.leading, indent(depth)).listRowBackground(Color.card)
-                case .more(let pager, _, _):
+                case .empty:
+                    Text(depth == 0 ? "No files" : "This folder is empty").foregroundStyle(.secondary)
+                        .padding(.leading, inset).listRowBackground(Color.card)
+                case .more(let pager):
                     PagerEnd(pager: pager, reconnect: reconnect)
                 }
             }
         }
     }
-
-    private func indent(_ depth: Int) -> CGFloat { CGFloat(min(depth, 5)) * 20 }
 
     private func place(_ entry: LibraryEntry) -> String { entry.path.joined(separator: " / ") }
 

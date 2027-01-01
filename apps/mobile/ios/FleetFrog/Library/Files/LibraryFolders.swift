@@ -2,18 +2,16 @@ import Observation
 
 @MainActor @Observable
 final class LibraryFolders {
-    enum Row: Identifiable {
-        case entry(LibraryEntry, depth: Int)
-        case empty(folder: String, depth: Int)
-        case more(LibraryPager, folder: String, depth: Int)
-
-        var id: String {
-            switch self {
-            case .entry(let entry, _): entry.id
-            case .empty(let folder, _): "empty/" + folder
-            case .more(_, let folder, _): "more/" + folder
-            }
+    struct Row: Identifiable {
+        enum Content {
+            case entry(LibraryEntry)
+            case empty
+            case more(LibraryPager)
         }
+
+        let id: String
+        let depth: Int
+        let content: Content
     }
 
     let root: LibraryPager
@@ -26,7 +24,7 @@ final class LibraryFolders {
         root = LibraryPager { try await read(nil, $0) }
     }
 
-    var rows: [Row] { rows(in: root, folder: "", depth: 0) }
+    var rows: [Row] { rows(in: root, at: "", depth: 0) }
 
     func toggle(_ folder: LibraryEntry) async {
         guard folder.opensAsFolder else { return }
@@ -35,12 +33,16 @@ final class LibraryFolders {
         await pager(for: folder.id).reload()
     }
 
-    func reload() async {
-        await root.reload()
+    func reload() async { await load { _ in true } }
+
+    func refresh() async { await load { !$0.hasLaterPages } }
+
+    private func load(where stale: (LibraryPager) -> Bool) async {
+        if stale(root) { await root.reload() }
         var open = openFolders(in: root)
         while let folder = open.popLast() {
             let pager = pager(for: folder)
-            await pager.reload()
+            if stale(pager) { await pager.reload() }
             open += openFolders(in: pager)
         }
     }
@@ -56,18 +58,19 @@ final class LibraryFolders {
         return pager
     }
 
-    private func rows(in pager: LibraryPager, folder: String, depth: Int) -> [Row] {
+    private func rows(in pager: LibraryPager, at place: String, depth: Int) -> [Row] {
         var result: [Row] = []
         for entry in pager.rows ?? [] {
-            result.append(.entry(entry, depth: depth))
+            let id = place + "/" + entry.id
+            result.append(Row(id: id, depth: depth, content: .entry(entry)))
             if entry.opensAsFolder, expanded.contains(entry.id), let inside = folders[entry.id] {
-                result += rows(in: inside, folder: entry.id, depth: depth + 1)
+                result += rows(in: inside, at: id, depth: depth + 1)
             }
         }
         if pager.rows == nil || pager.next != nil || pager.problem != nil {
-            result.append(.more(pager, folder: folder, depth: depth))
+            result.append(Row(id: place + "/more", depth: depth, content: .more(pager)))
         } else if pager.rows?.isEmpty == true {
-            result.append(.empty(folder: folder, depth: depth))
+            result.append(Row(id: place + "/empty", depth: depth, content: .empty))
         }
         return result
     }

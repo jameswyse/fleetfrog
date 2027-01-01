@@ -4,11 +4,12 @@ import Testing
 
 @MainActor private func shown(_ folders: LibraryFolders) -> [String] {
     folders.rows.map { row in
-        switch row {
-        case .entry(let entry, let depth): String(repeating: "-", count: depth) + entry.id
-        case .empty(_, let depth): String(repeating: "-", count: depth) + "(empty)"
-        case .more(let pager, _, let depth): String(repeating: "-", count: depth) + (pager.problem == nil ? "(more)" : "(problem)")
+        let name = switch row.content {
+        case .entry(let entry): entry.id
+        case .empty: "(empty)"
+        case .more(let pager): pager.problem == nil ? "(more)" : "(problem)"
         }
+        return String(repeating: "-", count: row.depth) + name
     }
 }
 
@@ -29,8 +30,10 @@ import Testing
     await folders.toggle(madeUpEntry("Maps", folder: true))
     await folders.toggle(madeUpEntry("Coast", folder: true))
     #expect(shown(folders) == ["Maps", "-Coast", "--(empty)", "-a", "-(more)", "Plans"])
-    guard case .more(let pager, _, _) = folders.rows[4] else { Issue.record("Expected another page"); return }
+    guard case .more(let pager) = folders.rows[4].content else { Issue.record("Expected another page"); return }
     await pager.loadMore()
+    #expect(shown(folders) == ["Maps", "-Coast", "--(empty)", "-a", "-b", "Plans"])
+    await folders.refresh()
     #expect(shown(folders) == ["Maps", "-Coast", "--(empty)", "-a", "-b", "Plans"])
     await folders.reload()
     #expect(shown(folders) == ["Maps", "-Coast", "--(empty)", "-a", "-(more)", "Plans"])
@@ -40,6 +43,16 @@ import Testing
     await folders.toggle(madeUpEntry("Maps", folder: true))
     #expect(shown(folders) == ["Maps", "Plans", "-(problem)"])
     #expect(Set(folders.rows.map(\.id)).count == folders.rows.count)
+}
+
+@MainActor @Test func searchResultsMayRepeatWhatAFolderHolds() async {
+    let results = LibraryFolders { folder, _ in
+        LibraryPage(rows: folder == nil ? [madeUpEntry("Maps", folder: true), madeUpEntry("a")] : [madeUpEntry("a")], next: nil)
+    }
+    await results.reload()
+    await results.toggle(madeUpEntry("Maps", folder: true))
+    #expect(shown(results) == ["Maps", "-a", "a"])
+    #expect(Set(results.rows.map(\.id)).count == 3)
 }
 
 @Test func recentFilesKeepTheirOrderWithinEachPeriod() throws {

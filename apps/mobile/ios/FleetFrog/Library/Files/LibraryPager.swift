@@ -17,6 +17,7 @@ final class LibraryPager {
     private(set) var next: String?
     private(set) var problem: String?
     private(set) var loading = false
+    private(set) var hasLaterPages = false
 
     private let read: @MainActor (String?) async throws -> LibraryPage
     private var generation = 0
@@ -54,6 +55,7 @@ final class LibraryPager {
             let known = Set(earlier.map(\.id))
             rows = earlier + page.rows.filter { !known.contains($0.id) }
             next = page.next
+            hasLaterPages = start != nil
         } catch {
             guard current == generation else { return }
             if Task.isCancelled || error is CancellationError {
