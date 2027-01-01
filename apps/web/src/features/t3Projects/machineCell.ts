@@ -1,6 +1,6 @@
 import { plural } from "#/ui/plural.ts";
 
-import { chosenOn, isSelectable } from "./chosenT3Changes.ts";
+import { chosenOn } from "./chosenT3Changes.ts";
 import { describeUpdate } from "./t3ProjectCopy.ts";
 
 import type { Html } from "effect/ui/html";
@@ -24,20 +24,17 @@ function describeProject(change: PlannedT3Change) {
 
 function describeArchives({ changes }: MachineChanges, chosen: ReadonlySet<PlannedT3Change>) {
   const old = changes.filter((change) => change._tag === "Archive");
-  const selectable = old.filter(isSelectable);
-  const ticked = selectable.filter((change) => chosen.has(change)).length;
-  const waiting = old.length - selectable.length;
-  const all = plural(selectable.length, "old project");
 
-  const archived =
-    ticked === 0
-      ? "Keep " + all
-      : `Archive ${ticked < selectable.length ? `${ticked} of ` : ""}${all}`;
+  if (old.length === 0) {
+    return [];
+  }
+
+  const ticked = old.filter((change) => chosen.has(change)).length;
+  const all = plural(old.length, "old project");
 
   return [
-    selectable.length > 0 && archived,
-    waiting > 0 && `${plural(waiting, "old project")} must wait`,
-  ].filter((line) => line !== false);
+    ticked === 0 ? "Keep " + all : `Archive ${ticked < old.length ? `${ticked} of ` : ""}${all}`,
+  ];
 }
 
 export const crossedOut = <M>(h: Html.H<M>, text: string) => [

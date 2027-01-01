@@ -1686,7 +1686,8 @@ fn syncing_to_t3_code_lists_each_change_and_asks_before_any_is_made() {
                 {"_tag": "Archive", "key": "a", "chosen": true, "title": "orchard-web",
                     "folders": ["/code/orchard-web"], "unfinished": false, "ownSettings": null},
                 {"_tag": "Archive", "key": "b", "chosen": true, "title": "orchard-docs",
-                    "folders": ["/code/orchard-docs"], "unfinished": true, "ownSettings": null}
+                    "folders": ["/code/orchard-docs"], "unfinished": true,
+                    "ownSettings": {"scripts": [], "defaultModel": false, "newThreads": true, "others": 0}}
             ]},
             {"machineId": "m-2", "changes": [
                 {"_tag": "Add", "key": "c", "chosen": false, "beside": "Pears",
@@ -1710,7 +1711,9 @@ fn syncing_to_t3_code_lists_each_change_and_asks_before_any_is_made() {
         "potting-shed",
         "Update: rename from “orchard-api”, change icon, add /code/orchard-web",
         "Archive “orchard-web”",
-        "Keep “orchard-docs”, because it has an unfinished thread",
+        "Archive “orchard-docs”",
+        "Unfinished threads stay under this project.",
+        "Any custom settings stay with the archived project.",
         "Add with /src/orchard (not included)",
         "greenhouse  Offline.",
         "fleetfrog actions run sync-to-t3-code",
@@ -1718,6 +1721,10 @@ fn syncing_to_t3_code_lists_each_change_and_asks_before_any_is_made() {
     ] {
         assert!(shown.contains(part), "{part}\n{shown}");
     }
+    assert!(
+        !shown.contains("Archive “orchard-docs” (not included)"),
+        "{shown}"
+    );
     for (change, question) in [
         (json!({}), "Ask to sync 1 project to T3 Code?"),
         (

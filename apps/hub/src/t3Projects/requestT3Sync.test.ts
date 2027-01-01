@@ -48,11 +48,11 @@ test("a folder's hidden characters show in the result", () => {
 test("only changes that may have been made are called unconfirmed", () => {
   assert.equal(
     describe({ _tag: "ProjectChanged" }, { _tag: "Unfinished" }),
-    "Birch: 2 changes weren't made, because T3 Code changed in the meantime.",
+    "Birch: 1 change wasn't made, because T3 Code changed in the meantime. 1 change wasn't made. Update the FleetFrog agent to archive projects with unfinished threads.",
   );
   assert.equal(
     describe(web, { _tag: "Unfinished" }, { _tag: "NotReached" }, { _tag: "PictureNotSaved" }),
-    "Birch: 1 change wasn't made, because the agent couldn't open /mnt/code/orchard-web. 1 change wasn't made, because T3 Code changed in the meantime. FleetFrog couldn't confirm 2 changes.",
+    "Birch: 1 change wasn't made, because the agent couldn't open /mnt/code/orchard-web. 1 change wasn't made. Update the FleetFrog agent to archive projects with unfinished threads. FleetFrog couldn't confirm 2 changes.",
   );
   assert.equal(describe(), null);
 });
