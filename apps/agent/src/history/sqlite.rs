@@ -169,6 +169,17 @@ pub(super) fn is_busy(error: &rusqlite::Error) -> bool {
     )
 }
 
+pub(super) fn texts(db: &Connection, query: &str, about: &str) -> rusqlite::Result<Vec<String>> {
+    let found: Vec<Option<String>> = db
+        .prepare(query)?
+        .query_map([about], |row| {
+            Ok(row.get_ref(0)?.as_str().ok().map(str::to_owned))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+
+    Ok(found.into_iter().flatten().collect())
+}
+
 pub(super) fn failure(error: rusqlite::Error) -> io::Error {
     if is_busy(&error) {
         io::ErrorKind::ResourceBusy.into()

@@ -25,6 +25,10 @@ const SESSIONS: &str = "
        and (exists(select 1 from message where session_id = s.id)
          or exists(select 1 from model_usage where session_id = s.id))";
 
+const WORKING_FOLDERS: &str = "
+    select distinct data ->> '$.path.cwd' from message
+     where session_id = ?1 and json_valid(data)";
+
 const MESSAGES: &str = "
     select id from message where session_id = ?1
      order by sequence is null, sequence, time_created, rowid";
@@ -138,6 +142,12 @@ fn sessions(
 }
 
 impl Session {
+    pub(super) fn command_folders(&self) -> io::Result<Vec<String>> {
+        sqlite::open(&self.database)
+            .and_then(|db| sqlite::texts(&db, WORKING_FOLDERS, &self.id))
+            .map_err(sqlite::failure)
+    }
+
     pub(super) fn reread(&self) -> io::Result<Arc<Self>> {
         sqlite::open(&self.database)
             .and_then(|db| sessions(&db, &self.database, Some(&self.id)))

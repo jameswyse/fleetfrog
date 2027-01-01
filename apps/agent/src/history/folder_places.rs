@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use super::origin::managed_worktree;
@@ -155,15 +156,28 @@ fn is_forgotten_worktree(folder: &str) -> bool {
 }
 
 pub fn places_of(folder: &str) -> Result<Places, Silent> {
-    let folder = paths::resolve("/", folder);
-    let resolved = paths::resolve_existing(&folder).map_err(|_| Silent)?;
+    if !folder.starts_with('/') {
+        return Ok(Places::Unclear);
+    }
 
-    if is_forgotten_worktree(&folder) || is_forgotten_worktree(&resolved) {
+    let recorded = folder;
+    let folder = paths::resolve("/", recorded);
+    let resolved = paths::resolve_existing(&folder).map_err(|_| Silent)?;
+    let through_links = match paths::resolve_existing(recorded) {
+        Ok(place) => place,
+        Err(error) if error.kind() == ErrorKind::NotFound => resolved.clone(),
+        Err(_) => return Err(Silent),
+    };
+
+    if [&folder, &resolved, &through_links]
+        .into_iter()
+        .any(|place| is_forgotten_worktree(place))
+    {
         return Ok(Places::Forgotten);
     }
 
     let mut places = Vec::new();
-    let mut unfollowed = vec![resolved];
+    let mut unfollowed = vec![resolved, through_links];
 
     while let Some(place) = unfollowed.pop() {
         if places.contains(&place) {

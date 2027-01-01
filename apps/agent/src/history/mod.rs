@@ -26,6 +26,7 @@ mod sqlite;
 mod titles;
 mod transcript;
 mod upload;
+mod worked_folders;
 mod zcode;
 mod zcode_database;
 
