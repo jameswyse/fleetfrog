@@ -55,7 +55,7 @@ type Attempts = ReadonlyMap<MachineId, Attempt>;
 const encodeDiskUse = Schema.encodeSync(JsonColumn(DiskUse));
 
 const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ measurement: JsonColumn(DiskUse) })),
+  Schema.Array(Schema.Struct({ measurement: JsonColumn(DiskUse), mayNameFolders: Schema.Boolean })),
 );
 
 function measurementOf(attempt: Attempt | null) {
@@ -124,10 +124,18 @@ export class DiskUseMeasurements extends Context.Service<
         });
 
       const latest = Effect.fn("DiskUseMeasurements.latest")(function* (machineId: MachineId) {
-        const [row] = yield* sql`select measurement_json as measurement from disk_use
+        const [row] = yield* sql`select measurement_json as measurement,
+            allows_repositories as "mayNameFolders"
+          from disk_use join machines on machines.id = machine_id
           where machine_id = ${machineId}`.pipe(Effect.flatMap(decodeRows));
 
-        return row?.measurement ?? null;
+        if (row === undefined) {
+          return null;
+        }
+
+        const { largeItems, ...withoutNames } = row.measurement;
+
+        return row.mayNameFolders && largeItems ? { ...withoutNames, largeItems } : withoutNames;
       });
 
       const start = Effect.fnUntraced(function* (

@@ -14,6 +14,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { rowHighlight } from "#/ui/rowHighlight.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
+import { isDiskPast, nearlyFullDisk } from "@fleetfrog/protocol/domain/disk";
 import {
   copiesBytes,
   diskUseBreakdown,
@@ -187,11 +188,12 @@ function largeItemRow(h: Html.H<Message>, item: LargeItem) {
     );
 }
 
-function largeItems(h: Html.H<Message>, { largeItems: found, localSnapshots = 0 }: DiskUse) {
+function largeItems(h: Html.H<Message>, { disk, largeItems: found, localSnapshots = 0 }: DiskUse) {
   const items = found?.items ?? [];
+  const showsSnapshots = localSnapshots > 0 && isDiskPast(nearlyFullDisk.starts, disk);
 
   return (
-    (items.length > 0 || localSnapshots > 0) &&
+    (items.length > 0 || showsSnapshots) &&
     h.section.attr("aria-labelledby", "large-items-title").children(
       h.div
         .class(titleHeading)
@@ -203,7 +205,7 @@ function largeItems(h: Html.H<Message>, { largeItems: found, localSnapshots = 0 
         ),
       h.ul.class(sectionBody).children(
         items.map((item) => largeItemRow(h, item)),
-        localSnapshots > 0 &&
+        showsSnapshots &&
           h.li
             .key("snapshots")
             .class("px-4 py-2.5")

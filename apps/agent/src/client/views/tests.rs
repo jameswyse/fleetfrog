@@ -866,10 +866,11 @@ fn a_file_name_with_a_new_line_stays_on_its_own_row() {
 
 #[test]
 fn disk_use_shows_what_fills_the_disk() {
-    let answer = json!({"current": {"name": "barn", "blocked": null,
+    let mut answer = json!({"current": {"name": "barn", "blocked": null,
         "measurement": {"state": "Idle"}, "latest": {
             "measuredAt": "2026-06-10T01:00:00Z",
-            "disk": {"name": "/", "totalBytes": 1e12, "usedBytes": 4e11},
+            "disk": {"name": "/", "totalBytes": 1e12, "usedBytes": 4e11,
+                "nearlyFull": true},
             "groups": [{"kind": "containers", "bytes": 2e11, "incomplete": true, "parts": []}],
             "everythingElseBytes": 2e11, "copies": {"total": 0, "bytes": 0},
             "otherLargeItems": [
@@ -904,6 +905,15 @@ Measure it again with
 Use change=Copies to measure just the repos.
 "
     );
+
+    answer["current"]["latest"]["disk"]["nearlyFull"] = json!(false);
+    let roomy = at(
+        60,
+        "actions-list",
+        &answer,
+        json!({"area": "disk-use", "target": "barn"}),
+    );
+    assert!(!roomy.contains("snapshots"), "{roomy}");
 }
 
 #[test]

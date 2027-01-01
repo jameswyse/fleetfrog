@@ -2,6 +2,7 @@ import { Cache, Effect, Option, Ref, Schema, Stream } from "effect";
 
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+import { isDiskPast, nearlyFullDisk } from "@fleetfrog/protocol/domain/disk";
 import {
   copiesBytes,
   diskUseBreakdown,
@@ -74,7 +75,12 @@ function diskUseSummary(use: DiskUse, copies: ReadonlyArray<MeasuredCopy>) {
 
   return {
     measuredAt: use.measuredAt.toJSON(),
-    disk: { name: use.disk.name, totalBytes: use.disk.totalBytes, usedBytes: used },
+    disk: {
+      name: use.disk.name,
+      totalBytes: use.disk.totalBytes,
+      usedBytes: used,
+      nearlyFull: isDiskPast(nearlyFullDisk.starts, use.disk),
+    },
     groups: groups.map(({ kind, bytes, incomplete, parts }) => ({
       kind,
       bytes,

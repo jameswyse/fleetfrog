@@ -81,6 +81,8 @@ struct Disk {
     name: String,
     total_bytes: f64,
     used_bytes: f64,
+    #[serde(default)]
+    nearly_full: bool,
 }
 
 #[derive(Deserialize)]
@@ -219,7 +221,7 @@ fn large_items(page: &mut Page, latest: &Latest) {
             &rows,
         );
     }
-    if latest.local_snapshots > 0 {
+    if latest.disk.nearly_full && latest.local_snapshots > 0 {
         page.note(format!(
             "{}. Deleted files stay on the disk until their snapshots go. To delete snapshots, open Disk Utility and choose View › Show APFS Snapshots.",
             counted(
