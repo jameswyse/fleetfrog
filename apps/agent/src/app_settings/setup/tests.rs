@@ -90,8 +90,12 @@ async fn pair_at(
         }
         let mut body = vec![0; length.unwrap()];
         reader.read_exact(&mut body).await.unwrap();
-        assert_eq!(service::is_installed(), changing);
-        assert!(!home().join("calls").exists());
+        if home().join("loaded").exists() || home().join("stopped").exists() {
+            assert!(home().join("stopped").exists());
+        } else {
+            assert_eq!(service::is_installed(), changing);
+            assert!(!home().join("calls").exists());
+        }
         assert!(PathBuf::from(policy::policy_path()).is_file());
         if changing {
             assert_eq!(config::load_agent_config().unwrap().unwrap().token, "old");
@@ -845,4 +849,77 @@ esac
             .ends_with("bootstrap\nkickstart\n")
     );
     assert_eq!(private_folders::load().unwrap().paths(), ["/Private"]);
+}
+
+fn missing_cli() {
+    assert!(service::register_app("/custom/bin:/usr/bin:/bin".into()).is_ok());
+    service::set_start_at_login(false).unwrap();
+    let file = service::launch_agent().unwrap().path;
+    let old = fs::read_to_string(&file).unwrap().replace(
+        service::agent_executable().unwrap().to_str().unwrap(),
+        home().join("missing").to_str().unwrap(),
+    );
+    fs::write(file, &old).unwrap();
+    fs::write(home().join("loaded"), old).unwrap();
+    fs::write(
+        home().join("launchctl"),
+        r#"#!/bin/sh
+case "$1" in
+    print) test -e "$HOME/loaded" || exit 113 ;;
+    bootout) mv "$HOME/loaded" "$HOME/stopped" ;;
+    bootstrap) test -e "$HOME/stopped" && test ! -e "$HOME/loaded" && cp "$3" "$HOME/replacement" ;;
+    kickstart) test -e "$HOME/replacement" ;;
+esac
+"#,
+    )
+    .unwrap();
+    assert!(!installation::legacy());
+}
+
+fn check_replacement() {
+    let job = service::launch_agent().unwrap();
+    assert!(!job.start_at_login);
+    let definition = fs::read_to_string(home().join("replacement")).unwrap();
+    assert_eq!(definition, fs::read_to_string(job.path).unwrap());
+    assert!(definition.contains(service::agent_executable().unwrap().to_str().unwrap()));
+    assert!(definition.contains("/custom/bin"));
+    assert!(!super::super::needs_registration());
+}
+
+#[test]
+fn register_replaces_a_missing_cli_after_stopping_its_running_job() {
+    if !isolated("register_replaces_a_missing_cli_after_stopping_its_running_job") {
+        return;
+    }
+    config::save_agent_config(&AgentConfig {
+        agent_url: "wss://previous.example".into(),
+        machine_id: "11111111-1111-4111-8111-111111111111".into(),
+        token: "old".into(),
+        certificate_pem: None,
+    })
+    .unwrap();
+    missing_cli();
+    assert!(!needed());
+    assert!(super::super::needs_registration());
+    assert!(super::super::start(false).is_err());
+    assert!(home().join("loaded").exists());
+    super::super::start(true).unwrap();
+    check_replacement();
+    assert_eq!(config::load_agent_config().unwrap().unwrap().token, "old");
+}
+
+#[tokio::test]
+async fn an_unpaired_mac_with_a_missing_cli_finishes_setup() {
+    if !isolated("an_unpaired_mac_with_a_missing_cli_finishes_setup") {
+        return;
+    }
+    missing_cli();
+    assert!(needed());
+    assert_eq!(defaults()["step"], "choose");
+    connect(Choices::default()).await.0.unwrap();
+    check_replacement();
+    assert_eq!(
+        config::load_agent_config().unwrap().unwrap().token,
+        "fixture"
+    );
 }

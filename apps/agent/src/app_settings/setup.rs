@@ -157,7 +157,7 @@ pub fn needed() -> bool {
         return true;
     }
     match config::load_agent_config() {
-        Ok(None) => !service::is_installed(),
+        Ok(None) => !service::is_installed() || installation::missing_cli(),
         Ok(Some(config)) => pending(&config).is_some(),
         Err(_) => false,
     }
@@ -329,6 +329,9 @@ impl Connection {
                     return Err("The pairing changed. Reopen FleetFrog.".into());
                 }
             } else {
+                if installation::missing_cli() {
+                    installation::stop_missing_cli().await?;
+                }
                 choices.save()?;
             }
             let checked = tokio::select! {
@@ -351,7 +354,9 @@ impl Connection {
 }
 
 fn ensure_new_install() -> Result<(), String> {
-    if config::load_agent_config().map_err(unavailable)?.is_some() || service::is_installed() {
+    if config::load_agent_config().map_err(unavailable)?.is_some()
+        || (service::is_installed() && !installation::missing_cli())
+    {
         return Err("This Mac is already set up. Reopen FleetFrog.".into());
     }
     Ok(())
@@ -486,7 +491,9 @@ async fn start(pending: &Pending) -> Result<(), String> {
         }
         policy::load_policy().map_err(unavailable)?;
         private_folders::load().map_err(unavailable)?;
-        if !service::is_installed() {
+        if installation::missing_cli() {
+            installation::replace_missing_cli().await?;
+        } else if !service::is_installed() {
             service::register_app(installation::login_path().await).map_err(|_| "Couldn't save the background service. Check your LaunchAgents folder and try again.")?;
         }
     }

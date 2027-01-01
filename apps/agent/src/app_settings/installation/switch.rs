@@ -4,7 +4,6 @@ use std::io::Read;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::oneshot;
 
-const RETRY: &str = "Couldn't switch to this app. Check your LaunchAgents folder and try again.";
 const RESTORED: &str = "FleetFrog started the previous agent again. For a hub on your network, allow FleetFrog in System Settings › Privacy & Security › Local Network, then try again.";
 const NOT_RESTORED: &str =
     "Couldn't restart the previous agent. Restart this Mac and open FleetFrog again.";
@@ -16,7 +15,11 @@ async fn bootstrap(path: &str) -> bool {
 }
 
 async fn restore(job: &Job) -> Result<(), String> {
-    if stop(running().await?).await.is_err() || !bootstrap(&job.path).await {
+    stop(running().await?).await?;
+    if !job.program.is_file() {
+        return Err(OTHER_COPY.into());
+    }
+    if !bootstrap(&job.path).await {
         return Err(NOT_RESTORED.into());
     }
     Err(RESTORED.into())
@@ -27,11 +30,7 @@ async fn try_switch(
     connected: oneshot::Receiver<bool>,
     wait: Duration,
 ) -> Result<(), String> {
-    let path = job
-        .search_path
-        .clone()
-        .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
-    let definition = service::app_definition(path).map_err(|_| RETRY)?;
+    let definition = job.app_definition()?;
     let previous = fs::read(&job.path).map_err(|_| RETRY)?;
     let trial = paths::join(
         &config::config_directory(),
@@ -75,7 +74,7 @@ pub async fn switch_agent() -> Result<(), String> {
         let _ = notify.send(std::io::stdin().read_exact(&mut byte).is_ok() && byte == [1]);
     });
     try_switch(&job, confirmed, Duration::from_secs(120)).await?;
-    if let Err(error) = link(&program, Some(&job.program)) {
+    if let Err(error) = link(&program) {
         crate::log::warning("Couldn't link the FleetFrog command", error);
     }
     if old_menu().is_some()
@@ -117,10 +116,11 @@ pub(crate) async fn switch() -> Result<(), String> {
         () = connected => wait.await,
     }
     .map_err(|_| RETRY)?;
-    if output.status.code().is_none() && legacy() {
+    if output.status.code().is_none() {
         let _update = update::settings_lock(true).map_err(|_| UPDATING)?;
-        let job = Job::read()?.ok_or(OTHER_COPY)?;
-        return restore(&job).await;
+        if let Some(job) = legacy_job() {
+            return restore(&job).await;
+        }
     }
     if output.status.success()
         || (output.status.code().is_none() && Job::read()?.is_some_and(|job| job.current()))
@@ -181,12 +181,14 @@ esac
         assert!(service::register_app(path.into()).is_ok());
         service::set_start_at_login(false).unwrap();
         let file = service::launch_agent().unwrap().path;
+        let cli = home.join("fleetfrog");
+        fs::write(&cli, "previous").unwrap();
         let old = fs::read_to_string(&file).unwrap().replace(
             &service::agent_executable()
                 .unwrap()
                 .to_string_lossy()
                 .to_string(),
-            "/old/fleetfrog",
+            cli.to_str().unwrap(),
         );
         fs::write(&file, &old).unwrap();
         let loaded = home.join("loaded");
@@ -215,6 +217,13 @@ esac
             assert_eq!(fs::read_to_string(&file).unwrap(), old);
         }
         fs::rename(home.join("fail"), home.join("retry")).unwrap();
+        let moved = home.join("moved");
+        fs::rename(&cli, &moved).unwrap();
+        assert!(!legacy());
+        assert_eq!(restore(&job).await.unwrap_err(), OTHER_COPY);
+        assert!(!loaded.exists());
+        assert_eq!(fs::read_to_string(&file).unwrap(), old);
+        fs::rename(moved, cli).unwrap();
         let (sender, receiver) = oneshot::channel();
         sender.send(true).unwrap();
         try_switch(&job, receiver, Duration::from_secs(1))

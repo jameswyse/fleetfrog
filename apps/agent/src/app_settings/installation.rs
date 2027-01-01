@@ -13,6 +13,7 @@ mod switch;
 pub(super) use switch::switch;
 pub use switch::switch_agent;
 
+const RETRY: &str = "Couldn't switch to this app. Check your LaunchAgents folder and try again.";
 const STOP_FAILED: &str = "Couldn't stop FleetFrog. Restart this Mac and try again.";
 const OTHER_COPY: &str = "The installed copy changed. Reopen FleetFrog.";
 const UPDATING: &str = "Wait for FleetFrog to finish updating and try again.";
@@ -74,6 +75,14 @@ impl Job {
         }))
     }
 
+    fn app_definition(&self) -> Result<String, String> {
+        let path = self
+            .search_path
+            .clone()
+            .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+        service::app_definition(path).map_err(|_| RETRY.into())
+    }
+
     fn current(&self) -> bool {
         service::agent_executable().is_ok_and(|program| program == self.program)
     }
@@ -90,10 +99,47 @@ pub(crate) fn guard_uninstall() -> Result<Option<File>, String> {
     Ok(None)
 }
 
+fn legacy_job() -> Option<Job> {
+    Job::read()
+        .ok()
+        .flatten()
+        .filter(|job| installed_app::around(&job.program).is_none() && !job.current())
+}
+
 pub(super) fn legacy() -> bool {
-    Job::read().is_ok_and(|job| {
-        job.is_some_and(|job| installed_app::around(&job.program).is_none() && !job.current())
-    })
+    legacy_job().is_some_and(|job| job.program.is_file())
+}
+
+pub(super) fn missing_cli() -> bool {
+    legacy_job().is_some_and(|job| matches!(job.program.try_exists(), Ok(false)))
+}
+
+pub(super) async fn stop_missing_cli() -> Result<(), String> {
+    let _update = editable()?;
+    let _lock = policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
+    if !matches!(config::load_agent_config(), Ok(None)) || !missing_cli() {
+        return Err(OTHER_COPY.into());
+    }
+    stop(running().await?).await?;
+    super::LATEST.lock().unwrap().snapshot = None;
+    Ok(())
+}
+
+pub(super) async fn replace_missing_cli() -> Result<(), String> {
+    let job = legacy_job()
+        .filter(|job| matches!(job.program.try_exists(), Ok(false)))
+        .ok_or(OTHER_COPY)?;
+    let previous = fs::read(&job.path).map_err(|_| OTHER_COPY)?;
+    let definition = job.app_definition()?;
+    stop(running().await?).await?;
+    if !matches!(job.program.try_exists(), Ok(false))
+        || fs::read(&job.path).map_err(|_| OTHER_COPY)? != previous
+    {
+        return Err(OTHER_COPY.into());
+    }
+    files::replace_private(&job.path, definition.as_bytes()).map_err(|_| RETRY)?;
+    super::LATEST.lock().unwrap().snapshot = None;
+    Ok(())
 }
 
 fn old_menu() -> Option<Value> {
@@ -149,7 +195,7 @@ fn is_cli(path: &Path) -> bool {
         })
 }
 
-fn link(program: &Path, previous: Option<&Path>) -> std::io::Result<()> {
+fn link(program: &Path) -> std::io::Result<()> {
     let path = cli();
     let parent = path.parent().unwrap();
     fs::create_dir_all(parent)?;
@@ -159,7 +205,7 @@ fn link(program: &Path, previous: Option<&Path>) -> std::io::Result<()> {
     if !path.try_exists()? {
         return symlink(program, path);
     }
-    if !path.is_file() || (previous != Some(path.as_path()) && !is_cli(&path)) {
+    if !is_cli(&path) {
         return Ok(());
     }
     let staged = parent.join(format!(".fleetfrog-{}", crate::random_suffix()));
@@ -175,7 +221,7 @@ pub(super) fn link_after_connection() {
     if let Ok(Some(job)) = Job::read()
         && job.current()
         && installed_app::around(&job.program).is_some()
-        && let Err(error) = link(&job.program, None)
+        && let Err(error) = link(&job.program)
     {
         crate::log::warning("Couldn't link the FleetFrog command", error);
     }
@@ -310,15 +356,19 @@ mod tests {
         let other = Path::new("/other/fleetfrog");
         fs::create_dir_all(cli().parent().unwrap()).unwrap();
         symlink(other, cli()).unwrap();
-        link(program, None).unwrap();
+        link(program).unwrap();
         remove_link(program).unwrap();
         assert_eq!(fs::read_link(cli()).unwrap(), other);
         fs::rename(cli(), shell).unwrap();
         fs::write(cli(), "unrelated").unwrap();
-        link(program, None).unwrap();
+        link(program).unwrap();
         assert_eq!(fs::read_to_string(cli()).unwrap(), "unrelated");
-        fs::write(cli(), "old agent").unwrap();
-        link(program, Some(&cli())).unwrap();
+        let wrapper = "#!/bin/sh\nexec /opt/bin/fleetfrog agent install";
+        fs::write(cli(), wrapper).unwrap();
+        link(program).unwrap();
+        assert_eq!(fs::read_to_string(cli()).unwrap(), wrapper);
+        fs::write(cli(), b"\xcf\xfa\xed\xfefleetfrog agent install").unwrap();
+        link(program).unwrap();
         assert_eq!(fs::read_link(cli()).unwrap(), program);
         let folder = cli().parent().unwrap().to_owned();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();

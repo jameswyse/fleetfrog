@@ -70,12 +70,10 @@ struct GeneralSection: View {
     var body: some View {
         Section {
             LabeledContent {
-                if shown.live.connection == .notRunning {
-                    if shown.needsRegistration {
-                        Button("Register and start") { model.choose(.registerAndStart) }
-                    } else {
-                        Button("Start") { model.choose(.start) }
-                    }
+                if shown.needsRegistration {
+                    Button("Register and start") { model.choose(.registerAndStart) }
+                } else if shown.live.connection == .notRunning {
+                    Button("Start") { model.choose(.start) }
                 } else if let address = shown.live.dashboard, let dashboard = URL(string: address) {
                     Button("Open dashboard") { NSWorkspace.shared.open(dashboard) }
                 }

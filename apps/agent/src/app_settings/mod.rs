@@ -359,7 +359,7 @@ pub fn start_if_manual() {
 
 fn needs_registration() -> bool {
     match service::launch_agent() {
-        Some(agent) => !window::can_start(agent.path),
+        Some(agent) => !window::can_start(agent.path) || installation::missing_cli(),
         None => matches!(crate::config::load_agent_config(), Ok(Some(_))),
     }
 }
@@ -376,11 +376,22 @@ fn start(register: bool) -> Result<(), String> {
         if !register {
             return Err("Choose Register and start to use this copy of FleetFrog.".into());
         }
+        let repair = installation::missing_cli();
+        if repair {
+            let _lock =
+                policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
+            runtime.block_on(installation::replace_missing_cli())?;
+        }
         LATEST.lock().unwrap().link_when_connected = true;
-        return runtime.block_on(service::install()).map(drop).map_err(|_| {
-            LATEST.lock().unwrap().link_when_connected = false;
-            "Couldn't register FleetFrog. Check your LaunchAgents folder and try again.".into()
-        });
+        let result = if repair {
+            runtime.block_on(service::start())
+        } else {
+            runtime.block_on(service::install()).map(drop).map_err(|_| {
+                "Couldn't register FleetFrog. Check your LaunchAgents folder and try again."
+                    .to_owned()
+            })
+        };
+        return result.inspect_err(|_| LATEST.lock().unwrap().link_when_connected = false);
     }
     runtime.block_on(service::start())
 }
