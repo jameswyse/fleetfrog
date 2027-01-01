@@ -43,14 +43,10 @@ fn lock() -> io::Result<File> {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn settings_lock(exclusive: bool) -> io::Result<File> {
+pub(crate) fn settings_lock() -> io::Result<File> {
     create_private_folder(&config::config_directory())?;
     let directory = File::open(config::config_directory())?;
-    if exclusive {
-        directory.try_lock()?;
-    } else {
-        directory.try_lock_shared()?;
-    }
+    directory.try_lock_shared()?;
     if let Some(trial) = Trial::load()?
         && (!trial.started || trial.staged()?.program.exists())
     {

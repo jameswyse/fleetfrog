@@ -21,7 +21,6 @@ struct SetupChoices: Codable {
 
 struct SetupReply: Decodable {
     let step: Step
-    let version: String?
     let updating: Bool?
     let address, problem, link, dashboard, machine: String?
     let git, cleanup, resume, files, reposOff, sessionsOff, connected: Bool?
@@ -31,7 +30,7 @@ struct SetupReply: Decodable {
     let repair, unknownFeatures, unconfirmed: Bool?
 
     enum Step: String, Decodable {
-        case offerSwitch, switching, switchFailed, updating, change, remove, removing, removeFailed
+        case updating, change, remove, removing, removeFailed
         case choose, review, checking, http, waiting, pairing, starting, connected, offline, problem, unconfirmed, live, finished
     }
 }
@@ -49,8 +48,6 @@ final class SetupModel {
     var choices = SetupChoices()
     var leftOut: [String] = []
     var additions: [String] = []
-    var version: String?
-    var switching: Bool { [.offerSwitch, .switching, .switchFailed].contains(step) }
 
     func begin(_ action: SetupReply.Step) {
         step = action
@@ -61,10 +58,10 @@ final class SetupModel {
         }
     }
 
-    func perform(_ action: SetupReply.Step) {
+    func remove() {
         problem = nil
-        step = action
-        if let reply = askSetup(action == .switching ? "switch" : "remove") { receive(reply) }
+        step = .removing
+        if let reply = askSetup("remove") { receive(reply) }
     }
     var step = SetupReply.Step.choose
     var host = ""
@@ -87,10 +84,8 @@ final class SetupModel {
 
     func load() {
         guard let initial = askSetup("defaults") else { return }
-        if initial.step == .offerSwitch || initial.step == .updating {
-            step = initial.step
-            version = initial.version
-            host = initial.address ?? ""
+        if initial.step == .updating {
+            step = .updating
             return
         }
         choices.address = initial.address ?? ""
@@ -144,11 +139,7 @@ final class SetupModel {
 
     func poll() {
         if step == .updating {
-            if askSetup("updating")?.updating == false {
-                step = .choose
-                if askSetup("defaults")?.step == .offerSwitch { load() }
-                else { SetupWindow.shared.settings(.general) }
-            }
+            if askSetup("updating")?.updating == false { SetupWindow.shared.settings(.general) }
             return
         }
         if let reply = askSetup(nil) { receive(reply) }
@@ -175,9 +166,7 @@ final class SetupModel {
         if cancelled && [.waiting, .http].contains(reply.step) { return }
         switch reply.step {
         case .finished:
-            if step == .switching {
-                SetupWindow.shared.settings(.general)
-            } else if step == .removing {
+            if step == .removing {
                 do {
                     try FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
                     NSApp.terminate(nil)
@@ -196,9 +185,7 @@ final class SetupModel {
             repair = reply.repair == true
             link = nil
             problem = reply.problem
-            if step == .switching {
-                step = .switchFailed
-            } else if step == .removing {
+            if step == .removing {
                 step = .removeFailed
             } else if reply.resume == true && choices.changing == nil {
                 blocked = askSetup("live")?.launchAgent?.blocked == true
@@ -419,17 +406,6 @@ struct SetupView: View {
 
     @ViewBuilder private var status: some View {
         switch model.step {
-        case .offerSwitch:
-            header("This Mac already runs FleetFrog", "You'll keep your hub connection, permissions and folders. macOS may ask for access again.")
-            VStack(spacing: 10) {
-                if !model.host.isEmpty {
-                    HStack { Text("Hub"); Spacer(); Text(model.host).foregroundStyle(.secondary) }
-                    if model.version != nil { Divider() }
-                }
-                if let version = model.version {
-                    HStack { Text("Installed version"); Spacer(); Text(version).foregroundStyle(.secondary) }
-                }
-            }.card()
         case .change:
             header("Change hub?", "Choose what to share with the new hub. This Mac stays connected to \(model.host) until you switch.")
             Text("The folders you leave out and share stay the same. The old hub keeps its history. Link this Mac again in Files to transfer files.")
@@ -441,11 +417,11 @@ struct SetupView: View {
         case .updating:
             header("Finishing an update", "You can change settings again when the update finishes.")
             ProgressView().progressViewStyle(.linear).padding(.horizontal, 10)
-        case .switching, .removing:
-            header(model.switching ? "Switching to this app" : "Removing FleetFrog")
+        case .removing:
+            header("Removing FleetFrog")
             ProgressView().progressViewStyle(.linear).padding(.horizontal, 10)
-        case .switchFailed, .removeFailed:
-            header(model.switching ? "Couldn't switch to this app" : "Couldn't remove FleetFrog", model.problem, symbol: "exclamationmark.triangle", colour: .orange)
+        case .removeFailed:
+            header("Couldn't remove FleetFrog", model.problem, symbol: "exclamationmark.triangle", colour: .orange)
         case .http:
             header("Connect to \(model.host)?", "This hub's connection isn't encrypted. Connect only over an encrypted network, such as Tailscale.", symbol: "lock.open", colour: .orange)
         case .waiting:
@@ -491,18 +467,15 @@ struct SetupView: View {
 
     @ViewBuilder private var buttons: some View {
         switch model.step {
-        case .offerSwitch:
-            Button("Not now") { SetupWindow.shared.close() }.keyboardShortcut(.cancelAction)
-            Button("Switch to this app") { model.perform(.switching) }.keyboardShortcut(.defaultAction)
         case .change:
             Button("Cancel") { SetupWindow.shared.settings(.general) }.keyboardShortcut(.cancelAction)
             Button("Choose hub") { model.step = .choose }.keyboardShortcut(.defaultAction)
                 .disabled(model.choices.changing == nil)
         case .remove:
             Button("Cancel") { SetupWindow.shared.settings(.general) }.keyboardShortcut(.cancelAction)
-            Button("Remove FleetFrog", role: .destructive) { model.perform(.removing) }
+            Button("Remove FleetFrog", role: .destructive) { model.remove() }
                 .buttonStyle(.borderedProminent).tint(.red)
-        case .updating, .switchFailed, .removeFailed:
+        case .updating, .removeFailed:
             Button("Close") { SetupWindow.shared.close() }.keyboardShortcut(.defaultAction)
         case .choose:
             Button(model.code ? "Use hub address" : "Use a pairing code") {
@@ -547,7 +520,7 @@ struct SetupView: View {
             if model.step == .choose { choose }
             else if model.step == .review { review }
             else { status }
-            if ![.problem, .switchFailed, .removeFailed].contains(model.step), let problem = model.problem {
+            if ![.problem, .removeFailed].contains(model.step), let problem = model.problem {
                 Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
             }
         }.padding(20).padding(.vertical, model.step == .choose || model.step == .review ? 0 : 12)
@@ -560,7 +533,7 @@ struct SetupView: View {
                 content.fixedSize(horizontal: false, vertical: true)
                 ScrollView { content }.frame(height: limit)
             }.frame(maxHeight: limit)
-            if ![.starting, .pairing, .switching, .removing].contains(model.step) {
+            if ![.starting, .pairing, .removing].contains(model.step) {
                 Divider()
                 HStack(spacing: 12) {
                     Spacer(minLength: 0).frame(maxWidth: model.step == .choose ? 0 : .infinity)
@@ -639,7 +612,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             openingSettings = false
             return
         }
-        if last?.switching == true || last?.step == .removeFailed { NSApp.terminate(nil); return }
+        if last?.step == .removeFailed { NSApp.terminate(nil); return }
         if let last, [.checking, .http, .waiting].contains(last.step) { _ = askSetup("dismiss") }
         fleetfrog_settings_closed()
         if askSetup("live")?.launchAgent == nil { NSApp.terminate(nil) }

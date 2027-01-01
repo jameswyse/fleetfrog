@@ -49,7 +49,6 @@ async fn cancelling_a_purge_after_git_removes_the_ref_still_refreshes_before_fin
             .to_string(),
     )
     .unwrap();
-    fs::write(home.join("menu-bar.json"), r#"{"visible":false}"#).unwrap();
     let mut agent = tokio::process::Command::new(env!("CARGO_BIN_EXE_fleetfrog"))
         .args(["agent", "run"])
         .env("HOME", &home)

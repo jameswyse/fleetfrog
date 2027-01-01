@@ -446,6 +446,7 @@ testOwner(
     await screen.getByRole("button", { name: /^manual\.pdf/ }).click();
     await expect(screen.getByRole("region", { name: "Page 1 of 1" })).toContainText("Pump manual");
 
+    await button(screen, "More actions").click();
     await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
     await expect(screen.getByRole("heading", { name: "Trash", exact: true })).toBeVisible();
@@ -492,6 +493,7 @@ testOwner(
     await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
     await addItem({ fleet, browser, screen }, "Pump plan", { "plan.md": "Lift the lid." });
 
+    await button(screen, "More actions").click();
     await button(screen, "Archive item").click();
     const dialog = screen.getByRole("dialog", { name: "Archive item" });
     const replacement = dialog.getByRole("combobox", { name: "Replaced by (optional)" });
@@ -518,6 +520,7 @@ testOwner(
 
     await browser.back();
     await button(screen, "Restore").click();
+    await button(screen, "More actions").click();
     await expect(button(screen, "Archive item")).toBeVisible();
     await browser.goto(`${fleet.url}/library`);
     await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeVisible();

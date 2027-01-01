@@ -20,13 +20,13 @@ Use `major` for breaking changes, `minor` for new features and `patch` for fixes
 
 The [release workflow](../../.github/workflows/release.yml) runs on every push to `main`. While changesets are pending, it keeps a pull request named "chore(release): version packages" up to date. That pull request runs [`scripts/release/version.sh`](../../scripts/release/version.sh). The script runs `pnpm changeset version`, which bumps every package and writes the changes into each package's `CHANGELOG.md`. [`@changesets/changelog-github`](https://github.com/changesets/changesets/tree/main/packages/changelog-github) ends each entry with a link to the pull request that added its changeset, or to the commit when it was pushed straight to `main`. It looks them up with the release app's token, so `pnpm changeset version` fails locally without a `GITHUB_TOKEN` in the environment or in a `.env` file. The script then sets the hub image's tag in `compose.yaml` to the new major version and runs `pnpm screenshots`, so the screenshots in the README and on the website, and the website's social preview image, show the interface being released.
 
-Its **Hub image** check upgrades the last published version, from its public image and Git tag, to the new one, goes back with `undo-upgrade` if the database changed, and upgrades again. The release workflow repeats this before it drafts a release, and when you run it by hand, so a failure stops the release. To run it yourself, build the agent and the hub image, then run `pnpm test:compose:release <image>`.
+Its **Hub image** check upgrades the last published version, from its public image and Git tag, to the new one, goes back with `undo-upgrade` if the database changed, and upgrades again. The release workflow repeats this before it drafts a release, and when you run it by hand, so a failure stops the release. To run it yourself on Linux, build the agent and the hub image, then run `pnpm test:compose:release <image>`.
 
 Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, for macOS on Apple silicon, and for Windows on x86-64 and ARM. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself. The **Windows agent** workflow sets it too, so a PC with one of its builds moves to the next release.
-2. [Signs and notarises](#signing-the-mac-agent) the Mac agent, its menu bar app, the standalone Mac app and its disk image.
-3. Signs `SHA256SUMS` with the [release keys](#the-signing-keys) and prepares a draft GitHub release. It includes the five FleetFrog binaries, the menu bar app in `fleetfrog-macos-aarch64-app.zip`, `FleetFrog.dmg` for installation, `FleetFrog.zip` for app updates, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
+2. [Signs and notarises](#signing-the-mac-agent) the Mac app, its disk image and the standalone Mac agent.
+3. Signs `SHA256SUMS` with the [release keys](#the-signing-keys) and prepares a draft GitHub release. It includes the five FleetFrog binaries, `FleetFrog.dmg` for installation, `FleetFrog.zip` for the install command and app updates, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
 4. Builds the hub image for `linux/amd64` and `linux/arm64`, publishes the full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
 5. Publishes the draft as the latest GitHub release with its version tag, such as `v1.0.0`.
 6. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
@@ -141,22 +141,21 @@ Keep a backup of each private key. If one is lost, installed agents can't update
 
 ## Signing the Mac agent
 
-The `sign-macos` job signs the Mac agent and its menu bar app with an Apple Developer ID certificate and has Apple notarise them, using [`scripts/release/sign-macos.sh`](../../scripts/release/sign-macos.sh). If it fails, nothing is published. The job runs none of FleetFrog's own code, so the build and its dependencies never share a machine with the key.
+The `sign-macos` job signs the standalone Mac agent with an Apple Developer ID certificate and has Apple notarise it, using [`scripts/release/sign-macos.sh`](../../scripts/release/sign-macos.sh). If it fails, nothing is published. The job runs none of FleetFrog's own code, so the build and its dependencies never share a machine with the key.
 
-The `sign-mac-app` job does the same for the app that holds the agent, menu bar app and commands together. Both signing jobs must finish before the workflow pushes any hub images. The release includes both Mac builds in the signed checksums so command line installations and app installations can update independently.
+The `sign-mac-app` job does the same for the Mac app, which holds the agent, menu bar and commands together. Both signing jobs must finish before the workflow pushes any hub images. Agents installed without the app look for `fleetfrog-macos-aarch64` by name when they update, so keep it in every release.
 
-| File                              | Signing identifier         | What it's for                                                        |
-| --------------------------------- | -------------------------- | -------------------------------------------------------------------- |
-| `fleetfrog-macos-aarch64`         | `fleetfrog`                | The agent that the install command downloads                         |
-| `fleetfrog-macos-aarch64-app.zip` | `net.fleetfrog.menu-bar`   | The menu bar app that agent downloads                                |
-| `FleetFrog.zip`                   | `net.fleetfrog.app`        | The agent, menu bar app and commands in one app, for its own updates |
-| `FleetFrog.dmg`                   | `net.fleetfrog.disk-image` | The same app, to drag to Applications                                |
+| File                      | Signing identifier         | What it's for                                            |
+| ------------------------- | -------------------------- | -------------------------------------------------------- |
+| `fleetfrog-macos-aarch64` | `fleetfrog`                | Updates for a Mac agent installed without the app        |
+| `FleetFrog.zip`           | `net.fleetfrog.app`        | The Mac app, for the install command and its own updates |
+| `FleetFrog.dmg`           | `net.fleetfrog.disk-image` | The same app, to drag to Applications                    |
 
 The agent's tests on macOS package that app and its disk image with a signature that needs no certificate, then run the app from the image.
 
 macOS remembers what someone allowed by the signing identifier and the team, so never change an identifier. A test showed that a new one loses access to the local network. macOS also tells programs apart by the UUID the linker gives them, so each build has its own.
 
-To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the agents and the new app, and keeps them as workflow artifacts, but never publishes them.
+To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the Mac agent and app, and keeps them as workflow artifacts, but never publishes them.
 
 The `release` environment holds these secrets:
 

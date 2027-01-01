@@ -886,14 +886,6 @@ fn checked_version(mode: update::Check) -> ExitCode {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn report_written(result: Result<(), String>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => report_failure(&message),
-    }
-}
-
 pub fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     menu_bar::take_instance_from_bundle();
@@ -906,7 +898,7 @@ pub fn main() -> ExitCode {
     let option = options.iter().position(|arg| arg == "--json");
     let json = option.is_some();
     #[cfg(target_os = "macos")]
-    if arguments.is_empty() && menu_bar::is_application() {
+    if arguments.is_empty() && menu_bar::is_installed_app() {
         return menu_bar::open();
     }
     if arguments.is_empty()
@@ -937,26 +929,11 @@ pub fn main() -> ExitCode {
             service_command(rest, structured)
         }
         #[cfg(target_os = "macos")]
-        "switch-agent" if !json && rest.is_empty() && menu_bar::is_application() => {
-            match runtime().block_on(crate::app_settings::switch_agent()) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(problem) => {
-                    println!("{problem}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
-        #[cfg(target_os = "macos")]
-        "menu-bar" if !json && rest.len() == 1 && menu_bar::is_application() => {
-            menu_bar::run(&rest[0])
-        }
-        #[cfg(target_os = "macos")]
         "write-unsigned-app" if !json && rest.len() == 1 => {
-            report_written(menu_bar::write_unsigned_app(Path::new(&rest[0])))
-        }
-        #[cfg(target_os = "macos")]
-        "write-unsigned-menu-bar-app" if !json && rest.len() == 1 => {
-            report_written(menu_bar::write_unsigned_menu_bar(Path::new(&rest[0])))
+            match menu_bar::write_unsigned_app(Path::new(&rest[0])) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => report_failure(&message),
+            }
         }
         "check-update" if !json && rest.is_empty() => checked_version(update::Check::Update),
         "-v" | "--version"

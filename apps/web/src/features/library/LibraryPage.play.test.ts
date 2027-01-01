@@ -2228,6 +2228,34 @@ for (const folder of [null, "Guides"]) {
 }
 
 test(
+  "a description shows in an item's details until it's removed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2));
+      const description = Locator.attr("name", "description").pipe(inDialog("Edit file"));
+
+      const shown = Locator.text("How the pump is fitted").pipe(
+        Locator.inside(HtmlLocator.role("region", { name: "Details" })),
+      );
+
+      yield* play.expect(shown).toBeAbsent();
+      yield* play.click(button("Edit details"));
+      yield* play.type(description, "How the pump is fitted");
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      yield* play.expect(shown).toExist();
+
+      yield* play.click(button("Edit details"));
+      yield* play.type(description, "");
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      yield* play.expect(shown).toBeAbsent();
+      assert.deepEqual(hub.edits, ["Describe", "Describe"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "Undo changes covers a move saved with a new description",
   testEffect(() =>
     Effect.gen(function* () {
@@ -2242,7 +2270,7 @@ test(
         ],
       });
 
-      yield* play.click(button("Edit file details"));
+      yield* play.click(button("Edit details"));
       yield* play.type(
         Locator.attr("name", "description").pipe(inDialog("Edit file")),
         "Installation plan",
@@ -2363,7 +2391,7 @@ test(
       assert.deepEqual(hub.listed.at(-1)?.folders, [folder]);
       yield* play.expect(link("Pump notes")).toBeAbsent();
       yield* follow(link("Pump report"));
-      yield* play.click(button("Edit file details"));
+      yield* play.click(button("Edit details"));
       yield* play.change(location, itemId(998));
       yield* play.submit(editFile);
       yield* TestHost.settle;
@@ -2390,7 +2418,7 @@ test(
           { id: itemId(3), name: "Planting checklist", project: "Orchard", to },
         ],
       });
-      yield* play.click(button("Edit file details"));
+      yield* play.click(button("Edit details"));
       yield* play.change(location, "project/" + workshop);
       yield* play.submit(editFile);
       yield* TestHost.settle;
@@ -2443,7 +2471,7 @@ test(
           },
         ],
       });
-      yield* play.click(button("Edit file details"));
+      yield* play.click(button("Edit details"));
       yield* play.change(location, "project/" + workshop);
       yield* Ref.set(hub.interruptedMove, true);
       yield* play.submit(editFile);
@@ -2479,7 +2507,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(2));
-      yield* play.click(button("Edit file details"));
+      yield* play.click(button("Edit details"));
       yield* play.change(location, "project/" + workshop);
       yield* play.submit(editFile);
       yield* TestHost.settle;
@@ -2516,7 +2544,7 @@ for (const action of ["Unarchive", "Restore"] as const) {
           yield* Ref.set(hub.trashed, [{ item: id, version: null }]);
         }
 
-        yield* play.click(button("Edit file details"));
+        yield* play.click(button("Edit details"));
         yield* play.change(location, "project/" + workshop);
         yield* play.submit(editFile);
         yield* TestHost.settle;
@@ -2742,6 +2770,7 @@ test(
         AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
       );
 
+      yield* play.click(button("More actions"));
       yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       assert.equal(address(), `/library/${itemId(1)}`);
@@ -2766,6 +2795,7 @@ test(
 
       yield* Ref.set(hub.archives, [archivedByAgent(itemId(1), { reason: "The lid changed." })]);
 
+      yield* play.click(button("More actions"));
       yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       yield* play.expect(button("Undo")).toExist();
@@ -2797,6 +2827,7 @@ for (const { place, version } of [
         yield* play.click(button("Restore"));
         yield* TestHost.settle;
         assert.deepEqual(yield* Ref.get(hub.trashed), []);
+        yield* play.click(button("More actions"));
         yield* play.expect(button(`Move version ${version} to the trash`)).toExist();
       }).pipe(Effect.provide(TestHost.layer())),
     ),
@@ -2825,6 +2856,7 @@ test(
       yield* TestHost.settle;
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
       assert.deepEqual(hub.edits, ["Restore"]);
+      yield* play.click(button("More actions"));
       yield* play.expect(button("Move version 3 to the trash")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -2854,10 +2886,58 @@ test(
 const replacementBox = HtmlLocator.role("combobox", { name: "Replaced by (optional)" });
 
 test(
+  "the archive dialog closes for good once someone else archives the item",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openPage(latest(2));
+      const dialog = HtmlLocator.role("dialog", { name: "Archive item" });
+
+      yield* play.click(button("More actions"));
+      yield* play.click(button("Archive item"));
+      yield* TestHost.settle;
+      yield* play.expect(dialog).toExist();
+
+      yield* Ref.set(hub.archives, [archivedByAgent(itemId(2), { reason: "Out of date." })]);
+      yield* change(orchardItems);
+      yield* play.expect(Locator.text("Out of date.")).toExist();
+      yield* play.expect(dialog).toBeAbsent();
+
+      yield* Ref.set(hub.archives, []);
+      yield* change(orchardItems);
+      yield* play.expect(Locator.text("Out of date.")).toBeAbsent();
+      yield* play.expect(dialog).toBeAbsent();
+      assert.deepEqual(yield* Ref.get(hub.archives), []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the menu stays open while an item moves to the Trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2));
+      const move = button("Move item to the trash");
+
+      yield* play.click(button("More actions"));
+      yield* hub.answering.close;
+      yield* play.click(move);
+      yield* TestHost.settle;
+      yield* play.expect(move).toHaveAttribute("aria-disabled", "true");
+
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      yield* play.expect(move).toBeAbsent();
+      assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(2), version: null }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "archiving an item with a replacement says so on the item and leaves the list until it's restored",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, visit } = yield* openPage(latest(2));
+      yield* play.click(button("More actions"));
       yield* play.click(button("Archive item"));
       yield* TestHost.settle;
       const archiving = inDialog("Archive item");
@@ -3209,7 +3289,7 @@ test(
       const star = HtmlLocator.role("radio", { name: "star" });
 
       const openPicker = Effect.gen(function* () {
-        yield* play.click(button("Edit file details"));
+        yield* play.click(button("Edit details"));
         yield* play.click(changeIcon);
         yield* TestHost.settle;
         yield* play.expect(button("Save")).toBeAbsent();

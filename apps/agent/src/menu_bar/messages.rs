@@ -13,8 +13,6 @@ pub const LIMIT_TOOLS: [&str; 4] = ["codex", "claude-code", "grok-build", "antig
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub visible: bool,
-    #[serde(default)]
-    pub management: bool,
     pub icon: IconStyle,
     pub hub: HubState,
     pub activity: Option<String>,
@@ -28,7 +26,6 @@ pub struct Snapshot {
     pub unseen_alert: bool,
     pub dashboard: Option<String>,
     pub hub_name: String,
-    pub agent_process: u32,
     #[serde(default)]
     pub linked_machines: Option<Vec<String>>,
 }
@@ -111,11 +108,6 @@ pub enum Event {
     Closed,
     Refresh,
     ReloadSettings,
-    ChoseVisible(bool),
-    ChoseManagement(bool),
-    ChoseIcon(IconStyle),
-    ChoseNotifications(Topic, bool),
-    ChoseLimit { tool: String, shown: bool },
     Notified(Topic, Vec<String>),
     OpenedAlerts(Vec<String>),
     ShowedLinks(bool),

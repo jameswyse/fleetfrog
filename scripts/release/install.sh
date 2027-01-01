@@ -14,6 +14,97 @@ fetch() {
   curl -fsSL --proto '=https' --proto-redir '=https' -o "$1" "$2"
 }
 
+download_release() {
+  checksums=$(mktemp)
+  signature=$(mktemp)
+  allowed_signers=$(mktemp)
+
+  fetch "$checksums" "$downloads/SHA256SUMS"
+
+  fetch "$signature" "$downloads/SHA256SUMS.sig" ||
+    fail "couldn't download the release's signature, so its checksums can't be trusted"
+  echo "releases@fleetfrog.dev $release_key" >"$allowed_signers"
+
+  if ! ssh-keygen -Y verify -f "$allowed_signers" -I releases@fleetfrog.dev \
+    -n fleetfrog-release -s "$signature" <"$checksums" >/dev/null; then
+    fail "the release's signature didn't check out, so its checksums can't be trusted"
+  fi
+
+  fetch "$download" "$downloads/$asset"
+
+  expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$checksums")
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "$download" | cut -d " " -f 1)
+  else
+    actual=$(shasum -a 256 "$download" | cut -d " " -f 1)
+  fi
+
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    fail "the download doesn't match the release's checksum"
+  fi
+}
+
+check_version() {
+  case "$installed" in
+    [1-9]*.*.*) ;;
+    *) fail "expected a FleetFrog release from 1.0.0 onwards" ;;
+  esac
+  if [ "$version" != latest ] && [ "$installed" != "${version#v}" ]; then
+    fail "the downloaded agent doesn't match the requested release"
+  fi
+}
+
+install_mac_app() {
+  case "${version#v}" in
+    1.*) fail "the Mac app needs FleetFrog 2.0.0 or later. Update your hub first." ;;
+  esac
+  [ "$(sw_vers -productVersion | cut -d . -f 1)" -ge 14 ] || fail "needs macOS 14 or later"
+
+  applications=/Applications
+  if [ -d "$HOME/Applications/FleetFrog.app" ] || ! [ -w /Applications ]; then
+    applications="$HOME/Applications"
+  fi
+
+  app="$applications/FleetFrog.app"
+  program="$app/Contents/MacOS/FleetFrog"
+  mkdir -p "$applications" "$install_dir"
+
+  if [ -e "$app" ]; then
+    installed=$("$program" --version) ||
+      fail "$app doesn't run. Move it to the Trash and try again."
+    echo "Kept FleetFrog $installed, which is already at $app. To install another version, move it to the Trash and run this again."
+  else
+    unpacked=$(mktemp -d "$applications/.fleetfrog.download.XXXXXX")
+    download="$unpacked/FleetFrog.zip"
+    trap 'rm -rf "$unpacked"; rm -f "$checksums" "$signature" "$allowed_signers"' EXIT
+    asset=FleetFrog.zip
+    download_release
+    ditto -x -k "$download" "$unpacked"
+    installed=$("$unpacked/FleetFrog.app/Contents/MacOS/FleetFrog" --version)
+    check_version
+    mv "$unpacked/FleetFrog.app" "$app"
+    echo "Installed FleetFrog $installed at $app."
+  fi
+
+  ln -sfn "$program" "$install_dir/fleetfrog"
+
+  if [ -n "$pairing_string" ]; then
+    "$program" agent pair "$pairing_string" >/dev/null
+    echo "Paired this Mac with the hub."
+    "$program" agent install
+  else
+    echo "To add this Mac to your fleet, open FleetFrog."
+  fi
+}
+
+suggest_path() {
+  case ":$PATH:" in
+    *":$install_dir:"*) ;;
+    *) printf "To run fleetfrog by name, add this line to your shell's profile:\n  export PATH=\"%s:\$PATH\"\n" "$install_dir" ;;
+  esac
+}
+
 main() {
   pairing_string="${1:-}"
   version="${FLEETFROG_VERSION:-latest}"
@@ -59,40 +150,19 @@ main() {
       fail "the agent needs a systemd user session on Linux. Sign in directly as the user who owns the repos and try again."
   fi
 
+  if [ "$os" = macos ]; then
+    install_mac_app
+    suggest_path
+    return
+  fi
+
   mkdir -p "$install_dir"
   # Downloaded beside the installed binary, so moving it into place is a rename. A running agent
-  # keeps its old copy, and macOS runs the new one instead of refusing a binary changed in place.
-  # A fresh name each time, so nothing left there beforehand, such as a link, is written through.
+  # keeps its old copy. A fresh name each time, so nothing left there beforehand, such as a link,
+  # is written through.
   download=$(mktemp "$install_dir/.fleetfrog.download.XXXXXX")
-  checksums=$(mktemp)
-  signature=$(mktemp)
-  allowed_signers=$(mktemp)
   trap 'rm -f "$download" "$checksums" "$signature" "$allowed_signers"' EXIT
-
-  fetch "$checksums" "$downloads/SHA256SUMS"
-
-  fetch "$signature" "$downloads/SHA256SUMS.sig" ||
-    fail "couldn't download the release's signature, so its checksums can't be trusted"
-  echo "releases@fleetfrog.dev $release_key" >"$allowed_signers"
-
-  if ! ssh-keygen -Y verify -f "$allowed_signers" -I releases@fleetfrog.dev \
-    -n fleetfrog-release -s "$signature" <"$checksums" >/dev/null; then
-    fail "the release's signature didn't check out, so its checksums can't be trusted"
-  fi
-
-  fetch "$download" "$downloads/$asset"
-
-  expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$checksums")
-
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$download" | cut -d " " -f 1)
-  else
-    actual=$(shasum -a 256 "$download" | cut -d " " -f 1)
-  fi
-
-  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-    fail "the download doesn't match the release's checksum"
-  fi
+  download_release
 
   chmod 755 "$download"
   if [ -n "$pairing_string" ]; then
@@ -100,13 +170,7 @@ main() {
   else
     installed=$("$download" --version)
   fi
-  case "$installed" in
-    [1-9]*.*.*) ;;
-    *) fail "expected a FleetFrog release from 1.0.0 onwards" ;;
-  esac
-  if [ "$version" != latest ] && [ "$installed" != "${version#v}" ]; then
-    fail "the downloaded agent doesn't match the requested release"
-  fi
+  check_version
   if [ -n "$pairing_string" ]; then
     "$download" agent pair "$pairing_string" >/dev/null
     "$download" --version >/dev/null ||
@@ -122,10 +186,7 @@ main() {
     echo "To pair this machine, open Fleet › Add machine. To update an existing agent, restart its service."
   fi
 
-  case ":$PATH:" in
-    *":$install_dir:"*) ;;
-    *) printf "To run fleetfrog by name, add this line to your shell's profile:\n  export PATH=\"%s:\$PATH\"\n" "$install_dir" ;;
-  esac
+  suggest_path
 }
 
 # Everything runs from one function, so a download cut short can't run half the script.
