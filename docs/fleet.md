@@ -65,7 +65,7 @@ Pairing again from the command line keeps the machine's permissions. If dashboar
 1. Choose **Add machine**. Pick what the computer is for and whether to send past and future coding sessions to the hub. Then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
 
-The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On a Mac, it puts the FleetFrog app in Applications and links its `fleetfrog` command in `~/.local/bin`. If the app is already there, the command uses that copy.
+The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On a Mac, it puts the FleetFrog app in Applications and links its `fleetfrog` command in `~/.local/bin`. If the app is already there, the command keeps that copy.
 
 On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
@@ -116,7 +116,7 @@ On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows
 
 When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
-If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
+If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **FleetFrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
 ## A machine's page
 

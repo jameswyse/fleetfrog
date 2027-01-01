@@ -61,13 +61,8 @@ install_mac_app() {
   esac
   [ "$(sw_vers -productVersion | cut -d . -f 1)" -ge 14 ] || fail "needs macOS 14 or later"
 
-  if [ -n "${FLEETFROG_INSTALL_DIR:-}" ]; then
-    applications=$install_dir
-  elif [ -d "$HOME/Applications/FleetFrog.app" ]; then
-    applications="$HOME/Applications"
-  elif [ -d /Applications/FleetFrog.app ] || [ -w /Applications ]; then
-    applications=/Applications
-  else
+  applications=/Applications
+  if [ -d "$HOME/Applications/FleetFrog.app" ] || ! [ -w /Applications ]; then
     applications="$HOME/Applications"
   fi
 
@@ -78,7 +73,7 @@ install_mac_app() {
   if [ -e "$app" ]; then
     installed=$("$program" --version) ||
       fail "$app doesn't run. Move it to the Trash and try again."
-    echo "FleetFrog $installed is already at $app. It updates itself to your hub's version."
+    echo "Kept FleetFrog $installed, which is already at $app. To install another version, move it to the Trash and run this again."
   else
     unpacked=$(mktemp -d "$applications/.fleetfrog.download.XXXXXX")
     download="$unpacked/FleetFrog.zip"

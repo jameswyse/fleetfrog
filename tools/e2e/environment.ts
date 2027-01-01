@@ -465,13 +465,6 @@ export async function startEnvironment(
               Schema.fromJsonString(Schema.Struct({ machineId: MachineId })),
             )(configText);
 
-            yield* Effect.sync(() =>
-              writeFileSync(
-                path.join(directory, `${target.prefix}-config/menu-bar.json`),
-                '{"visible":false}',
-              ),
-            );
-
             yield* client.SetDiscoveryRoots({
               machineId: config.machineId,
               action: "Add",
