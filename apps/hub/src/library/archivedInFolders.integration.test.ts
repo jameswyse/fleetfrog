@@ -289,3 +289,78 @@ test(
     }),
   ),
 );
+
+test(
+  "an archived file deleted after its folder is restored to the Archive of its project",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { in: { project: orchard } });
+      const old = yield* fileIn(plans, "Old.md");
+      yield* organize({ _tag: "Archive", id: old });
+      yield* trashStep(plans);
+      yield* trashStep(old);
+      yield* erase(plans);
+
+      yield* organize({ _tag: "Restore", id: old });
+      assert.deepEqual(yield* readArchive, ["Orchard/Old.md"]);
+      yield* openFromLibrary({ id: old }).pipe(limitedTo(orchard));
+      yield* openFromLibrary({ id: old }).pipe(limitedTo(barn), Effect.flip);
+    }),
+  ),
+);
+
+test(
+  "an archived file deleted from a folder that's saved again is restored to its project",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      yield* fileIn(site, "index.html");
+      const images = yield* newFolder("img", { in: { folder: site } });
+      const logo = yield* fileIn(images, "logo.svg");
+      yield* organize({ _tag: "Archive", id: logo });
+      yield* trashStep(logo);
+
+      const { version } = yield* openFromLibrary({ id: site }).pipe(
+        Effect.map(({ versions: [latest] }) => latest ?? assert.fail("The site has a version.")),
+      );
+
+      yield* saveItem(
+        { "index.html": "New home" },
+        { _tag: "Version", item: site, expectedVersion: version },
+      );
+
+      yield* organize({ _tag: "Restore", id: logo });
+      const { entry } = yield* openFromLibrary({ id: logo }).pipe(limitedTo(orchard));
+      assert.deepEqual(entry.path, ["Orchard", "Site"]);
+      yield* openFromLibrary({ id: logo }).pipe(limitedTo(barn), Effect.flip);
+    }),
+  ),
+);
+
+test(
+  "an earlier version lists an archived file while the file's own folder is in the Trash",
+  inLibrary(
+    Effect.gen(function* () {
+      const site = yield* newFolder("Site", { in: { project: orchard }, keepTogether: true });
+      const images = yield* newFolder("img", { in: { folder: site } });
+      const logo = yield* fileIn(images, "logo.svg");
+      yield* fileIn(images, "gone.svg");
+      yield* organize({ _tag: "Archive", id: logo });
+
+      const filesOf = (version: number) =>
+        openFromLibrary({ id: site, version }).pipe(
+          limitedTo(orchard),
+          Effect.map(({ shown }) => shown?.files.map(({ path }) => path).toSorted()),
+        );
+
+      assert.deepEqual(yield* filesOf(2), ["img/gone.svg", "img/logo.svg"]);
+
+      yield* trashStep(images);
+      assert.deepEqual(yield* filesOf(2), ["img/logo.svg"]);
+
+      yield* organize({ _tag: "Unarchive", id: logo, to: { project: barn } });
+      yield* organize({ _tag: "Archive", id: logo });
+      assert.deepEqual(yield* filesOf(2), []);
+    }),
+  ),
+);

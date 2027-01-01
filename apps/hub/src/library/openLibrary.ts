@@ -99,7 +99,8 @@ export const filesIn = (
               select 1 from library_items o join library_versions w on w.id=l.version_id
                 left join folders f on f.id=o.parent_id
               where o.id=l.file_id and (o.left_out_of=w.item_id
-                or o.trashed_at is null and not o.released and not f.in_trash))`
+                or o.trashed_at is null and not o.released and f.id is not null
+                  and (o.archived_at is not null or not f.in_trash)))`
       }
   )`;
 
