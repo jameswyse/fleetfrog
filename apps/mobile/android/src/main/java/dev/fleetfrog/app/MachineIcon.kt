@@ -82,7 +82,7 @@ internal fun machineDrawing(picture: String?, os: String) = machineDrawings[pict
 
 @Composable
 fun MachineIcon(hub: Hub, machine: Machine, modifier: Modifier = Modifier.size(52.dp, 44.dp)) {
-    val picture = hubPicture(hub, machine.iconUrl)
+    val picture = hubPicture(hub, machine.iconUrl, machine)
     val symbol = machine.icon?.takeIf(Dashboard.icons::has)
     if (picture.loading) return Box(modifier)
     if (picture.bitmap == null && symbol == null) return Image(painterResource(machineDrawing(machine.picture, machine.os)), null, modifier)

@@ -44,7 +44,9 @@ fun projectColor(group: FleetGroup?): Color {
 fun ProjectBadge(project: Project, group: FleetGroup?) {
     val tint = projectColor(group)
     Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = 0.12f)) {
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { ProjectGlyph(project.icon, tint) }
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            ProjectGlyph(project.icon, tint, if (project.icon?.startsWith("data:") == true) 32.dp else 25.dp)
+        }
     }
 }
 

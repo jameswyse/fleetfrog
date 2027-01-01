@@ -43,8 +43,8 @@ object LibraryIconSize {
 @Composable
 private fun LibraryIcon(hub: Hub, entry: LibraryEntry) {
     val size = if (LocalConfiguration.current.smallestScreenWidthDp < 600) LibraryIconSize.phone else LibraryIconSize.tablet
-    val picture = hubPicture(hub, entry.picture).bitmap
-    val icon = hubPicture(hub, entry.iconUrl, LocalSavedFiles.current?.iconPlace(entry))
+    val picture = hubPicture(hub, entry.picture, entry).bitmap
+    val icon = hubPicture(hub, entry.iconUrl, entry, LocalSavedFiles.current?.iconPlace(entry))
     val shape = RoundedCornerShape(8.dp)
     val tint = if (isSystemInDarkTheme()) Color(0xff24302b) else Color(0xffe4eae7)
     Box(Modifier.size(size).clip(shape).background(if (entry.opensAsFolder) Color.Transparent else tint), contentAlignment = Alignment.Center) {

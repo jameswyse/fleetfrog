@@ -42,13 +42,13 @@ object HubPictures {
 class HubPicture(val bitmap: Bitmap?, val loading: Boolean)
 
 @Composable
-fun hubPicture(hub: Hub, address: String?, saved: File? = null): HubPicture {
+fun hubPicture(hub: Hub, address: String?, reading: Any, saved: File? = null): HubPicture {
     var picture by remember(hub, address) {
         val cached = address?.let { HubPictures.cached(hub, it) }
         mutableStateOf(HubPicture(cached, address != null && cached == null))
     }
-    LaunchedEffect(hub, address) {
-        if (address != null && picture.loading) picture = HubPicture(HubPictures.load(hub, address, saved), false)
+    LaunchedEffect(hub, address, reading) {
+        if (address != null && picture.bitmap == null) picture = HubPicture(HubPictures.load(hub, address, saved), false)
     }
     return picture
 }

@@ -186,7 +186,7 @@ class SavedFiles(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 withContext(Dispatchers.IO) { collect(item, opened, folder) }
-                withContext(NonCancellable) {
+                if (copies[id]?.source?.toString() != item.source.toString()) withContext(NonCancellable) {
                     withContext(Dispatchers.IO) { replace(File(folder, manifest)) { it.writeText(item.source.toString()) } }
                     publish(item, folder)
                     withContext(Dispatchers.IO) { keepOnlyFilesOf(item, folder) }
