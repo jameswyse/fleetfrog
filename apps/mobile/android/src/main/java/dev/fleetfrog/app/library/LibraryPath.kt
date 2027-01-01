@@ -30,6 +30,12 @@ class LibraryPath(saved: List<String> = emptyList()) {
     val title get() = step?.let { if (it.kind == LibraryStepKind.Item) item?.item?.entry?.name ?: it.title else it.title }
 
     fun open(entry: LibraryEntry) = push(LibraryStepKind.Item, entry.id, entry.name)
+    fun show(entry: LibraryEntry) {
+        steps.clear()
+        items.clear()
+        open(entry)
+    }
+
     fun showProjectFiles() = push(LibraryStepKind.ProjectFiles, "", "Files")
     fun showContents() = push(LibraryStepKind.Contents, "", "Files")
     fun open(file: LibraryFile) = push(LibraryStepKind.File, file.path, file.name)

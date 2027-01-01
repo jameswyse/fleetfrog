@@ -1,5 +1,12 @@
 package dev.fleetfrog.app.library
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import dev.fleetfrog.app.selectionColor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.util.LruCache
@@ -92,21 +99,28 @@ private fun LibraryIcon(hub: Hub, entry: LibraryEntry) {
 }
 
 @Composable
-fun LibraryRow(hub: Hub, entry: LibraryEntry, details: List<String?>, modifier: Modifier = Modifier, open: () -> Unit) {
-    Row(modifier.fillMaxWidth().clickable(onClick = open).heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+fun LibraryRow(hub: Hub, entry: LibraryEntry, details: List<String?>, modifier: Modifier = Modifier, title: String? = null,
+               selected: Boolean? = null, expanded: Boolean? = null, open: (() -> Unit)?) {
+    val highlight = if (selected == null) Modifier else Modifier.padding(4.dp).clip(RoundedCornerShape(14.dp))
+        .background(if (selected) selectionColor() else Color.Transparent).semantics { this.selected = selected }
+    val state = if (expanded == null) Modifier else Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+    Row(highlight.fillMaxWidth().then(state).clickable(enabled = open != null) { open?.invoke() }.then(modifier).heightIn(min = 56.dp)
+        .padding(horizontal = if (selected == null) 14.dp else 10.dp, vertical = if (selected == null) 9.dp else 5.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (LocalDensity.current.fontScale < 1.6f) LibraryIcon(hub, entry)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(entry.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                Text(title ?: entry.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium)
-                if (entry.pinned) Box(Modifier.semantics { contentDescription = "Pinned" }) {
+                if (entry.pinned && title == null) Box(Modifier.semantics { contentDescription = "Pinned" }) {
                     ProjectGlyph("pin", MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
                 }
             }
-            Text(details.filter { !it.isNullOrEmpty() }.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(details.filter { !it.isNullOrEmpty() }.joinToString("\u00A0· "), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (expanded != null) Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

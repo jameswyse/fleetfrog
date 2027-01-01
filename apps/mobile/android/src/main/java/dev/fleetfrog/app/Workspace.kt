@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.fleetfrog.app.library.LibraryBrowser
 
 @Composable
 fun HubMenu(model: FleetModel, refresh: () -> Unit) {
@@ -43,6 +44,7 @@ private fun TabIcon(screen: Screen, selected: Boolean) {
     val resource = when (screen) {
         Screen.Fleet -> if (selected) R.drawable.fleet_selected else R.drawable.fleet
         Screen.Usage -> if (selected) R.drawable.usage_selected else R.drawable.usage
+        Screen.Library -> if (selected) R.drawable.library_selected else R.drawable.library
         Screen.Projects -> if (selected) R.drawable.projects_selected else R.drawable.projects
         Screen.Pulls -> if (selected) R.drawable.pulls_selected else R.drawable.pulls
     }
@@ -56,7 +58,8 @@ private fun TabLabel(screen: Screen, selected: Boolean) {
 
 @Composable
 fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
-    val screen = model.screen
+    val destinations = Screen.tabs(model.hasLibrary)
+    val screen = model.screen.takeIf { it in destinations } ?: Screen.Fleet
     var readingSession by remember(screen) { mutableStateOf(false) }
     var widgetRefresh by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(model.usageRequest) {
@@ -78,7 +81,7 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
         val rail = maxWidth >= 840.dp
         Row {
             if (rail) NavigationRail(containerColor = surface) {
-                Screen.entries.forEach { item ->
+                destinations.forEach { item ->
                     NavigationRailItem(selected = screen == item, onClick = { model.navigate(item) },
                         colors = NavigationRailItemDefaults.colors(selectedIconColor = green,
                             selectedTextColor = green, indicatorColor = Color.Transparent),
@@ -89,11 +92,12 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
                 Box(Modifier.weight(1f)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
+                        else if (screen == Screen.Library) LibraryBrowser(hub, model) { readingSession = it }
                         else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
                 }
                 if (!rail && !readingSession) NavigationBar(containerColor = surface) {
-                    Screen.entries.forEach { item ->
+                    destinations.forEach { item ->
                         NavigationBarItem(selected = screen == item, onClick = { model.navigate(item) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = green,
                                 selectedTextColor = green, indicatorColor = Color.Transparent),
