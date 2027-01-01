@@ -59,7 +59,7 @@ impl AgentSocket {
                 format!("{OPENED_BY_AGENT}=1"),
             ];
 
-            open_application(&self.application, &environment, &[]).await?;
+            open_application(&self.application, &environment).await?;
             tokio::time::sleep(LONGEST_START).await;
             Err(TOOK_TOO_LONG.into())
         };

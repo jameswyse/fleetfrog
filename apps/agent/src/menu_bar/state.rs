@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 use url::Url;
 
 use super::messages::{Alert, HubState, LIMIT_TOOLS, Machine, Reset, Snapshot};
-use super::settings::{self, Dashboard, IconStyle, Settings, Topic};
+use super::settings::{self, Dashboard, Settings, Topic};
 use super::supervisor;
 use crate::cancel::Cancel;
 use crate::config::load_agent_config;
@@ -17,6 +17,7 @@ use crate::frog::LONG_WITHOUT_HUB;
 use crate::installed_app;
 use crate::log;
 use crate::protocol::{ActionRequest, MenuBarAccount, MenuBarAlert, MenuBarReset};
+use crate::service;
 use crate::time::Utc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +50,7 @@ pub struct State {
     pub alerts: Option<Vec<MenuBarAlert>>,
     pub resets: Option<Vec<MenuBarReset>>,
     pub hub_address: String,
+    pub in_app: bool,
     pub trying_app_update: bool,
     last_heard: Option<Utc>,
     unreachable_since: Option<Instant>,
@@ -65,7 +67,7 @@ impl State {
     }
 
     pub fn wants_reading(&self) -> bool {
-        self.settings.runs() || self.shows_links
+        self.in_app && (self.settings.runs() || self.shows_links)
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -73,7 +75,6 @@ impl State {
 
         Snapshot {
             visible: self.settings.visible,
-            management: crate::management::enabled(),
             icon: self.settings.icon,
             hub: self.hub(),
             activity: describe_work(&self.work)
@@ -119,7 +120,6 @@ impl State {
                 .any(|alert| !self.settings.seen_alerts.contains(alert)),
             dashboard: dashboard.map(String::from),
             hub_name: host_of(dashboard.unwrap_or(&self.hub_address)),
-            agent_process: std::process::id(),
             linked_machines: self.linked_machines.clone(),
         }
     }
@@ -222,18 +222,25 @@ impl Drop for ShownWork {
 impl MenuBar {
     pub fn start(hub_address: &str, installed: Option<PathBuf>) -> Self {
         let menu_bar = Self::default();
+        let trying_app_update = installed.is_some();
+        let Some(app) = service::agent_executable()
+            .ok()
+            .or(installed)
+            .and_then(|program| installed_app::around(&program).map(Path::to_path_buf))
+        else {
+            return menu_bar;
+        };
 
         menu_bar.update(|state| {
             state.settings = settings::load();
             state.hub_address = hub_address.into();
-            state.trying_app_update = installed
-                .as_deref()
-                .is_some_and(|program| installed_app::around(program).is_some());
+            state.in_app = true;
+            state.trying_app_update = trying_app_update;
         });
 
         let supervisor = tokio::spawn(supervisor::supervise(
             menu_bar.clone(),
-            installed,
+            app,
             menu_bar.0.stopping.clone(),
         ));
 
@@ -265,7 +272,9 @@ impl MenuBar {
     }
 
     pub fn visible(&self) -> Option<bool> {
-        Some(self.0.state.borrow().settings.visible)
+        let state = self.0.state.borrow();
+
+        state.in_app.then_some(state.settings.visible)
     }
 
     pub fn runs(&self) -> bool {
@@ -274,10 +283,6 @@ impl MenuBar {
 
     pub fn set_visible(&self, visible: bool) {
         self.change_settings(|settings| settings.visible = visible);
-    }
-
-    pub fn set_icon(&self, icon: IconStyle) {
-        self.change_settings(|settings| settings.icon = icon);
     }
 
     pub fn set_dashboard(&self, address: String) {
@@ -334,16 +339,6 @@ impl MenuBar {
         Topic::ALL
             .into_iter()
             .for_each(|topic| self.start_notifying(topic));
-    }
-
-    pub fn set_notifications(&self, topic: Topic, on: bool) {
-        self.change_settings(|settings| settings.turn_notifications(topic, on));
-        self.0.outdated.notify_one();
-    }
-
-    pub fn show_limit(&self, tool: String, shown: bool) {
-        self.change_settings(|settings| settings.show_limit(tool, shown));
-        self.0.outdated.notify_one();
     }
 
     fn start_notifying(&self, topic: Topic) {

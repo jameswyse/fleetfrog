@@ -9,10 +9,6 @@ pub struct MenuBar;
 
 pub struct ShownWork;
 
-pub async fn uninstall() -> std::io::Result<()> {
-    Ok(())
-}
-
 impl MenuBar {
     pub fn start(_: &str, _: Option<PathBuf>) -> Self {
         Self

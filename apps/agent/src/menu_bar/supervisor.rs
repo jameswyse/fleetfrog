@@ -7,27 +7,23 @@ use tokio::time::Instant;
 
 use super::MenuBar;
 use super::agent_socket::{self, AgentSocket};
-use super::application::prepare;
-use super::launch::{Connection, open};
+use super::launch::Connection;
 use super::messages::Event;
 use super::state::Menu;
 use crate::cancel::Cancel;
 use crate::cpu_usage::read_ticks;
-use crate::installed_app;
 use crate::log;
 use crate::memory_usage::{read_memory_used, read_total_memory};
-use crate::protocol::Tier;
 
 const SETTINGS_CHECK: Duration = Duration::from_secs(15);
 const MEASURE_WHILE_OPEN: Duration = Duration::from_secs(3);
 const MEASURE_WHILE_CLOSED: Duration = Duration::from_secs(60);
-const FIRST_RESTART_DELAY: Duration = Duration::from_secs(1);
 const LONGEST_RESTART_DELAY: Duration = Duration::from_secs(10 * 60);
 const HEALTHY: Duration = Duration::from_secs(60);
 const BIND_AGAIN_AFTER: Duration = Duration::from_secs(60);
 const ROOM_TO_RECONNECT: Duration = Duration::from_secs(2);
 
-pub async fn supervise(menu_bar: MenuBar, installed: Option<PathBuf>, stopping: Cancel) {
+pub async fn supervise(menu_bar: MenuBar, app: PathBuf, stopping: Cancel) {
     let read_name = async {
         let name = crate::machine::read_pretty_name()
             .await
@@ -42,70 +38,10 @@ pub async fn supervise(menu_bar: MenuBar, installed: Option<PathBuf>, stopping: 
             menu_bar.reload_settings();
         }
     };
-    let keep_shown = async {
-        match running_app(installed.as_deref()) {
-            Some(app) => keep_app_open(&menu_bar, &app, &stopping).await,
-            None => keep_showing(&menu_bar, installed.as_deref(), &stopping).await,
-        }
-    };
-
     tokio::select! {
         () = read_name => {}
         () = follow_settings => {}
-        () = keep_shown => {}
-    }
-}
-
-async fn keep_showing(menu_bar: &MenuBar, installed: Option<&Path>, stopping: &Cancel) {
-    let mut state = menu_bar.subscribe();
-    let mut delay = FIRST_RESTART_DELAY;
-
-    loop {
-        let visible = state.wait_for(|state| state.settings.runs());
-
-        if !matches!(stopping.unless_cancelled(visible).await, Some(Ok(_))) {
-            return;
-        }
-
-        let Some(application) = stopping.unless_cancelled(application(installed)).await else {
-            return;
-        };
-        let started = Instant::now();
-        let shown = match application {
-            Ok(application) => launch_and_show(menu_bar, &application, stopping).await,
-            Err(error) => Err(error),
-        };
-
-        menu_bar.open_menu(None);
-
-        if shown.is_ok() || started.elapsed() >= HEALTHY {
-            delay = FIRST_RESTART_DELAY;
-        }
-
-        if let Err(error) = shown {
-            log::warning("The menu bar item stopped", error);
-        }
-
-        if stopping
-            .unless_cancelled(tokio::time::sleep(delay))
-            .await
-            .is_none()
-        {
-            return;
-        }
-
-        delay = (delay * 4).min(LONGEST_RESTART_DELAY);
-    }
-}
-
-async fn launch_and_show(
-    menu_bar: &MenuBar,
-    application: &Path,
-    stopping: &Cancel,
-) -> Result<(), String> {
-    match open(application, stopping).await? {
-        Some(connection) => show(menu_bar, connection, true, stopping).await,
-        None => Ok(()),
+        () = keep_app_open(&menu_bar, &app, &stopping) => {}
     }
 }
 
@@ -133,7 +69,7 @@ async fn keep_app_open(menu_bar: &MenuBar, app: &Path, stopping: &Cancel) {
         let started = Instant::now();
         let shown = match connected {
             Ok(connection) => tokio::select! {
-                shown = show(menu_bar, connection, false, stopping) => shown,
+                shown = show(menu_bar, connection, stopping) => shown,
                 never = socket.turn_others_away() => match never {},
             },
             Err(error) => Err(error),
@@ -153,15 +89,10 @@ async fn keep_app_open(menu_bar: &MenuBar, app: &Path, stopping: &Cancel) {
     }
 }
 
-async fn show(
-    menu_bar: &MenuBar,
-    connection: Connection,
-    may_choose_management: bool,
-    stopping: &Cancel,
-) -> Result<(), String> {
+async fn show(menu_bar: &MenuBar, connection: Connection, stopping: &Cancel) -> Result<(), String> {
     tokio::select! {
         () = keep_current(menu_bar, connection.input) => {}
-        () = follow_events(menu_bar, connection.events, may_choose_management) => {}
+        () = follow_events(menu_bar, connection.events) => {}
         () = measure(menu_bar) => {}
         () = stopping.cancelled() => return Ok(()),
     }
@@ -171,23 +102,6 @@ async fn show(
     }
 
     Ok(())
-}
-
-fn running_app(installed: Option<&Path>) -> Option<PathBuf> {
-    let program = running_program(installed)?;
-
-    installed_app::around(&program).map(Path::to_path_buf)
-}
-
-fn running_program(installed: Option<&Path>) -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .filter(|path| path.exists())
-        .or_else(|| installed.map(Path::to_path_buf))
-}
-
-async fn application(installed: Option<&Path>) -> Result<PathBuf, String> {
-    prepare(&running_program(installed).ok_or("The agent's own program is missing")?).await
 }
 
 async fn keep_current(menu_bar: &MenuBar, mut input: OwnedWriteHalf) {
@@ -233,11 +147,7 @@ async fn keep_current(menu_bar: &MenuBar, mut input: OwnedWriteHalf) {
     }
 }
 
-async fn follow_events(
-    menu_bar: &MenuBar,
-    mut events: Lines<BufReader<OwnedReadHalf>>,
-    may_choose_management: bool,
-) {
+async fn follow_events(menu_bar: &MenuBar, mut events: Lines<BufReader<OwnedReadHalf>>) {
     while let Ok(Some(line)) = events.next_line().await {
         match serde_json::from_str(&line) {
             Ok(Event::Started(_)) => {}
@@ -246,29 +156,11 @@ async fn follow_events(
             Ok(Event::Closed) => menu_bar.open_menu(None),
             Ok(Event::Refresh) => menu_bar.refresh_limits(),
             Ok(Event::ReloadSettings) => menu_bar.reload_changed_settings(),
-            Ok(Event::ChoseManagement(on)) => {
-                if may_choose_management {
-                    choose_management(on);
-                }
-            }
-            Ok(Event::ChoseVisible(visible)) => menu_bar.set_visible(visible),
-            Ok(Event::ChoseIcon(icon)) => menu_bar.set_icon(icon),
-            Ok(Event::ChoseNotifications(topic, on)) => menu_bar.set_notifications(topic, on),
-            Ok(Event::ChoseLimit { tool, shown }) => menu_bar.show_limit(tool, shown),
             Ok(Event::Notified(topic, ids)) => menu_bar.record_notified(topic, ids),
             Ok(Event::OpenedAlerts(alerts)) => menu_bar.see(alerts),
             Ok(Event::ShowedLinks(shows)) => menu_bar.show_links(shows),
             Err(error) => log::warning("Could not read what the menu bar sent", error),
         }
-    }
-}
-
-fn choose_management(on: bool) {
-    let tiers = [Tier::Management];
-    let (allow, deny): (&[_], &[_]) = if on { (&tiers, &[]) } else { (&[], &tiers) };
-
-    if let Err(error) = crate::policy::change_policy(allow, deny) {
-        log::warning_only(&error.message);
     }
 }
 
@@ -348,7 +240,7 @@ mod tests {
             while snapshots.next_line().await.unwrap().is_some() {}
         };
         let (shown, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-            tokio::join!(show(&menu_bar, connection, true, &stopping), opened)
+            tokio::join!(show(&menu_bar, connection, &stopping), opened)
         })
         .await
         .unwrap();
@@ -372,7 +264,7 @@ mod tests {
                 menu.read_u8().await.unwrap();
                 drop(menu);
             };
-            let (ended, ()) = tokio::join!(show(&menu_bar, connection, true, &stopping), closes);
+            let (ended, ()) = tokio::join!(show(&menu_bar, connection, &stopping), closes);
 
             assert_eq!(ended, shown);
         }

@@ -90,22 +90,11 @@ notarise() {
   fi
 }
 
-staple_app() {
-  run xcrun stapler staple "$1"
-  run spctl --assess --type execute "$1"
-}
-
 sign_agent() {
-  local app="$work/build/FleetFrog.app"
-
   sign "$work/build/$agent" fleetfrog
-  sign "$app" net.fleetfrog.menu-bar
   run ditto -c -k "$work/build" "$work/submission.zip"
   notarise "$work/submission.zip"
-  staple_app "$app"
-
   mv "$work/build/$agent" "$signed/"
-  run ditto -c -k --keepParent "$app" "$signed/$agent-app.zip"
 }
 
 sign_app() {
@@ -114,7 +103,8 @@ sign_app() {
   sign "$app" net.fleetfrog.app
   run ditto -c -k --keepParent "$app" "$work/submission.zip"
   notarise "$work/submission.zip"
-  staple_app "$app"
+  run xcrun stapler staple "$app"
+  run spctl --assess --type execute "$app"
 
   run "$scripts/make-disk-image.sh" "$app" "$image"
   sign "$image" net.fleetfrog.disk-image

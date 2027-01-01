@@ -254,27 +254,32 @@ async fn a_failed_setup_write_does_not_leave_a_pairing_or_a_job() {
 }
 
 #[test]
-fn start_refuses_a_different_registered_copy_and_offers_to_register_this_one() {
-    if !isolated("start_refuses_a_different_registered_copy_and_offers_to_register_this_one") {
+fn registering_this_app_replaces_a_job_for_anything_else() {
+    if !isolated("registering_this_app_replaces_a_job_for_anything_else") {
         return;
     }
     assert!(service::register_app(std::env::var("PATH").unwrap()).is_ok());
     let path = service::launch_agent().unwrap().path;
-    let plist = fs::read_to_string(&path).unwrap().replace(
-        service::agent_executable().unwrap().to_str().unwrap(),
+    let own = fs::read_to_string(&path).unwrap();
+    for (registrations, program) in [
         "/Applications/Old.app/Contents/MacOS/FleetFrog",
-    );
-    fs::write(&path, plist).unwrap();
-    assert!(!needed());
-    let problem = super::super::start(false).unwrap_err();
-    assert!(problem.contains("Register and start"));
-    assert!(!home().join("calls").exists());
-    super::super::start(true).unwrap();
-    assert!(!super::super::needs_registration());
-    assert_eq!(
-        fs::read_to_string(home().join("calls")).unwrap(),
-        "bootout\nbootstrap\n"
-    );
+        "/Users/kermit/.local/bin/fleetfrog",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let calls = || fs::read_to_string(home().join("calls")).unwrap_or_default();
+        let before = "bootout\nbootstrap\n".repeat(registrations);
+        let this_app = service::agent_executable().unwrap();
+        fs::write(&path, own.replace(this_app.to_str().unwrap(), program)).unwrap();
+        assert!(!needed());
+        let problem = super::super::start(false).unwrap_err();
+        assert!(problem.contains("Register and start"));
+        assert_eq!(calls(), before);
+        super::super::start(true).unwrap();
+        assert!(!super::super::needs_registration());
+        assert_eq!(calls(), "bootout\nbootstrap\n".repeat(registrations + 1));
+    }
 }
 
 #[tokio::test]
@@ -634,6 +639,13 @@ esac
     }
 }
 
+fn lock_as_the_updater_does() -> fs::File {
+    crate::files::create_private_folder(&config::config_directory()).unwrap();
+    let directory = fs::File::open(config::config_directory()).unwrap();
+    directory.try_lock().unwrap();
+    directory
+}
+
 #[test]
 fn quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation() {
     if !isolated("quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation") {
@@ -655,7 +667,7 @@ fn quitting_waits_for_consent_during_a_transfer_and_keeps_the_installation() {
         .unwrap()
     };
     let calls = || fs::read_to_string(home().join("calls")).unwrap();
-    let update = crate::update::settings_lock(true).unwrap();
+    let update = lock_as_the_updater_does();
     assert_eq!(quit(false)["updating"], true);
     assert!(!home().join("calls").exists());
     drop(update);
@@ -771,7 +783,7 @@ async fn the_update_lock_blocks_edits_and_removal_until_released() {
     if !isolated("the_update_lock_blocks_edits_and_removal_until_released") {
         return;
     }
-    let lock = crate::update::settings_lock(true).unwrap();
+    let lock = lock_as_the_updater_does();
     assert_eq!(defaults()["step"], "updating");
     assert!(
         installation::remove()
@@ -919,77 +931,4 @@ esac
             .ends_with("bootstrap\nkickstart\n")
     );
     assert_eq!(private_folders::load().unwrap().paths(), ["/Private"]);
-}
-
-fn missing_cli() {
-    assert!(service::register_app("/custom/bin:/usr/bin:/bin".into()).is_ok());
-    service::set_start_at_login(false).unwrap();
-    let file = service::launch_agent().unwrap().path;
-    let old = fs::read_to_string(&file).unwrap().replace(
-        service::agent_executable().unwrap().to_str().unwrap(),
-        home().join("missing").to_str().unwrap(),
-    );
-    fs::write(file, &old).unwrap();
-    fs::write(home().join("loaded"), old).unwrap();
-    fs::write(
-        home().join("launchctl"),
-        r#"#!/bin/sh
-case "$1" in
-    print) test -e "$HOME/loaded" || exit 113 ;;
-    bootout) mv "$HOME/loaded" "$HOME/stopped" ;;
-    bootstrap) test -e "$HOME/stopped" && test ! -e "$HOME/loaded" && cp "$3" "$HOME/replacement" ;;
-    kickstart) test -e "$HOME/replacement" ;;
-esac
-"#,
-    )
-    .unwrap();
-    assert!(!installation::legacy());
-}
-
-fn check_replacement() {
-    let job = service::launch_agent().unwrap();
-    assert!(!job.start_at_login);
-    let definition = fs::read_to_string(home().join("replacement")).unwrap();
-    assert_eq!(definition, fs::read_to_string(job.path).unwrap());
-    assert!(definition.contains(service::agent_executable().unwrap().to_str().unwrap()));
-    assert!(definition.contains("/custom/bin"));
-    assert!(!super::super::needs_registration());
-}
-
-#[test]
-fn register_replaces_a_missing_cli_after_stopping_its_running_job() {
-    if !isolated("register_replaces_a_missing_cli_after_stopping_its_running_job") {
-        return;
-    }
-    config::save_agent_config(&AgentConfig {
-        agent_url: "wss://previous.example".into(),
-        machine_id: "11111111-1111-4111-8111-111111111111".into(),
-        token: "old".into(),
-        certificate_pem: None,
-    })
-    .unwrap();
-    missing_cli();
-    assert!(!needed());
-    assert!(super::super::needs_registration());
-    assert!(super::super::start(false).is_err());
-    assert!(home().join("loaded").exists());
-    super::super::start(true).unwrap();
-    check_replacement();
-    assert_eq!(config::load_agent_config().unwrap().unwrap().token, "old");
-}
-
-#[tokio::test]
-async fn an_unpaired_mac_with_a_missing_cli_finishes_setup() {
-    if !isolated("an_unpaired_mac_with_a_missing_cli_finishes_setup") {
-        return;
-    }
-    missing_cli();
-    assert!(needed());
-    assert_eq!(defaults()["step"], "choose");
-    connect(Choices::default()).await.0.unwrap();
-    check_replacement();
-    assert_eq!(
-        config::load_agent_config().unwrap().unwrap().token,
-        "fixture"
-    );
 }

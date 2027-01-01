@@ -59,7 +59,6 @@ const startAgent = Effect.fnUntraced(function* (
     JSON.stringify({ agentUrl: agentUrl.replace("http", "ws"), machineId, token }),
     { mode: 0o600 },
   );
-  writeFileSync(path.join(config, "menu-bar.json"), '{"visible":false}');
 
   const env = {
     PATH: "/usr/bin:/bin",

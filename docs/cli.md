@@ -4,7 +4,7 @@
 
 ## Install and sign in
 
-If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer. If your hub is on an older release, export `FLEETFROG_VERSION` with the version in the account menu before running `sh install.sh`. Leave out the pairing string to install just the program.
+If you already run the [machine agent](fleet.md), you have the command line. Otherwise, download the installer. If your hub is on an older release, export `FLEETFROG_VERSION` with the version in the account menu before running `sh install.sh`. Leave out the pairing string to install without adding the computer to your fleet. On a Mac, this installs the FleetFrog app, which includes the command.
 
 ```sh
 curl -fsSLO https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh

@@ -49,14 +49,6 @@ If macOS asks for Local Network access, choose **Allow**. Only approve a plain H
 
 To send files, choose **Open Files** after connecting. [Link the machines](#send-files-between-machines) and choose which folders to share. Selecting file transfers during setup doesn't give access to any folders.
 
-### Switch from the command line to the app
-
-An existing agent keeps updating without the app. To switch, install the app as above and choose **Switch to this app**. Stop any agent you started in a terminal first. The app takes over the background service and keeps your pairing, permissions, folder choices, transfer links and login setting. macOS may ask for access again.
-
-If the app can't connect within two minutes, FleetFrog restarts the previous agent. [Check Local Network access](#if-it-doesnt-appear-or-stays-offline) before trying again.
-
-After upgrading, use the current `fleetfrog` command to change permissions. Version 1.6 drops the **Show repos** choice when it saves permissions. Check `fleetfrog --version` if you have more than one copy.
-
 ### Change hubs or remove the Mac app
 
 Open FleetFrog **Settings › General** on the Mac.
@@ -66,14 +58,16 @@ Open FleetFrog **Settings › General** on the Mac.
 
 ### Install from the command line
 
-The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install it, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
+The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon and macOS 14 or later. You need curl and OpenSSH to install it, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
 
 Pairing again from the command line keeps the machine's permissions. If dashboard management is on, admins on the new hub can change them. To prevent that, run `fleetfrog agent deny management` on the machine before pairing.
 
 1. Choose **Add machine**. Pick what the computer is for and whether to send past and future coding sessions to the hub. Then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
 
-The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
+The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On a Mac, it puts the FleetFrog app in Applications and links its `fleetfrog` command in `~/.local/bin`. If the app is already there, the command keeps that copy.
+
+On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
 
 ### Add a computer that already has FleetFrog
 
@@ -122,7 +116,7 @@ On Linux or a Mac, run `~/.local/bin/fleetfrog status` on the computer. It shows
 
 When you add a Mac by the hub's address, macOS may ask to let FleetFrog find devices on your local network. Choose **Allow** and pairing carries on.
 
-If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **fleetfrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
+If pairing fails on a Mac or the agent log says `No route to host`, macOS may have blocked access to your local network. On that Mac, open **System Settings › Privacy & Security › Local Network** and allow **FleetFrog**. If you're using SSH, check the Mac's screen for the permission request. If access is already on, check the hub address and network connection.
 
 ## A machine's page
 
@@ -150,9 +144,9 @@ fleetfrog agent allow repositories
 
 ### See FleetFrog in a Mac's menu bar
 
-A Mac's agent puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
+The Mac app puts a frog in the menu bar. Click it to see whether the Mac is connected, what its agent is doing, its CPU, memory and disk, and how much of your [plan limits](limits.md) is left. The frog hops while the agent works on repos, measures disk use or updates itself, and turns red when it can't reach the hub.
 
-If you installed the Mac app, open **Settings…** from the frog menu and choose **Quit FleetFrog** in **General** to take this Mac offline. Open FleetFrog to reconnect. If **Start at login** is on, FleetFrog also reconnects the next time you log in.
+Open **Settings…** from the frog menu and choose **Quit FleetFrog** in **General** to take this Mac offline. Open FleetFrog to reconnect. If **Start at login** is on, FleetFrog also reconnects the next time you log in.
 
 Each limit shows how much is left and when it resets. The mark on its bar shows how much would be left at a steady pace. If you're using it faster than that, the bar stops short of the mark and the percentage turns amber. It turns red at 10% or less. Hover over a limit to see whether it will run out early and exactly when it resets.
 

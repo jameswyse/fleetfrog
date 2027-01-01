@@ -760,7 +760,6 @@ mod tests {
     fn snapshot(hub: HubState, activity: Option<&str>) -> Snapshot {
         Snapshot {
             visible: true,
-            management: false,
             icon: IconStyle::Colour,
             hub,
             activity: activity.map(String::from),
@@ -777,7 +776,6 @@ mod tests {
             unseen_alert: false,
             dashboard: None,
             hub_name: "hub.example.test".into(),
-            agent_process: 1,
             linked_machines: None,
             refreshing: false,
             shown_limits: Vec::new(),

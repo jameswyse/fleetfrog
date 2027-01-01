@@ -73,8 +73,6 @@ cfg_select! {
         mod policy;
         mod private_folders;
         mod process;
-        #[cfg(target_os = "macos")]
-        mod process_memory;
         mod processor;
         mod program_reports;
         mod protocol;

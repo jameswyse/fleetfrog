@@ -631,9 +631,6 @@ impl Drop for World {
                 }
             }
         }
-        if self.path("config/FleetFrog.app").exists() {
-            let _ = self.command(&["agent", "uninstall"]).as_std_mut().status();
-        }
         if !std::thread::panicking() {
             fs::remove_dir_all(&self.home).unwrap();
         }

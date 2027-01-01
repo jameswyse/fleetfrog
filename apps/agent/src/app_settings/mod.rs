@@ -1,6 +1,6 @@
 mod installation;
 mod setup;
-pub(crate) use installation::{guard_uninstall, remove_link, switch_agent};
+pub(crate) use installation::{guard_uninstall, remove_link};
 mod window;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,14 +22,12 @@ use crate::{log, policy, private_folders, service};
 
 static LATEST: Mutex<Latest> = Mutex::new(Latest {
     snapshot: None,
-    switching: false,
     link_when_connected: false,
     offered_limits: BTreeSet::new(),
     notifications_blocked: false,
 });
 
 struct Latest {
-    switching: bool,
     link_when_connected: bool,
     snapshot: Option<Snapshot>,
     offered_limits: BTreeSet<&'static str>,
@@ -43,18 +41,14 @@ impl Latest {
     }
 }
 
-pub fn follow(snapshot: &Snapshot) -> bool {
+pub fn follow(snapshot: &Snapshot) {
     let mut latest = LATEST.lock().unwrap();
     latest.follow(snapshot);
-    if latest.switching {
-        return false;
-    }
     if latest.link_when_connected && matches!(snapshot.hub, HubState::Connected) {
         latest.link_when_connected = false;
         drop(latest);
         std::thread::spawn(installation::link_after_connection);
     }
-    true
 }
 
 #[derive(Serialize)]
@@ -370,7 +364,6 @@ pub fn start_on_open() {
     let quitting = QUITTING.lock().unwrap();
     if !*quitting
         && service::launch_agent().is_some()
-        && !installation::legacy()
         && let Err(error) = start(false)
     {
         log::warning("Could not start the agent when opening FleetFrog", error);
@@ -379,7 +372,7 @@ pub fn start_on_open() {
 
 fn needs_registration() -> bool {
     match service::launch_agent() {
-        Some(agent) => !window::can_start(agent.path) || installation::missing_cli(),
+        Some(agent) => !window::can_start(agent.path) || installation::starts_another_program(),
         None => matches!(crate::config::load_agent_config(), Ok(Some(_))),
     }
 }
@@ -392,34 +385,20 @@ fn settings_runtime() -> Result<tokio::runtime::Runtime, String> {
 }
 
 fn start(register: bool) -> Result<(), String> {
-    if installation::legacy() {
-        return Err("Reopen FleetFrog to switch to this app.".into());
-    }
     let runtime = settings_runtime()?;
     if needs_registration() {
         if !register {
             return Err("Choose Register and start to use this copy of FleetFrog.".into());
         }
-        let repair = installation::missing_cli();
-        if repair {
-            let _lock =
-                policy::try_lock_policy().ok_or("FleetFrog is changing settings. Try again.")?;
-            runtime.block_on(installation::replace_missing_cli())?;
-        }
         LATEST.lock().unwrap().link_when_connected = true;
-        let result = if repair {
-            runtime.block_on(service::start())
-        } else {
-            let search_path = runtime.block_on(installation::login_path());
-            runtime
-                .block_on(service::install(Some(search_path)))
-                .map(drop)
-                .map_err(|_| {
-                    "Couldn't register FleetFrog. Check your LaunchAgents folder and try again."
-                        .to_owned()
-                })
-        };
-        return result.inspect_err(|_| LATEST.lock().unwrap().link_when_connected = false);
+        let search_path = runtime.block_on(installation::login_path());
+        return runtime
+            .block_on(service::install(Some(search_path)))
+            .map(drop)
+            .map_err(|_| {
+                LATEST.lock().unwrap().link_when_connected = false;
+                "Couldn't register FleetFrog. Check your LaunchAgents folder and try again.".into()
+            });
     }
     runtime.block_on(service::start())
 }

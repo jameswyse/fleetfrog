@@ -6,37 +6,33 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use block2::{DynBlock, RcBlock};
+use block2::DynBlock;
 use dispatch2::DispatchQueue;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSButton, NSColor,
-    NSControlStateValueOn, NSFont, NSMenu, NSMenuDelegate, NSMenuItem, NSWindowDelegate,
-    NSWorkspace, NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSColor, NSFont, NSMenu,
+    NSMenuDelegate, NSMenuItem, NSWorkspace,
+    NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
 };
-use objc2_foundation::{
-    NSDictionary, NSNotification, NSObject, NSString, NSTimer, NSURL, ns_string,
-};
+use objc2_foundation::{NSDictionary, NSNotification, NSObject, NSString, NSURL, ns_string};
 use objc2_user_notifications::{
     UNNotification, UNNotificationPresentationOptions, UNNotificationResponse,
     UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
 use super::agent_socket;
-use super::application;
 use super::drawing::{Mood, Text, alert_mark};
 use super::frog_item::Icon;
 use super::launch::OPENED_BY_AGENT;
 use super::limits_footer::LimitsFooter;
 use super::local_time::describe_locally;
 use super::menu_bar_items::{MenuBarItems, MenuBarMenus};
-use super::messages::{Alert, Build, Event, HubState, LIMIT_TOOLS, Snapshot};
+use super::messages::{Alert, Build, Event, HubState, Snapshot};
 use super::notifications::{self, MOST_SHOWN_SEPARATELY, Notifications};
 use super::rows::{self, RowView};
-use super::settings::{self, Settings};
-use super::settings_window::{Actions, SettingsWindow};
+use super::settings;
 use super::state::State;
 use super::wording::{self, Row};
 use crate::app_settings;
@@ -45,7 +41,6 @@ use crate::time::Utc;
 
 const ALERT_TEXT_WIDTH: f64 = 256.0;
 const IMAGE_ALWAYS_VISIBLE: isize = 1;
-const MEASURE_MEMORY_SECONDS: f64 = 5.0;
 
 fn fit(text: &str, font: &NSFont) -> String {
     wording::shorten(text, ALERT_TEXT_WIDTH, |text| {
@@ -65,22 +60,10 @@ static AGENT: Mutex<Option<UnixStream>> = Mutex::new(None);
 static OPENED_BY_PERSON: AtomicBool = AtomicBool::new(false);
 static OPENED: OnceLock<Instant> = OnceLock::new();
 static SHOWS_LINKS: AtomicBool = AtomicBool::new(false);
-static LEAVES_ONCE_CLICKED: AtomicBool = AtomicBool::new(false);
 const LONGEST_WAIT_FOR_CLICK: Duration = Duration::from_secs(10);
 const LONGEST_WITHOUT_AGENT: Duration = Duration::from_secs(10);
 const LONGEST_FIRST_CONNECTION: Duration = Duration::from_secs(2);
 const RECONNECT_EVERY: Duration = Duration::from_millis(500);
-
-struct OpenSettings {
-    window: SettingsWindow,
-    timer: Retained<NSTimer>,
-}
-
-impl Drop for OpenSettings {
-    fn drop(&mut self) {
-        self.timer.invalidate();
-    }
-}
 
 struct Shown {
     menu: Retained<NSMenu>,
@@ -91,7 +74,6 @@ struct Shown {
     open_menu: RefCell<Option<Retained<NSMenu>>>,
     snapshot: RefCell<Option<Snapshot>>,
     items: RefCell<Option<MenuBarItems>>,
-    settings: RefCell<Option<OpenSettings>>,
     notifications: Notifications,
 }
 
@@ -147,18 +129,6 @@ define_class!(
         }
     }
 
-    unsafe impl NSWindowDelegate for Controller {
-        #[unsafe(method(windowWillClose:))]
-        fn window_will_close(&self, _: &NSNotification) {
-            DispatchQueue::main().exec_async(|| {
-                with_controller(|controller| {
-                    controller.ivars().settings.take();
-                    controller.leave_when_unused();
-                });
-            });
-        }
-    }
-
     unsafe impl UNUserNotificationCenterDelegate for Controller {
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn will_present(
@@ -186,10 +156,6 @@ define_class!(
             }
 
             done.call(());
-
-            if LEAVES_ONCE_CLICKED.load(Ordering::Relaxed) {
-                leave_after(Duration::from_secs(1));
-            }
         }
     }
 
@@ -225,82 +191,7 @@ define_class!(
 
         #[unsafe(method(openSettings:))]
         fn open_settings(&self, _: Option<&AnyObject>) {
-            let mtm = self.mtm();
-
-            if application::is_installed_app() {
-                app_settings::open(mtm);
-                return;
-            }
-
-            let mut settings = self.ivars().settings.borrow_mut();
-            let snapshot = self.ivars().snapshot.borrow();
-            let Some(snapshot) = &*snapshot else {
-                return;
-            };
-            let open = settings
-                .get_or_insert_with(|| self.create_settings(&snapshot.choices_of_limits()));
-
-            open.window.show(snapshot);
-
-            show_blocked();
-
-            open.window.bring_forward(mtm);
-        }
-
-        #[unsafe(method(chooseManagement:))]
-        fn choose_management(&self, _: Option<&AnyObject>) {
-            if let Some(open) = &*self.ivars().settings.borrow() {
-                send(Event::ChoseManagement(open.window.chosen_management()));
-            }
-        }
-
-        #[unsafe(method(chooseVisible:))]
-        fn choose_visible(&self, _: Option<&AnyObject>) {
-            if let Some(open) = &*self.ivars().settings.borrow() {
-                send(Event::ChoseVisible(open.window.chosen_visible()));
-            }
-        }
-
-        #[unsafe(method(chooseIcon:))]
-        fn choose_icon(&self, _: Option<&AnyObject>) {
-            if let Some(open) = &*self.ivars().settings.borrow() {
-                send(Event::ChoseIcon(open.window.chosen_icon()));
-            }
-        }
-
-        #[unsafe(method(chooseNotifications:))]
-        fn choose_notifications(&self, _: Option<&AnyObject>) {
-            let state = self.ivars();
-
-            if let Some(open) = &*state.settings.borrow()
-                && let Some(snapshot) = &*state.snapshot.borrow()
-            {
-                let chosen = open.window.chosen_notifications();
-
-                for topic in chosen.symmetric_difference(&snapshot.notifies_about) {
-                    send(Event::ChoseNotifications(*topic, chosen.contains(topic)));
-                }
-            }
-        }
-
-        #[unsafe(method(chooseLimit:))]
-        fn choose_limit(&self, checkbox: &NSButton) {
-            let chosen = usize::try_from(checkbox.tag()).ok();
-
-            if let Some(tool) = chosen.and_then(|chosen| LIMIT_TOOLS.get(chosen)) {
-                send(Event::ChoseLimit {
-                    tool: (*tool).into(),
-                    shown: checkbox.state() == NSControlStateValueOn,
-                });
-            }
-        }
-
-        #[unsafe(method(allowNotifications:))]
-        fn allow_notifications(&self, _: Option<&AnyObject>) {
-            open_page(&format!(
-                "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={}",
-                application::running_identifier().unwrap_or_default(),
-            ));
+            app_settings::open(self.mtm());
         }
 
         #[unsafe(method(displayOptionsChanged:))]
@@ -324,19 +215,13 @@ define_class!(
             };
 
             if !items.frog.is_visible() {
-                hide(Event::ChoseVisible(false), |settings| {
-                    settings.visible = false;
-                });
+                hide(|settings| settings.visible = false);
             }
 
             for item in items.limits.iter().filter(|item| !item.is_visible()) {
                 let tool = item.tool.clone();
-                let event = Event::ChoseLimit {
-                    tool: tool.clone(),
-                    shown: false,
-                };
 
-                hide(event, |settings| settings.show_limit(tool, false));
+                hide(|settings| settings.show_limit(tool, false));
             }
         }
     }
@@ -354,7 +239,6 @@ impl Controller {
             open_menu: RefCell::default(),
             snapshot: RefCell::default(),
             items: RefCell::default(),
-            settings: RefCell::default(),
             notifications: Notifications::default(),
         });
         let controller: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -381,11 +265,8 @@ impl Controller {
         let state = self.ivars();
         let visible = snapshot.visible;
 
-        if !app_settings::follow(&snapshot) {
-            return;
-        }
+        app_settings::follow(&snapshot);
         state.notifications.follow(&snapshot, send);
-        self.refresh_settings(&snapshot);
         state.snapshot.replace(Some(snapshot));
 
         if !visible {
@@ -453,10 +334,9 @@ impl Controller {
             .is_some_and(|snapshot| !snapshot.notifies_about.is_empty());
 
         if state.items.borrow().is_none()
-            && state.settings.borrow().is_none()
             && !app_settings::is_open()
             && !notifies
-            && !(application::is_installed_app() && settings::load().runs())
+            && !settings::load().runs()
         {
             let left = left_to_wait_for_click();
 
@@ -625,73 +505,6 @@ impl Controller {
         unsafe { item.setTarget(Some(self)) };
         item
     }
-
-    fn refresh_settings(&self, snapshot: &Snapshot) {
-        let mut settings = self.ivars().settings.borrow_mut();
-        let Some(open) = &mut *settings else {
-            return;
-        };
-        let limits = snapshot.choices_of_limits();
-
-        if !open.window.offers_all(&limits) {
-            let replacement = self.create_settings(&limits);
-
-            replacement.window.take_place_of(&open.window);
-            *open = replacement;
-        }
-
-        open.window.show(snapshot);
-        show_blocked();
-    }
-
-    fn create_settings(&self, limits: &[&'static str]) -> OpenSettings {
-        let window = SettingsWindow::new(
-            self.mtm(),
-            &Actions {
-                target: self.retain().into_super().into_super(),
-                visible: sel!(chooseVisible:),
-                management: sel!(chooseManagement:),
-                icon: sel!(chooseIcon:),
-                notifications: sel!(chooseNotifications:),
-                allow_notifications: sel!(allowNotifications:),
-                limit: sel!(chooseLimit:),
-            },
-            limits,
-        );
-        let measure = RcBlock::new(|_: std::ptr::NonNull<NSTimer>| {
-            with_controller(|controller| {
-                if let Some(open) = &*controller.ivars().settings.borrow() {
-                    open.window.measure();
-                    show_blocked();
-                }
-            });
-        });
-        let timer = unsafe {
-            NSTimer::scheduledTimerWithTimeInterval_repeats_block(
-                MEASURE_MEMORY_SECONDS,
-                true,
-                &measure,
-            )
-        };
-
-        timer.setTolerance(MEASURE_MEMORY_SECONDS / 5.0);
-        window
-            .window()
-            .setDelegate(Some(ProtocolObject::from_ref(self)));
-        OpenSettings { window, timer }
-    }
-}
-
-fn show_blocked() {
-    notifications::read_blocked(|blocked| {
-        DispatchQueue::main().exec_async(move || {
-            with_controller(|controller| {
-                if let Some(open) = &*controller.ivars().settings.borrow() {
-                    open.window.show_blocked(blocked);
-                }
-            });
-        });
-    });
 }
 
 fn open_page(address: &str) {
@@ -714,10 +527,8 @@ fn send(event: Event) {
     }
 }
 
-fn hide(event: Event, change: impl FnOnce(&mut Settings)) {
-    if !application::is_installed_app() {
-        send(event);
-    } else if let Err(error) = app_settings::change_menu_bar(change) {
+fn hide(change: impl FnOnce(&mut settings::Settings)) {
+    if let Err(error) = app_settings::change_menu_bar(change) {
         crate::log::error("Could not save the menu bar settings", error);
     }
 }
@@ -848,12 +659,6 @@ pub fn show_links(shows: bool) {
     send(Event::ShowedLinks(shows));
 }
 
-pub fn show_after_switch(snapshot: Snapshot) {
-    DispatchQueue::main().exec_async(move || {
-        autoreleasepool(|_| with_controller(|controller| controller.receive(snapshot)));
-    });
-}
-
 pub fn reload_settings() {
     send(Event::ReloadSettings);
 }
@@ -890,32 +695,6 @@ fn left_to_wait_for_click() -> Duration {
     })
 }
 
-fn leave_after(delay: Duration) {
-    std::thread::spawn(move || {
-        std::thread::sleep(delay);
-        std::process::exit(0);
-    });
-}
-
-pub fn run(agent: &str) -> ExitCode {
-    let connected = UnixStream::connect(agent).and_then(|agent| Ok((agent.try_clone()?, agent)));
-    let (events, agent) = match connected {
-        Ok(connected) => connected,
-        Err(error) => {
-            crate::log::error("The menu bar couldn't reach the agent", error);
-            return ExitCode::FAILURE;
-        }
-    };
-
-    std::thread::spawn(|| {
-        follow(events);
-        std::process::exit(0);
-    });
-    start(|| {
-        let _ = introduce(&agent, &running_build());
-    })
-}
-
 fn running_build() -> Build {
     let program = std::env::current_exe().unwrap_or_default();
 
@@ -923,21 +702,8 @@ fn running_build() -> Build {
 }
 
 pub fn open() -> ExitCode {
-    if application::is_installed_app() {
-        OPENED.get_or_init(Instant::now);
-        return start(|| {
-            with_controller(|controller| {
-                NSApplication::sharedApplication(controller.mtm())
-                    .setDelegate(Some(ProtocolObject::from_ref(controller)));
-            });
-        });
-    }
+    OPENED.get_or_init(Instant::now);
 
-    LEAVES_ONCE_CLICKED.store(true, Ordering::Relaxed);
-    start(|| leave_after(LONGEST_WAIT_FOR_CLICK))
-}
-
-fn start(ready: impl FnOnce()) -> ExitCode {
     let Some(mtm) = MainThreadMarker::new() else {
         return ExitCode::FAILURE;
     };
@@ -949,8 +715,8 @@ fn start(ready: impl FnOnce()) -> ExitCode {
 
     with_controller(|controller| {
         notifications::answer_clicks(ProtocolObject::from_ref(controller));
+        app.setDelegate(Some(ProtocolObject::from_ref(controller)));
     });
-    ready();
     app.run();
     ExitCode::SUCCESS
 }
