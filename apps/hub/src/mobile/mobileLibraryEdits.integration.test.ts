@@ -623,3 +623,39 @@ test(
     }),
   ),
 );
+
+test(
+  "an older version opened on a phone keeps its own kind, lead file and preview",
+  run(() =>
+    Effect.gen(function* () {
+      const { request } = yield* setup;
+      const folder = yield* newFolder("Pond pictures", { keepTogether: true });
+      const into = { folder };
+      yield* save({ "frog.svg": "<svg/>", "lily.svg": "<svg></svg>" }, { into });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`insert into library_previews(version_id,media_type,data)
+        select id,'image/png',${Buffer.from("preview")} from library_versions where item_id=${folder}`;
+      const gallery = yield* item(yield* request(itemDetails(folder)));
+      assert.match(gallery.entry.contents, { version: 1, kind: "gallery", files: 2 });
+      assert(gallery.entry.previewUrl);
+
+      yield* save({ "index.html": "<h1>Pond</h1>" }, { into });
+      yield* organize({ _tag: "Rename", id: folder, name: "Pond site" });
+      const website = yield* item(yield* request(itemDetails(folder)));
+      assert.match(website, {
+        entry: { contents: { version: 2, kind: "website", files: 3 }, previewUrl: null },
+      });
+
+      const older = yield* item(yield* request(`${itemDetails(folder)}/versions/1`));
+      assert.deepEqual(older, {
+        ...gallery,
+        entry: {
+          ...website.entry,
+          contents: gallery.entry.contents,
+          previewUrl: gallery.entry.previewUrl,
+        },
+      });
+      assert.deepEqual(yield* item(yield* request(`${itemDetails(folder)}/versions/2`)), website);
+    }),
+  ),
+);
