@@ -5,7 +5,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::oneshot;
 
 const RETRY: &str = "Couldn't switch to this app. Check your LaunchAgents folder and try again.";
-const RESTORED: &str = "This app couldn't connect. FleetFrog started the previous agent again.";
+const RESTORED: &str = "FleetFrog started the previous agent again. For a hub on your network, allow FleetFrog in System Settings › Privacy & Security › Local Network, then try again.";
 const NOT_RESTORED: &str =
     "Couldn't restart the previous agent. Restart this Mac and open FleetFrog again.";
 
@@ -74,7 +74,7 @@ pub async fn switch_agent() -> Result<(), String> {
         let mut byte = [0];
         let _ = notify.send(std::io::stdin().read_exact(&mut byte).is_ok() && byte == [1]);
     });
-    try_switch(&job, confirmed, Duration::from_secs(30)).await?;
+    try_switch(&job, confirmed, Duration::from_secs(120)).await?;
     if let Err(error) = link(&program, Some(&job.program)) {
         crate::log::warning("Couldn't link the FleetFrog command", error);
     }

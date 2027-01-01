@@ -454,7 +454,7 @@ struct SetupView: View {
             if model.blocked {
                 header("Allow FleetFrog to run in the background", "Open Login Items and turn on FleetFrog.", symbol: "gearshape")
             } else {
-                header("This Mac isn't connected yet", "Check your network. FleetFrog will keep trying to reach \(model.host).")
+                header("This Mac isn't connected yet", "Check your network. FleetFrog will keep trying to reach \(model.host). For a hub on your network, allow FleetFrog in System Settings › Privacy & Security › Local Network.")
             }
         case .connected:
             header("This Mac is connected to \(model.host)", symbol: "checkmark.circle.fill", colour: .green)
@@ -536,7 +536,7 @@ struct SetupView: View {
             } else if model.step == .problem && !model.repair {
                 Button("Try again") { model.submit() }.keyboardShortcut(.defaultAction)
             } else {
-                Button("Open Settings") { SetupWindow.shared.settings(.general) }.keyboardShortcut(.defaultAction)
+                Button("Open FleetFrog Settings") { SetupWindow.shared.settings(.general) }.keyboardShortcut(.defaultAction)
             }
         default: EmptyView()
         }
