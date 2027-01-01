@@ -251,7 +251,11 @@ export const SessionsOverview = Html.component({
     update: {
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
-      ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })),
+      ClearedSearch: ($) => {
+        const cleared = $.emit(Events.Searched({ text: noText }));
+
+        return $.props.project === null ? cleared : cleared.run(focusSearch);
+      },
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))

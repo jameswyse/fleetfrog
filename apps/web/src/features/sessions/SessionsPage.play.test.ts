@@ -70,6 +70,26 @@ for (const route of [
   }),
 ]) {
   test(
+    `clearing a search in ${route._tag} keeps the session search ready for typing`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play } = yield* openPage(route);
+
+        if (route === list) {
+          yield* play.click(button("Search sessions"));
+        }
+
+        yield* play.type(searchBox, "pump");
+        const clear = button("Clear the search");
+        yield* play.focus(clear);
+        yield* play.click(clear);
+        assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+        yield* play.expect(searchBox).toBeFocused();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+
+  test(
     `the short phone list in ${route._tag} keeps the active time when sorting by a hidden start time`,
     testEffect(() =>
       Effect.gen(function* () {
