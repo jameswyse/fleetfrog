@@ -4,6 +4,7 @@ import { Command } from "effect/ui";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { LibraryPreview } from "@fleetfrog/protocol/library/libraryItem";
 
+import { refreshTree } from "./browse/treeQueries.ts";
 import { ListItems, ReadItem } from "./libraryQueries.ts";
 
 export class SaveItemPicture extends Command.Service<SaveItemPicture>()("Library/savePicture", {
@@ -21,7 +22,9 @@ export class SaveItemPicture extends Command.Service<SaveItemPicture>()("Library
               ),
             )
             .pipe(
-              Effect.andThen(Effect.all([ListItems.invalidate(), ReadItem.invalidate()])),
+              Effect.andThen(
+                Effect.all([ListItems.invalidate(), ReadItem.invalidate(), refreshTree]),
+              ),
               Effect.ignore({ log: "Debug" }),
             ),
     ),

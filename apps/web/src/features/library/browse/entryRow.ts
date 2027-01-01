@@ -185,6 +185,7 @@ export function entryRow<M>(
   entry: RowEntry,
   options: {
     view: LibraryView;
+    drawsFor?: string;
     level?: number;
     loading?: boolean;
     warm?: M | null;
@@ -375,7 +376,7 @@ export function entryRow<M>(
       : libraryPicture(
           h,
           { id: entry.id, contents: saved, ...(entry.icon && { icon: entry.icon }) },
-          { compact, session: Boolean(session), size },
+          { compact, session: Boolean(session), size, drawsFor: options.drawsFor },
         );
 
   const picture = isProject
