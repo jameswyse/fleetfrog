@@ -18,6 +18,7 @@ const SavingData = Schema.Struct({
 
 const oneAtATime = Semaphore.makeUnsafe(1);
 const tried = new Set<string>();
+const unfinished = (address: string) => `library-picture-unfinished:${address}`;
 
 export function listFormat({ mediaType, size }: Pick<LibraryFile, "mediaType" | "size">) {
   const format = ListFormat.literals.find((known) => known === modelFormat(mediaType));
@@ -61,7 +62,11 @@ export const drawListPicture = Mount.makeStream(
   (icon: Element, { address, format }) =>
     Stream.callback<{ readonly _tag: "Pictured"; readonly image: UploadedImage }>(
       Effect.fnUntraced(function* (queue) {
-        if (tried.has(address) || !drawsHere()) {
+        if (
+          tried.has(address) ||
+          localStorage.getItem(unfinished(address)) !== null ||
+          !drawsHere()
+        ) {
           return;
         }
 
@@ -85,9 +90,15 @@ export const drawListPicture = Mount.makeStream(
 
                   const bytes = await response.arrayBuffer();
                   tried.add(address);
-                  const { pictureOf } = await import("./preview/model/pictureOf.ts");
+                  localStorage.setItem(unfinished(address), "");
 
-                  return pictureOf(bytes, format);
+                  try {
+                    const { pictureOf } = await import("./preview/model/pictureOf.ts");
+
+                    return await pictureOf(bytes, format);
+                  } finally {
+                    localStorage.removeItem(unfinished(address));
+                  }
                 },
                 catch: () => null,
               }),
