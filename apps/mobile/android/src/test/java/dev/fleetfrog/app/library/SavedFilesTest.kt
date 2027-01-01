@@ -136,6 +136,19 @@ class SavedFilesTest {
         assertEquals("b.txt", files.open("renamed.txt").readText())
     }
 
+    @Test fun twoFilesWithTheSameContentsKeepTheirOwnIds() = runBlocking {
+        val saved = saved { "same" }.apply { load(); confirm("ari", month) }
+        fun listing(vararg files: org.json.JSONObject) = LibraryItem(itemJson(files.toList(), "a.txt"))
+        val a = fileJson("a.txt", "same").put("id", "1")
+        val b = fileJson("b.txt", "same").put("id", "2")
+        saved.keep(listing(a, b))
+        saved.update(listing(a, lost("b.txt", "same").put("id", "2")))
+        val other = fileJson("a.txt", "same").put("id", "1").put("deleted", true)
+        val (copy, files) = requireNotNull(saved.update(listing(other, lost("b.txt", "edited").put("id", "2"))))
+        assertEquals(listOf("2"), copy.files.map { it.id })
+        assertEquals("same", files.open("b.txt").readText())
+    }
+
     @Test fun leavingTheAppStopsAnAutomaticUpdateButNotASave() = runBlocking {
         val started = List(2) { CompletableDeferred<Unit>() }
         var slow = false

@@ -121,7 +121,7 @@ class LibraryItem(val source: JSONObject) {
             val held = if (file.deleted || file.available) null
                 else kept.firstOrNull { (held) -> held.sha256 == file.sha256 }
                     ?: kept.firstOrNull { (held) -> if (held.id != null && file.id != null) held.id == file.id else held.path == file.path }
-            held?.let { (_, heldJson) -> JSONObject(heldJson.toString()).put("path", file.path) } ?: json
+            held?.let { (held, heldJson) -> JSONObject(heldJson.toString()).put("path", file.path).put("id", file.id ?: held.id) } ?: json
         }
         return LibraryItem(JSONObject(source.toString()).put("files", JSONArray(merged)))
     }
