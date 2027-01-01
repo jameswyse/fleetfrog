@@ -233,7 +233,11 @@ impl Mounts {
                 .map_err(|error| format!("Couldn't check {path} for mounted disks. {error}"))?,
         };
 
-        Self::read().await?.points_under(&resolved, closed).await
+        let points = Self::read().await?.points_under(&resolved, closed).await?;
+        Ok(points
+            .iter()
+            .map(|point| format!("{path}{}", &point[resolved.len()..]))
+            .collect())
     }
 
     async fn points_under(
@@ -332,11 +336,6 @@ impl Mounts {
             self.subtrees.get(point),
             volume,
         ))
-    }
-
-    pub fn mounted_between(&self, folder: &str, path: &str) -> bool {
-        self.holding(path)
-            .is_some_and(|mount| mount != folder && paths::is_within(mount, folder))
     }
 
     fn holding(&self, path: &str) -> Option<&str> {

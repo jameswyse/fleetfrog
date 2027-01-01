@@ -3,7 +3,7 @@
 use aws_lc_rs::rand::SecureRandom;
 use std::os::unix::fs::MetadataExt;
 
-use crate::checkout_disks::Mounts;
+use crate::checkout_disks::{ClosedFolders, Mounts};
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{
     Fetch, cache_deletion_fingerprint, checkout_contents, inspect_checkout, unsaved_files_digest,
@@ -71,7 +71,7 @@ async fn remove_caches(
             vec!["The cache folders changed after approval.".to_owned()],
         );
     }
-    let mounts = match Mounts::read().await {
+    let mounts = match Mounts::under(folder, ClosedFolders::Skipped).await {
         Ok(mounts) => mounts,
         Err(problem) => return (0, vec![problem]),
     };
@@ -87,7 +87,9 @@ async fn remove_caches(
     for (index, entry) in inside.iter().enumerate() {
         let path = paths::resolve(folder, entry);
         if (cfg!(target_os = "macos") && device(&path) != folder_device)
-            || mounts.mounted_between(folder, &path)
+            || mounts
+                .iter()
+                .any(|mount| mount != folder && paths::is_within(&path, mount))
         {
             problems.push(format!("{entry} is on a drive mounted inside this folder"));
             continue;
@@ -615,6 +617,32 @@ mod tests {
         );
         assert!(std::fs::exists(home.path("repo/share/build/output")).unwrap());
         assert!(!std::fs::exists(home.path("repo/build")).unwrap());
+        Mounts::pretend(&mount, false);
+    }
+
+    #[tokio::test]
+    async fn a_trash_folder_reached_through_a_link_still_protects_a_mounted_drive() {
+        let home = Sandbox::new();
+        let mount = home.path("disk/trash/repo/share");
+        std::fs::create_dir_all(home.path("disk/trash/repo/share/build")).unwrap();
+        std::fs::write(home.path("disk/trash/repo/share/build/output"), "x").unwrap();
+        std::os::unix::fs::symlink(home.path("disk/trash"), home.path("trash")).unwrap();
+        Mounts::pretend(&mount, true);
+
+        let caches = ["share/build/".to_owned()];
+        let (_, problems) = remove_caches(&home.path("trash/repo"), &caches, None).await;
+        let refused = Mounts::refuse_under(&home.path("trash/repo")).await;
+
+        assert_eq!(
+            problems,
+            ["share/build/ is on a drive mounted inside this folder"]
+        );
+        assert!(std::fs::exists(home.path("trash/repo/share/build/output")).unwrap());
+        assert!(
+            refused
+                .unwrap_err()
+                .contains(&home.path("trash/repo/share")),
+        );
         Mounts::pretend(&mount, false);
     }
 }
