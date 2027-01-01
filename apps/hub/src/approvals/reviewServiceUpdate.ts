@@ -78,6 +78,8 @@ const shownReview = ({ files, ...review }: ServiceReview): ServiceReview => ({
   ...review,
   name: showUnseen(review.name),
   tag: showUnseen(review.tag),
+  previous: showUnseen(review.previous),
+  target: showUnseen(review.target),
   volumes: review.volumes.map(showUnseen),
   changes: review.changes.map(showUnseen),
   shared: review.shared.map(showUnseen),

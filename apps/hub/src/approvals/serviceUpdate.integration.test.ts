@@ -114,6 +114,7 @@ test(
       });
 
       const { hub, access, request, page, next, review } = yield* setup(true, {
+        target: "new\u{200B}",
         volumes: ["records\u{200B}"],
         files: files("/app/\u{202E}gnp.sdrocer", "/run/\u{2066}lock"),
       });
@@ -124,6 +125,7 @@ test(
       assert(shown.findings?._tag === "UpdateService");
       assert.deepEqual(shown.findings.review, {
         ...review,
+        target: "new\u{FFFD}",
         volumes: ["records\u{FFFD}"],
         files: files("/app/\u{FFFD}gnp.sdrocer", "/run/\u{FFFD}lock"),
       });
@@ -131,10 +133,16 @@ test(
       const command = yield* next("UpdateService").pipe(Effect.timeout("5 seconds"));
       assert.deepEqual(command.request, { action: "update", review });
       yield* hub.agent.ReportContainerControl(
-        { requestId: command.requestId, result: { changed: [review.name], problem: null } },
+        {
+          requestId: command.requestId,
+          result: { changed: [], problem: "Check \u{202E}sdrocer" },
+        },
         hub.asMachine,
       );
-      assert.match(yield* Fiber.join(approving), { _tag: "Finished", outcome: null });
+      assert.match(yield* Fiber.join(approving), {
+        _tag: "Finished",
+        outcome: { _tag: "Failed", message: "Check \u{FFFD}sdrocer" },
+      });
     }),
   ),
 );
