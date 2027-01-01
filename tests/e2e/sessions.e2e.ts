@@ -520,7 +520,6 @@ const testPhoneSearch = createOwnerTest((directory) => {
 testPhoneSearch(
   "[deterministic] phone search stays within reach while reading with and without prompt steps",
   async ({ fleet, browser, screen }) => {
-    await browser.setViewport({ width: 390, height: 844 });
     const search = button(screen, "Search this session");
     const input = screen.getByRole("searchbox", { name: "Search this session" });
     const steps = button(screen, "Your next prompt");
@@ -531,6 +530,7 @@ testPhoneSearch(
       [/Check the orchard/, false],
       [/Find the failing revision/, true],
     ] as const) {
+      await browser.setViewport({ width: 390, height: 844 });
       await browser.goto(`${fleet.url}/sessions`);
       const session = screen.getByRole("link", { name: title });
       await waitUntilCollected(browser, session);
@@ -574,6 +574,7 @@ testPhoneSearch(
       await expect(input).toBeFocused();
       await expect(input).toBeInViewport({ ratio: 1 });
       expect((await input.boundingBox())?.width).toBe(358);
+      expect(await paragraph.boundingBox()).toEqual(before);
       await input.fill("tree");
       await button(screen, "Next match").press("Escape");
       await expect(input).toBeFocused();
@@ -588,22 +589,41 @@ testPhoneSearch(
       expect(await paragraph.boundingBox()).toEqual(before);
 
       if (!hasSteps) {
-        const pinned = await screen
-          .getByRole("group", { name: "Conversation tools" })
-          .boundingBox();
+        for (const [width, height] of [
+          [390, 844],
+          [844, 390],
+          [1280, 680],
+        ] as const) {
+          await browser.setViewport({ width, height });
+          await expect(search).toBeInViewport({ ratio: 1 });
+          const pinned = await search.boundingBox();
+          const line = await paragraph.boundingBox();
 
-        if (!before || !pinned) {
-          throw new Error("Missing paragraph or search button");
+          if (!line || !pinned) {
+            throw new Error("Missing paragraph or search button");
+          }
+
+          const x = pinned.x + pinned.width + 12;
+          const y = pinned.y + pinned.height / 2;
+          await browser.evaluate(`window.scrollBy(0, ${line.y + line.height / 2 - y})`);
+          await browser.evaluate(`document.addEventListener("click", event => {
+            event.target.setAttribute("data-tapped", String(innerWidth));
+          }, { once: true })`);
+          await screen.tapAt({ x, y });
+          await expect(paragraph).toHaveAttribute("data-tapped", String(width));
+          await browser.mouse.move(x, y);
+          await browser.mouse.down();
+
+          try {
+            await browser.mouse.move(x + 100, y);
+          } finally {
+            await browser.mouse.up();
+          }
+
+          expect(await browser.evaluate<string>("window.getSelection().toString()")).toContain(
+            "35",
+          );
         }
-
-        const y = pinned.y + pinned.height + before.height / 2;
-
-        await browser.evaluate(`window.scrollBy(0, ${before.y + before.height / 2 - y})`);
-        await browser.evaluate(`document.addEventListener("click", event => {
-          event.target.setAttribute("data-tapped", "true");
-        }, { once: true })`);
-        await screen.tapAt({ x: before.x + 8, y });
-        await expect(paragraph).toHaveAttribute("data-tapped", "true");
       }
     }
   },

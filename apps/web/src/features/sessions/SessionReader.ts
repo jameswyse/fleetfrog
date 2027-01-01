@@ -858,6 +858,8 @@ export const SessionReader = Html.component({
           : describeFailure(findFailure, "search this session");
       };
 
+      const showSteps = phone && own.length > 0;
+
       const find = () =>
         SearchControl(h, {
           key: "find",
@@ -870,11 +872,12 @@ export const SessionReader = Html.component({
                   ? { role: "search", "aria-label": "This session" }
                   : {
                       role: "group",
-                      "aria-label": phone && own.length > 0 ? "Your prompts" : "Conversation tools",
+                      "aria-label": showSteps ? "Your prompts" : "Conversation tools",
                     },
               )
               .class(
-                "sticky top-(--app-header-height) z-[1] -mx-4 mb-3 flex min-h-13 flex-wrap items-center gap-2 bg-canvas px-4 py-1 sm:-mx-8 sm:px-8 max-md:@container max-md:gap-1",
+                "sticky top-(--app-header-height) z-[1] -mx-4 mb-3 flex min-h-13 flex-wrap items-center gap-2 px-4 py-1 sm:-mx-8 sm:px-8 max-md:@container max-md:gap-1",
+                expanded || showSteps ? "bg-canvas" : "pointer-events-none",
               )
               .children(
                 trigger(h.button)
@@ -886,7 +889,10 @@ export const SessionReader = Html.component({
                     "aria-expanded": expanded ? "true" : "false",
                     tabindex: expanded ? "-1" : undefined,
                   })
-                  .class(expanded ? "hidden" : pageTool)
+                  .class(
+                    expanded ? "hidden" : pageTool,
+                    !showSteps && "pointer-events-auto shadow-md ring-1 ring-ink/20",
+                  )
                   .children(Icon(h, Search)),
                 expanded &&
                   SearchBox(h, {
@@ -908,9 +914,8 @@ export const SessionReader = Html.component({
                   match(step("Previous match", previous, ChevronUp)),
                   match(step("Next match", next, ChevronDown)),
                 ],
-                phone &&
-                  !expanded &&
-                  own.length > 0 && [
+                showSteps &&
+                  !expanded && [
                     h.span
                       .class("me-auto font-medium @max-[15rem]:hidden")
                       .children("Your prompts"),
