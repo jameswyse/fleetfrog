@@ -396,21 +396,31 @@ export const FleetHandlers = FleetRpcs.toLayer(
       ApproveMachine: ({ challenge, target }) =>
         Effect.gen(function* () {
           const createdBy = yield* viewerId;
+          const mac = !Schema.is(MachineId)(target) && "platform" in target;
+          const choice = mac ? target.machineId : target;
+          const platform = mac ? target.platform : undefined;
 
-          if (!Schema.is(MachineId)(target)) {
+          if (!Schema.is(MachineId)(choice)) {
             const machineId = MachineId.make(randomUUID());
 
+            const settings = choice ?? {
+              purpose: null,
+              features: { repositories: true, sessions: true },
+            };
+
             return yield* offers.approve(
-              { kind: "NewMachine", createdBy, settings: target, machineId },
+              { kind: "NewMachine", createdBy, settings, machineId },
               challenge,
+              platform,
             );
           }
 
-          yield* machines.find(target);
+          yield* machines.find(choice);
 
           return yield* offers.approve(
-            { kind: "KnownMachine", createdBy, machineId: target },
+            { kind: "KnownMachine", createdBy, machineId: choice },
             challenge,
+            platform,
           );
         }).pipe(rpcStorage),
     };
