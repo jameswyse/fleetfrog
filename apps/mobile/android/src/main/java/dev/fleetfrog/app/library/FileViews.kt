@@ -29,6 +29,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -272,18 +274,24 @@ fun PdfFile(pages: PdfPages) {
 
 private class VideoPlace(var start: Int) {
     var view: VideoView? = null
+
+    fun keep(): Int {
+        view?.currentPosition?.takeIf { it > 0 }?.let { start = it }
+        return start
+    }
 }
 
 @Composable
 fun VideoFile(place: File, unplayable: () -> Unit) {
-    val saved = rememberSaveable(place.path, saver = Saver({ it.view?.currentPosition ?: it.start }, ::VideoPlace)) { VideoPlace(0) }
+    val saved = rememberSaveable(place.path, saver = Saver({ it.keep() }, ::VideoPlace)) { VideoPlace(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { saved.keep() }
     Box(Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding(), contentAlignment = Alignment.Center) {
         AndroidView(factory = { context: Context ->
             VideoView(context).apply {
                 setMediaController(MediaController(context).also { it.setAnchorView(this) })
                 setOnErrorListener { _, _, _ -> unplayable(); true }
                 setVideoPath(place.path)
-                seekTo(saved.start.coerceAtLeast(1))
+                setOnPreparedListener { seekTo(saved.start.coerceAtLeast(1)) }
                 saved.view = this
             }
         }, onRelease = { it.stopPlayback() })
