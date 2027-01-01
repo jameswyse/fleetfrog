@@ -266,3 +266,26 @@ test(
     }),
   ),
 );
+
+test(
+  "an archived file stays in its project when its folder and the one above it are deleted in turn",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans", { in: { project: orchard } });
+      const old = yield* newFolder("Old", { in: { folder: plans } });
+      const notes = yield* fileIn(old, "Notes.md");
+      yield* organize({ _tag: "Archive", id: notes });
+      yield* trashStep(old);
+      yield* trashStep(plans);
+
+      yield* erase(plans);
+      assert.deepEqual(yield* readArchive, ["Orchard/Old/Notes.md"]);
+      yield* openFromLibrary({ id: notes }).pipe(limitedTo(orchard));
+
+      yield* erase(old);
+      assert.deepEqual(yield* readArchive, ["Orchard/Notes.md"]);
+      yield* openFromLibrary({ id: notes }).pipe(limitedTo(orchard));
+      yield* openFromLibrary({ id: notes }).pipe(limitedTo(barn), Effect.flip);
+    }),
+  ),
+);

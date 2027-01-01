@@ -92,7 +92,7 @@ const eraseItems = Effect.fnUntraced(function* (
   }
 
   yield* sql`update library_items i set last_folder=${folderBefore(sql)},
-      parent_id=case when i.trashed_at is null and i.archived_at is not null
+      parent_id=case when i.is_folder or (i.trashed_at is null and i.archived_at is not null)
         then ${folderOutside(sql, doomed)} end
     where parent_id=any(${doomed}::uuid[]) and not id=any(${doomed}::uuid[])`;
 
