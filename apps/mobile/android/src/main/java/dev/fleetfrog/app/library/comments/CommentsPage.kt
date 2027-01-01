@@ -1,10 +1,12 @@
 package dev.fleetfrog.app.library.comments
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -18,10 +20,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.LoadingBar
 import dev.fleetfrog.app.Note
@@ -48,26 +53,28 @@ fun CommentsLine(comments: ItemComments, refresh: Int, open: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CommentsPage(comments: ItemComments, organiser: LibraryOrganiser, version: Int?, refresh: Int) {
     val scope = rememberCoroutineScope()
     val edits = organiser.editor.access == LibraryAccess.Allowed
     val earlier = remember(comments) { comments.added }
+    val short = LocalConfiguration.current.screenHeightDp < 480
+    val problem = comments.problem ?: if (comments.tooLong) "Comments can have up to 10,000 characters." else null
     LaunchedEffect(comments, refresh) { comments.load() }
+    LaunchedEffect(comments, organiser.online) { if (organiser.online && comments.unread != null) comments.load() }
     LaunchedEffect(comments.added) { if (comments.added > earlier) comments.scroll.animateScrollToItem(comments.open.lastIndex.coerceAtLeast(0)) }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(Modifier.weight(1f).widthIn(max = 720.dp).fillMaxWidth(), comments.scroll, PaddingValues(12.dp)) {
-            val unread = comments.unread
             when {
-                unread != null -> item { Retry(unread) { scope.launch { comments.load() } } }
-                !comments.loaded -> item { LoadingBar(Modifier.fillMaxWidth()) }
-                comments.open.isEmpty() && comments.resolved.isEmpty() -> item { Note("No comments") }
+                !comments.loaded -> if (comments.unread == null) item { LoadingBar(Modifier.fillMaxWidth()) }
+                comments.open.isEmpty() && comments.resolved.isEmpty() -> item { Box(Modifier.padding(horizontal = 14.dp)) { Note("No comments") } }
             }
             commentRows(comments, comments.open, version, edits, organiser.online)
             val resolved = comments.resolved
             if (resolved.isNotEmpty()) item(key = "resolved") {
                 val shows = comments.showsResolved
-                Row(Modifier.fillMaxWidth().padding(top = if (comments.open.isEmpty()) 0.dp else 12.dp).clickable { comments.showsResolved = !shows }
+                Row(Modifier.fillMaxWidth().padding(top = if (comments.open.isEmpty()) 0.dp else 12.dp).clickable(role = Role.Button) { comments.showsResolved = !shows }
                     .semantics { stateDescription = if (shows) "Expanded" else "Collapsed" }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
                     Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Text("${resolved.size} resolved", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -77,14 +84,34 @@ fun CommentsPage(comments: ItemComments, organiser: LibraryOrganiser, version: I
             if (comments.showsResolved) commentRows(comments, resolved, version, edits, organiser.online)
         }
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
-            FormProblem(comments.problem, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
-            if (edits) OutlinedTextField(comments.text, comments::write, Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                enabled = !comments.sending, label = { Text("Add a comment") }, maxLines = 6, shape = MaterialTheme.shapes.large,
-                trailingIcon = {
-                    if (comments.sending) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else IconButton({ comments.send(version) }, enabled = comments.sendable && organiser.online) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
-                })
+            val unread = comments.unread
+            when {
+                short && WindowInsets.isImeVisible -> Unit
+                unread != null -> Retry(unread) { scope.launch { comments.load() } }
+                else -> FormProblem(problem, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            }
+            if (edits) Composer(comments, short, problem != null) {
+                if (comments.sending) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                else IconButton({ comments.send(version) }, enabled = comments.sendable && organiser.online) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+            }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Composer(comments: ItemComments, short: Boolean, wrong: Boolean, send: @Composable () -> Unit) {
+    val prompt = "Add a comment"
+    if (!short) return OutlinedTextField(comments.text, comments::write, Modifier.fillMaxWidth().padding(bottom = 12.dp), readOnly = comments.sending,
+        isError = wrong, label = { Text(prompt) }, maxLines = 6, shape = MaterialTheme.shapes.large, trailingIcon = send)
+    val touches = remember { MutableInteractionSource() }
+    BasicTextField(comments.text, comments::write, Modifier.fillMaxWidth().padding(bottom = 2.dp).semantics { contentDescription = prompt },
+        readOnly = comments.sending, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface), maxLines = 3,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), interactionSource = touches) { field ->
+        OutlinedTextFieldDefaults.DecorationBox(comments.text, field, enabled = true, singleLine = false, visualTransformation = VisualTransformation.None,
+            interactionSource = touches, isError = wrong, placeholder = { Text(prompt) }, trailingIcon = send,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            container = { OutlinedTextFieldDefaults.Container(enabled = true, isError = wrong, interactionSource = touches, shape = MaterialTheme.shapes.large) })
     }
 }
 

@@ -64,6 +64,8 @@ private fun TabLabel(screen: Screen, selected: Boolean) {
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
 }
 
+private val barHeight = 80.dp
+
 @Composable
 fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     val destinations = Screen.tabs(model.hasLibrary)
@@ -102,15 +104,16 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
                 }
             }
             Column(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f)) {
+                val bar = !rail && !readingSession
+                Box(Modifier.weight(1f).then(if (bar) Modifier.consumeWindowInsets(WindowInsets.navigationBars.add(WindowInsets(bottom = barHeight))) else Modifier)) {
                     tabs.SaveableStateProvider(screen.name) {
                         if (screen == Screen.Fleet) FleetBrowser(model, open)
                         else if (screen == Screen.Library) LibraryBrowser(hub, model, open) { readingSession = it }
                         else WorkBrowser(screen, hub, model, widgetRefresh, open) { readingSession = it }
                     }
-                    organiser?.let { LibraryOrganising(it, Modifier.align(Alignment.BottomCenter), barBelow = !rail && !readingSession) }
+                    organiser?.let { LibraryOrganising(it, Modifier.align(Alignment.BottomCenter), barBelow = bar) }
                 }
-                if (!rail && !readingSession) NavigationBar(containerColor = surface) {
+                if (bar) NavigationBar(containerColor = surface) {
                     destinations.forEach { item ->
                         NavigationBarItem(selected = screen == item, onClick = { model.navigate(item) },
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = green,

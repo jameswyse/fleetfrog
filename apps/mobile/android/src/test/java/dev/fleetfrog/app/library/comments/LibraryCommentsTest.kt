@@ -69,56 +69,86 @@ class LibraryCommentsTest {
 
     @Test fun aLostReplyKeepsTheTextAndSendsTheSameBodyAgain() = commenting {
         write("Looks right")
-        replies += listOf(loses, { throw HubProblem("", status = 503) }, adds)
-        repeat(2) {
-            send(4)
-            settle()
-            assertEquals("Looks right", text)
-            assertEquals("Couldn't add the comment. Check your connection and try again.", problem)
-        }
+        replies += listOf(loses, loses, { throw HubProblem("", status = 503) }, { list() }, adds)
         send(4)
         settle()
-        assertEquals(1, sent.map { it.second.toString() }.toSet().size)
+        assertEquals("Looks right", text)
+        assertEquals("Couldn't add the comment.", problem)
+        assertNotNull(unread)
+        send(4)
+        settle()
+        assertEquals("Looks right", text)
+        assertEquals("Couldn't add the comment. Try again.", problem)
+        assertNull(unread)
+        send(4)
+        settle()
+        assertEquals(1, sent.mapNotNull { it.second?.toString() }.toSet().size)
         assertNull(problem)
         assertEquals("", text)
     }
 
     @Test fun aDraftAndItsIdSurviveClosingTheApp() {
-        runBlocking {
-            comments().apply {
-                on(sampleId).write("Looks right")
-                replies += loses
-                on(sampleId).send(4)
-                on(sampleId).settle()
-                close()
-            }
+        commenting {
+            write("Looks right")
+            replies += listOf(loses, loses)
+            send(4)
+            settle()
         }
-        runBlocking {
-            comments().apply {
-                assertEquals("Looks right", on(sampleId).text)
-                replies += adds
-                on(sampleId).send(4)
-                on(sampleId).settle()
-                close()
-            }
+        commenting {
+            assertEquals("Looks right", text)
+            replies += adds
+            send(4)
+            settle()
         }
-        assertEquals(body(0).toString(), body(1).toString())
+        assertEquals(body(0).toString(), body().toString())
         assertEquals("", draft())
     }
 
-    @Test fun aCommentAddedWithoutAReplyIsFoundInTheList() = commenting {
+    @Test fun aCommentAddedWithoutAReplyIsFoundStraightAway() = commenting {
         write("Looks right")
         replies += listOf(loses, { list(row(body(0).getString("comment"), "Looks right", by = null)) })
         send(4)
         settle()
+        assertEquals("", text)
+        assertNull(problem)
+        assertEquals(1, open.size)
+        assertEquals(1, added)
+    }
+
+    @Test fun aCommentFoundLaterClearsItsProblem() = commenting {
+        write("Looks right")
+        replies += listOf(loses, loses, { list(row(body(0).getString("comment"), "Looks right", by = null)) })
+        send(4)
+        settle()
         load()
         assertEquals("", text)
-        assertEquals(1, open.size)
+        assertNull(problem)
+        assertNull(unread)
+    }
+
+    @Test fun clearingAndRetypingAfterALostReplyKeepsTheId() = commenting {
+        write("Looks right")
+        replies += listOf(loses, loses, adds)
+        send(4)
+        settle()
+        write("")
+        write("Looks right")
+        send(4)
+        settle()
+        assertEquals(body(0).toString(), body().toString())
+    }
+
+    @Test fun aLongCommentIsKeptButCantBeSent() = commenting {
+        write("a".repeat(longestComment + 1))
+        assertFalse(sendable)
+        assertEquals(longestComment + 1, text.length)
+        write("a".repeat(longestComment) + " ")
+        assertTrue(sendable)
     }
 
     @Test fun textWrittenAfterALostReplyIsKeptAsANewComment() = commenting {
         write("Looks right")
-        replies += listOf(loses, refuses(409, "IdUsed"), { list(row(body(0).getString("comment"), "Looks right", by = null)) }, adds)
+        replies += listOf(loses, loses, refuses(409, "IdUsed"), { list(row(body(0).getString("comment"), "Looks right", by = null)) }, adds)
         send(4)
         settle()
         write("Looks right to me")
@@ -133,19 +163,28 @@ class LibraryCommentsTest {
     }
 
     @Test fun resolvingAndReopeningUseTheHubsList() = commenting {
-        replies += listOf({ list(row("m1", "Check the scale")) }, { list(row("m1", "Check the scale", resolved = true)) }, loses, { list(row("m1", "Check the scale")) })
+        replies += listOf({ list(row("m1", "Check the scale")) }, { list(row("m1", "Check the scale", resolved = true)) }, loses, { list(row("m1", "Check the scale", resolved = true)) }, { list(row("m1", "Check the scale")) })
         load()
         resolve(open.single(), true)
         settle()
         assertEquals("/library/items/$sampleId/comments/m1" to """{"resolved":true}""", sent.last().let { it.first to it.second.toString() })
         resolve(resolved.single(), false)
         settle()
-        assertEquals("Couldn't reopen the comment. Check your connection and try again.", problem)
+        assertEquals("Couldn't reopen the comment. Try again.", problem)
         assertEquals(1, resolved.size)
         resolve(resolved.single(), false)
         settle()
         assertEquals(1, open.size)
         assertNull(problem)
+    }
+
+    @Test fun aCommentResolvedWithoutAReplyShowsNoProblem() = commenting {
+        replies += listOf({ list(row("m1", "Check the scale")) }, loses, { list(row("m1", "Check the scale", resolved = true)) })
+        load()
+        resolve(open.single(), true)
+        settle()
+        assertNull(problem)
+        assertEquals(1, resolved.size)
     }
 
     @Test fun aReadOnlySignInKeepsTheDraft() = commenting {

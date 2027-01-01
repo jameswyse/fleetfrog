@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 internal const val longestComment = 10_000
-private const val checkConnection = "Check your connection and try again."
+private const val addedEarlier = "Your earlier comment was added. Send again to add this one."
 
 class LibraryComment(json: JSONObject) {
     val id: String = json.getString("id")
@@ -64,11 +64,12 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
     val open get() = rows.orEmpty().filter { !it.resolved }
     val resolved get() = rows.orEmpty().filter { it.resolved }
     val text get() = drafts[item].text
-    val sendable get() = !sending && text.isNotBlank()
+    val tooLong get() = text.trim().length > longestComment
+    val sendable get() = !sending && text.isNotBlank() && !tooLong
 
     fun write(text: String) {
         problem = null
-        drafts.write(item, text.take(longestComment))
+        drafts.write(item, text)
     }
 
     suspend fun load() = turn.withLock { read() }
@@ -87,9 +88,12 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
     private fun show(reply: JSONObject) {
         val latest = reply.items("rows", ::LibraryComment)
         rows = latest
+        unread = null
         val draft = drafts[item]
         val added = latest.firstOrNull { it.id == draft.id } ?: return
-        drafts.keep(item, if (added.text == draft.text.trim()) null else CommentDraft(draft.text))
+        val another = draft.text.takeIf { it.isNotBlank() && it.trim() != added.text }
+        drafts.keep(item, another?.let(::CommentDraft))
+        problem = another?.let { addedEarlier }
     }
 
     fun send(version: Int?) {
@@ -100,7 +104,7 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
         scope.launch {
             try {
                 val body = JSONObject().put("comment", draft.id).put("text", draft.text.trim()).apply { if (version != null) put("version", version) }
-                if (turn.withLock { change(path, body, "Couldn't add the comment.") }) added++
+                if (turn.withLock { change(path, body, "Couldn't add the comment.") { it.id == draft.id } } && text.isEmpty()) added++
             } finally {
                 sending = false
             }
@@ -113,14 +117,23 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
         problem = null
         scope.launch {
             try {
-                turn.withLock { change("$path/${comment.id}", JSONObject().put("resolved", resolved), if (resolved) "Couldn't resolve the comment." else "Couldn't reopen the comment.") }
+                turn.withLock { change("$path/${comment.id}", JSONObject().put("resolved", resolved), if (resolved) "Couldn't resolve the comment." else "Couldn't reopen the comment.") {
+                    it.id == comment.id && it.resolved == resolved
+                } }
             } finally {
                 changing = null
             }
         }
     }
 
-    private suspend fun change(path: String, body: JSONObject, failed: String): Boolean {
+    private suspend fun recover(failed: String, done: (LibraryComment) -> Boolean): Boolean {
+        read()
+        if (rows.orEmpty().any(done)) return true
+        problem = if (unread == null) "$failed Try again." else failed
+        return false
+    }
+
+    private suspend fun change(path: String, body: JSONObject, failed: String, done: (LibraryComment) -> Boolean): Boolean {
         try {
             show(request(path, body))
             return true
@@ -133,7 +146,7 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
                 "IdUsed" -> {
                     drafts.keep(item, CommentDraft(drafts[item].text))
                     read()
-                    problem = "Your earlier comment was added. Send again to add this one."
+                    problem = addedEarlier
                 }
                 "LibraryItemUnavailable" -> {
                     read()
@@ -141,7 +154,10 @@ class ItemComments(private val item: String, private val drafts: CommentDrafts, 
                 }
                 "LibraryVersionUnavailable" -> problem = "$failed This version is no longer available."
                 "NotAllowed" -> problem = "Access denied. Check which account you're using."
-                else -> if ((error as? HubProblem)?.expired != true) problem = if (refused == null) "$failed $checkConnection" else failed
+                else -> when {
+                    refused != null -> if (!refused.expired) problem = failed
+                    else -> return recover(failed, done)
+                }
             }
             return false
         }

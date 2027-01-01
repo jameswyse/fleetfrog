@@ -127,8 +127,8 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     }
     rememberSaveableStateHolder().SaveableStateProvider(path.depth.toString() + step.target) {
         Column(Modifier.fillMaxSize()) {
-            problem?.let { Retry(it) { retry++ } }
-            saved?.problems?.get(open.id)?.let {
+            if (step.kind != LibraryStepKind.Comments) problem?.let { Retry(it) { retry++ } }
+            if (step.kind != LibraryStepKind.Comments) saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
                 else Retry("Couldn't save ${item.entry.name} offline. $it") { saved.save(item, files) }
             }

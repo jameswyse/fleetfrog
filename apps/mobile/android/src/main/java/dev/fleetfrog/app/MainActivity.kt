@@ -176,6 +176,10 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     files.lock()
                     if (disconnected) viewModelScope.launch {
                         files.clear()
+                        comments?.close()
+                        val others = hubs.filter { it !== hub }
+                        CommentDrafts.keepOnly(commentDrafts, others.map(Hub::origin))
+                        withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, others.map(Hub::signInKey)) }
                         HubPictures.clear()
                         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
                     }

@@ -35,8 +35,8 @@ class CommentDrafts(private val folder: File, origin: String, private val scope:
     fun write(item: String, text: String) = keep(item, (drafts[item] ?: CommentDraft("")).copy(text = text))
 
     fun keep(item: String, draft: CommentDraft?) {
-        if (draft == null || draft.text.isEmpty()) drafts.remove(item) else drafts[item] = draft
-        val now = drafts.toMap()
+        if (draft == null) drafts.remove(item) else drafts[item] = draft
+        val now = drafts.filterValues { it.text.isNotEmpty() }
         scope.launch(files) { runCatching { save(now) } }
     }
 
