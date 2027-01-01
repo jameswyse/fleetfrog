@@ -53,30 +53,42 @@ final class OfflineLibrary {
         await read()
         if !straightAway, let checked, checked.timeIntervalSinceNow > -900 { return }
         var failure: (any Error)?
+        var reachedHub = true
         for saved in items {
-            do { try await update(saved.entry.id, from: saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
+            let item: LibraryItem
+            do { item = try await latest(saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
                 continue
             } catch {
                 failure = error
-                if !(error is LibraryFileError) { break }
+                reachedHub = false
+                break
+            }
+            do { try await replace(saved, with: item) } catch {
+                if holds(saved.entry.id) { failure = error }
             }
         }
         if Task.isCancelled { return }
         if failure == nil || straightAway { problem = failure?.localizedDescription }
-        if failure == nil && !items.isEmpty { checked = .now }
+        let checkAgain = !reachedHub || (straightAway && failure != nil)
+        checked = checkAgain || items.isEmpty ? nil : .now
     }
 
-    @discardableResult
-    func update(_ id: String, from saved: LibraryItem) async throws -> LibraryItem {
-        do {
-            let item = try await hub.libraryItem(id).keepingFiles(from: saved)
-            guard item != saved else { return saved }
-            try await Task { try await store(item, updating: true) }.value
-            return await files.item(id, hub.signIn) ?? item
-        } catch HubError.removed {
-            await remove(id)
+    func update(_ saved: LibraryItem) async throws -> LibraryItem {
+        let item = try await latest(saved)
+        try await replace(saved, with: item)
+        return await files.item(saved.entry.id, hub.signIn) ?? item
+    }
+
+    private func latest(_ saved: LibraryItem) async throws -> LibraryItem {
+        do { return try await hub.libraryItem(saved.entry.id).keepingFiles(from: saved) } catch HubError.removed {
+            await remove(saved.entry.id)
             throw HubError.removed
         }
+    }
+
+    private func replace(_ saved: LibraryItem, with item: LibraryItem) async throws {
+        guard item != saved else { return }
+        try await Task { try await store(item, updating: true) }.value
     }
 
     func save(_ item: LibraryItem) async {

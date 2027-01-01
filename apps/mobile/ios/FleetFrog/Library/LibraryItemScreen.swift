@@ -1,17 +1,17 @@
 import PDFKit
 import SwiftUI
 
+private struct Opened {
+    let item: LibraryItem
+    let files: ItemFiles
+}
+
 struct LibraryItemScreen: View {
     let hub: Hub
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
     @State private var attempt = 0
     @Environment(OfflineLibrary.self) private var offline
-
-    private struct Opened {
-        let item: LibraryItem
-        let files: ItemFiles
-    }
 
     var body: some View {
         Group {
@@ -30,7 +30,7 @@ struct LibraryItemScreen: View {
             if let opened = page.value, opened.item.files.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
-                        LibraryFileList(opened: (opened.item, opened.files), recheck: load)
+                        LibraryFileList(opened: opened, page: page, recheck: load)
                     } label: {
                         Label("Files", systemImage: "list.bullet")
                     }
@@ -60,7 +60,7 @@ struct LibraryItemScreen: View {
                 LazyVStack(spacing: 18) {
                     ForEach(images) { file in
                         NavigationLink {
-                            LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: load)
+                            LibraryFileScreen(file: file, opened: opened, page: page, recheck: load)
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name).id(file.sha256) }
@@ -78,7 +78,7 @@ struct LibraryItemScreen: View {
         if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
         await page.load {
             guard let saved else { return opened(try await hub.libraryItem(entry.id)) }
-            let item = try await offline.update(entry.id, from: saved)
+            let item = try await offline.update(saved)
             return opened(item, savedOffline: await OfflineStore.shared.item(entry.id, hub.signIn)?.files == item.files)
         }
     }
@@ -86,6 +86,21 @@ struct LibraryItemScreen: View {
     private func opened(_ item: LibraryItem, savedOffline: Bool = false) -> Opened {
         if let value = page.value, value.item == item, value.files.savedOffline == savedOffline { return value }
         return Opened(item: item, files: LibraryCache.files(of: item, hub: hub, savedOffline: savedOffline))
+    }
+}
+
+private struct ClosesWithItem: ViewModifier {
+    let page: PageLoad<Opened>
+    let recheck: () async -> Void
+
+    func body(content: Content) -> some View {
+        if page.value != nil {
+            content
+        } else if let problem = page.problem {
+            FileProblem(problem: problem) { Task { await recheck() } }
+        } else {
+            ProgressView()
+        }
     }
 }
 
@@ -101,14 +116,15 @@ private struct ReadingArea: ViewModifier {
 }
 
 private struct LibraryFileList: View {
-    let opened: (item: LibraryItem, files: ItemFiles)
+    let opened: Opened
+    let page: PageLoad<Opened>
     let recheck: () async -> Void
 
     var body: some View {
         ListWithoutLines {
             ForEach(opened.item.files.filter { !$0.deleted }) { file in
                 NavigationLink {
-                    LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: recheck)
+                    LibraryFileScreen(file: file, opened: opened, page: page, recheck: recheck)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(file.name)
@@ -120,6 +136,7 @@ private struct LibraryFileList: View {
             }.listRowBackground(Color.card)
         }
         .projectListStyle()
+        .modifier(ClosesWithItem(page: page, recheck: recheck))
         .navigationTitle("Files")
         .hidesTabsWhileReading()
     }
@@ -127,12 +144,13 @@ private struct LibraryFileList: View {
 
 private struct LibraryFileScreen: View {
     let file: LibraryFile
-    let listed: [LibraryFile]
-    let files: ItemFiles
+    let opened: Opened
+    let page: PageLoad<Opened>
     let recheck: () async -> Void
 
     var body: some View {
-        LibraryFileView(file: file, listed: listed, files: files, recheck: recheck)
+        LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: recheck)
+            .modifier(ClosesWithItem(page: page, recheck: recheck))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(ReadingArea())
             .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
