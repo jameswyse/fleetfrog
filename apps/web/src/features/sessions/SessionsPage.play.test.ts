@@ -470,9 +470,21 @@ test(
       yield* TestHost.settle;
       assert.equal(HtmlLocator.value(play.root.get(readerSearch)), "order");
       yield* play.keydown(readerSearch, "Escape");
+      yield* play.expect(readerSearch).toBeFocused();
+      assert.equal(HtmlLocator.value(play.root.get(readerSearch)), "");
+      yield* play.keydown(readerSearch, "Escape");
       yield* play.expect(readerSearch).toBeAbsent();
       yield* play.expect(search).toBeFocused();
       yield* play.click(search);
+
+      for (const name of ["Previous match", "Next match", "Done searching"]) {
+        yield* play.type(readerSearch, "order");
+        yield* play.focus(button(name));
+        yield* play.keydown(button(name), "Escape");
+        yield* play.expect(readerSearch).toBeFocused();
+        assert.equal(HtmlLocator.value(play.root.get(readerSearch)), "");
+      }
+
       yield* play.keydown(button("Done searching"), "Escape");
       yield* play.expect(search).toBeFocused();
     }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
@@ -493,6 +505,7 @@ test(
       ]);
 
       yield* follow(link(/Which pump/));
+      yield* play.click(button("Search this session"));
       yield* play.type(readerSearch, "or");
       yield* pass("300 millis");
       yield* play.expect(Locator.text("Type at least 3 characters")).toExist();
@@ -577,6 +590,7 @@ test(
       ]);
 
       yield* follow(link(/Which pump/));
+      yield* play.click(button("Search this session"));
       yield* play.type(readerSearch, "ord");
       yield* pass("300 millis");
       yield* play.keydown(readerSearch, "Enter");
@@ -1238,7 +1252,7 @@ test(
         },
       );
       yield* told("saves");
-      yield* follow(link("Saved 2"));
+      yield* follow(link(/^Saved\s*2$/));
       assert.equal(address(), `/sessions/${pumpSession}?view=saved`);
 
       const hrefs = play.root
@@ -1256,7 +1270,7 @@ test(
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
       yield* play.expect(Locator.text("Ordered.")).toExist();
 
-      yield* follow(link("Saved 2"));
+      yield* follow(link(/^Saved\s*2$/));
       yield* follow(link("Show in conversation: Pump lid"));
       yield* play.expect(Locator.text("from event 502")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),

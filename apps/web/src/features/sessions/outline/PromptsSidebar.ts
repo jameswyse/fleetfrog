@@ -19,7 +19,7 @@ import { dayName } from "../sessionDates.ts";
 import { originOf } from "../sessionOrigin.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
-import { isTimed, shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
+import { isTimed, shownView, viewOf, wholeSession } from "../SessionTabs.ts";
 import { addSpending, describePromptTotal } from "../timeline/timelineLabels.ts";
 import { isOwn, listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
 import { PromptSteps } from "./PromptSteps.ts";

@@ -16,10 +16,17 @@ test("[deterministic] browse and act on project problems without leaving the lis
     await tab.click();
     const title = screen.getByRole("button", { name: /^The API guide/ });
     const search = screen.getByRole("searchbox", { name: "Search problems" });
-    const status = screen.getByRole("combobox", { name: "Status" });
-    await screen
-      .getByRole("combobox", { name: "Project", exact: true })
-      .selectOption({ label: "Lilypad" });
+
+    const choose = async (field: RegExp, option: string) => {
+      const filters = screen.getByRole("button", { name: /^Filters/ });
+      await filters.click();
+      await screen.getByRole("button", { name: field }).click();
+      await screen.getByRole("button", { name: option, exact: true }).click();
+      await filters.click();
+    };
+
+    await choose(/^Project$/, "Lilypad");
+    await screen.getByRole("button", { name: "Search problems" }).click();
     await search.fill("config/staging");
     await expect(screen.getByText("1 problem", { exact: true })).toBeVisible();
     await title.click();
@@ -27,14 +34,15 @@ test("[deterministic] browse and act on project problems without leaving the lis
     await screen.getByRole("button", { name: /^Mark fixed: The API guide/ }).click();
     await expect(screen.getByRole("link", { name: /^Problems 4$/ })).toBeVisible();
     await expect(title).toBeHidden();
-    await status.selectOption({ label: "Fixed" });
+    await choose(/^Status(?:,|$)/, "Fixed");
     await title.click();
     await screen.getByRole("button", { name: /^Reopen: The API guide/ }).click();
     await expect(tab).toBeVisible();
     await search.fill("");
-    await status.selectOption({ label: "Not worth fixing" });
+    await search.press("Escape");
+    await choose(/^Status(?:,|$)/, "Not worth fixing");
     await expect(screen.getByRole("button", { name: /^The first type check/ })).toBeVisible();
-    await status.selectOption({ label: "Open" });
+    await choose(/^Status(?:,|$)/, "Open");
     await title.click();
     await screen.getByRole("button", { name: "Merge into…" }).click();
     await screen.getByRole("searchbox", { name: "Search open problems" }).fill("shop");

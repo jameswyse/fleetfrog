@@ -14,6 +14,7 @@ import {
   createProject,
   link,
   linkRepository,
+  projectReposTab,
   testOwner,
 } from "./testOwner.ts";
 
@@ -376,7 +377,7 @@ testCodexSession(
 
     await openPage(screen, "Projects");
     await link(screen, "Orchard").click();
-    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await projectReposTab(screen, 1).click();
     await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
   },
 );
@@ -387,7 +388,7 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clean-project");
-    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await projectReposTab(screen, 1).click();
     await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
     recordCodexSession(fleet.directory);
 
@@ -519,9 +520,9 @@ const testPhoneSearch = createOwnerTest((directory) => {
 testPhoneSearch(
   "[deterministic] phone search stays within reach while reading with and without prompt steps",
   async ({ fleet, browser, screen }) => {
-    await browser.setViewport({ width: 390, height: 844 });
     const search = button(screen, "Search this session");
     const input = screen.getByRole("searchbox", { name: "Search this session" });
+    const done = button(screen, "Done searching");
     const steps = button(screen, "Your next prompt");
     const position = () => browser.evaluate<number>("window.scrollY");
     const paragraph = screen.getByText("Check tree 35 for damage.");
@@ -530,6 +531,7 @@ testPhoneSearch(
       [/Check the orchard/, false],
       [/Find the failing revision/, true],
     ] as const) {
+      await browser.setViewport({ width: 390, height: 844 });
       await browser.goto(`${fleet.url}/sessions`);
       const session = screen.getByRole("link", { name: title });
       await waitUntilCollected(browser, session);
@@ -547,9 +549,40 @@ testPhoneSearch(
           return first.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
         })()`);
 
-        expect(gap).toBe(12);
+        expect(gap).toBeGreaterThanOrEqual(44);
+        expect(gap).toBeLessThan(100);
       }
 
+      for (const percent of [175, 200]) {
+        await browser.evaluate(`document.documentElement.style.fontSize="${percent}%"`);
+        await expect(search).toBeInViewport({ ratio: 1 });
+
+        if (hasSteps) {
+          await expect(steps).toBeInViewport({ ratio: 1 });
+        }
+
+        expect(
+          await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth"),
+        ).toBe(0);
+      }
+
+      await browser.evaluate("document.documentElement.style.fontSize=''");
+      await browser.keyboard.press("/");
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(done).toBeFocused();
+      await browser.keyboard.press("Shift+Tab");
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Shift+Tab");
+      await expect(link(screen, "Timeline")).toBeFocused();
+      await expect(input).toBeHidden();
+      await browser.keyboard.press("/");
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(done).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(button(screen, "Copy prompt").first()).toBeFocused();
+      await expect(input).toBeHidden();
       await browser.evaluate("window.scrollTo(0, 1400)");
       await expect.poll(position).toBe(1400);
       const before = await paragraph.boundingBox();
@@ -557,26 +590,58 @@ testPhoneSearch(
       await search.tap();
       await expect(input).toBeFocused();
       await expect(input).toBeInViewport({ ratio: 1 });
-      await button(screen, "Done searching").tap();
+      expect((await input.boundingBox())?.width).toBe(358);
+      expect(await paragraph.boundingBox()).toEqual(before);
+      await input.fill("tree");
+      await button(screen, "Next match").press("Escape");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("");
+      await input.fill("tree");
+      await done.press("Escape");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue("");
+      await done.tap();
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect.poll(position).toBe(1400);
       expect(await paragraph.boundingBox()).toEqual(before);
 
       if (!hasSteps) {
-        const pinned = await search.boundingBox();
+        for (const [width, height] of [
+          [390, 844],
+          [844, 390],
+          [1280, 680],
+        ] as const) {
+          await browser.setViewport({ width, height });
+          await expect(search).toBeInViewport({ ratio: 1 });
+          const pinned = await search.boundingBox();
+          const line = await paragraph.boundingBox();
 
-        if (!before || !pinned) {
-          throw new Error("Missing paragraph or search button");
+          if (!line || !pinned) {
+            throw new Error("Missing paragraph or search button");
+          }
+
+          expect(pinned.x + pinned.width).toBeGreaterThanOrEqual(width - 32);
+          const x = line.x + 2;
+          const y = pinned.y + pinned.height / 2;
+          await browser.evaluate(`window.scrollBy(0, ${line.y + line.height / 2 - y})`);
+          await browser.evaluate(`document.addEventListener("click", event => {
+            event.target.setAttribute("data-tapped", String(innerWidth));
+          }, { once: true })`);
+          await screen.tapAt({ x, y });
+          await expect(paragraph).toHaveAttribute("data-tapped", String(width));
+          await browser.mouse.move(x, y);
+          await browser.mouse.down();
+
+          try {
+            await browser.mouse.move(x + 145, y);
+          } finally {
+            await browser.mouse.up();
+          }
+
+          expect(await browser.evaluate<string>("window.getSelection().toString()")).toContain(
+            "Check tree 35",
+          );
         }
-
-        const y = pinned.y + pinned.height / 2;
-
-        await browser.evaluate(`window.scrollBy(0, ${before.y + before.height / 2 - y})`);
-        await browser.evaluate(`document.addEventListener("click", event => {
-          event.target.setAttribute("data-tapped", "true");
-        }, { once: true })`);
-        await screen.tapAt({ x: before.x + 8, y });
-        await expect(paragraph).toHaveAttribute("data-tapped", "true");
       }
     }
   },

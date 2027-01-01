@@ -426,7 +426,6 @@ export const ProjectsOverview = Html.component({
       return h.div.class(layout, clearsAppHeader, holdsLiftedRow(drag)).children(
         tabs,
         FilterBar(h, {
-          toolbar: true,
           key: "filters",
           shown: h.props.shown,
           status: {

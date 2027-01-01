@@ -506,7 +506,6 @@ export const FleetOverview = Html.component({
           },
         }),
         FilterBar(h, {
-          toolbar: true,
           key: "filters",
           shown: h.props.shown,
           status: {

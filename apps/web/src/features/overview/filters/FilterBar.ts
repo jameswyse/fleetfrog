@@ -149,16 +149,13 @@ const Bar = Html.component({
   props: Schema.Struct({
     shown: Schema.Boolean,
     searchable: Schema.Boolean,
-    toolbar: Schema.Boolean,
     temporaryShortcuts: Schema.Boolean,
     oneLine: Schema.Boolean,
-    grouped: Schema.Boolean,
-    navigation: Schema.Boolean,
     status: Status,
     fields: Schema.Array(FilterField),
     period: Schema.NullOr(DatesField),
   }),
-  slots: ["search", "grouping", "actions", "navigation"],
+  slots: ["search", "grouping", "actions"],
   model: Schema.Struct({
     open: Schema.Boolean,
     field: Schema.NullOr(FieldId),
@@ -309,7 +306,7 @@ const Bar = Html.component({
     Folded: ($, { folded }) => $.evolve({ folded }),
   },
   view: (h, model) => {
-    const { status, fields, period, searchable, oneLine, grouped } = h.props;
+    const { status, fields, period, searchable, oneLine } = h.props;
     const { open, folded, draft, refused } = model;
     const active = fields.flatMap(activeFilters);
     const field = fields.find(({ id }) => id === model.field);
@@ -484,8 +481,9 @@ const Bar = Html.component({
           .children(status.text),
       ];
 
-    const summary = info ? [result, ...info] : result;
-    const minimum = "min-w-[min(100%,var(--filter-search-min,9rem))]";
+    const summary = info
+      ? [result, ...info]
+      : (searchable || status.text !== null || status.hint !== null) && result;
 
     const toggle =
       fields.length > 0 &&
@@ -513,54 +511,11 @@ const Bar = Html.component({
         .attr("inert", folded ? "" : undefined)
         .class(
           "relative min-w-0",
-          h.props.toolbar ? "flex-1 md:ms-2 max-md:absolute max-md:w-0" : "col-start-1 row-start-1",
+          "flex-1 md:ms-2 max-md:absolute max-md:w-0",
           folded && "invisible overflow-hidden",
         )
         .onMount(watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))))
         .children(shortcutButtons(h, { field: shortcuts, temporary: h.props.temporaryShortcuts }));
-
-    const lead = h.div
-      .key("lead")
-      .attr("data-filter-part", "")
-      .class(
-        `group/lead @container/lead relative flex flex-1 items-center gap-1 sm:gap-2 ${searchable ? minimum : "min-w-0"} ${grouped ? "max-md:basis-full" : period === null ? "" : "max-xs:basis-full"}`,
-      )
-      .children(
-        period !== null && periodPicker(h, period, draft),
-        searchable &&
-          h.div
-            .key("search")
-            .class(
-              "grid min-w-0 flex-1 items-center",
-              shortcuts !== undefined &&
-                "grid-cols-[minmax(0,1fr)_min(100%,10.5rem)] @min-[58rem]/lead:grid-cols-[minmax(0,1fr)_14.5rem]",
-            )
-            .children(
-              groups,
-              h.div
-                .key("input")
-                .class(
-                  "row-start-1 flex min-w-0 items-center gap-1 sm:gap-2",
-                  shortcuts !== undefined && !folded ? "col-start-2 ms-2" : "col-span-full",
-                )
-                .children(
-                  h.div.class("min-w-0 flex-1 md:max-w-104").children(h.slots.search),
-                  onTab && summary,
-                ),
-            ),
-        !onTab && summary,
-      );
-
-    const tools = h.div
-      .key("tools")
-      .class("flex items-center gap-2 max-xs:flex-wrap" + (grouped ? " max-md:w-full" : ""))
-      .children(
-        h.slots.grouping,
-        h.div
-          .key("buttons")
-          .class("flex items-center gap-2 max-xs:flex-wrap")
-          .children(toggle, h.slots.actions),
-      );
 
     const row = h.div
       .key("line")
@@ -569,8 +524,6 @@ const Bar = Html.component({
         "relative flex min-w-0 flex-1 items-center gap-2 max-md:gap-1 max-xs:basis-full",
         draft === null ? "md:h-9 max-md:min-h-11 max-xs:min-h-15" : "flex-wrap",
         listed && "max-xs:flex-wrap",
-        h.props.navigation && "@max-[22rem]/filters:col-span-full min-[80rem]:col-span-full",
-        h.props.navigation && (open || active.length > 0) && "max-sm:col-span-full",
       )
       .children(
         oneLine && result,
@@ -587,47 +540,32 @@ const Bar = Html.component({
 
     const expandedRow = (active.length > 0 || open || draft !== null) && row;
 
-    const layout = h.props.navigation
-      ? "@container/filters grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 max-md:[&_nav]:my-1"
-      : "space-y-2";
-
-    const bar = h.props.toolbar
-      ? root
-          .class("space-y-2")
-          .children(
-            h.div
-              .class("page-toolbar flex min-w-0 flex-wrap items-center gap-2 max-[22rem]:gap-1")
-              .children(
-                h.div
-                  .attr("data-filter-part", "")
-                  .class(
-                    "group/lead @container/lead relative flex min-w-24 flex-1 items-center gap-2",
-                  )
-                  .children(toggle, h.slots.search, groups, h.slots.grouping, summary),
-                h.div
-                  .class("ms-auto flex flex-wrap items-center gap-2 max-[22rem]:gap-1")
-                  .children(h.slots.actions),
-              ),
-            expandedRow,
-          )
-      : oneLine
-        ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
-        : root.class(layout).children(
-            h.props.navigation &&
+    const bar = oneLine
+      ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(toggle, row)
+      : root.class("space-y-2").children(
+          h.div
+            .class("page-toolbar flex min-w-0 flex-wrap items-center gap-2 max-[22rem]:gap-1")
+            .children(
               h.div
-                .key("navigation")
-                .class("row-start-2 min-[80rem]:row-start-1 max-sm:self-start")
-                .children(h.slots.navigation),
-            h.div
-              .key("toolbar")
-              .class(
-                "flex min-w-0 flex-wrap items-center gap-2",
-                h.props.navigation &&
-                  "col-span-full row-start-1 min-[80rem]:col-span-1 min-[80rem]:col-start-2",
-              )
-              .children(lead, tools),
-            expandedRow,
-          );
+                .attr("data-filter-part", "")
+                .class(
+                  "group/lead @container/lead relative flex min-w-24 flex-1 flex-wrap items-center gap-2",
+                  period !== null && "min-w-0 max-lg:basis-full",
+                )
+                .children(
+                  toggle,
+                  period !== null && periodPicker(h, period, draft),
+                  h.slots.search,
+                  groups,
+                  h.slots.grouping,
+                  summary,
+                ),
+              h.div
+                .class("ms-auto flex flex-wrap items-center gap-2 max-[22rem]:gap-1")
+                .children(h.slots.actions),
+            ),
+          expandedRow,
+        );
 
     return open || draft !== null ? bar.attr(escapeRegion, "").onMount(EscapeRow({})) : bar;
   },
@@ -640,12 +578,10 @@ export function FilterBar<M, R = never>(
     readonly shown: boolean;
     readonly status: typeof Status.Type;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
-    readonly toolbar?: boolean;
     readonly temporaryShortcuts?: boolean;
     readonly period?: PageFilter<M, DatesField>;
     readonly search: View.Content<M, R> | null;
     readonly grouping?: View.Children<M, R>;
-    readonly navigation?: View.Content<M, R>;
     readonly actions: View.Children<M, R> | null;
     readonly onClear: M;
     readonly onOpened?: (field: FieldId | null) => M;
@@ -669,18 +605,14 @@ export function FilterBar<M, R = never>(
     props: {
       shown,
       searchable: search !== null,
-      toolbar: options.toolbar ?? false,
       temporaryShortcuts: options.temporaryShortcuts ?? false,
       oneLine: search === null && actions === null,
-      grouped: grouping !== undefined,
-      navigation: options.navigation !== undefined,
       status,
       fields: filters.map(({ field }) => field),
       period: period?.field ?? null,
     },
     slots: {
       search,
-      navigation: options.navigation ?? [],
       grouping: grouping ?? [],
       actions: actions ?? [],
     },

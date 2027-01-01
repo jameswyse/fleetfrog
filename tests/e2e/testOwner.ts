@@ -86,6 +86,12 @@ export async function createProject(screen: Screen, name: string) {
   await expect(screen.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
+export function projectReposTab(screen: Screen, count: number) {
+  return screen
+    .getByRole("navigation", { name: "Project", exact: true })
+    .getByRole("link", { name: `Repos ${count}`, exact: true });
+}
+
 export async function linkRepository(screen: Screen, name: string) {
   await button(screen, "Link repos").click();
   await screen.getByRole("checkbox", { name: new RegExp(`^${RegExp.escape(name)} `) }).check();
