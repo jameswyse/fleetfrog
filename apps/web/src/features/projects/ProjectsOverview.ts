@@ -38,7 +38,7 @@ import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { addButtonClass } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import { searchButton, toolbarSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
@@ -80,6 +80,8 @@ import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
+  SearchFocused: { focused: Schema.Boolean },
+  ClosedSearch: {},
   ClearedSearch: {},
   Filtered: { patch: ProjectsPatch, focusView: Schema.Boolean },
   ShowedAll: {},
@@ -123,6 +125,7 @@ export const ProjectsOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
+    searchFocused: Schema.Boolean,
     ...PhoneView.fields,
     viewing: groupPreview(ProjectsView),
     dialog: Schema.NullOr(GroupDialog),
@@ -164,6 +167,7 @@ export const ProjectsOverview = Html.component({
 })
   .make({
     init: () => ({
+      searchFocused: false,
       phone: false,
       details: false,
       viewing: null,
@@ -177,12 +181,17 @@ export const ProjectsOverview = Html.component({
     update: {
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
-      RequestedSearch: ($) =>
-        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
-          HtmlCommand.select(searchRef, () => Component.noop),
+      SearchFocused: ($, { focused }) => $.evolve({ searchFocused: focused }),
+      ClosedSearch: ($) =>
+        $.evolve({ searchFocused: false }).run(
+          HtmlCommand.focus(searchButton, () => Component.noop),
         ),
+      RequestedSearch: ($) =>
+        $.evolve({ searchFocused: true })
+          .run(HtmlCommand.focus(searchRef, () => Component.noop))
+          .run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) =>
-        $.run(
+        $.evolve({ searchFocused: true }).run(
           narrow($.props.route, { q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
@@ -192,7 +201,7 @@ export const ProjectsOverview = Html.component({
           ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
         ),
       ShowedAll: ($) =>
-        $.run(
+        $.evolve({ searchFocused: true }).run(
           narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
@@ -265,7 +274,7 @@ export const ProjectsOverview = Html.component({
         !props.route.search.tab &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { phone, details, viewing, dialog, actions, drag }) => {
+    view: (h, { searchFocused, phone, details, viewing, dialog, actions, drag }) => {
       const { route, snapshot: source, blocked, busy } = h.props;
       const snapshot = source && previewProjects(source, viewing?.groups);
 
@@ -276,26 +285,22 @@ export const ProjectsOverview = Html.component({
       const showingProblems = route.search.tab === "problems";
       const totals = loadedValue(h.queries.openProblems);
 
-      const tabs = h.div
-        .class(
-          "border-b border-line max-md:[&_nav]:flex-wrap max-md:[&_a]:max-w-full max-md:[&_a]:whitespace-normal max-md:[&_a]:wrap-anywhere",
-        )
-        .children(
-          PageTabs(h, {
-            label: "Project views",
-            tabs: [
-              { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
-              {
-                label: "Problems",
-                href: AppRoute.Projects.href({ search: { tab: "problems" } }),
-                current: showingProblems,
-                total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
-              },
-            ],
-          }),
-        );
+      const tabs = h.div.class("pb-px").children(
+        PageTabs(h, {
+          label: "Project views",
+          tabs: [
+            { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
+            {
+              label: "Problems",
+              href: AppRoute.Projects.href({ search: { tab: "problems" } }),
+              current: showingProblems,
+              total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
+            },
+          ],
+        }),
+      );
 
-      const layout = "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-1 pb-16 sm:px-8";
+      const layout = "mx-auto w-full max-w-repositories flex-1 space-y-3 px-4 pt-1 pb-16 sm:px-8";
 
       if (showingProblems) {
         return h.div
@@ -360,7 +365,7 @@ export const ProjectsOverview = Html.component({
       const fleet = currentFleet(h.queries.fleet);
       const projects = describeProjects(snapshot, fleet, loadedValue(h.queries.openProblems));
       const several = projects.length > 1;
-      const search = (several && route.search.q) || "";
+      const search = route.search.q ?? "";
       const filters = (several && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
@@ -432,6 +437,7 @@ export const ProjectsOverview = Html.component({
       return h.div.class(layout, clearsAppHeader, holdsLiftedRow(drag)).children(
         tabs,
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: h.props.shown,
           status: {
@@ -451,15 +457,18 @@ export const ProjectsOverview = Html.component({
             onChange: changeFilters,
           }),
           onClear: changeFilters(noFilters),
-          search: several
-            ? overviewSearch(h, {
-                inputRef: searchRef,
-                label: "Search projects",
-                value: search,
-                onSearch: (text) => Message.Searched({ search: text }),
-                onClear: Message.ClearedSearch(),
-              })
-            : null,
+          search: toolbarSearch(h, {
+            focused: searchFocused,
+            onFocus: Message.SearchFocused({ focused: true }),
+            onBlur: Message.SearchFocused({ focused: false }),
+            onOpen: Message.RequestedSearch(),
+            onClose: Message.ClosedSearch(),
+            inputRef: searchRef,
+            label: "Search projects",
+            value: search,
+            onSearch: (text) => Message.Searched({ search: text }),
+            onClear: Message.ClearedSearch(),
+          }),
           actions: [
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),

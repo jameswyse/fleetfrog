@@ -680,6 +680,45 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
   }
 });
 
+test("[deterministic] list search expands in place, leaves the Problems count alone and returns focus on Escape", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.goto(`${hub.url}/projects`);
+    const trigger = screen.getByRole("button", { name: "Search projects" });
+    const field = screen.getByRole("searchbox", { name: "Search projects" });
+    const problems = screen.getByRole("link", { name: /^Problems\s*5$/ });
+    const actions = screen.getByRole("button", { name: "View options" });
+    await expect(problems).toBeVisible();
+    await expect(screen.getByRole("link", { name: "Lilypad", exact: true })).toBeVisible();
+    await expect(field).toBeHidden();
+    await trigger.click();
+    await expect(field).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await field.fill("Recipe Box");
+    await expect(screen.getByRole("link", { name: "Lilypad", exact: true })).toBeHidden();
+    await expect(problems).toBeVisible();
+    await problems.focus();
+    await expect(field).toHaveValue("Recipe Box");
+    await field.press("Escape");
+    await expect(field).toHaveValue("");
+    await field.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(actions).toBeVisible();
+    await browser.keyboard.press("/");
+    await expect(field).toBeFocused();
+    await problems.focus();
+    await expect(field).toBeHidden();
+    await expect(problems).toBeFocused();
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] grouped searches show their matches and filtered toolbars settle", async ({
   browser,
   screen,

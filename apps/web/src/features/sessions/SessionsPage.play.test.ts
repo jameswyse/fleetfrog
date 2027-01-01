@@ -90,6 +90,27 @@ for (const route of [
 }
 
 test(
+  "Escape clears a session search before folding it and returning focus",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list);
+      const trigger = button("Search sessions");
+      yield* play.expect(trigger).toHaveAttribute("aria-expanded", "false");
+      yield* play.click(trigger);
+      yield* play.expect(searchBox).toBeFocused();
+      yield* play.type(searchBox, "pump");
+      yield* play.keydown(searchBox, "Escape");
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+      yield* play.expect(trigger).toHaveAttribute("aria-expanded", "true");
+      yield* play.expect(searchBox).toBeFocused();
+      yield* play.keydown(searchBox, "Escape");
+      yield* play.expect(trigger).toHaveAttribute("aria-expanded", "false");
+      yield* play.expect(trigger).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a search finds a session, opens it at the match and stays out of the address",
   testEffect(() =>
     Effect.gen(function* () {

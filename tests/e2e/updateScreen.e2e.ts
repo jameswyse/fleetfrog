@@ -122,6 +122,7 @@ testOwner(
 
     const search = screen.getByRole("searchbox", { name: "Search sessions" });
 
+    await button(screen, "Search sessions").click();
     await search.fill("today");
     await updateHub({ fleet, browser, screen });
     await expect(search).toHaveValue("today");

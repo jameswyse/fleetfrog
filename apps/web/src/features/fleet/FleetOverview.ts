@@ -43,7 +43,7 @@ import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { addButtonClass, toolClass } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import { searchButton, toolbarSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
@@ -87,6 +87,8 @@ const Message = UiSchema.TaggedEnum({
   Resized: PhoneView.fields,
   Searched: { search: Schema.String },
   RequestedSearch: {},
+  SearchFocused: { focused: Schema.Boolean },
+  ClosedSearch: {},
   ClearedSearch: {},
   Filtered: { patch: FleetPatch, focusView: Schema.Boolean },
   ShowedAll: {},
@@ -165,6 +167,7 @@ export const FleetOverview = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
+    searchFocused: Schema.Boolean,
     ...PhoneView.fields,
     viewing: groupPreview(FleetView),
     statsEntrance: Schema.Literals(["ready", "playing", "done"]),
@@ -201,6 +204,7 @@ export const FleetOverview = Html.component({
 })
   .make({
     init: () => ({
+      searchFocused: false,
       statsEntrance: "ready",
       phone: false,
       details: false,
@@ -218,12 +222,17 @@ export const FleetOverview = Html.component({
         }),
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
-      RequestedSearch: ($) =>
-        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
-          HtmlCommand.select(searchRef, () => Component.noop),
+      SearchFocused: ($, { focused }) => $.evolve({ searchFocused: focused }),
+      ClosedSearch: ($) =>
+        $.evolve({ searchFocused: false }).run(
+          HtmlCommand.focus(searchButton, () => Component.noop),
         ),
+      RequestedSearch: ($) =>
+        $.evolve({ searchFocused: true })
+          .run(HtmlCommand.focus(searchRef, () => Component.noop))
+          .run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) =>
-        $.run(
+        $.evolve({ searchFocused: true }).run(
           narrow($.props.route, { q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
@@ -233,7 +242,7 @@ export const FleetOverview = Html.component({
           ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
         ),
       ShowedAll: ($) =>
-        $.run(
+        $.evolve({ searchFocused: true }).run(
           narrow($.props.route, { ...noFilters, q: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
@@ -291,7 +300,7 @@ export const FleetOverview = Html.component({
       watchPhoneView("fleet", Message.Resized),
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { phone, details, viewing, dialog, actions, drag, statsEntrance }) => {
+    view: (h, { searchFocused, phone, details, viewing, dialog, actions, drag, statsEntrance }) => {
       const { sandboxes } = h.queries;
       const source = currentSnapshot(h.queries.fleet);
       const snapshot = source && { ...source, fleet: previewFleet(source.fleet, viewing?.groups) };
@@ -415,7 +424,7 @@ export const FleetOverview = Html.component({
       const { route } = h.props;
       const machines = describeFleet(snapshot, currentAlerts(h.queries.alerts));
       const searchable = machines.length > 1 || active !== null;
-      const search = (searchable && route.search.q) || "";
+      const search = route.search.q ?? "";
       const chosen = (searchable && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
@@ -519,6 +528,7 @@ export const FleetOverview = Html.component({
       return page.children(
         announcement,
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: h.props.shown,
           status: {
@@ -542,15 +552,18 @@ export const FleetOverview = Html.component({
             onChange: changeFilters,
           }),
           onClear: changeFilters(noFilters),
-          search: searchable
-            ? overviewSearch(h, {
-                inputRef: searchRef,
-                label: "Search machines",
-                value: search,
-                onSearch: (text) => Message.Searched({ search: text }),
-                onClear: Message.ClearedSearch(),
-              })
-            : null,
+          search: toolbarSearch(h, {
+            focused: searchFocused,
+            onFocus: Message.SearchFocused({ focused: true }),
+            onBlur: Message.SearchFocused({ focused: false }),
+            onOpen: Message.RequestedSearch(),
+            onClose: Message.ClosedSearch(),
+            inputRef: searchRef,
+            label: "Search machines",
+            value: search,
+            onSearch: (text) => Message.Searched({ search: text }),
+            onClear: Message.ClearedSearch(),
+          }),
           actions: [
             h.button
               .key("stats")

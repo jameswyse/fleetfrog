@@ -232,7 +232,8 @@ for (const input of ["pointer", "keyboard"] as const) {
         const x = box.x + box.width / 2;
         const y = box.y + box.height / 2;
         await browser.mouse.move(x, y);
-        await search.focus();
+        await browser.keyboard.press("/");
+        await expect(search).toBeFocused();
         await browser.clock.runFor(3_000);
         await browser.mouse.move(x + 2, y);
       } else {
@@ -396,6 +397,7 @@ testOwner(
     await chooseLayout(screen, "Regular");
     await expect(session).toContainText("Fixed by switching to revision two.");
 
+    await button(screen, "Search sessions").click();
     await screen.getByRole("searchbox", { name: "Search sessions" }).fill("result_50%/end.ts");
     await expect(session).toContainText("Result_50%/end.ts");
     expect(await browser.url()).toBe(`${fleet.url}/sessions`);
@@ -675,6 +677,7 @@ testLongReply(
     await expect.poll(clipboard).toBe(reply);
 
     await link(screen, "All sessions").click();
+    await button(screen, "Search sessions").click();
     await screen.getByRole("searchbox", { name: "Search sessions" }).fill("rule 33");
     await expect(session).toContainText("Rule 33");
     await session.click();
@@ -700,6 +703,7 @@ testLongReply(
       .toContain("code-keyword");
 
     await link(screen, "All sessions").click();
+    await button(screen, "Search sessions").click();
     await screen.getByRole("searchbox", { name: "Search sessions" }).fill("const revision");
     await expect(session).toContainText("const revision");
     await session.click();
@@ -767,6 +771,7 @@ testZcode(
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Fruit trees/ });
     await waitUntilCollected(browser, session);
+    await button(screen, "Search sessions").click();
     await screen.getByRole("searchbox", { name: "Search sessions" }).fill("Saved the count");
     await expect(session).toContainText("Saved the count");
     await session.click();
@@ -856,6 +861,7 @@ testOwner(
     const width = () => browser.evaluate<number>("document.documentElement.scrollWidth");
     await expect.poll(width).toBe(320);
 
+    await button(screen, "Search sessions").click();
     await screen.getByRole("searchbox", { name: "Search sessions" }).fill("ERR_MODULE_NOT_FOUND");
     await expect(screen.getByText(`No sessions match "ERR_MODULE_NOT_FOUND".`)).toBeVisible();
     await expect.poll(width).toBe(320);

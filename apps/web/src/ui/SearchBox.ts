@@ -17,6 +17,8 @@ export function SearchBox<M>(
     className: string;
     onSearch: (query: string) => M;
     onClear: M;
+    onBlur?: M | undefined;
+    onFocus?: M | undefined;
     onEnter?: (pressed: { readonly shift: boolean }) => M | undefined;
     onEscape?: M | undefined;
   },
@@ -39,6 +41,8 @@ export function SearchBox<M>(
         maxlength: options.maxLength?.toString(),
       })
       .value(options.value)
+      .on("focus", () => options.onFocus)
+      .on("blur", () => options.onBlur)
       .on("input", ({ value }) => options.onSearch(value))
       .on(
         "keydown",
