@@ -49,6 +49,7 @@ function editor(repositories = [repository]) {
     repositories,
     machines: [],
     archived: 0,
+    trashed: 0,
     columns: defaultGridColumns,
   });
 }
@@ -73,6 +74,7 @@ test("the edit shortcut keeps the original group selected when its new name is t
     repositories: [repository],
     machines: [],
     archived: 0,
+    trashed: 0,
     columns: defaultGridColumns,
   });
 
@@ -91,6 +93,7 @@ test("unchecking a preselected repo in the shortcut leaves it in its original gr
     repositories: [repository],
     machines: [],
     archived: 0,
+    trashed: 0,
     columns: defaultGridColumns,
   });
 

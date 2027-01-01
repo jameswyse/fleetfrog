@@ -237,10 +237,10 @@ test(
 );
 
 test(
-  "closing a pending switch leaves the confirmed write running until the hub responds",
+  "a pending switch can't be cancelled until the hub responds",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, requests, write, interrupts } = yield* testDashboard;
+      const { hub, requests, write } = yield* testDashboard;
       const git: GitStatus = { ...mainGit, changed: { items: [], total: 1 } };
 
       const play = yield* HtmlPlay.make(SwitchBranchMenu, {
@@ -255,14 +255,14 @@ test(
       yield* play.expect(HtmlLocator.role("button", { name: "Starting…" })).toBeDisabled();
       const sent = yield* Queue.take(requests);
       assert.equal(sent.tag, "StartBatch");
-      yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-      assert.notContains(yield* Queue.clear(interrupts), sent.id);
+      yield* play.expect(HtmlLocator.role("button", { name: "Cancel" })).toBeDisabled();
       yield* write({
         _tag: "Exit",
         clientId: 0,
         requestId: sent.id,
         exit: Exit.fail(new NothingToRun({})),
       });
+      yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
       yield* play.expect(trigger).toBeFocused();
       assert.deepEqual(play.root.emitted, []);
     }),

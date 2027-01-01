@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide";
 
+import { backToList } from "./backToList.ts";
 import { Icon } from "./Icon.ts";
 
 import type { View } from "effect/ui";
@@ -14,21 +15,24 @@ export function PathBar<M, R = never>(
     levels,
     label,
     backLabel,
+    opensPage = false,
     actions,
   }: {
     name: string;
     levels: readonly Level[];
     label: string;
     backLabel: string;
+    opensPage?: boolean;
     actions?: View.Input<M, R>;
   },
 ) {
   const back = levels.at(-1);
+  const link = () => (opensPage ? h.a.onMount(backToList()) : h.a);
   const separator = h.span.attr("aria-hidden", "true").class("text-ink-muted").children("/");
 
   return h.div.class("flex min-w-0 items-center gap-2 text-sm").children(
     back &&
-      h.a
+      link()
         .attrs({ href: back.href, "aria-label": backLabel })
         .class(
           "inline-flex min-h-11 items-center text-ink-muted hover:text-ink",
@@ -51,7 +55,7 @@ export function PathBar<M, R = never>(
                 levels.length > 1 && "@max-[12rem]:hidden",
               )
               .children(
-                h.a
+                link()
                   .attr("href", level.href)
                   .class(
                     "group inline-flex min-h-11 min-w-0 items-center text-ink-muted hover:text-ink",
@@ -61,7 +65,11 @@ export function PathBar<M, R = never>(
               ),
           ),
           h.h1
-            .attrs({ title: name, "aria-current": "page" })
+            .attrs({
+              title: name,
+              "aria-current": "page",
+              ...(opensPage && { tabindex: "-1", autofocus: "" }),
+            })
             .class("min-w-0 truncate font-semibold")
             .children(name),
         ),

@@ -249,7 +249,11 @@ test(
 
       yield* update({ ...withRefs, machines: [{ ...machine, trash: [trashed, extra] }] });
       yield* play.expect(Locator.text(extra.originalPath)).toHaveCount(1);
-      assert(play.root.query(Locator.text("3 items will be deleted permanently.")));
+      assert(
+        play.root.query(
+          Locator.text("1 checkout, 1 branch and 1 stash will be deleted permanently."),
+        ),
+      );
       assert(play.root.query(Locator.text("when Git next cleans up")));
       yield* play.click(Locator.inside(dialog, button("Empty the repos trash")));
       const request = yield* next;

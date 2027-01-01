@@ -51,6 +51,8 @@ test("stash shows the original branch and submits the checkout only once", () =>
     }),
   );
   assert.equal(scene.get(button("Starting…")).attrs?.disabled, "");
+  assert.equal(scene.get(button("Cancel")).attrs?.disabled, "");
+  assert.equal(scene.query(button("Close")), undefined);
   scene.resolve(StartBatch, batchId).emitted(ActionEvents.Started({ batchId }));
 });
 
@@ -153,6 +155,7 @@ test(
         .toExist();
       assert.equal(play.root.model()?.error?._tag, "HubRequestUnconfirmed");
       yield* play.expect(button("Discard 2 files")).toBeDisabled(false);
+      yield* play.expect(button("Cancel")).toBeDisabled(false);
       assert.deepEqual(play.root.emitted, []);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

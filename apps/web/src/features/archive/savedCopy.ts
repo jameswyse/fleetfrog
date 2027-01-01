@@ -5,6 +5,9 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 
 import type { Html } from "effect/ui/html";
 
+export const savedAt = ({ archivedAt }: { readonly archivedAt: DateTime.Utc }) =>
+  dateAndTime.format(DateTime.toDate(archivedAt));
+
 export function savedCopy<M>(
   h: Html.H<M>,
   copy: {
@@ -17,9 +20,7 @@ export function savedCopy<M>(
   return h.div
     .class("space-y-0.5 text-xs text-ink-muted")
     .children(
-      h.p(
-        `${dateAndTime.format(DateTime.toDate(copy.archivedAt))} · ${formatBytes(copy.storedBytes)}`,
-      ),
+      h.p(`Saved ${savedAt(copy)} · ${formatBytes(copy.storedBytes)}`),
       h.p
         .class(copy.matchingCopy ? "" : "font-medium text-ink")
         .children(

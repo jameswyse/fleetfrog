@@ -17,6 +17,7 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { watchShown } from "#/ui/watchShown.ts";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+import { trashEntries } from "@fleetfrog/protocol/domain/trashEntries";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { summaryPreference } from "../overview/SummaryButton.ts";
@@ -469,6 +470,7 @@ export const RepositoriesPage = Html.component({
                   archived: isAdmin(session)
                     ? archivedCheckouts(fleet).length + (fleet.sharedArchiveCount ?? 0)
                     : 0,
+                  trashed: isAdmin(session) ? trashEntries(state.snapshot.fleet).length : 0,
                   ...(!narrow && !selection && { summaryOpen: summaryOpen !== false }),
                   covered: narrow && (selection !== null || summary),
                 },

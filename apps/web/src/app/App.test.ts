@@ -249,6 +249,23 @@ test(
 );
 
 test(
+  "only admins can open the Repos Archive and Trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const route of [AppRoute.Archive(), AppRoute.RepositoryTrash()]) {
+        const user = yield* dashboard(route, signedIn("user"));
+        yield* user.settle;
+        assert.equal(user.router.location().url, "/repos/local-work");
+        assert(user.play.root.query(Locator.text("Only admins can open that page.")));
+        const administrator = yield* dashboard(route, signedIn("admin"));
+        yield* administrator.settle;
+        assert.equal(administrator.router.location().url, AppRoute.print(route));
+      }
+    }),
+  ),
+);
+
+test(
   "someone whose session ends is told so on the sign-in page, which returns them to where they were",
   testEffect(() =>
     Effect.gen(function* () {

@@ -22,6 +22,7 @@ const props = {
   filter: "all" as const,
   live: true,
   archived: 0,
+  trashed: 0,
   covered: false,
 };
 

@@ -125,6 +125,9 @@ export const CopyState = Schema.Literals([
 export const CopyAge = Schema.Literals(["7", "30", "90"]);
 export const CopySort = Schema.Literals(["oldest", "rebuildable", "repo"]);
 
+export const ArchiveKind = Schema.Literals(["local", "shared"]);
+export const TrashKind = Schema.Literals(["checkout", "branch", "stash"]);
+
 export const MachineTab = Schema.Literals(["repos", "disk", "files", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
@@ -240,7 +243,20 @@ export const AppRoute = Route.union({
       age: Schema.optionalKey(CopyAge),
     },
   }),
-  Archive: Route.make("/repos/archive"),
+  Archive: Route.make("/repos/archive", {
+    search: {
+      q: Schema.optionalKey(searchText),
+      machine: Schema.optionalKey(MachineId),
+      kind: Schema.optionalKey(ArchiveKind),
+    },
+  }),
+  RepositoryTrash: Route.make("/repos/trash", {
+    search: {
+      q: Schema.optionalKey(searchText),
+      machine: Schema.optionalKey(MachineId),
+      kind: Schema.optionalKey(TrashKind),
+    },
+  }),
   Projects: Route.make("/projects", {
     search: {
       tab: Schema.optionalKey(Schema.Literal("problems")),
@@ -435,6 +451,7 @@ export const titles = {
   LocalWork: "Repos",
   CleanUp: "Repos",
   PullRequests: "Repos",
+  RepositoryTrash: "Repos",
   Alerts: "Alerts",
   Account: "Profile",
   RetiredActivity: "Audit log",

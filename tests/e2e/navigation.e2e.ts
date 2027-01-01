@@ -323,6 +323,7 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/cleanup", "Trash"],
     ["/trash", "Trash"],
     ["/repos/archive", "Archive"],
+    ["/repos/trash", "Trash"],
     ["/settings", "FleetFrog"],
     ["/", "Fleet"],
     ["/repos", "Repos"],

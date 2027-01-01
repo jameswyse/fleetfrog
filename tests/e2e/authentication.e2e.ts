@@ -184,7 +184,7 @@ testOwner(
     await expect(screen.getByRole("table")).toBeVisible();
     await expect(screen.getByRole("table")).not.toContainText("E2E regular user");
 
-    for (const route of ["/settings/authentication/users", "/repos/archive"]) {
+    for (const route of ["/settings/authentication/users", "/repos/archive", "/repos/trash"]) {
       await browser.goto(fleet.url + route);
       await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
       await expect(browser).toHaveURL(/\/repos\/(local-work|grid)$/);

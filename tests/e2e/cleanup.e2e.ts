@@ -9,6 +9,7 @@ import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositor
 import {
   actionConfirmation,
   cleanupEntry,
+  pickEntryAction,
   fleetSnapshot,
   openCheckout,
   selectedWorkingTree,
@@ -210,9 +211,10 @@ test("[deterministic] empty trash confirms and purges multiple sandbox checkouts
     trashPayload(fixtures.emptyTrashB),
   ]);
 
-  await screen.getByRole("button", { name: "Empty the repos trash", exact: true }).click();
+  await app.open("/repos/trash");
+  await screen.getByRole("button", { name: "Empty Trash", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Empty the repos trash?", exact: true });
-  await expect(dialog).toContainText("2 items");
+  await expect(dialog).toContainText("2 checkouts");
   await dialog.getByRole("button", { name: "Empty the repos trash", exact: true }).click();
   await expect(screen.getByText("No deleted checkouts, branches or stashes.")).toBeVisible();
 
@@ -277,15 +279,16 @@ test("[deterministic] an archived checkout can be trashed, restored and unarchiv
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
   await app.open("/repos/archive");
   const archivedEntry = cleanupEntry(screen, "archive-trash-project");
-  await archivedEntry.getByRole("button", { name: "Move to the trash…", exact: true }).click();
+  await pickEntryAction(screen, "archive-trash-project", "Move to the trash…");
   dialog = screen.getByRole("dialog");
   await dialog.getByRole("button", { name: "Move to the trash", exact: true }).click();
-  await app.open("/trash");
+  await expect(archivedEntry).toBeHidden();
+  await app.open("/repos/trash");
   const trashedEntry = cleanupEntry(screen, "archive-trash-project");
-  await trashedEntry.getByRole("button", { name: "Restore", exact: true }).click();
+  await pickEntryAction(screen, "archive-trash-project", "Restore");
   await expect(trashedEntry).toBeHidden();
   await app.open("/repos/archive");
-  await archivedEntry.getByRole("button", { name: "Unarchive", exact: true }).click();
+  await pickEntryAction(screen, "archive-trash-project", "Unarchive");
   await expect(archivedEntry).toBeHidden();
   await expect.poll(() => git(fixtures.archiveTrash, "branch", "--show-current")).toBe("main");
 });
