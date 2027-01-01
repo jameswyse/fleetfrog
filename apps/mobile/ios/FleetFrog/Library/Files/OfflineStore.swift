@@ -46,7 +46,8 @@ actor OfflineStore {
     }
 
     private static func removeUnfinishedItems(in root: URL) {
-        for item in contents(of: root).flatMap(contents).flatMap(contents) where !exists(manifest(in: item)) {
+        for item in contents(of: root).flatMap(contents).flatMap(contents)
+        where item.lastPathComponent != drafts && !exists(manifest(in: item)) {
             try? FileManager.default.removeItem(at: item)
         }
     }
@@ -150,6 +151,18 @@ actor OfflineStore {
         announce()
     }
 
+    func draft(for item: String, _ signIn: HubSignIn) -> CommentDraft? { openItems(signIn).flatMap(Self.readDrafts)?[item] }
+
+    func keep(_ draft: CommentDraft, for item: String, _ signIn: HubSignIn) {
+        guard let folder = openItems(signIn) else { return }
+        var drafts = Self.readDrafts(in: folder) ?? [:]
+        drafts[item] = draft.text.isEmpty && draft.unansweredText == nil ? nil : draft
+        try? prepare(folder)
+        try? Self.write(JSONEncoder().encode(drafts), to: folder.appending(path: Self.drafts))
+    }
+
+    private static func readDrafts(in folder: URL) -> [String: CommentDraft]? { read(folder.appending(path: drafts)) }
+
     func remove(_ id: String, _ signIn: HubSignIn) {
         guard let record = record(signIn.origin), record.token == Self.digest(signIn.token) else { return }
         try? FileManager.default.removeItem(at: items(signIn.origin, record).appending(path: Self.digest(id)))
@@ -218,6 +231,8 @@ actor OfflineStore {
     }
 
     private static func exists(_ place: URL) -> Bool { FileManager.default.fileExists(atPath: place.path) }
+
+    private static let drafts = "comments.json"
 
     private static func record(in folder: URL) -> URL { folder.appending(path: "access.json") }
 

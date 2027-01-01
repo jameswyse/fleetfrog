@@ -38,21 +38,23 @@ private enum LastLibraryAccess {
     }
 }
 
-private enum LibrarySheet: Identifiable {
+enum LibrarySheet: Identifiable {
     case edit(LibraryEntry)
     case move(LibraryEntry)
+    case comments(LibraryEntry, version: Int?, LibraryComments?)
 
     var id: String {
         switch self {
         case .edit(let entry): "edit/" + entry.id
         case .move(let entry): "move/" + entry.id
+        case .comments(let entry, _, _): "comments/" + entry.id
         }
     }
 }
 
 extension EnvironmentValues {
-    @Entry fileprivate var librarySheet: Binding<LibrarySheet?> = .constant(nil)
-    @Entry fileprivate var connectAgain: () -> Void = {}
+    @Entry var librarySheet: Binding<LibrarySheet?> = .constant(nil)
+    @Entry var connectAgain: () -> Void = {}
 }
 
 struct LibraryEditScope<Content: View>: View {
@@ -80,6 +82,7 @@ struct LibraryEditScope<Content: View>: View {
                 switch sheet {
                 case .edit(let entry): EditEntrySheet(entry: entry)
                 case .move(let entry): MoveSheet(hub: hub, entry: entry)
+                case .comments(let entry, let version, let comments): CommentsSheet(hub: hub, entry: entry, version: version, comments: comments)
                 }
             }
             .sharingQuestion(Bindable(edits).sharing) { await edits.share($0) }
@@ -185,6 +188,9 @@ private struct LibraryActions: View {
     @Environment(\.connectAgain) private var connectAgain
 
     var body: some View {
+        if entry.opensAsFolder {
+            Button("Comments", systemImage: "bubble") { sheet.wrappedValue = .comments(entry, version: nil, nil) }.disabled(!edits.connected)
+        }
         if edits.access == .readOnly {
             Button(action: connectAgain) {
                 Label("Connect again", systemImage: "arrow.clockwise")
