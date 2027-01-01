@@ -139,7 +139,7 @@ Keep a backup of each private key. If one is lost, installed agents can't update
 
 The `sign-macos` job signs the Mac agent and its menu bar app with an Apple Developer ID certificate and has Apple notarise them, using [`scripts/release/sign-macos.sh`](../../scripts/release/sign-macos.sh). If it fails, nothing is published. The job runs none of FleetFrog's own code, so the build and its dependencies never share a machine with the key.
 
-The `sign-mac-app` job does the same for the app that holds the agent, menu bar app and commands together. It runs only in a release, and no other job waits for it, so a failure doesn't hold up the release. Its files stay in the workflow's artifacts and aren't published, because the app can't set up a Mac yet.
+The `sign-mac-app` job does the same for the app that holds the agent, menu bar app and commands together. No other job waits for it, so a failure doesn't hold up the release. Its files stay in the workflow's artifacts and aren't published, because the app can't set up a Mac yet.
 
 | File                              | Signing identifier         | What it's for                                                        |
 | --------------------------------- | -------------------------- | -------------------------------------------------------------------- |
@@ -152,7 +152,7 @@ The agent's tests on macOS package that app and its disk image with a signature 
 
 macOS remembers what someone allowed by the signing identifier and the team, so never change an identifier. A test showed that a new one loses access to the local network. macOS also tells programs apart by the UUID the linker gives them, so each build has its own.
 
-To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the agents and keeps them as workflow artifacts, but never publishes them. It doesn't sign the new app.
+To rehearse signing, run the workflow by hand on `main`. A manual run builds and signs the agents and the new app, and keeps them as workflow artifacts, but never publishes them.
 
 The `release` environment holds these secrets:
 
