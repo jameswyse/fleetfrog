@@ -38,7 +38,7 @@ final class PageLoad<Value> {
             if Task.isCancelled || error is CancellationError {
                 if value == nil { problem = "Loading stopped." }
             } else {
-                if (error as? HubError) == .expired { value = nil }
+                if let error = error as? HubError, [.expired, .removed].contains(error) { value = nil }
                 problem = error.localizedDescription
             }
         }

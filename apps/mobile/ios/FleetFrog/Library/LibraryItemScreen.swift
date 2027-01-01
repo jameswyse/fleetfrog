@@ -14,7 +14,7 @@ struct LibraryItemScreen: View {
 
     var body: some View {
         Group {
-            if let opened = page.value, page.problem != HubError.removed.rawValue {
+            if let opened = page.value {
                 content(opened)
             } else if let problem = page.problem {
                 FileProblem(problem: problem) { attempt += 1 }
