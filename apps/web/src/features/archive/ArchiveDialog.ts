@@ -8,6 +8,7 @@ import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { SharedArchivePage } from "@fleetfrog/protocol/domain/sharedArchive";
+import { CappedNames } from "@fleetfrog/protocol/domain/trash";
 
 import {
   ActionForm,
@@ -17,8 +18,10 @@ import {
   submission,
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { BrokenClonesWarning } from "../cleanup/borrowingClones.ts";
 import { ArchiveFolderField } from "../fleet/ArchiveFolderField.ts";
 import { planArchive } from "./archiveAvailability.ts";
+import { FindBorrowingClones } from "./FindBorrowingClones.ts";
 import { ReviewSharedArchive, reviewFiles, usesSharedArchive } from "./SharedArchive.ts";
 
 import type { ArchivePlan } from "@fleetfrog/protocol/domain/archivePlan";
@@ -27,6 +30,7 @@ const Message = UiSchema.TaggedEnum({
   ...formMessages,
   Picked: { shared: Schema.Boolean },
   Checked: { page: SharedArchivePage },
+  FoundClones: { clones: Schema.NullOr(CappedNames) },
   ChangedSave: { state: SaveState },
 });
 
@@ -66,6 +70,16 @@ function archiveMoves<M>(
   ];
 }
 
+function clonesWarning<M>(
+  h: Html.H<M>,
+  clones: typeof CappedNames.Type | null,
+  action: "Archive" | "Trash",
+) {
+  return h.div
+    .attr("role", "status")
+    .children(clones && h.div.class("mb-4").children(BrokenClonesWarning(h, clones, action)));
+}
+
 export const ArchiveDialog = Html.component({
   name: "ArchiveDialog",
   props: Schema.Struct({
@@ -79,6 +93,7 @@ export const ArchiveDialog = Html.component({
     ...submission,
     shared: Schema.Boolean,
     page: Schema.NullOr(SharedArchivePage),
+    clones: Schema.NullOr(CappedNames),
     save: SaveState,
   }),
   message: Message,
@@ -88,20 +103,31 @@ export const ArchiveDialog = Html.component({
     init: ($) => {
       const { machine, checkout } = $.props;
       const shared = usesSharedArchive(machine);
-      const initial = { ...ready, shared, page: null, save: SaveState.Idle() };
+      const initial = { ...ready, shared, page: null, clones: null, save: SaveState.Idle() };
+      const target = { machineId: machine.id, path: checkout.path };
 
-      return shared
-        ? $.set(initial).run(
-            ReviewSharedArchive.make({ machineId: machine.id, path: checkout.path }).pipe(
-              Command.map((page) => Message.Checked({ page })),
-            ),
-          )
-        : initial;
+      const review = ReviewSharedArchive.make(target).pipe(
+        Command.map((page) => Message.Checked({ page })),
+      );
+
+      const findClones = FindBorrowingClones.make(target).pipe(
+        Command.match({
+          onSuccess: (clones) => Message.FoundClones({ clones }),
+          onFailure: () => Message.FoundClones({ clones: null }),
+        }),
+      );
+
+      const findsClones =
+        machine.connection._tag === "Online" &&
+        machine.connection.capabilities.findsBorrowingClones === true;
+
+      return $.set(initial).run(...(shared ? [review] : []), ...(findsClones ? [findClones] : []));
     },
     update: {
       Closed: ($) => $.emit(ActionEvents.Closed()),
       Picked: ($, { shared }) => $.evolve({ shared }),
       Checked: ($, { page }) => $.evolve({ page }),
+      FoundClones: ($, { clones }) => $.evolve({ clones }),
       ChangedSave: ($, { state }) => $.evolve({ save: state }),
       Submitted: ($) => {
         const { machine, checkout } = $.props;
@@ -169,7 +195,10 @@ export const ArchiveDialog = Html.component({
                 page === null ? "Checking files…" : page._tag === "Failed" ? page.message : null,
               ),
             review && reviewFiles(h, review, "archive"),
-            review && h.p(`The original moves to Trash on ${name} once the copy is checked.`),
+            h.div.children(
+              clonesWarning(h, review && model.clones, "Trash"),
+              review && h.p(`The original moves to Trash on ${name} once the copy is checked.`),
+            ),
             Button(h, { tone: "secondary", onPress: Message.Picked({ shared: false }) }).children(
               "Use a local folder instead",
             ),
@@ -217,13 +246,18 @@ export const ArchiveDialog = Html.component({
             ),
           plan._tag === "Blocked" && h.p.class("text-danger").children(plan.reason, "."),
           ...(plan._tag === "Ready" ? archiveMoves(h, checkout, plan) : []),
-          h.p
-            .class("text-ink-muted")
-            .children(
-              `Close this checkout in editors and terminals on ${name} first. You can move it back from Repos › Archived.`,
-            ),
+          h.div.children(
+            clonesWarning(h, model.clones, "Archive"),
+            h.p
+              .class("text-ink-muted")
+              .children(
+                `Close this checkout in editors and terminals on ${name} first. You can move it back from Repos › Archived.`,
+              ),
+          ),
         ],
       });
     },
   })
-  .pipe(Component.provide([StartBatch.layer, ReviewSharedArchive.layer]));
+  .pipe(
+    Component.provide([StartBatch.layer, ReviewSharedArchive.layer, FindBorrowingClones.layer]),
+  );

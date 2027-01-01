@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Layer } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
-import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
+import { type BorrowingClones, InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
 import { AgentSessions } from "./agentSessions.ts";
 import { makeAgentQueries } from "./makeAgentQueries.ts";
@@ -20,6 +20,10 @@ export class InspectionRequests extends Context.Service<
       machineId: MachineId,
       path: string,
     ) => Effect.Effect<SharedInspection | Extract<InspectionResult, { _tag: "Failed" }>>;
+    readonly borrowingClones: (
+      machineId: MachineId,
+      path: string,
+    ) => Effect.Effect<BorrowingClones["clones"] | null>;
     readonly inspect: (request: {
       readonly machineId: MachineId;
       readonly path: string;
@@ -29,7 +33,7 @@ export class InspectionRequests extends Context.Service<
     readonly answer: (answer: {
       readonly machineId: MachineId;
       readonly requestId: string;
-      readonly result: InspectionResult | SharedInspection;
+      readonly result: InspectionResult | SharedInspection | BorrowingClones;
     }) => Effect.Effect<void>;
   }
 >()("fleetfrog/InspectionRequests") {
@@ -37,7 +41,7 @@ export class InspectionRequests extends Context.Service<
     Effect.gen(function* () {
       const sessions = yield* AgentSessions;
 
-      const queries = makeAgentQueries<InspectionResult | SharedInspection>({
+      const queries = makeAgentQueries<InspectionResult | SharedInspection | BorrowingClones>({
         timeout: Duration.minutes(3),
         unanswered: failed,
       });
@@ -66,6 +70,25 @@ export class InspectionRequests extends Context.Service<
 
           return failed("Update the agent and check the shared archive again.");
         }),
+        borrowingClones: Effect.fn("InspectionRequests.borrowingClones")(
+          function* (machineId, path) {
+            const result = yield* queries.ask(machineId, (requestId) =>
+              sessions.send(
+                machineId,
+                HubCommand.cases.Inspect.make({
+                  requestId,
+                  path,
+                  worktree: null,
+                  borrowingClones: true,
+                }),
+              ),
+            );
+
+            return result._tag === "BorrowingClones" && result.clones.total > 0
+              ? result.clones
+              : null;
+          },
+        ),
         inspect: Effect.fn("InspectionRequests.inspect")(function* ({
           machineId,
           path,
@@ -86,6 +109,7 @@ export class InspectionRequests extends Context.Service<
 
           if (
             result._tag === "SharedArchive" ||
+            result._tag === "BorrowingClones" ||
             (result._tag === "Inspected" && worktree !== null) ||
             (result._tag === "WorktreeInspected" && result.inspection.path !== worktree)
           ) {

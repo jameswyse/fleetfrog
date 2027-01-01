@@ -36,7 +36,7 @@ export const RemoteCheck = Schema.TaggedUnion({
 });
 export type RemoteCheck = typeof RemoteCheck.Type;
 
-const CappedNames = Schema.Struct({ items: ReportedList(ReportedText), total: Count });
+export const CappedNames = Schema.Struct({ items: ReportedList(ReportedText), total: Count });
 
 export const CheckoutNames = Schema.Struct({
   commits: Count,
@@ -75,6 +75,9 @@ export const Inspection = Schema.Struct({
   names: Schema.optionalKey(CheckoutNames),
 });
 export type Inspection = typeof Inspection.Type;
+
+export const BorrowingClones = Schema.TaggedStruct("BorrowingClones", { clones: CappedNames });
+export type BorrowingClones = typeof BorrowingClones.Type;
 
 export const WorktreeInspection = Schema.Struct({
   ignoredStamp: Schema.optionalKey(ReportedText),

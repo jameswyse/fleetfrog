@@ -1,12 +1,19 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Fiber, Schema, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { batchOf, cleanupClient, done, inspected, none } from "./testCleanupClient.ts";
+import {
+  batchOf,
+  cleanupClient,
+  done,
+  inspected,
+  makeCleanupClient,
+  none,
+} from "./testCleanupClient.ts";
 import { adminClient, checkoutPath, orchard } from "./testFleetClient.ts";
 
 test(
@@ -52,6 +59,77 @@ test(
           },
         ],
       });
+    }),
+  ),
+);
+
+test(
+  "archive names the clones it breaks, and how to keep them working",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, list, act, next, finish, machineId } = yield* makeCleanupClient({
+        findsBorrowingClones: true,
+      });
+
+      const copies = [{ machineId, path: checkoutPath }];
+
+      const archivePage = Effect.fnUntraced(function* (
+        target: string,
+        ...items: ReadonlyArray<string>
+      ) {
+        const listing = yield* list("archive", target).pipe(Effect.forkChild);
+        const command = yield* next("Inspect");
+        assert.match(command, { path: checkoutPath, borrowingClones: true });
+
+        yield* hub.agent.ReportInspection(
+          {
+            requestId: command.requestId,
+            result: { _tag: "BorrowingClones", clones: { items, total: items.length } },
+          },
+          hub.asMachine,
+        );
+
+        return yield* Fiber.join(listing);
+      });
+
+      const plain = yield* archivePage(orchard);
+      assert(!JSON.stringify(plain).includes("borrowingClones"));
+
+      for (const target of ["all", machineId]) {
+        assert.contains(JSON.stringify(yield* archivePage(target, "/src/shed")), "/src/shed");
+      }
+
+      const warned = yield* archivePage(orchard, "/src/shed");
+      assert.match(warned.current, [
+        { path: checkoutPath, blocked: null, borrowingClones: { items: ["/src/shed"], total: 1 } },
+      ]);
+      assert.contains(JSON.stringify(warned.help), "break until you unarchive it");
+      assert.contains(JSON.stringify(warned.help), "do this before the copy moves");
+      assert(warned.revision);
+
+      yield* act("Archive", { target: orchard, copies }, warned.revision);
+      assert.deepEqual(yield* finish(done), { _tag: "Archive", path: checkoutPath });
+    }),
+  ),
+);
+
+test(
+  "a machine that doesn't say which clones borrow history doesn't stop an archive",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { list, act, next, finish, machineId } = yield* makeCleanupClient({
+        findsBorrowingClones: true,
+      });
+
+      const listing = yield* list("archive", orchard).pipe(Effect.forkChild);
+      yield* next("Inspect");
+      const page = yield* Fiber.join(listing);
+      assert.contains(JSON.stringify(page.help), "Inspect a copy to find out");
+      assert(page.revision);
+
+      const copies = [{ machineId, path: checkoutPath }];
+      yield* act("Archive", { target: orchard, copies }, page.revision);
+      assert.deepEqual(yield* finish(done), { _tag: "Archive", path: checkoutPath });
     }),
   ),
 );
