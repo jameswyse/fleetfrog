@@ -2828,7 +2828,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, visit, change } = yield* openPage(AppRoute.Library());
+      yield* visit("/library?browse=folders");
+      yield* play.expect(link("Trash")).toBeAbsent();
       yield* Ref.set(hub.trashInterrupted, true);
+      yield* change(orchardItems);
+      yield* play.expect(link("Trash")).toExist();
+      yield* visit("/library");
       yield* visit("/library?browse=folders");
       yield* play.expect(link("Trash")).toExist();
       yield* play.expect(link("Archive")).toBeAbsent();

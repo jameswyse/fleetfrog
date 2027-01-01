@@ -523,8 +523,8 @@ export const Collection = Html.component({
     const archivedCount = loadedValue(h.queries.archived)?.archived;
     const trashedCount = loadedValue(h.queries.trash)?.length;
 
-    const showsArchive = archivedCount ?? failureOf(h.queries.archived) !== undefined;
-    const showsTrash = trashedCount ?? failureOf(h.queries.trash) !== undefined;
+    const showsArchive = Boolean(archivedCount) || failureOf(h.queries.archived) !== undefined;
+    const showsTrash = Boolean(trashedCount) || failureOf(h.queries.trash) !== undefined;
 
     const shelves = [
       ...(showsArchive ? [builtInEntry("archive", archivedCount)] : []),
