@@ -31,11 +31,25 @@ test("rows of different lengths make a table as wide as the longest, and blank l
   assert.deepEqual(table.rows, [["Inlet", "4", "reeds"], ["Moss wall"]]);
 });
 
-test("a row the preview cut short is left out, whether it ends in a cell or in quotes", () => {
-  assert.deepEqual(readTable("Bed,Litres\nInlet,4\nMoss wa", { ...csv, cut: true }).rows, [
-    ["Inlet", "4"],
-  ]);
-  assert.deepEqual(readTable('Bed,Litres\nInlet,4\n"Moss\nwa', csv).rows, [["Inlet", "4"]]);
+test("only the row the preview cut short is left out, and a first row too long to finish still shows", () => {
+  const cut = { ...csv, cut: true };
+
+  assert.deepEqual(readTable("Bed,Litres\nInlet,4\nMoss wa", cut).rows, [["Inlet", "4"]]);
+  assert.deepEqual(readTable('Bed,Litres\nInlet,4\n"Moss\nwa', cut).rows, [["Inlet", "4"]]);
+  assert.deepEqual(readTable("Bed,Litres\nInlet,4\n", cut).rows, [["Inlet", "4"]]);
+  assert.deepEqual(readTable("Bed,Litres,Spo", cut).headings, ["Bed", "Litres", "Spo"]);
+  assert.deepEqual(readTable('Bed,Litres\n"Moss\nwall', csv).rows, [["Moss\nwall"]]);
+});
+
+test("an empty value in quotes is a row, and a table wider than the limit keeps its first columns", () => {
+  assert.deepEqual(readTable('Label\n""\n\nend\n', csv).rows, [[""], ["end"]]);
+
+  const wide = readTable(`Bed\n${"7,".repeat(4000)}\n${"Inlet\n".repeat(40_000)}`, csv);
+
+  assert.equal(wide.columns, 4001);
+  assert.equal(wide.headings.length, 200);
+  assert.equal(wide.rows.length, 40_001);
+  assert.deepEqual(wide.numeric.slice(0, 2), [false, true]);
 });
 
 test("a column of numbers sorts by value and other columns as words, with empty cells last", () => {
@@ -48,4 +62,11 @@ test("a column of numbers sorts by value and other columns as words, with empty 
   assert.deepEqual(sorted(1, false), ["10", "9", "-1.5", ""]);
   assert.deepEqual(sorted(0, true), ["Inlet", "moss", "Reeds 2", "reeds 10"]);
   assert.equal(sortRows(table, null), table.rows);
+
+  const ids = readTable("Id\n9007199254740993\n9007199254740992\n", csv);
+
+  assert.deepEqual(sortRows(ids, { column: 0, ascending: true }), [
+    ["9007199254740992"],
+    ["9007199254740993"],
+  ]);
 });

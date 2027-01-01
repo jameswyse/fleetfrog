@@ -87,10 +87,6 @@ export const TablePreview = Html.component({
       Read: ($, { text }) => {
         const { file } = $.props;
 
-        if ($.model.shown?.text === text) {
-          return $.model;
-        }
-
         const table = readTable(text, {
           separator: file.mediaType === "text/tab-separated-values" ? "\t" : ",",
           cut: file.size > shownTextBytes,
@@ -134,13 +130,13 @@ export const TablePreview = Html.component({
 
       return h.div.class("min-h-full bg-surface").children(
         RefreshNotice(h, { subject: "this file", results: [text], onRetry: Message.Retried() }),
-        headings.length === 0
-          ? previewEmpty(h)
-          : h.div
-              .key("table")
-              .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
-              .children(
-                h.table
+        h.div
+          .key("table")
+          .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
+          .children(
+            headings.length === 0
+              ? previewEmpty(h)
+              : h.table
                   .class("min-w-full border-separate border-spacing-0 bg-surface text-[0.8125rem]")
                   .children(
                     h.thead.children(
@@ -188,27 +184,34 @@ export const TablePreview = Html.component({
                       ),
                     ),
                   ),
-                h.div
-                  .key("end")
-                  .class("space-y-4 p-4 text-[0.8125rem] empty:hidden sm:p-5")
-                  .children(
-                    visible.length < rows.length &&
-                      h.div
-                        .key("more")
-                        .class("flex flex-wrap items-center gap-3")
+            h.div
+              .key("end")
+              .class("space-y-4 p-4 text-[0.8125rem] empty:hidden sm:p-5")
+              .children(
+                visible.length < rows.length &&
+                  h.div
+                    .key("more")
+                    .class("flex flex-wrap items-center gap-3")
+                    .children(
+                      h.p
+                        .class("text-ink-muted")
                         .children(
-                          h.p
-                            .class("text-ink-muted")
-                            .children(
-                              `${visible.length.toLocaleString()} of ${plural(rows.length, "row")}`,
-                            ),
-                          Button(h, { size: "compact", onPress: Message.ShowedMore() }).children(
-                            "Show more rows",
-                          ),
+                          `${visible.length.toLocaleString()} of ${plural(rows.length, "row")}`,
                         ),
-                    cutNotice(h, file.size, place, standaloneFrom),
-                  ),
+                      Button(h, { size: "compact", onPress: Message.ShowedMore() }).children(
+                        "Show more rows",
+                      ),
+                    ),
+                table.columns > headings.length &&
+                  h.p
+                    .key("columns")
+                    .class("text-ink-muted")
+                    .children(
+                      `This table shows the first ${headings.length} of ${plural(table.columns, "column")}.`,
+                    ),
+                cutNotice(h, file.size, place, standaloneFrom),
               ),
+          ),
       );
     },
   })

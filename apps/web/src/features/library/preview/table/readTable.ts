@@ -4,24 +4,36 @@ export const SavedTable = Schema.Struct({
   headings: Schema.Array(Schema.String),
   rows: Schema.Array(Schema.Array(Schema.String)),
   numeric: Schema.Array(Schema.Boolean),
+  columns: Schema.Int,
 });
 export type SavedTable = typeof SavedTable.Type;
 
 export const TableSort = Schema.Struct({ column: Schema.Int, ascending: Schema.Boolean });
 export type TableSort = typeof TableSort.Type;
 
-const isBlank = (row: ReadonlyArray<string>) => row.length === 1 && row[0] === "";
+export const mostColumns = 200;
 
-function rowsIn(text: string, separator: string) {
-  const rows: Array<Array<string>> = [];
+function recordsIn(text: string, separator: string) {
+  const records: Array<Array<string>> = [];
   let row: Array<string> = [];
   let cell = "";
   let quoted = false;
+  let hasQuotes = false;
   let from = 0;
 
   const endCell = (to: number) => {
     row.push(cell + text.slice(from, to));
     cell = "";
+  };
+
+  const takeRecord = () => {
+    const record = row;
+    const isBlankLine = !hasQuotes && record.length === 1 && record[0] === "";
+
+    row = [];
+    hasQuotes = false;
+
+    return isBlankLine ? null : record;
   };
 
   for (let index = 0; index < text.length; index++) {
@@ -40,45 +52,59 @@ function rowsIn(text: string, separator: string) {
       }
     } else if (character === '"' && cell === "" && from === index) {
       quoted = true;
+      hasQuotes = true;
       from = index + 1;
     } else if (character === separator) {
       endCell(index);
       from = index + 1;
     } else if (character === "\n" || character === "\r") {
       endCell(index);
-      rows.push(row);
-      row = [];
+
+      const record = takeRecord();
+
+      if (record !== null) {
+        records.push(record);
+      }
+
       index += character === "\r" && text[index + 1] === "\n" ? 1 : 0;
       from = index + 1;
     }
   }
 
   endCell(text.length);
-  rows.push(row);
 
-  return { rows: rows.filter((cells) => !isBlank(cells)), endsInQuotes: quoted };
+  return { records, unfinished: takeRecord() };
 }
 
-const numberIn = (cell: string) => (cell.trim() === "" ? Number.NaN : Number(cell));
+const isFilled = (cell: string) => cell.trim() !== "";
 
 export function readTable(
   text: string,
   { separator, cut }: { readonly separator: string; readonly cut: boolean },
 ): SavedTable {
-  const read = rowsIn(text, separator);
-  const whole = cut || read.endsInQuotes ? read.rows.slice(0, -1) : read.rows;
-  const [headings = [], ...rows] = whole;
-  const width = rows.reduce((widest, row) => Math.max(widest, row.length), headings.length);
-  const columns = Array.from({ length: width }, (_, column) => column);
+  const { records, unfinished } = recordsIn(text, separator);
+  const isCutShort = cut && records.length > 0;
+  const whole = unfinished === null || isCutShort ? records : [...records, unfinished];
+  const [first = [], ...rows] = whole;
+  const columns = rows.reduce((widest, row) => Math.max(widest, row.length), first.length);
+  const width = Math.min(columns, mostColumns);
+  const filled = Array.from({ length: width }, () => 0);
+  const numbers = Array.from({ length: width }, () => 0);
+
+  for (const row of rows) {
+    for (const [column, cell] of row.slice(0, width).entries()) {
+      if (isFilled(cell)) {
+        filled[column] = (filled[column] ?? 0) + 1;
+        numbers[column] = (numbers[column] ?? 0) + (Number.isNaN(Number(cell)) ? 0 : 1);
+      }
+    }
+  }
 
   return {
-    headings: columns.map((column) => headings[column] ?? ""),
+    headings: filled.map((_, column) => first[column] ?? ""),
     rows,
-    numeric: columns.map((column) => {
-      const filled = rows.filter((row) => (row[column] ?? "").trim() !== "");
-
-      return filled.length > 0 && filled.every((row) => !Number.isNaN(numberIn(row[column] ?? "")));
-    }),
+    numeric: filled.map((count, column) => count > 0 && count === numbers[column]),
+    columns,
   };
 }
 
@@ -93,12 +119,12 @@ export function sortRows({ rows, numeric }: SavedTable, sort: TableSort | null) 
   const cellOf = (row: ReadonlyArray<string>) => row[column] ?? "";
 
   const compare = numeric[column]
-    ? (left: string, right: string) => numberIn(left) - numberIn(right)
+    ? (left: string, right: string) => Number(left) - Number(right) || byText.compare(left, right)
     : byText.compare;
 
   return rows.toSorted((left, right) => {
     const [first, second] = [cellOf(left), cellOf(right)];
-    const [firstEmpty, secondEmpty] = [first.trim() === "", second.trim() === ""];
+    const [firstEmpty, secondEmpty] = [!isFilled(first), !isFilled(second)];
 
     if (firstEmpty || secondEmpty) {
       return Number(firstEmpty) - Number(secondEmpty);
