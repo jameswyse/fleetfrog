@@ -47,7 +47,7 @@ const MESSAGES_BEFORE: &str =
 
 #[derive(Debug)]
 pub(super) struct Session {
-    database: PathBuf,
+    pub database: PathBuf,
     id: String,
     pub parent: Option<String>,
     pub forked_from: Option<String>,

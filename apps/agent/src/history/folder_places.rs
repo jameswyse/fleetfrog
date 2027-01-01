@@ -3,46 +3,94 @@ use std::path::Path;
 use super::origin::managed_worktree;
 use crate::git::git_file_target;
 use crate::paths;
-use crate::silent_drives::Silent;
+use crate::silent_drives::{Silent, answered};
 
 const MOST_PLACES: usize = 64;
 
-fn configured_worktree(git_directory: &str) -> Option<String> {
-    let config = std::fs::read_to_string(paths::join(git_directory, "config")).ok()?;
+pub enum Places {
+    Known(Vec<String>),
+    Unclear,
+    Forgotten,
+}
 
-    config.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
+enum MainCheckout {
+    At(String),
+    Unknown,
+}
 
-        key.trim()
-            .eq_ignore_ascii_case("worktree")
-            .then(|| paths::resolve(git_directory, value.trim().trim_matches('"')))
+fn main_checkout_settings(common: &str) -> Result<Vec<String>, Silent> {
+    ["config", "config.worktree"]
+        .into_iter()
+        .filter_map(|name| answered(std::fs::read_to_string(paths::join(common, name))).transpose())
+        .collect()
+}
+
+fn setting<'a>(settings: &'a [String], name: &str) -> Option<&'a str> {
+    settings
+        .iter()
+        .flat_map(|config| config.lines())
+        .find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().trim_matches('"'))
+        })
+}
+
+fn holds_only_git(folder: &str) -> Result<bool, Silent> {
+    let entries = answered(Path::new(folder).read_dir())?;
+
+    Ok(entries.is_some_and(|entries| {
+        entries
+            .take(2)
+            .all(|entry| entry.is_ok_and(|entry| entry.file_name() == ".git"))
+    }))
+}
+
+fn main_checkout(common: &str) -> Result<MainCheckout, Silent> {
+    let around = common.strip_suffix("/.git");
+    let settings = main_checkout_settings(common)?;
+
+    if settings.is_empty() && around.is_none() {
+        return Err(Silent);
+    }
+
+    if let Some(configured) = setting(&settings, "worktree") {
+        return Ok(MainCheckout::At(paths::resolve(common, configured)));
+    }
+
+    let is_bare =
+        setting(&settings, "bare").is_some_and(|value| value.eq_ignore_ascii_case("true"));
+
+    Ok(match around {
+        Some(folder) if is_bare || !holds_only_git(folder)? => MainCheckout::At(folder.to_string()),
+        None if is_bare => MainCheckout::At(common.to_string()),
+        _ => MainCheckout::Unknown,
     })
 }
 
-fn main_checkout(git_directory: &str) -> Option<String> {
-    let (common, name) = git_directory.rsplit_once("/worktrees/")?;
-
-    if name.contains('/') {
-        return None;
-    }
-
-    Some(
-        configured_worktree(common)
-            .unwrap_or_else(|| common.strip_suffix("/.git").unwrap_or(common).to_string()),
-    )
-}
-
-fn linked_places(checkout: &str, folder: &str) -> Option<Vec<String>> {
-    let target = git_file_target(checkout)?
-        .into_os_string()
-        .into_string()
-        .ok()?;
+fn linked_places(checkout: &str, folder: &str) -> Result<Option<Vec<String>>, Silent> {
+    let Some(target) =
+        git_file_target(checkout).and_then(|target| target.into_os_string().into_string().ok())
+    else {
+        return Ok(Some(Vec::new()));
+    };
     let target = paths::normalize(&target);
     let git_directory = paths::resolve_existing(&target).unwrap_or(target);
-    let in_main = main_checkout(&git_directory)
-        .map(|main| paths::join(&main, &paths::relative(checkout, folder)));
+    let common = git_directory
+        .rsplit_once("/worktrees/")
+        .filter(|(_, name)| !name.contains('/'))
+        .map(|(common, _)| common);
+    let in_main = match common.map(main_checkout).transpose()? {
+        Some(MainCheckout::Unknown) => return Ok(None),
+        Some(MainCheckout::At(main)) => {
+            Some(paths::join(&main, &paths::relative(checkout, folder)))
+        }
+        None => None,
+    };
 
-    Some([git_directory].into_iter().chain(in_main).collect())
+    Ok(Some([git_directory].into_iter().chain(in_main).collect()))
 }
 
 fn is_forgotten_worktree(folder: &str) -> bool {
@@ -50,12 +98,12 @@ fn is_forgotten_worktree(folder: &str) -> bool {
         .is_some_and(|worktree| !Path::new(&worktree.path).join(".git").exists())
 }
 
-pub fn places_of(folder: &str) -> Result<Option<Vec<String>>, Silent> {
+pub fn places_of(folder: &str) -> Result<Places, Silent> {
     let folder = paths::resolve("/", folder);
     let resolved = paths::resolve_existing(&folder).map_err(|_| Silent)?;
 
     if is_forgotten_worktree(&folder) || is_forgotten_worktree(&resolved) {
-        return Ok(None);
+        return Ok(Places::Forgotten);
     }
 
     let mut places = Vec::new();
@@ -66,11 +114,14 @@ pub fn places_of(folder: &str) -> Result<Option<Vec<String>>, Silent> {
             continue;
         }
         if places.len() == MOST_PLACES {
-            return Ok(None);
+            return Ok(Places::Unclear);
         }
 
         for checkout in Path::new(&place).ancestors().filter_map(Path::to_str) {
-            unfollowed.extend(linked_places(checkout, &place).into_iter().flatten());
+            match linked_places(checkout, &place)? {
+                Some(linked) => unfollowed.extend(linked),
+                None => return Ok(Places::Unclear),
+            }
         }
 
         places.push(place);
@@ -78,5 +129,5 @@ pub fn places_of(folder: &str) -> Result<Option<Vec<String>>, Silent> {
 
     places.push(folder);
 
-    Ok(Some(places))
+    Ok(Places::Known(places))
 }

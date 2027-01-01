@@ -91,7 +91,7 @@ const EFFORTS: &str = "
 
 #[derive(Debug)]
 pub(super) struct Session {
-    database: PathBuf,
+    pub database: PathBuf,
     id: String,
     pub origin: HistoryOrigin,
     pub title: Option<String>,
@@ -133,7 +133,7 @@ fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Sessio
         .collect()
 }
 
-fn sessions_in(database: &Path) -> Listing {
+pub(super) fn sessions_in(database: &Path) -> Listing {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
     let now = Utc::now().millis();
     let last = SESSIONS.read_or_last(database, |db| sessions(db, database));

@@ -120,6 +120,12 @@ pub(super) struct Workspace {
     pub folders: Vec<String>,
 }
 
+impl Workspace {
+    pub(super) fn is_placed(&self) -> bool {
+        !self.folders.is_empty() || self.origin.parent.is_some()
+    }
+}
+
 fn read_database<T: Default>(
     file: &SessionFile,
     read: impl FnOnce(&Connection, Workspace) -> rusqlite::Result<T>,
@@ -138,7 +144,7 @@ fn read_database<T: Default>(
         if file
             .screened
             .as_ref()
-            .is_some_and(|screened| !screened.includes(&workspace))
+            .is_some_and(|screened| !workspace.is_placed() || !screened.includes(&workspace))
         {
             return Ok(None);
         }
