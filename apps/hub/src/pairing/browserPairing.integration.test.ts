@@ -13,6 +13,8 @@ import { installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 
+import type { PairingExchange } from "@fleetfrog/protocol/pairing/browserPairing";
+
 const target = { purpose: null, features: { repositories: true, sessions: true } } as const;
 
 const requestApproval = () => {
@@ -36,7 +38,7 @@ const setup = Effect.gen(function* () {
       }),
     );
 
-  const pair = Effect.fnUntraced(function* (approval: { code: string; verifier: string }) {
+  const pair = Effect.fnUntraced(function* (approval: typeof PairingExchange.Type) {
     const response = yield* exchange(approval);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
@@ -55,7 +57,7 @@ test(
   "a machine approved in the browser pairs under the admin who approved it, as a new or existing machine",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { as, dashboard, machineId, pair, readActivity, signIn } = yield* setup;
+      const { as, dashboard, exchange, machineId, pair, readActivity, signIn } = yield* setup;
       const admin = yield* signIn("grace");
       const [first, second] = [requestApproval(), requestApproval()];
 
@@ -64,10 +66,9 @@ test(
         as(admin),
       );
 
-      const machine = yield* pair({
-        code: Redacted.value(added.code),
-        verifier: first.verifier,
-      });
+      const credentials = { code: Redacted.value(added.code), verifier: first.verifier };
+      assert.equal((yield* exchange({ ...credentials, platform: "mac-app" })).status, 400);
+      const machine = yield* pair(credentials);
 
       assert(machine.machineId !== machineId);
       assert.equal(machine.machineId, added.machineId);
@@ -92,6 +93,34 @@ test(
           ["MachinePaired", "grace"],
         ],
       );
+    }),
+  ),
+);
+
+test(
+  "the CLI can't claim a Mac app approval, whether adding or reconnecting a Mac",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { as, dashboard, exchange, machineId, machines, pair, signIn } = yield* setup;
+      const admin = yield* signIn("grace");
+      yield* machines.setFeature({ machineId, feature: "sessions", enabled: false });
+
+      for (const existing of [null, machineId]) {
+        const { challenge, verifier } = requestApproval();
+
+        const approval = yield* dashboard.ApproveMachine(
+          { challenge, target: { platform: "mac-app", machineId: existing } },
+          as(admin),
+        );
+
+        const credentials = { code: Redacted.value(approval.code), verifier };
+
+        assert.equal((yield* exchange(credentials)).status, 400);
+        const machine = yield* pair({ ...credentials, platform: "mac-app" });
+        assert.equal(machine.machineId, existing ?? approval.machineId);
+        const saved = yield* machines.find(machine.machineId);
+        assert.deepEqual(saved.chosenFeatures, { repositories: true, sessions: existing === null });
+      }
     }),
   ),
 );
