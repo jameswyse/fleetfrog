@@ -14,6 +14,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { Rpc } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
@@ -124,6 +125,59 @@ const checkRequests = <A>(
   });
 
 describe("AgentSessions", () => {
+  test(
+    "reconnecting discards held live readings and full reports expire on the hub clock",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sessions = yield* AgentSessions;
+        const live = yield* LiveUsage;
+
+        const lastReport = sessions.online.pipe(
+          Effect.map((agents) => agents.get(studio)?.usageReport?.receivedAt),
+        );
+
+        const sample = live.watch.pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+        const first = new Rpc.ServerClient(1);
+        const second = new Rpc.ServerClient(2);
+
+        const connect = (client: Rpc.ServerClient) =>
+          Effect.asVoid(
+            sessions.connect({
+              machineId: studio,
+              client,
+              capabilities: { allowedTiers: [], policyReadable: true, updatesItself: false },
+            }),
+          );
+
+        yield* pairStudio;
+        yield* sessions.receivedUsage(studio, first);
+        yield* connect(first);
+        yield* sample;
+        yield* live.record({ machineId: studio, usage: { cpuUsedShare: 0.5, memoryUsedBytes: 1 } });
+        assert.equal((yield* sample).changed.length, 1);
+        assert.equal(yield* lastReport, 0);
+
+        yield* TestClock.adjust("1 second");
+        yield* connect(second);
+        assert.deepEqual((yield* sample).changed, []);
+        yield* sessions.receivedUsage(studio, first);
+        assert.equal(yield* lastReport, undefined);
+
+        yield* sessions.receivedUsage(studio, second);
+        assert.equal(yield* lastReport, 1000);
+
+        for (let i = 0; i < 9; i++) {
+          yield* TestClock.adjust("15 seconds");
+          yield* sessions.heartbeat(studio);
+        }
+
+        assert((yield* onlineSession) !== undefined);
+        assert.equal(yield* lastReport, undefined);
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
   test(
     "only sends package cache commands when the agent advertises support",
     testEffect(() =>

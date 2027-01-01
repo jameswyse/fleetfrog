@@ -16,12 +16,13 @@ const TopSpeed = Schema.Struct({ bytesPerSecond: Schema.Finite, at: Schema.DateT
 
 const ShownReading = Schema.Struct({
   ...LiveReading.fields,
+  receivedAt: Schema.DateTimeUtc,
   topSpeed: TopSpeed,
 });
 export type ShownReading = typeof ShownReading.Type;
 
-const ShownReadings = Schema.ReadonlyMap(MachineId, ShownReading);
-type ShownReadings = typeof ShownReadings.Type;
+export const ShownReadings = Schema.ReadonlyMap(MachineId, ShownReading);
+export type ShownReadings = typeof ShownReadings.Type;
 
 const noReadings: ShownReadings = new Map();
 const topSpeedHeldFor = Duration.minutes(1);
@@ -51,6 +52,7 @@ export function applyReadings(shown: ShownReadings, { at, changed }: LiveReading
 
     next.set(machineId, {
       ...reading,
+      receivedAt: at,
       topSpeed: topSpeed(reading, at, shown.get(machineId)?.topSpeed),
     });
   }
@@ -85,11 +87,21 @@ export class WatchedReadings extends Query.StreamService<WatchedReadings>()("web
   );
 }
 
+export function currentReading(readings: ShownReadings, { id, connection }: Machine) {
+  const reading = readings.get(id);
+
+  return connection._tag === "Online" &&
+    reading &&
+    DateTime.isGreaterThanOrEqualTo(reading.receivedAt, connection.since)
+    ? reading
+    : null;
+}
+
 export function liveReadingOf(
   readings: AsyncResult.AsyncResult<ShownReadings>,
-  machineId: MachineId,
+  machine: Machine,
 ): ShownReading | null {
-  return AsyncResult.isSuccess(readings) ? (readings.value.get(machineId) ?? null) : null;
+  return AsyncResult.isSuccess(readings) ? currentReading(readings.value, machine) : null;
 }
 
 export function withLiveReading(machine: Machine, live: ShownReading | null): Machine {
@@ -107,7 +119,7 @@ export function describeLiveReading(
   stored: Machine,
   reading: "cpu" | "memory",
 ) {
-  const live = liveReadingOf(readings, stored.id);
+  const live = liveReadingOf(readings, stored);
   const machine = withLiveReading(stored, live);
   const storedShare = machineReadings(stored)[reading];
 

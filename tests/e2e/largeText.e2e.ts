@@ -39,7 +39,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
   const overflowingStats = () =>
     browser.evaluate<
       ReadonlyArray<string>
-    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd, .fleet-stats h2 + div > div")]
+    >(`[...document.querySelectorAll(".fleet-stats dt, .fleet-stats dd")]
       .filter(item => item.scrollWidth > item.clientWidth)
       .map(item => item.textContent)`);
 
@@ -111,7 +111,6 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       await expect(screen.getByRole("heading", { name: shows }).first()).toBeVisible();
 
       if (shows === "Fleet") {
-        await screen.getByRole("button", { name: "Stats", exact: true }).click();
         await expect(screen.getByRole("region", { name: "Fleet stats" })).toBeVisible();
       }
 

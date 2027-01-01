@@ -38,14 +38,20 @@ import { decompressedMessageLimit } from "./agentSerialization.ts";
 import { makeAgentQueries } from "./makeAgentQueries.ts";
 
 import type { Cause, Scope } from "effect";
+import type { Rpc } from "effect/rpc";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { AgentSettingsResult } from "@fleetfrog/protocol/domain/agentSettings";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+interface UsageReport {
+  receivedAt?: number;
+}
+
 export interface OnlineAgent {
   readonly since: DateTime.Utc;
   readonly lastHeartbeatAt: number;
+  readonly usageReport?: Readonly<UsageReport>;
   readonly sessionId: string;
   readonly capabilities: AgentCapabilities;
 }
@@ -57,6 +63,7 @@ const sameConfiguration = Schema.toEquivalence(HubCommand.cases.Configure);
 interface Session extends OnlineAgent {
   readonly commands: Queue.Queue<HubCommand, Cause.Done>;
   lastHeartbeatAt: number;
+  readonly usageReport: UsageReport;
   configuration: Configuration | null;
 }
 
@@ -100,6 +107,7 @@ export class AgentSessions extends Context.Service<
     readonly online: Effect.Effect<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly changes: Stream.Stream<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly connect: (connection: {
+      readonly client?: Rpc.ServerClient;
       readonly machineId: MachineId;
       readonly capabilities: AgentCapabilities;
     }) => Effect.Effect<Stream.Stream<HubCommand>, StorageError, Scope.Scope>;
@@ -113,6 +121,7 @@ export class AgentSessions extends Context.Service<
       expectedSince?: DateTime.Utc,
     ) => Effect.Effect<string | null>;
     readonly reconfigure: (machineId: MachineId) => Effect.Effect<void>;
+    readonly receivedUsage: (machineId: MachineId, client: Rpc.ServerClient) => Effect.Effect<void>;
     readonly heartbeat: (machineId: MachineId) => Effect.Effect<void>;
     readonly refresh: (machineIds: ReadonlyArray<MachineId> | "all") => Effect.Effect<void>;
     readonly disconnect: (machineId: MachineId) => Effect.Effect<void>;
@@ -128,12 +137,24 @@ export class AgentSessions extends Context.Service<
       const sessions = yield* SubscriptionRef.make<ReadonlyMap<MachineId, Session>>(new Map());
       const online = SubscriptionRef.get(sessions);
 
-      const publishLastSeen = SubscriptionRef.update(sessions, (current) => current);
+      const reports = new WeakMap<Rpc.ServerClient, Map<MachineId, UsageReport>>();
+
+      function usageReport(client: Rpc.ServerClient, machineId: MachineId) {
+        const byMachine = reports.get(client) ?? new Map<MachineId, UsageReport>();
+        const report: UsageReport = byMachine.get(machineId) ?? {};
+
+        byMachine.set(machineId, report);
+        reports.set(client, byMachine);
+
+        return report;
+      }
+
+      const publishChanges = SubscriptionRef.update(sessions, (current) => current);
 
       const recordSeen = (machineId: MachineId) =>
         machines
           .recordSeen(machineId)
-          .pipe(Effect.andThen(publishLastSeen), Effect.catch(logStorageFailure));
+          .pipe(Effect.andThen(publishChanges), Effect.catch(logStorageFailure));
 
       const configuration = Effect.fn("AgentSessions.configuration")(function* (
         machineId: MachineId,
@@ -269,10 +290,20 @@ export class AgentSessions extends Context.Service<
       );
 
       const expireSilentAgents = Effect.gen(function* () {
-        const cutoff = (yield* Clock.currentTimeMillis) - heartbeatTimeoutSeconds * 1000;
+        const now = yield* Clock.currentTimeMillis;
+        const cutoff = now - heartbeatTimeoutSeconds * 1000;
+        const usageCutoff = now - Duration.toMillis(Duration.minutes(2));
         const isSilent = (session: Session) => session.lastHeartbeatAt < cutoff;
 
         for (const [machineId, session] of yield* online) {
+          if (
+            session.usageReport.receivedAt !== undefined &&
+            session.usageReport.receivedAt < usageCutoff
+          ) {
+            delete session.usageReport.receivedAt;
+            yield* publishChanges;
+          }
+
           if (
             !isSilent(session) ||
             !(yield* endSession(
@@ -304,13 +335,19 @@ export class AgentSessions extends Context.Service<
         }),
         online,
         changes: SubscriptionRef.changes(sessions),
-        connect: Effect.fn("AgentSessions.connect")(function* ({ machineId, capabilities }) {
+        connect: Effect.fn("AgentSessions.connect")(function* ({
+          machineId,
+          capabilities,
+          client,
+        }) {
           const session = yield* Effect.acquireRelease(
             Effect.gen(function* () {
+              yield* liveUsage.reset(machineId);
               const since = yield* DateTime.now;
 
               const registered: Session = {
                 sessionId: randomUUID(),
+                usageReport: client ? usageReport(client, machineId) : {},
                 since,
                 capabilities,
                 commands: yield* Queue.unbounded<HubCommand, Cause.Done>(),
@@ -404,6 +441,9 @@ export class AgentSessions extends Context.Service<
           }
 
           return (yield* Queue.offer(session.commands, command)) ? session.sessionId : null;
+        }),
+        receivedUsage: Effect.fnUntraced(function* (machineId, client) {
+          usageReport(client, machineId).receivedAt = yield* Clock.currentTimeMillis;
         }),
         heartbeat: Effect.fnUntraced(function* (machineId) {
           const session = (yield* online).get(machineId);

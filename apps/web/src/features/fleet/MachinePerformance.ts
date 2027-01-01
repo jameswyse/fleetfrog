@@ -402,7 +402,7 @@ export const MachinePerformance = Html.component({
     },
     view: (h, { cursor, phone }) => {
       const { route } = h.props;
-      const live = liveReadingOf(h.queries.readings, h.props.machine.id);
+      const live = liveReadingOf(h.queries.readings, h.props.machine);
       const stopped = live?.stopped ?? false;
       const machine = withLiveReading(h.props.machine, live);
       const { range = defaultReadingRange } = route.search;

@@ -17,7 +17,7 @@ const groups = ["Cloud", "Homelab", "Workstations"].map((name) => ({
   icon: null,
 }));
 
-test("[deterministic] phone fleet stats keep the three totals when More details is off", async ({
+test("[deterministic] phone fleet stats expose every machine with one keyboard stop", async ({
   browser,
   screen,
 }) => {
@@ -26,22 +26,20 @@ test("[deterministic] phone fleet stats keep the three totals when More details 
   try {
     await browser.setViewport({ width: 390, height: 844 });
     await browser.goto(`${hub.url}/fleet`);
-    const options = screen.getByRole("button", { name: "View options" });
-    const apply = screen.getByRole("button", { name: "Apply", exact: true });
     const stats = screen.getByRole("region", { name: "Fleet stats" });
-
-    await options.click();
-    await screen.getByRole("switch", { name: "Show fleet stats" }).click();
-    await apply.click();
-    await expect(stats).toContainText("CPU cores");
+    await expect(stats).toContainText("Compute");
     await expect(stats).toContainText("Memory");
-    await expect(stats).toContainText("Disk space");
-    await expect(stats.getByRole("heading")).toHaveCount(0);
-    await options.click();
-    await screen.getByRole("switch", { name: "More details" }).click();
-    await apply.click();
-    await expect(stats.getByRole("heading")).toHaveText("8 of 8 machines online");
-    await expect(stats).toContainText("CPU cores");
+    await expect(stats).toContainText("Disk");
+    await expect(stats).toContainText("8 of 8 machines online");
+    const bars = stats.getByRole("link");
+    await expect(bars).toHaveCount(8);
+    await expect(bars.first()).toHaveAttribute("tabindex", "0");
+    await bars.first().press("ArrowRight");
+    await expect(bars.nth(1)).toBeFocused();
+    await expect(bars.first()).toHaveAttribute("tabindex", "-1");
+    await expect(bars.nth(1)).toHaveAttribute("data-active", "");
+    await bars.nth(1).press("Escape");
+    await expect(bars.nth(1)).not.toHaveAttribute("data-active", "");
   } finally {
     await hub.close();
   }

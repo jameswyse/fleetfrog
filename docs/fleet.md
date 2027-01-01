@@ -8,9 +8,11 @@ Choose Fahrenheit in your account preferences to change the units on Fleet and m
 
 You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
 
-Choose **Stats** to see how many machines are online, with a bar for each, and total CPU cores, memory and disk space. Point at a bar for its machine's name, or click it to open the machine. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see the machines online too. FleetFrog remembers your choice. All the figures follow your search and filters. Each total uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
+The stats at the top of Fleet cover all paired machines, even when you search, choose a group or filter the list. Point at a bar to see the machine's name and status, or click to open it. With a keyboard, Tab to the bars, use the arrow keys to move between machines and press Enter to open one. On a touch screen, tap or slide across the bars, then tap the name to open the machine.
 
-If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone. The guest still counts under **Machines online**.
+Totals include the last known capacity of offline machines. **7 of 9** means seven of the nine included machines have reported that figure. Percentages show how much of the reporting machines' capacity is in use. Only online machines with current readings count towards each percentage. A dash means there's no reading.
+
+If you track both a host and its virtual machines or containers, turn off **Include in fleet stats** in each guest's **Settings** to avoid counting its capacity twice. This changes the totals for everyone. The guest still counts under **Machines**.
 
 Choose **Compact** in the toolbar to keep each machine's model and CPU beside its name. On a phone, turn on **View options › More details** to see the hardware, network speed, temperature, uptime, repo counts and cost. You can then change the row height and columns. Each browser remembers this switch separately for Fleet, Projects, Sessions and Usage.
 

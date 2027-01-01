@@ -63,7 +63,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const alerts = yield* Alerts;
 
     return {
-      Connect: ({ info, capabilities }) =>
+      Connect: ({ info, capabilities }, { client }) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const { id } = yield* CurrentMachine;
@@ -74,7 +74,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
             yield* updates.connected({ machineId: id, agentVersion: info.agentVersion });
             yield* feed.invalidate;
 
-            const commands = yield* sessions.connect({ machineId: id, capabilities });
+            const commands = yield* sessions.connect({ machineId: id, capabilities, client });
             yield* clearDisabledInventory(sql, id, capabilities);
 
             return commands;
@@ -234,11 +234,12 @@ export const AgentHandlers = AgentRpcs.toLayer(
             rpcStorage,
           ),
         ),
-      ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk }) =>
+      ReportUsage: ({ usage, tailscaleNode, readyToMeasureDisk }, { client }) =>
         CurrentMachine.use(({ id }) =>
           machines
             .recordUsage({ machineId: id, usage, tailscaleNode })
             .pipe(
+              Effect.andThen(sessions.receivedUsage(id, client)),
               Effect.andThen(feed.invalidate),
               Effect.andThen(
                 readyToMeasureDisk === undefined

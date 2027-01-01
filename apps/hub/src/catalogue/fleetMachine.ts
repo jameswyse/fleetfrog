@@ -34,6 +34,7 @@ export function fleetMachine(
         ? Connection.cases.Offline.make({ lastSeenAt, ...(lastPermissions && { lastPermissions }) })
         : Connection.cases.Online.make({
             since: agent.since,
+            ...(agent.usageReport?.receivedAt !== undefined && { hasCurrentUsage: true as const }),
             capabilities: Struct.omit(agent.capabilities, ["linkGroup"]),
           }),
     discoveryRoots: discoveryRoots.map((path) => statuses.get(path) ?? { path, status: null }),

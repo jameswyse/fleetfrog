@@ -39,7 +39,7 @@ export const LiveReadingCell = Html.component({
       const { machine, reading, compact } = h.props;
 
       if (reading === "network" || reading === "temperature") {
-        const live = liveReadingOf(h.queries.readings, machine.id);
+        const live = liveReadingOf(h.queries.readings, machine);
 
         return FigureCell(h, {
           stored: machine,

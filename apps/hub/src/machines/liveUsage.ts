@@ -52,6 +52,7 @@ export class LiveUsage extends Context.Service<
   LiveUsage,
   {
     readonly watchers: SubscriptionRef.SubscriptionRef<number>;
+    readonly reset: (machineId: MachineId) => Effect.Effect<void>;
     readonly record: (report: {
       readonly machineId: MachineId;
       readonly usage: Usage;
@@ -106,6 +107,11 @@ export class LiveUsage extends Context.Service<
 
       return {
         watchers,
+        reset: Effect.fn("LiveUsage.reset")((machineId: MachineId) =>
+          Effect.sync(() => {
+            held.delete(machineId);
+          }),
+        ),
         record: Effect.fnUntraced(function* ({ machineId, usage }) {
           if (!(yield* isWatched)) {
             return;
