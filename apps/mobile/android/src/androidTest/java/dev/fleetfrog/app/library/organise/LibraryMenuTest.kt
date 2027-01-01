@@ -19,6 +19,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.library.LibraryEntry
 import dev.fleetfrog.app.library.LibraryRow
+import dev.fleetfrog.app.library.comments.CommentDrafts
+import dev.fleetfrog.app.library.comments.LibraryComments
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,7 +47,8 @@ class LibraryMenuTest {
     private fun show(content: @Composable () -> Unit) {
         val folder = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "menu-test")
         val editor = LibraryEditor(UnansweredChange(folder, "key"), null, scope, LibraryAccess.Allowed) { _, _ -> error("unexpected request") }
-        compose.setContent { CompositionLocalProvider(LocalOrganiser provides LibraryOrganiser(editor, hub) {}, content = content) }
+        val comments = LibraryComments(CommentDrafts(folder, hub.origin, scope), scope, {}) { _, _ -> error("unexpected request") }
+        compose.setContent { CompositionLocalProvider(LocalOrganiser provides LibraryOrganiser(editor, comments, hub) {}, content = content) }
     }
 
     private fun refreshPutsAnotherFileThere() {

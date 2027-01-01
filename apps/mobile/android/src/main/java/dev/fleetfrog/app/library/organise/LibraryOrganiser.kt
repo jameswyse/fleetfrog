@@ -30,11 +30,12 @@ import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.ProjectGlyph
 import dev.fleetfrog.app.library.LibraryEntry
+import dev.fleetfrog.app.library.comments.LibraryComments
 import kotlinx.coroutines.CancellationException
 
 val LocalOrganiser = staticCompositionLocalOf<LibraryOrganiser?> { null }
 
-class LibraryOrganiser(val editor: LibraryEditor, private val hub: Hub, val connectAgain: () -> Unit) {
+class LibraryOrganiser(val editor: LibraryEditor, val comments: LibraryComments, private val hub: Hub, val connectAgain: () -> Unit) {
     val shown get() = editor.access != LibraryAccess.Hidden
     val online get() = hub.online
 

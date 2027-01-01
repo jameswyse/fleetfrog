@@ -12,7 +12,7 @@ import dev.fleetfrog.app.failure
 import kotlinx.coroutines.CancellationException
 import java.io.File
 
-enum class LibraryStepKind { ProjectFiles, Item, Contents, File }
+enum class LibraryStepKind { ProjectFiles, Item, Contents, File, Comments }
 
 data class LibraryStep(val kind: LibraryStepKind, val target: String, val title: String)
 
@@ -37,6 +37,7 @@ class LibraryPath(saved: List<String> = emptyList()) {
     }
 
     fun showProjectFiles() = push(LibraryStepKind.ProjectFiles, "", "Files")
+    fun showComments() = push(LibraryStepKind.Comments, "", "Comments")
     fun showContents() = push(LibraryStepKind.Contents, "", "Files")
     fun open(file: LibraryFile) = push(LibraryStepKind.File, file.path, file.name)
 

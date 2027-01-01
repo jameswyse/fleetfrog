@@ -86,8 +86,9 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     val surface = MaterialTheme.colorScheme.surfaceContainer
     BackHandler(screen != Screen.Fleet) { model.navigate(Screen.Fleet) }
     val editor = model.editor
-    val organiser = remember(hub, editor) {
-        editor?.let { LibraryOrganiser(it, hub) { model.connect(hub.origin, open, it::tell) } }
+    val comments = model.comments
+    val organiser = remember(hub, editor, comments) {
+        if (editor == null || comments == null) null else LibraryOrganiser(editor, comments, hub) { model.connect(hub.origin, open, editor::tell) }
     }
     CompositionLocalProvider(LocalSavedFiles provides model.saved, LocalOrganiser provides organiser) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 840.dp

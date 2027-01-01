@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -75,8 +74,8 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
                     if (short) buttons()
                 }
                 if (!form.nested) OutlinedTextField(form.text, form::find,
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "Search folders" }, enabled = !busy,
-                    singleLine = true, placeholder = { Text("Search folders") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !busy,
+                    singleLine = true, label = { Text("Search folders") }, leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = if (form.text.isEmpty()) null else ({ IconButton({ form.find("") }) { Icon(Icons.Default.Close, "Clear search") } }),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }))
                 if (form.search == null) Row(Modifier.heightIn(min = 52.dp).padding(start = if (form.nested) 4.dp else 24.dp, end = 16.dp),
