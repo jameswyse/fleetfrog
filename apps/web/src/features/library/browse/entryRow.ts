@@ -366,12 +366,12 @@ export function entryRow<M>(
 
   const folderPicture = () =>
     entry.icon
-      ? PickedIcon(h, { key: "icon", icon: entry.icon, fallback: "group", className: size })
+      ? PickedIcon(h, { key: "icon-" + key, icon: entry.icon, fallback: "group", className: size })
       : Icon(h, folderIcon, size);
 
   const filePicture = () =>
     contents && !saved
-      ? fileIcon(h, contents.kind, size, entry.icon)
+      ? fileIcon(h, contents.kind, size, { key: "icon-" + key, icon: entry.icon })
       : libraryPicture(
           h,
           { id: entry.id, contents: saved, ...(entry.icon && { icon: entry.icon }) },

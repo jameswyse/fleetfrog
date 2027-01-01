@@ -57,7 +57,7 @@ function trashedRow(h: Html.H<Message>, entry: TrashedEntry, busy: boolean) {
     .children(
       icon
         ? PickedIcon(h, {
-            key: "icon",
+            key: "icon-" + key,
             icon,
             fallback: "file",
             className: "size-4 text-ink-muted",

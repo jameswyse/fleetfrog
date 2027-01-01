@@ -290,7 +290,7 @@ const icon = Effect.gen(function* () {
   const picture =
     sha256 === null ? Option.fromNullOr(pictureBytes(name)) : yield* findPicture(owner, sha256);
 
-  return Option.match(picture, { onNone: () => mobileNotFound, onSome: sendPicture });
+  return Option.isSome(picture) ? yield* sendPicture(picture.value) : mobileNotFound;
 });
 
 function libraryResponse<E, R>(

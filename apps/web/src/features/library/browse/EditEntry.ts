@@ -323,7 +323,7 @@ export const EditEntry = Html.component({
       const picture = () =>
         folder
           ? PickedIcon(h, { key: "icon", icon, fallback: "group", className: pictureClass })
-          : fileIcon(h, entry.contents?.kind ?? "file", pictureClass, icon ?? undefined);
+          : fileIcon(h, entry.contents?.kind ?? "file", pictureClass, { key: "icon", icon });
 
       return Dialog(h, {
         key: "edit",

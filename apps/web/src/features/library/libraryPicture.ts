@@ -133,12 +133,12 @@ export function fileIcon<M>(
   h: Html.H<M>,
   kind: LibraryKind | "session",
   size: string,
-  icon?: string,
+  chosen?: { readonly key: string; readonly icon: string | null | undefined },
 ) {
   const className = "library-file-icon " + size;
 
-  if (icon) {
-    return PickedIcon(h, { key: "icon", icon, fallback: "file", className });
+  if (chosen?.icon) {
+    return PickedIcon(h, { key: chosen.key, icon: chosen.icon, fallback: "file", className });
   }
 
   if (kind === "session") {
@@ -169,7 +169,7 @@ const Thumbnail = Html.component({
     const { src, kind, size, icon } = h.props;
 
     return failed
-      ? fileIcon(h, kind, size, icon)
+      ? fileIcon(h, kind, size, { key: "icon", icon })
       : h.img
           .attrs({ src, alt: "", loading: "lazy", decoding: "async", draggable: "false" })
           .class("size-full object-cover")
@@ -186,8 +186,10 @@ export function libraryPicture<M>(
     return fileIcon(h, "session", size);
   }
 
+  const chosen = { key: "icon-" + id, icon };
+
   if (compact || !contents) {
-    return fileIcon(h, contents?.kind ?? "file", size, icon);
+    return fileIcon(h, contents?.kind ?? "file", size, chosen);
   }
 
   const { kind, version, lead, excerpt, preview, missing } = contents;
@@ -207,5 +209,5 @@ export function libraryPicture<M>(
     return image(libraryFileAddress(id, version, lead.path));
   }
 
-  return fileIcon(h, kind, size, icon);
+  return fileIcon(h, kind, size, chosen);
 }

@@ -1,3 +1,5 @@
+import { hash } from "node:crypto";
+
 import { Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -171,8 +173,11 @@ export const sendPreview = Effect.fnUntraced(function* (
     : HttpServerResponse.uint8Array(preview.data, { contentType: preview.mediaType, headers });
 });
 
-export const sendPicture = (data: Uint8Array) =>
-  HttpServerResponse.uint8Array(data, {
-    contentType: "image/png",
-    headers: { "cache-control": "private, max-age=31536000, immutable" },
-  });
+export const sendPicture = Effect.fnUntraced(function* (data: Uint8Array) {
+  const etag = `"${hash("sha256", data)}"`;
+  const headers = { "cache-control": privately, etag };
+
+  return alreadyHas(yield* HttpServerRequest.HttpServerRequest, etag)
+    ? HttpServerResponse.empty({ status: 304, headers })
+    : HttpServerResponse.uint8Array(data, { contentType: "image/png", headers });
+});

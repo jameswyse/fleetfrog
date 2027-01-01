@@ -9,7 +9,7 @@ import { pictureInIcon } from "@fleetfrog/protocol/library/libraryIcon";
 import { libraryIconsPath } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { connect, reply } from "../client/testMcpClient.ts";
+import { bearer, connect, reply } from "../client/testMcpClient.ts";
 import { readFolder } from "./browseLibrary.ts";
 import { eraseFromLibrary } from "./eraseItems.ts";
 import { readHistory } from "./libraryHistory.ts";
@@ -203,6 +203,11 @@ test(
       assert.equal((yield* open({ cookie: other })).status, 404);
 
       const reader = yield* grant(cookie, "read", "all");
+
+      assert.equal((yield* open(bearer(reader.env.FLEETFROG_TOKEN))).status, 404);
+      assert.equal(shown.headers.get("cache-control"), "private, no-cache, no-transform");
+      const known = { cookie, "if-none-match": shown.headers.get("etag") ?? "" };
+      assert.equal((yield* open(known)).status, 304);
 
       const refused = yield* reader
         .client("OrganizeLibrary", {

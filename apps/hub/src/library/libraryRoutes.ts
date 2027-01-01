@@ -243,12 +243,15 @@ const servePreview = requestedVersion.pipe(
 const serveIcon = Effect.gen(function* () {
   const { headers } = yield* HttpServerRequest.HttpServerRequest;
   const { sha256 = "" } = yield* HttpRouter.params;
-  const { owner } = yield* authenticate(headers);
+  const caller = yield* authenticate(headers);
 
-  return Option.match(yield* findPicture(owner, sha256), {
-    onNone: () => notFound,
-    onSome: sendPicture,
-  });
+  if (caller._tag !== "Owner") {
+    return notFound;
+  }
+
+  const picture = yield* findPicture(caller.owner, sha256);
+
+  return Option.isSome(picture) ? yield* sendPicture(picture.value) : notFound;
 });
 
 const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
