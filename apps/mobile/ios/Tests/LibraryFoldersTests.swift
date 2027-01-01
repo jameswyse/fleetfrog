@@ -69,6 +69,29 @@ import Testing
     #expect(shown(folders) == ["Maps", "-(empty)", "Plans", "-(problem)", "(problem)"])
 }
 
+@MainActor @Test func reopeningAFolderRefreshesWhatIsOpenInsideItOnce() async {
+    var asked: [String?] = []
+    var file = "old"
+    let folders = LibraryFolders { folder, _ in
+        asked.append(folder)
+        switch folder {
+        case nil: return LibraryPage(rows: [madeUpEntry("Maps", folder: true), madeUpEntry("Coast", folder: true)], next: nil)
+        case "Maps": return LibraryPage(rows: [madeUpEntry("Coast", folder: true)], next: nil)
+        default: return LibraryPage(rows: [madeUpEntry(file)], next: nil)
+        }
+    }
+    await folders.reload()
+    await folders.toggle(madeUpEntry("Maps", folder: true))
+    await folders.toggle(madeUpEntry("Coast", folder: true))
+    asked = []
+    await folders.reload()
+    #expect(asked.count == 3)
+    await folders.toggle(madeUpEntry("Maps", folder: true))
+    file = "new"
+    await folders.toggle(madeUpEntry("Maps", folder: true))
+    #expect(shown(folders) == ["Maps", "-Coast", "--new", "Coast", "-new"])
+}
+
 @MainActor @Test func searchResultsMayRepeatWhatAFolderHolds() async {
     let results = LibraryFolders { folder, _ in
         LibraryPage(rows: folder == nil ? [madeUpEntry("Maps", folder: true), madeUpEntry("a")] : [madeUpEntry("a")], next: nil)

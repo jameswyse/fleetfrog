@@ -87,7 +87,7 @@ struct LibraryScreen: View {
                     ContentUnavailableView("Choose a file", systemImage: "books.vertical")
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.shore)
                 }
-            }.id(selection?.id)
+            }.id(selection.map { "\($0.id)/\($0.contents?.version ?? 0)" })
         }
         .navigationSplitViewStyle(.balanced)
         .onChange(of: tabReturn) { if width == .compact { selection = nil } }

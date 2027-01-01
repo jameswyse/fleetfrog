@@ -30,16 +30,18 @@ final class LibraryFolders {
         guard folder.opensAsFolder else { return }
         if expanded.remove(folder.id) != nil { return }
         expanded.insert(folder.id)
-        await pager(for: folder.id).reload()
+        await load(pager(for: folder.id)) { _ in true }
     }
 
-    func reload() async { await load { _ in true } }
+    func reload() async { await load(root) { _ in true } }
 
-    func refresh() async { await load { !$0.hasLaterPages } }
+    func refresh() async { await load(root) { !$0.hasLaterPages } }
 
-    private func load(where stale: (LibraryPager) -> Bool) async {
-        var pagers = [root]
+    private func load(_ start: LibraryPager, where stale: (LibraryPager) -> Bool) async {
+        var pagers = [start]
+        var seen: Set<ObjectIdentifier> = []
         while let pager = pagers.popLast() {
+            guard seen.insert(ObjectIdentifier(pager)).inserted else { continue }
             if stale(pager) {
                 await pager.reload()
                 if let problem = pager.problem, problem != HubError.missing.rawValue { return }
