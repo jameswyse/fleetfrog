@@ -14,7 +14,8 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { pictureHeight, pictureWidth, takePicture } from "../takePicture.ts";
-import { readModel, type ModelFormat } from "./readModel.ts";
+
+import type { ReadModel } from "./readModel.ts";
 
 export const modelViews = {
   corner: { name: "Corner", from: [1, -1.2, 0.9] },
@@ -32,8 +33,7 @@ const hasOwnColor = ({ material }: Mesh) =>
   material.map === null &&
   material.name !== Loader.DEFAULT_MATERIAL_NAME;
 
-export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HTMLElement) {
-  const { model, meshes } = readModel(bytes, format);
+export function drawModel({ model, meshes }: ReadModel, container: HTMLElement) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   const plain = new MeshStandardMaterial({ color: 0x8fa3b8, roughness: 0.75, flatShading: true });
 

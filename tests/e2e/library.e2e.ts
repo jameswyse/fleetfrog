@@ -2529,6 +2529,86 @@ async function startOtherSite() {
   return { url: `http://127.0.0.1:${address.port}`, requests, close: () => server.close() };
 }
 
+const modelCorners = new Uint8Array(new Float32Array([0, 0, 0, 10, 0, 0, 0, 20, 0]).buffer);
+
+const sceneOf = (buffer: { readonly uri?: string }, picture: string) =>
+  JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    textures: [{ source: 0 }],
+    images: [{ uri: picture }],
+    buffers: [{ byteLength: modelCorners.byteLength, ...buffer }],
+    bufferViews: [{ buffer: 0, byteLength: modelCorners.byteLength }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [10, 20, 0],
+      },
+    ],
+  });
+
+function glbOf(scene: string) {
+  const words = Buffer.from(scene.padEnd(Math.ceil(scene.length / 4) * 4));
+  const header = Buffer.alloc(20);
+  const body = Buffer.alloc(8);
+
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(28 + words.byteLength + modelCorners.byteLength, 8);
+  header.writeUInt32LE(words.byteLength, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  body.writeUInt32LE(modelCorners.byteLength, 0);
+  body.writeUInt32LE(0x004e4942, 4);
+
+  return Buffer.concat([header, words, body, modelCorners]);
+}
+
+testOwner(
+  "[deterministic] OBJ, GLB and glTF models show upright, and none of them can reach other sites",
+  async ({ fleet, browser, screen }) => {
+    const otherSite = await startOtherSite();
+    const shown = (title: string) => screen.getByRole("img", { name: `${title}, 10 × 0 × 20` });
+
+    try {
+      await addItem({ fleet, browser, screen }, "Pump cover", {
+        "cover.obj": `mtllib ${otherSite.url}/cover.mtl\nv 0 0 0\nv 10 0 0\nv 0 20 0\nf 1 2 3\n`,
+      });
+      await expect(shown("Pump cover")).toBeVisible();
+
+      await addItem({ fleet, browser, screen }, "Pump clip", {
+        "clip.glb": glbOf(sceneOf({}, `${otherSite.url}/clip.png`)),
+      });
+      await expect(shown("Pump clip")).toBeVisible();
+
+      await addItem({ fleet, browser, screen }, "Pump foot", {
+        "foot.bin": modelCorners,
+        "foot.gltf": sceneOf({ uri: "foot.bin" }, `${otherSite.url}/foot.png`),
+      });
+      await screen.getByRole("button", { name: /^foot\.gltf/ }).click();
+      await expect(shown("Pump foot")).toBeVisible();
+
+      await addItem({ fleet, browser, screen }, "Pump hose", {
+        "hose.gltf": sceneOf({ uri: `${otherSite.url}/hose.bin` }, "hose.png"),
+      });
+      await expect(
+        screen.getByText("This file couldn’t be shown.", { exact: false }),
+      ).toBeVisible();
+
+      assert.deepEqual(otherSite.requests, []);
+    } finally {
+      otherSite.close();
+    }
+  },
+);
+
 testOwner(
   "[deterministic] a saved document draws its diagrams, and they can't reach other sites",
   async ({ fleet, browser, screen }) => {

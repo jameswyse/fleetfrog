@@ -8,14 +8,16 @@ import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../../libraryTypes.ts";
+import { fileBeside } from "../fileBeside.ts";
+import { PreviewFile } from "../previewFile.ts";
 import { previewLoading, previewNotice } from "../previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "../previewPlace.ts";
 import { optionalPicture } from "../takePicture.ts";
 import { drawModel, modelViews } from "./drawModel.ts";
-import { largestModel, ModelTooLarge } from "./readModel.ts";
+import { largestModel, ModelTooLarge, readModel } from "./readModel.ts";
 
 const View = Schema.Literals(["corner", "front", "side", "top"]);
-const Format = Schema.Literals(["stl", "3mf"]);
+const Format = Schema.Literals(["stl", "3mf", "obj", "glb", "gltf"]);
 const Step = Schema.Literals([-1, 0, 1]);
 const Steps = Schema.Struct({ across: Schema.Int, up: Schema.Int });
 type Steps = typeof Steps.Type;
@@ -70,6 +72,8 @@ const showModel = Mount.makeStream(
     args: {
       address: Schema.String,
       format: Format,
+      path: Schema.String,
+      files: Schema.Array(PreviewFile),
       view: View,
       turns: Schema.Int,
       zoom: Schema.Int,
@@ -81,7 +85,7 @@ const showModel = Mount.makeStream(
   },
   (
     container: HTMLElement,
-    { address, format, turns, zoom, turned, moved, pageScrolls, wantsPicture },
+    { address, format, path, files, turns, zoom, turned, moved, pageScrolls, wantsPicture },
     changes,
   ) =>
     Stream.callback<Message>(
@@ -90,13 +94,38 @@ const showModel = Mount.makeStream(
           const drawn = yield* Effect.acquireRelease(
             Effect.tryPromise({
               try: async (signal) => {
-                const response = await fetch(address, { signal });
+                const load = async (from: string) => {
+                  const response = await fetch(from, { signal });
 
-                if (!response.ok) {
-                  throw new Error("The file didn't load.");
-                }
+                  if (!response.ok) {
+                    throw new Error("The file didn't load.");
+                  }
 
-                return drawModel(await response.arrayBuffer(), format, container);
+                  return response.arrayBuffer();
+                };
+
+                const bytes = await load(address);
+                let room = largestModel - bytes.byteLength;
+
+                const model = await readModel(bytes, format, async (url) => {
+                  const beside = fileBeside(files, path, url);
+
+                  if (beside === undefined || beside.missing) {
+                    throw new Error("The model needs a file that isn't saved with it.");
+                  }
+
+                  room -= beside.size;
+
+                  if (room < 0) {
+                    throw new ModelTooLarge();
+                  }
+
+                  return load(beside.address);
+                });
+
+                signal.throwIfAborted();
+
+                return drawModel(model, container);
               },
               catch: (cause) =>
                 cause instanceof ModelTooLarge ? Drawing.TooLarge() : Drawing.Failed(),
@@ -166,6 +195,8 @@ export const ModelPreview = Html.component({
   props: Schema.Struct({
     address: Schema.String,
     format: Format,
+    path: Schema.String,
+    files: Schema.Array(PreviewFile),
     title: Schema.String,
     fileName: Schema.String,
     kind: LibraryKind,
@@ -210,7 +241,19 @@ export const ModelPreview = Html.component({
     Zoomed: ($, { by }) => $.evolve({ zoom: (zoom) => zoom + by }),
   },
   view: (h, { drawing, view, turns, zoom, moving, turned, moved }) => {
-    const { address, format, title, fileName, kind, place, pageScrolls, wantsPicture } = h.props;
+    const {
+      address,
+      format,
+      path,
+      files,
+      title,
+      fileName,
+      kind,
+      place,
+      pageScrolls,
+      wantsPicture,
+    } = h.props;
+
     const dimensions = drawing._tag === "Shown" ? drawing.size.map(length).join(" × ") : "";
 
     return h.div.class("relative size-full").children(
@@ -244,6 +287,8 @@ export const ModelPreview = Html.component({
             showModel({
               address,
               format,
+              path,
+              files,
               view,
               turns,
               zoom,

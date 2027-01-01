@@ -18,7 +18,7 @@ import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { PreviewFile } from "./previewFile.ts";
-import { type PreviewKind, previewKind } from "./previewKind.ts";
+import { modelFormat, type PreviewKind, previewKind } from "./previewKind.ts";
 import { openInLibrary, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 import { TablePreview } from "./table/TablePreview.ts";
@@ -160,7 +160,9 @@ export const FileView = Html.component({
             key: source,
             props: {
               address: source,
-              format: file.mediaType === "model/3mf" ? "3mf" : "stl",
+              format: modelFormat(file.mediaType) ?? "stl",
+              path: file.path,
+              files,
               title,
               fileName: name,
               kind,

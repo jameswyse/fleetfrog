@@ -1,7 +1,16 @@
+import { Box3, Loader, Vector3 } from "three";
 import { zipSync } from "three/addons/libs/fflate.module.js";
 import { assert, test } from "ubqtest";
 
-import { ModelTooLarge, readModel } from "./readModel.ts";
+import { ModelTooLarge, readModel as readSaved, type ModelFormat } from "./readModel.ts";
+
+import type { ReadBeside } from "./readGltf.ts";
+
+const nothingBeside: ReadBeside = () =>
+  Promise.reject(new Error("Nothing is saved beside this file."));
+
+const readModel = (bytes: ArrayBuffer, format: ModelFormat, readBeside = nothingBeside) =>
+  readSaved(bytes, format, readBeside);
 
 const corners = [0, 0, 0, 10, 0, 0, 0, 20, 0];
 
@@ -28,8 +37,8 @@ function zipUnpackingTo(unpackedBytes: number, packedBytes: number) {
   return file.buffer;
 }
 
-test("a binary STL is read even when its header starts like a text one", () => {
-  const { meshes } = readModel(binaryStl("solid lid", 1), "stl");
+test("a binary STL is read even when its header starts like a text one", async () => {
+  const { meshes } = await readModel(binaryStl("solid lid", 1), "stl");
 
   assert.deepEqual(
     meshes.map(({ geometry }) => [...geometry.getAttribute("position").array]),
@@ -38,16 +47,16 @@ test("a binary STL is read even when its header starts like a text one", () => {
 });
 
 for (const header of ["lid", "SOLID lid", "      solid lid"]) {
-  test(`an STL headed "${header}" that claims more triangles than it holds is refused before it's read`, () => {
-    assert.throws(() => readModel(binaryStl(header, 1_000_000), "stl"), /incomplete/);
+  test(`an STL headed "${header}" that claims more triangles than it holds is refused before it's read`, async () => {
+    await assert.rejects(readModel(binaryStl(header, 1_000_000), "stl"), /incomplete/);
   });
 }
 
-test("a 3MF that would unpack to more than the page can hold is refused before it's unpacked", () => {
-  assert.throws(() => readModel(zipUnpackingTo(1_000_000_000, 1_000_000), "3mf"), ModelTooLarge);
+test("a 3MF that would unpack to more than the page can hold is refused before it's unpacked", async () => {
+  await assert.rejects(readModel(zipUnpackingTo(1_000_000_000, 1_000_000), "3mf"), ModelTooLarge);
 });
 
-test("a 3MF whose parts share an object ID is refused, because one part would show in place of another", () => {
+test("a 3MF whose parts share an object ID is refused, because one part would show in place of another", async () => {
   const part = (id: string) =>
     new TextEncoder().encode(`<model><resources><object ${id} type="model"/></resources></model>`);
 
@@ -57,5 +66,137 @@ test("a 3MF whose parts share an object ID is refused, because one part would sh
     "3D/Objects/base.model": part('id = "1"'),
   });
 
-  assert.throws(() => readModel(file.buffer, "3mf"), /share an object ID/);
+  await assert.rejects(readModel(file.buffer, "3mf"), /share an object ID/);
+});
+
+const text = (written: string) => new TextEncoder().encode(written).buffer;
+
+const sizeOf = ({ model }: Awaited<ReturnType<typeof readModel>>) =>
+  new Box3()
+    .setFromObject(model, true)
+    .getSize(new Vector3())
+    .toArray()
+    .map((length) => Math.round(length));
+
+test("an OBJ stands the right way up and never takes a colour from the materials it names", async () => {
+  const read = await readModel(
+    text(
+      "mtllib https://example.com/lid.mtl\nusemtl brass\nv 0 0 0\nv 10 0 0\nv 0 20 0\nf 1 2 3\n",
+    ),
+    "obj",
+  );
+
+  assert.deepEqual(sizeOf(read), [10, 0, 20]);
+  assert.deepEqual(
+    read.meshes.map(({ material }) => [material].flat().map(({ name }) => name)),
+    [[Loader.DEFAULT_MATERIAL_NAME]],
+  );
+});
+
+const triangle = new Float32Array(corners);
+
+type SavedBuffer = { readonly uri?: string };
+
+type SavedMaterial = {
+  readonly pbrMetallicRoughness?: {
+    readonly baseColorFactor?: ReadonlyArray<number>;
+    readonly baseColorTexture?: { readonly index: number };
+  };
+};
+
+const scene = (buffer: SavedBuffer, material: SavedMaterial = {}) =>
+  JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [material],
+    textures: [{ source: 0 }],
+    images: [{ uri: "https://example.com/brass.png" }],
+    buffers: [{ byteLength: triangle.byteLength, ...buffer }],
+    bufferViews: [{ buffer: 0, byteLength: triangle.byteLength }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [10, 20, 0],
+      },
+    ],
+  });
+
+function glb(json: string, body: Uint8Array) {
+  const words = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4));
+  const file = new Uint8Array(12 + 8 + words.byteLength + 8 + body.byteLength);
+  const view = new DataView(file.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, file.byteLength, true);
+  view.setUint32(12, words.byteLength, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  file.set(words, 20);
+  view.setUint32(20 + words.byteLength, body.byteLength, true);
+  view.setUint32(24 + words.byteLength, 0x004e4942, true);
+  file.set(body, 28 + words.byteLength);
+
+  return file.buffer;
+}
+
+const colorsOf = ({ meshes }: Awaited<ReturnType<typeof readModel>>) =>
+  meshes.map(({ material }) =>
+    [material].flat().map((used) => [used.name === Loader.DEFAULT_MATERIAL_NAME, used.type]),
+  );
+
+test("a GLB shows the shapes packed inside it, upright and in the colour its material gives", async () => {
+  const read = await readModel(
+    glb(
+      scene({}, { pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } }),
+      new Uint8Array(triangle.buffer),
+    ),
+    "glb",
+  );
+
+  assert.deepEqual(sizeOf(read), [10, 0, 20]);
+  assert.deepEqual(colorsOf(read), [[[false, "MeshStandardMaterial"]]]);
+});
+
+test("a glTF reads its shapes from the file saved beside it, and asks for nothing else", async () => {
+  const asked: string[] = [];
+
+  const read = await readModel(
+    text(
+      scene({ uri: "parts/lid.bin" }, { pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }),
+    ),
+    "gltf",
+    (url) => {
+      asked.push(url);
+
+      return Promise.resolve(triangle.buffer.slice(0));
+    },
+  );
+
+  assert.deepEqual(asked, ["parts/lid.bin"]);
+  assert.deepEqual(sizeOf(read), [10, 0, 20]);
+  assert.deepEqual(colorsOf(read), [[[true, "MeshStandardMaterial"]]]);
+});
+
+test("a glTF that carries its shapes inside itself needs no other file", async () => {
+  const packed = btoa(String.fromCodePoint(...new Uint8Array(triangle.buffer)));
+
+  const read = await readModel(
+    text(scene({ uri: `data:application/octet-stream;base64,${packed}` })),
+    "gltf",
+  );
+
+  assert.deepEqual(sizeOf(read), [10, 0, 20]);
+});
+
+test("a glTF whose shapes are somewhere that isn't saved with it can't be shown", async () => {
+  await assert.rejects(
+    readModel(text(scene({ uri: "https://example.com/lid.bin" })), "gltf"),
+    /Nothing is saved beside/,
+  );
 });

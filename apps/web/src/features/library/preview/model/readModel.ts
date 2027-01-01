@@ -2,16 +2,21 @@ import { Schema } from "effect";
 import {
   BufferAttribute,
   Group,
+  Loader,
   LoadingManager,
   Mesh,
+  MeshStandardMaterial,
   type BufferGeometry,
   type Object3D,
 } from "three";
 import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { ThreeMFLoader } from "three/addons/loaders/3MFLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 
-export type ModelFormat = "stl" | "3mf";
+import { isMesh, readGltf, type ReadBeside } from "./readGltf.ts";
+
+export type ModelFormat = "stl" | "3mf" | "obj" | "glb" | "gltf";
 
 export const largestModel = 150_000_000;
 
@@ -31,8 +36,6 @@ export class ModelTooLarge extends Schema.TaggedError<
   ModelTooLarge,
   { readonly brand: unique symbol }
 >()("ModelTooLarge", {}) {}
-
-const isMesh = (part: Object3D): part is Mesh => part instanceof Mesh;
 
 function checkStl(bytes: ArrayBuffer) {
   if (bytes.byteLength >= stlHeaderBytes) {
@@ -95,18 +98,46 @@ function countTriangles({ index, attributes: { position } }: BufferGeometry) {
   return position === undefined ? 0 : (index ?? position).count / 3;
 }
 
-export function readModel(bytes: ArrayBuffer, format: ModelFormat) {
-  if (format === "stl") {
+function readObj(bytes: ArrayBuffer) {
+  const model = new OBJLoader().parse(new TextDecoder().decode(bytes));
+  const uncolored = new MeshStandardMaterial({ name: Loader.DEFAULT_MATERIAL_NAME });
+
+  model.traverse((part) => {
+    if (isMesh(part)) {
+      part.material = uncolored;
+    }
+  });
+
+  return model;
+}
+
+function upright(model: Object3D) {
+  model.rotation.x = Math.PI / 2;
+
+  return model;
+}
+
+const readers: Record<
+  ModelFormat,
+  (bytes: ArrayBuffer, readBeside: ReadBeside) => Object3D | Promise<Object3D>
+> = {
+  stl: (bytes) => {
     checkStl(bytes);
-  } else {
+
+    return new Group().add(new Mesh(new STLLoader().parse(bytes)));
+  },
+  "3mf": (bytes) => {
     check3mf(bytes);
-  }
 
-  const model =
-    format === "stl"
-      ? new Group().add(new Mesh(new STLLoader().parse(bytes)))
-      : new ThreeMFLoader(withoutTextures).parse(bytes);
+    return new ThreeMFLoader(withoutTextures).parse(bytes);
+  },
+  obj: (bytes) => upright(readObj(bytes)),
+  glb: (bytes, readBeside) => readGltf(bytes, readBeside).then(upright),
+  gltf: (bytes, readBeside) => readGltf(bytes, readBeside).then(upright),
+};
 
+export async function readModel(bytes: ArrayBuffer, format: ModelFormat, readBeside: ReadBeside) {
+  const model = await readers[format](bytes, readBeside);
   const meshes: Mesh[] = [];
 
   model.traverse((part) => {
@@ -121,3 +152,5 @@ export function readModel(bytes: ArrayBuffer, format: ModelFormat) {
 
   return { model, meshes };
 }
+
+export type ReadModel = Awaited<ReturnType<typeof readModel>>;
