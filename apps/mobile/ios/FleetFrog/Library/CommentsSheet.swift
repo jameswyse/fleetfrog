@@ -181,7 +181,7 @@ struct CommentsSheet: View {
                     .disabled(!canSend)
                     .accessibilityLabel("Send")
                 }
-                .disabled(unreachable != nil)
+                .disabled(unreachable != nil || comments.rows == nil)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, edits.access == .allowed || shownProblem != nil ? 8 : 0)
