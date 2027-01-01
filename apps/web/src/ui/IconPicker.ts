@@ -157,9 +157,11 @@ export const IconPicker = Html.component({
               }),
       }),
       icon !== null &&
-        Button(h, { disabled, onPress: Message.ChangedIcon({ icon: null }) }).children(
-          "Reset icon",
-        ),
+        Button(h, {
+          disabled,
+          className: "mt-4",
+          onPress: Message.ChangedIcon({ icon: null }),
+        }).children("Reset icon"),
     );
   },
 });

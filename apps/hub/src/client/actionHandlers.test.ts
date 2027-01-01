@@ -317,7 +317,10 @@ test(
 
       const typo = yield* Effect.flip(save("tree-pnie"));
       assert(typo._tag === "InvalidAction" && typo.reason.includes("lucide.dev"));
-      yield* save("tree-pine");
+      yield* save("treepine");
+      assert.match((yield* read("machine-groups")).current, { groups: [{ icon: "tree-pine" }] });
+      yield* save("letter-s");
+      assert.match((yield* read("machine-groups")).current, { groups: [{ icon: "letter-s" }] });
       yield* save("logo:docker");
       assert.match((yield* read("machine-groups")).current, { groups: [{ icon: "logo:docker" }] });
       const invalid = yield* Effect.flip(save("logo:dockr"));
@@ -346,6 +349,13 @@ test(
       );
 
       assert(bare._tag === "InvalidAction" && bare.reason.includes('"_tag":"Logo"'));
+      yield* change("SetMachineIcon", yield* revision("machines", machineId), {
+        machineId,
+        icon: { _tag: "Symbol", name: "treepine" },
+      });
+      assert.match((yield* read("machines", machineId)).current, {
+        customIcon: { _tag: "Symbol", name: "tree-pine" },
+      });
       const unknown = yield* Effect.flip(set("missing"));
       assert(unknown._tag === "InvalidAction" && unknown.reason.includes("mac-mini"));
       yield* set("mac-mini");

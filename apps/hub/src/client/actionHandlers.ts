@@ -13,6 +13,7 @@ import {
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { lucideNames } from "@fleetfrog/protocol/domain/iconCatalogue";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
@@ -108,18 +109,52 @@ const inputIssues = SchemaIssue.makeFormatterStandardSchemaV1({
   checkHook: () => "Invalid",
 });
 
-const symbols = new Set(Object.keys(icons).map((name) => name.toLowerCase()));
+const symbols = lucideNames(Object.keys(icons));
+const canonicalNames = new Set(symbols);
+const bySpelling = new Map(symbols.map((name) => [name.replaceAll("-", ""), name]));
 
-function selectedSymbol(action: SettingAction) {
-  if (action._tag === "SetMachineIcon") {
-    return action.input.icon?._tag === "Symbol" ? action.input.icon.name : undefined;
+function canonicalName(name: string) {
+  return canonicalNames.has(name) ? name : bySpelling.get(name.replaceAll("-", ""));
+}
+
+function canonicalIcon<T extends { readonly icon?: string | null }>(value: T) {
+  if (!value.icon || value.icon.includes(":")) {
+    return value;
   }
 
-  if (action._tag === "SaveMachineGroup" || action._tag === "SaveProjectGroup") {
-    return action.input.group.icon;
+  const icon = canonicalName(value.icon);
+
+  return icon ? { ...value, icon } : undefined;
+}
+
+function canonicalAction(action: SettingAction): SettingAction | undefined {
+  if (action._tag === "SetMachineIcon" && action.input.icon?._tag === "Symbol") {
+    const name = canonicalName(action.input.icon.name);
+
+    return name
+      ? { ...action, input: { ...action.input, icon: { _tag: "Symbol", name } } }
+      : undefined;
   }
 
-  return action._tag === "SetProjectAppearance" ? action.input.icon : undefined;
+  if (action._tag === "SetProjectAppearance") {
+    const input = canonicalIcon(action.input);
+
+    return input && { ...action, input };
+  }
+
+  if (action._tag === "SaveMachineGroup") {
+    const group = canonicalIcon(action.input.group);
+
+    return group && { ...action, input: { ...action.input, group } };
+  }
+
+  if (action._tag === "SaveProjectGroup") {
+    const group = canonicalIcon(action.input.group);
+
+    return group && { ...action, input: { ...action.input, group } };
+  }
+
+  return action;
 }
 
 function invalidInput({ issue }: Schema.SchemaError, action?: string) {
@@ -638,10 +673,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
     });
 
     const apply = Effect.fn("Client.applySetting")(function* (
-      action: SettingAction,
+      requested: SettingAction,
       revision: string,
     ) {
-      const area = areaOf[action._tag];
+      const area = areaOf[requested._tag];
       const caller = yield* requireSettings(area);
 
       if (!ownAreas.includes(area) && !projectAreas.includes(area) && caller.role !== "admin") {
@@ -671,9 +706,9 @@ export const ActionHandlers = ActionRpcs.toLayer(
           detail: {},
         });
 
-      const symbol = selectedSymbol(action);
+      const action = canonicalAction(requested);
 
-      if (symbol && !symbol.includes(":") && !symbols.has(symbol.replaceAll("-", ""))) {
+      if (!action) {
         return yield* invalid(
           "Choose a Lucide symbol such as tree-pine. Find names at https://lucide.dev/icons/.",
         );

@@ -324,6 +324,7 @@ describe("DemoFleet", () => {
         yield* sql`update machine_groups set icon='logo:docker' where name='Workstations'`;
         yield* sql`update project_appearance set icon='device:mac-mini' where owner=${owner}`;
         yield* sql`update directory_groups set icon='logo:git' where owner=${owner}`;
+        yield* FleetFeed.use((feed) => feed.invalidate);
         const collector = randomUUID();
         yield* sql`insert into claude_collection(owner,machine,observed_at)
           values (${owner},${collector},${DateTime.formatIso(now)})`;
