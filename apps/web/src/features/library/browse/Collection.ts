@@ -7,7 +7,7 @@ import { Archive, ArrowDownWideNarrow, ArrowUpNarrowWide, Folder, FolderOpen } f
 
 import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
-import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import {
   changedMenu,
@@ -23,6 +23,7 @@ import { keepRowFocus } from "#/ui/keepRowFocus.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import {
@@ -52,6 +53,8 @@ import { entryRow, sorts, treeRowSpacing } from "./entryRow.ts";
 import { listFrame, listLayout } from "./listLayout.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
 import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
+
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 export const Scope = UiSchema.TaggedEnum({
   Recent: {},
@@ -134,7 +137,7 @@ type GridPage<E> = {
   readonly result: AsyncResult.AsyncResult<typeof LibraryFolderPage.Type, E>;
 };
 
-function gridListing<E>(
+function gridListing<E extends { readonly _tag: string }>(
   first: typeof LibraryFolderPage.Type | null,
   pages: readonly GridPage<E>[],
 ) {
@@ -144,12 +147,14 @@ function gridListing<E>(
   const results: GridPage<E>["result"][] = [];
   let loading = false;
 
-  for (const { args, result } of pages) {
+  for (const { args, result: latest } of pages) {
+    const result = keepLoaded(latest);
+
     if (!next || !args.after || !sameCursor(next, args.after)) {
       break;
     }
 
-    results.push(result);
+    results.push(latest);
 
     if (!AsyncResult.isSuccess(result)) {
       loading = true;
@@ -164,7 +169,7 @@ function gridListing<E>(
   return { next, cursors, entries, results, loading };
 }
 
-function restoreGridPages<E>(
+function restoreGridPages<E extends { readonly _tag: string }>(
   wanted: number,
   first: typeof LibraryFolderPage.Type | null,
   pages: readonly GridPage<E>[],
@@ -320,10 +325,6 @@ export const Collection = Html.component({
     },
     Ordered: ($, { ids }) => $.send(OpenLibraryList, RecentOrder({ ids })),
     Loaded: ($, { page }) => {
-      if ($.props.after) {
-        return $;
-      }
-
       const gridCursors = restoreGridPages($.model.gridPageCount, page, $.queries.gridPages);
 
       return $.evolve({ previous: page, ...(gridCursors && { gridCursors }) });
@@ -433,7 +434,15 @@ export const Collection = Html.component({
       ...pages.results,
     ];
 
-    const error = failureOf(...results);
+    const error = failureOf(...results.map((result) => keepLoaded<unknown, ClientError>(result)));
+
+    if (error?._tag === "LibraryItemMissing") {
+      return h.p
+        .key("missing")
+        .attr("role", "alert")
+        .class("p-5 text-center text-sm text-ink-muted")
+        .children("This folder may have been deleted.");
+    }
 
     if (error !== undefined) {
       return LoadFailed(h, {
@@ -512,7 +521,9 @@ export const Collection = Html.component({
     }
 
     const pagedGrid = grid && scope._tag === "Folder" && requested._tag === "Folder";
-    const next = scope._tag === "Search" ? found?.next : pagedGrid ? pages.next : currentPage?.next;
+    const listedPage = currentPage ?? (after ? previous : null);
+    const nextListed = pagedGrid ? pages.next : listedPage?.next;
+    const next = scope._tag === "Search" ? found?.next : nextListed;
 
     const projectsFolder = builtInEntry(
       "projects",
@@ -738,7 +749,7 @@ export const Collection = Html.component({
           }
 
           if (more && !pagedGrid) {
-            return nested(JSON.stringify(["next", view.sort, next]), {
+            return nested(JSON.stringify(["next", view.sort, scope]), {
               ...childProps,
               scope,
               after: next,
@@ -761,12 +772,12 @@ export const Collection = Html.component({
           return h.div.children(rows(local), continuation);
         }
 
-        const all = dragging || expanded.includes("empty");
-        const show = scope.projects || dragging || (!grid && !expanded.includes("projects"));
+        const all = expanded.includes("empty");
+        const show = scope.projects || (!grid && !expanded.includes("projects"));
 
         const { by: orderBy, descending } = folderSort(view);
 
-        const visible = [...projects, ...(all ? empty : [])].toSorted((a, b) => {
+        const inOrder = (a: Entry, b: Entry) => {
           const name = a.name.localeCompare(b.name);
 
           const order =
@@ -777,12 +788,28 @@ export const Collection = Html.component({
                 : 0;
 
           return Number(b.pinned) - Number(a.pinned) || (descending ? -order : order) || name;
-        });
+        };
+
+        const projectRows = (list: readonly Entry[]) =>
+          h.ul
+            .class(layout)
+            .children(list.toSorted(inOrder).map((e) => row(e, undefined, e.id === e.project)));
+
+        const hidden = [...(show ? [] : projects), ...(show && all ? [] : empty)];
+
+        const dropPlaces =
+          dragging &&
+          hidden.length > 0 &&
+          h.div
+            .key("drop-places")
+            .children(
+              h.h3.class(heading, !grid && "px-3.5").children("Other projects"),
+              projectRows(hidden),
+            );
 
         const listed = h.div.children(
-          h.ul.class(layout).children(visible.map((e) => row(e, undefined, e.id === e.project))),
+          projectRows(all ? [...projects, ...empty] : projects),
           empty.length > 0 &&
-            !dragging &&
             toggleRow(
               "empty",
               all ? "Hide empty projects" : "Show empty projects",
@@ -864,7 +891,7 @@ export const Collection = Html.component({
           );
 
         return scope.projects
-          ? section("Projects", listed, true, true)
+          ? section("Projects", h.div.children(listed, dropPlaces), true, true)
           : h.section
               .attr("aria-label", "Folders")
               .class(frame)
@@ -882,6 +909,7 @@ export const Collection = Html.component({
                 !folder && PanelLoading(h, "Loading folders…"),
                 continuation,
                 next && h.div.class(layout, grid && "mt-3").children(shelfRows),
+                dropPlaces,
               );
       }
 
@@ -1031,6 +1059,12 @@ export const Collection = Html.component({
                   .class("space-y-3")
                   .children(render(area)),
               ),
+            isOutdated(results) &&
+              RefreshNotice(h, {
+                subject: "these files",
+                results,
+                onRetry: Message.Retry(),
+              }),
           ),
     });
   },

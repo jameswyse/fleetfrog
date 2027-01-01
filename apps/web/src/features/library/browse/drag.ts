@@ -14,6 +14,9 @@ export const Drop = UiSchema.TaggedEnum({
 });
 type Drop = typeof Drop.Type;
 
+const entryType = "application/x-fleetfrog-entry";
+const holdsEntry = ({ types }: DataTransfer) => types.includes(entryType);
+
 export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElement) =>
   Stream.callback<Drop>((queue) =>
     Effect.acquireRelease(
@@ -21,7 +24,6 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
         const controller = new AbortController();
         const opts = { signal: controller.signal };
         let target: Element | null = null;
-        let internal = false;
         let active = false;
 
         const clear = () => {
@@ -37,11 +39,16 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
           }
 
           active = false;
-          internal = false;
         };
 
         const over = (event: DragEvent) => {
-          if (!event.dataTransfer || (!internal && !event.dataTransfer.types.includes("Files"))) {
+          if (!event.dataTransfer) {
+            return;
+          }
+
+          const entry = holdsEntry(event.dataTransfer);
+
+          if (!entry && !event.dataTransfer.types.includes("Files")) {
             return;
           }
 
@@ -52,7 +59,7 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
             Queue.offerUnsafe(queue, Drop.Started());
           }
 
-          event.dataTransfer.dropEffect = internal ? "move" : "copy";
+          event.dataTransfer.dropEffect = entry ? "move" : "copy";
 
           const next =
             event.target instanceof Element ? event.target.closest("[data-folder]") : null;
@@ -77,9 +84,10 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
               return;
             }
 
-            internal = true;
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData("text/plain", event.target.textContent);
+            event.dataTransfer.setData(entryType, "entry");
+            event.target.addEventListener("dragend", end, { ...opts, once: true });
             active = true;
             Queue.offerUnsafe(queue, Drop.Started());
           },
@@ -92,7 +100,7 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
             if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) {
               clear();
 
-              if (!internal) {
+              if (!event.dataTransfer || !holdsEntry(event.dataTransfer)) {
                 end();
               }
             }
@@ -102,20 +110,20 @@ export const trackDrops = Mount.makeStream("Library/drop", {}, (root: HTMLElemen
         root.addEventListener(
           "drop",
           (event) => {
-            if (!active) {
+            if (!active || !event.dataTransfer) {
               return;
             }
 
             event.preventDefault();
             const to = toPlace(target?.getAttribute("data-folder") ?? "");
 
-            if (internal) {
+            if (holdsEntry(event.dataTransfer)) {
               if (to) {
                 Queue.offerUnsafe(queue, Drop.Moved({ to }));
               }
             } else {
               const entries = Array.from(
-                event.dataTransfer?.items ?? [],
+                event.dataTransfer.items,
                 (item) => item.webkitGetAsEntry() ?? item.getAsFile(),
               ).filter(Predicate.isNotNull);
 

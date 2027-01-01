@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { Command, UiSchema } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { plural } from "#/ui/plural.ts";
 import { LibraryRefusal, OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
 
 import { describeFailure, refusal } from "../libraryFailure.ts";
@@ -213,8 +214,11 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
             return preview;
           }
 
+          const shared = preview.results.filter((result) => result.newReaders);
+          const [only] = shared;
+
           const readers = new Map(
-            preview.results
+            shared
               .flatMap((result) => result.newReaders ?? [])
               .map((reader) => [reader.client, reader.label ?? "Unnamed client"]),
           );
@@ -223,7 +227,9 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
             return Outcome.Confirm({
               action,
               readers: [...readers.keys()],
-              message: readers.size ? [...readers.values()].join(", ") + " will gain access." : "",
+              message: only
+                ? `${[...readers.values()].join(", ")} will gain access to ${shared.length === 1 ? only.name : plural(shared.length, "item")}.`
+                : "",
             });
           }
         }

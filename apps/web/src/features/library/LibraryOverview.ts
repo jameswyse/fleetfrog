@@ -341,16 +341,18 @@ export const LibraryOverview = Html.component({
         if (!search.directory && search.browse !== "folders") {
           return $.evolve({
             grid: search.browse === "projects" ? { directory: null, projects: true } : null,
+            confirmation: null,
           });
         }
 
         const page = loadedValue($.queries.gridPage);
 
-        return page && page.folder?.id === search.directory
-          ? $.evolve({ grid: { directory: page.folder, projects: false } })
-          : keep
-            ? $
-            : $.evolve({ grid: null });
+        return $.evolve({
+          confirmation: null,
+          ...(page && page.folder?.id === search.directory
+            ? { grid: { directory: page.folder, projects: false } }
+            : !keep && { grid: null }),
+        });
       },
       GridLoaded: ($, { directory }) => $.evolve({ grid: { directory, projects: false } }),
       FocusSearch: ($) => $.evolve({ grid: null }).run(focusToolbarSearch),
@@ -443,7 +445,7 @@ export const LibraryOverview = Html.component({
           case "Started":
             return $.evolve({ dragging: true });
           case "Ended":
-            return $.evolve({ drag: null, dragging: false });
+            return $.evolve({ drag: null, dragging: false, confirmation: null });
           case "Unreadable":
             return $.send(
               ToastProvider,

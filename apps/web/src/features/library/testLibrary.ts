@@ -321,6 +321,8 @@ const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const keptFile = (item: TestItem | undefined, wanted: LibrarySave["files"][number]) =>
   item?.files.find(({ path, sha256 }) => path === wanted.path && sha256 === wanted.sha256);
 
+export const erasedFolder = itemId(404);
+
 export const testLibraryHub = Effect.fnUntraced(function* (
   saved: ReadonlyArray<TestItem> = orchardItems,
   pageSize: number = 100,
@@ -863,6 +865,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
         if (!place) {
           return { folder: null, entries: [], archived: 0, next: null };
+        }
+
+        if ("folder" in place && place.folder === erasedFolder) {
+          return yield* new LibraryItemMissing();
         }
 
         yield* answering.await;
