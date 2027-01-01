@@ -35,6 +35,7 @@ export const NamedItem = Schema.Struct({
   title: Schema.String,
   project,
   kind: LibraryKindName,
+  icon: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type NamedItem = typeof NamedItem.Type;
 

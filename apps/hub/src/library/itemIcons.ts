@@ -44,3 +44,14 @@ export const findPicture = Effect.fnUntraced(function* (owner: UserId, sha256: s
 
   return Option.fromUndefinedOr(found?.data);
 });
+
+export const dropUnusedPictures = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`delete from library_icons p where p.owner=${owner} and not exists (
+      select 1 from library_items i where i.owner=p.owner and i.icon=${pictureIcon("")}||p.sha256
+    ) and not exists (
+      select 1 from library_change_steps s join library_items i on i.id=s.item_id
+      where i.owner=p.owner and ${pictureIcon("")}||p.sha256 in (s.before->>'icon',s.after->>'icon')
+    )`;
+});

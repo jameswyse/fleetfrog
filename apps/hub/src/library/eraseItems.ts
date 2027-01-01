@@ -11,6 +11,7 @@ import {
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
+import { dropUnusedPictures } from "./itemIcons.ts";
 import { libraryOwner } from "./libraryAccess.ts";
 import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
 import { itemsToErase, keptInTrash, listedElsewhere, versionListed } from "./readTrash.ts";
@@ -51,6 +52,7 @@ const dropUnlisted = Effect.fnUntraced(function* (owner: UserId) {
       and not ${versionListed(sql, sql`v.id`)}`;
   yield* sql`delete from library_items i where i.owner=${owner} and i.released
     and not exists (select 1 from library_versions where item_id=i.id)`;
+  yield* dropUnusedPictures(owner);
 });
 
 const folderBefore = (sql: SqlClient.SqlClient) =>

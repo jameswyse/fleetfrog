@@ -11,6 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { connect, reply } from "../client/testMcpClient.ts";
 import { readFolder } from "./browseLibrary.ts";
+import { eraseFromLibrary } from "./eraseItems.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { readTrash } from "./readTrash.ts";
 import { librarySetup } from "./testLibrary.ts";
@@ -89,6 +90,31 @@ test(
       yield* organize({ _tag: "SetIcon", id: plans, icon: png }).pipe(asAgent);
       yield* organize({ _tag: "SetIcon", id: old, icon: png });
       assert.equal(yield* count, 1);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "deleting an item for good removes its picture once no other item or undo needs it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const plans = yield* newFolder("Plans");
+      const old = yield* newFolder("Old");
+      const count = Effect.map(sql`select 1 from library_icons`, (rows) => rows.length);
+
+      yield* organize({ _tag: "SetIcon", id: plans, icon: png });
+      yield* organize({ _tag: "SetIcon", id: old, icon: png });
+      const cleared = yield* organize({ _tag: "SetIcon", id: old, icon: null });
+
+      yield* organize({ _tag: "Trash", id: plans });
+      yield* eraseFromLibrary({ item: plans, version: null });
+      assert.equal(yield* count, 1);
+      yield* undo(cleared.change);
+
+      yield* organize({ _tag: "Trash", id: old });
+      yield* eraseFromLibrary({ item: old, version: null });
+      assert.equal(yield* count, 0);
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );

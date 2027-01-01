@@ -44,7 +44,8 @@ type Mark =
   | { readonly _tag: "Icon"; readonly icon: IconNode }
   | { readonly _tag: "Agent"; readonly agent: HistoryTool }
   | { readonly _tag: "Machine"; readonly machine: Machine }
-  | { readonly _tag: "Project"; readonly icon: string | null };
+  | { readonly _tag: "Project"; readonly icon: string | null }
+  | { readonly _tag: "File"; readonly icon: string };
 
 type Opens =
   | { readonly _tag: "Page"; readonly route: AppRoute }
@@ -194,12 +195,12 @@ export function namedPlaces({ names, projects }: Pick<Known, "names" | "projects
   };
 
   return [
-    ...names.items.map(({ item, title, project, kind }) =>
+    ...names.items.map(({ item, title, project, kind, icon: chosen }) =>
       pageAt(AppRoute.LibraryItem({ params: { item } }), {
         name: title,
         ...inProject(kinds[kind].name, project),
         words: "library",
-        mark: icon(kinds[kind].icon),
+        mark: chosen ? { _tag: "File", icon: chosen } : icon(kinds[kind].icon),
       }),
     ),
     ...names.sessions.map(({ session, title, project, tool }) =>
