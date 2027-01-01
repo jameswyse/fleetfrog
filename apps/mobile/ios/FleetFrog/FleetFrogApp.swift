@@ -182,7 +182,10 @@ struct HubScreen: View {
         let previous = hubs.first
         do {
             try change()
-            if previous != hubs.first { WeeklySnapshot.save([]) }
+            if previous != hubs.first {
+                WeeklySnapshot.save([])
+                LibraryCache.clear()
+            }
             adding = false
         } catch { problem = HubError.storage.rawValue }
     }
