@@ -26,7 +26,7 @@ struct SpendingChart: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 46
-    @State private var labels = 7
+    @State private var width: CGFloat = 338
     private let dates = UsageDates()
 
     private var shown: UsageMeasure { report.measure(measure) }
@@ -98,7 +98,9 @@ struct SpendingChart: View {
     private var chart: some View {
         let bars = bars
         let top = slots.starts.map { slots.total(at: $0, of: only).value(shown) }.max() ?? 0
-        let labelled = Set(slots.labelled(fitting: labels))
+        let short = slots.starts.count <= 7
+        let room = (width - 48) / (short ? labelWidth * 0.75 : labelWidth)
+        let labelled = Set(slots.labelled(fitting: max(1, Int(room))))
         return Chart {
             ForEach(bars) { bar in
                 BarMark(x: .value("Date", bar.start), y: .value(shown.title, bar.value), width: .ratio(0.7))
@@ -129,7 +131,7 @@ struct SpendingChart: View {
             }
         }
         .frame(height: 170)
-        .onGeometryChange(for: Int.self) { [labelWidth] in max(1, Int(($0.size.width - 48) / labelWidth)) } action: { labels = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: measure)
         .sensoryFeedback(.selection, trigger: selected)
         .accessibilityElement(children: .ignore)
