@@ -44,11 +44,13 @@ struct FilePicture: View {
     @State private var image: UIImage?
     @State private var failed = false
 
+    private var waits: Bool { file.isLarge && !files.savedOffline }
+
     var body: some View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 10))
-            } else if failed || file.isLarge {
+            } else if failed || waits {
                 Label(label, systemImage: "photo").foregroundStyle(.secondary)
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -58,7 +60,7 @@ struct FilePicture: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isImage)
         .task {
-            guard image == nil, !file.isLarge else { return }
+            guard image == nil, !waits else { return }
             do {
                 image = await readPicture(try await files.open(file.path))
                 failed = image == nil

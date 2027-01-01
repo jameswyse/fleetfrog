@@ -11,6 +11,7 @@ enum LibraryFileError: String, LocalizedError {
 actor ItemFiles {
     typealias Download = @Sendable (LibraryFile) async throws -> URL
 
+    nonisolated let savedOffline: Bool
     private let listed: [String: LibraryFile]
     private let directory: URL
     private let download: Download
@@ -22,7 +23,8 @@ actor ItemFiles {
         var readers = 0
     }
 
-    init(_ files: [LibraryFile], in directory: URL, download: @escaping Download) {
+    init(_ files: [LibraryFile], in directory: URL, savedOffline: Bool = false, download: @escaping Download) {
+        self.savedOffline = savedOffline
         listed = Dictionary(files.map { ($0.path, $0) }) { first, _ in first }
         self.directory = directory
         self.download = download
@@ -64,7 +66,7 @@ actor ItemFiles {
         }
     }
 
-    private static func place(for file: LibraryFile, in directory: URL) -> URL? {
+    static func place(for file: LibraryFile, in directory: URL) -> URL? {
         let name = file.name
         guard let sha = file.sha256, sha.wholeMatch(of: /[0-9a-f]{64}/) != nil,
               ![".", "..", ""].contains(name), !name.contains("/"), !name.contains("\0")
@@ -81,7 +83,7 @@ actor ItemFiles {
         guard rename(received.path, place.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    private static func matches(_ url: URL, _ file: LibraryFile) -> Bool {
+    static func matches(_ url: URL, _ file: LibraryFile) -> Bool {
         guard let input = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? input.close() }
         var hash = SHA256()

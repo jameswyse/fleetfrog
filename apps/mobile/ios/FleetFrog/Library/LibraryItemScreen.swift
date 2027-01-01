@@ -6,6 +6,7 @@ struct LibraryItemScreen: View {
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
     @State private var attempt = 0
+    @Environment(OfflineLibrary.self) private var offline
 
     private struct Opened {
         let item: LibraryItem
@@ -36,8 +37,16 @@ struct LibraryItemScreen: View {
                 }
             }
         }
+        .toolbar {
+            if let opened = page.value, offline.access != .locked {
+                ToolbarItem(placement: .topBarTrailing) { SaveOfflineButton(item: opened.item) }
+            }
+        }
         .hidesTabsWhileReading()
         .task(id: attempt) { if page.value == nil || page.problem != nil { await load() } }
+        .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
+            if let saved, let shown = page.value, shown.item != saved { page.show(opened(saved, savedOffline: true)) }
+        }
     }
 
     @ViewBuilder private func content(_ opened: Opened) -> some View {
@@ -54,7 +63,7 @@ struct LibraryItemScreen: View {
                             LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: load)
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name) }
+                                if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name).id(file.sha256) }
                                 Text(file.name).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }.buttonStyle(.plain)
@@ -65,10 +74,18 @@ struct LibraryItemScreen: View {
     }
 
     private func load() async {
+        let saved = await OfflineStore.shared.item(entry.id, hub.signIn)
+        if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
         await page.load {
-            let item = try await hub.libraryItem(entry.id)
-            return Opened(item: item, files: LibraryCache.files(of: item, hub: hub))
+            guard let saved else { return opened(try await hub.libraryItem(entry.id)) }
+            let item = try await offline.update(entry.id, from: saved)
+            return opened(item, savedOffline: await OfflineStore.shared.item(entry.id, hub.signIn)?.files == item.files)
         }
+    }
+
+    private func opened(_ item: LibraryItem, savedOffline: Bool = false) -> Opened {
+        if let value = page.value, value.item == item, value.files.savedOffline == savedOffline { return value }
+        return Opened(item: item, files: LibraryCache.files(of: item, hub: hub, savedOffline: savedOffline))
     }
 }
 
@@ -191,7 +208,7 @@ private struct LibraryFileView: View {
 
     private var isPartOfSite: Bool { file.viewer == .website && listed.count > 1 }
 
-    private var waits: Bool { file.isLarge || file.viewer == .unsupported }
+    private var waits: Bool { !files.savedOffline && (file.isLarge || file.viewer == .unsupported) }
 
     private func load() async {
         await page.load { try await Self.show(file, at: files.open(file.path)) }

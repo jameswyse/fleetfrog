@@ -23,6 +23,8 @@ final class PageLoad<Value> {
 
     private var generation = 0
 
+    func show(_ value: Value) { self.value = value }
+
     func load(_ read: @MainActor () async throws -> Value) async {
         problem = nil
         generation += 1
