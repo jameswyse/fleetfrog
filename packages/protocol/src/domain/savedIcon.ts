@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { IconName } from "./machineIcon.ts";
 
 export const iconHeader = "x-fleetfrog-icon-art";
-export const iconVersion = "2";
+export const iconVersion = "3";
 
 export const SavedIcon = Schema.NullOr(
   Schema.Union([

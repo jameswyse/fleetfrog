@@ -48,8 +48,14 @@ export function MachineGlyph<M>(
   const icon = shownIcon(machine);
 
   switch (icon._tag) {
-    case "Device":
-      return Icon(h, deviceGlyphs[icon.name], className);
+    case "Device": {
+      const glyph = deviceGlyphs[icon.name];
+
+      return glyph
+        ? Icon(h, glyph, className)
+        : Picture(h, "/icons/devices/" + icon.name + ".svg", "size-4 shrink-0 " + className);
+    }
+
     case "Symbol":
       return LucideSymbol(h, { key, name: icon.name, className });
     case "Logo":

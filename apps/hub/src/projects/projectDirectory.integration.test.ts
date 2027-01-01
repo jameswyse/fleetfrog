@@ -8,6 +8,7 @@ import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installation } from "../client/testInstallation.ts";
+import { pictureIcon } from "../icons/iconPictures.ts";
 
 const directory = Effect.fnUntraced(function* (url: string, cookie: string) {
   const client = yield* makeClient({ url, headers: { cookie } });
@@ -51,6 +52,25 @@ test(
       assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
         { directory: { groups: [named] } },
       ]);
+      const logos = yield* makeClient({ url, headers: { cookie, [iconHeader]: "2" } });
+      assert.match(yield* logos("WatchProjects", {}).pipe(Stream.runCollect), [
+        { directory: { groups: [named] } },
+      ]);
+
+      for (const icon of ["device:mac-mini", "device:apple-tv"]) {
+        const device = { ...garden, icon };
+        yield* modern("SaveGroup", { group: device, projects: [] });
+        const shown = icon === "device:mac-mini" ? device : { ...device, icon: pictureIcon(icon) };
+        assert.match(yield* logos("WatchProjects", {}).pipe(Stream.runCollect), [
+          { directory: { groups: [shown] } },
+        ]);
+        yield* logos("SaveGroup", { group: { ...shown, name: "Office" }, projects: [] });
+        assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
+          { directory: { groups: [{ ...device, name: "Office" }] } },
+        ]);
+      }
+
+      yield* modern("SaveGroup", { group: named, projects: [] });
       const future = { ...garden, icon: "logo:newer-mark" };
       const invalid = yield* Effect.flip(modern("SaveGroup", { group: future, projects: [] }));
       assert.equal(invalid._tag, "Conflict");
