@@ -149,14 +149,18 @@ private struct LibraryFileScreen: View {
     let recheck: () async -> Void
 
     var body: some View {
-        let shown = page.value?.item.current(file) ?? file
+        let shown = page.value?.item.current(file)
         WhileOpen(page: page, recheck: recheck) { opened in
-            LibraryFileView(file: shown, listed: opened.item.files, files: opened.files, recheck: recheck)
-                .id(opened.item.readingID(of: shown))
+            if let shown {
+                LibraryFileView(file: shown, listed: opened.item.files, files: opened.files, recheck: recheck)
+                    .id(opened.item.readingID(of: shown))
+            } else {
+                FileProblem(problem: HubError.removed.rawValue) { Task { await recheck() } }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(ReadingArea())
-        .navigationTitle(shown.name).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(shown?.name ?? file.name).navigationBarTitleDisplayMode(.inline)
         .hidesTabsWhileReading()
     }
 }

@@ -78,6 +78,7 @@ final class OfflineLibrary {
     func update(_ saved: LibraryItem) async throws -> LibraryItem {
         let item = try await latest(saved)
         try await replace(saved, with: item)
+        Task { await saveIcon(of: item.entry) }
         return await files.item(saved.entry.id, hub.signIn) ?? item
     }
 
