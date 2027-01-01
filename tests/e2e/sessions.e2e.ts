@@ -522,6 +522,7 @@ testPhoneSearch(
   async ({ fleet, browser, screen }) => {
     const search = button(screen, "Search this session");
     const input = screen.getByRole("searchbox", { name: "Search this session" });
+    const done = button(screen, "Done searching");
     const steps = button(screen, "Your next prompt");
     const position = () => browser.evaluate<number>("window.scrollY");
     const paragraph = screen.getByText("Check tree 35 for damage.");
@@ -566,6 +567,22 @@ testPhoneSearch(
       }
 
       await browser.evaluate("document.documentElement.style.fontSize=''");
+      await browser.keyboard.press("/");
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(done).toBeFocused();
+      await browser.keyboard.press("Shift+Tab");
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Shift+Tab");
+      await expect(link(screen, "Timeline")).toBeFocused();
+      await expect(input).toBeHidden();
+      await browser.keyboard.press("/");
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(done).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(button(screen, "Copy prompt").first()).toBeFocused();
+      await expect(input).toBeHidden();
       await browser.evaluate("window.scrollTo(0, 1400)");
       await expect.poll(position).toBe(1400);
       const before = await paragraph.boundingBox();
@@ -580,10 +597,10 @@ testPhoneSearch(
       await expect(input).toBeFocused();
       await expect(input).toHaveValue("");
       await input.fill("tree");
-      await button(screen, "Done searching").press("Escape");
+      await done.press("Escape");
       await expect(input).toBeFocused();
       await expect(input).toHaveValue("");
-      await button(screen, "Done searching").tap();
+      await done.tap();
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect.poll(position).toBe(1400);
       expect(await paragraph.boundingBox()).toEqual(before);

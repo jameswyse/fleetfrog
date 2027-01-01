@@ -35,18 +35,18 @@ const Message = UiSchema.TaggedEnum({
   Released: {},
 });
 
-const focus = HtmlCommand.focus(fieldRef, () => Component.noop);
+const focus = HtmlCommand.focus(fieldRef, () => Message.Focused());
 
 export const SearchControl = Html.component({
   name: "ToolbarSearch",
   props: Schema.Struct({ shown: Schema.Boolean, filled: Schema.Boolean }),
-  model: Schema.Literals(["idle", "editing", "pressed", "leaving"]),
+  model: Schema.Literals(["idle", "focusing", "editing", "pressed", "leaving"]),
   message: Message,
 }).make({
   init: () => "idle",
   update: {
     Opened: ($) =>
-      $.set("editing").run(
+      $.set("focusing").run(
         focus,
         HtmlCommand.select(fieldRef, () => Component.noop),
       ),
@@ -55,7 +55,7 @@ export const SearchControl = Html.component({
     Blurred: ($) => ($.model === "pressed" ? "leaving" : "idle"),
     Released: ($) => ($.model === "leaving" ? "idle" : "editing"),
     Closed: ($) => $.set("idle").run(HtmlCommand.focus(triggerRef, () => Component.noop)),
-    FocusField: ($) => $.set("editing").run(focus),
+    FocusField: ($) => $.set("focusing").run(focus),
   },
   subscriptions: ({ props, model }) => [
     props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.Opened() }]),
@@ -93,8 +93,11 @@ export const SearchControl = Html.component({
       match: p.part("button", (b) => b.on("keydown", escape, { preventDefault: true })),
       root: p.part("div", (b) =>
         b
-          .attrs({ tabindex: "-1", "data-editing": editing ? "" : undefined })
-          .on("focus", Message.FocusField()),
+          .attr("data-editing", editing ? "" : undefined)
+          .on("focus", Message.FocusField())
+          .on("focusout", ({ within }) =>
+            within || model === "focusing" ? undefined : Message.Blurred(),
+          ),
       ),
       trigger: p.part("button", (b) => b.ref(triggerRef).on("click", Message.Opened())),
       clear: p.part("button", (b) =>
@@ -104,7 +107,6 @@ export const SearchControl = Html.component({
         b
           .ref(fieldRef)
           .on("focus", Message.Focused())
-          .on("blur", Message.Blurred())
           .on("keydown", escape, { preventDefault: true }),
       ),
     };
@@ -116,7 +118,7 @@ export function toolbarSearch<M>(h: Html.H<M>, options: OverviewSearch<M>) {
     key: "search",
     props: { shown: options.shown, filled: options.value !== "" },
     view: ({ expanded, root, trigger, field, clear }) =>
-      root(h.div.ref(control))
+      root(h.div.ref(control).attr("tabindex", "-1"))
         .class(
           "toolbar-search min-w-0 shrink-0 motion-safe:transition-[width] motion-safe:duration-150 motion-safe:ease-out",
           expanded ? "w-80 max-w-[65%] max-md:flex-1 max-md:max-w-none" : "w-9 max-md:w-11",

@@ -532,6 +532,10 @@ test("[deterministic] project tabs give the search shortcut to the current list"
       await expect(input).toHaveValue("");
       await input.press("Escape");
       await expect(open).toBeFocused();
+      await open.click();
+      await expect(input).toBeFocused();
+      await browser.keyboard.press("Tab");
+      await expect(input).toBeHidden();
     }
 
     await tabs.getByRole("link", { name: "Overview" }).click();

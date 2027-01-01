@@ -864,8 +864,8 @@ export const SessionReader = Html.component({
         SearchControl(h, {
           key: "find",
           props: { shown: true, filled: Redacted.value(text) !== "" },
-          view: ({ expanded, inputRef, trigger, field, clear, done, match }) =>
-            h.div
+          view: ({ expanded, inputRef, root, trigger, field, clear, done, match }) =>
+            root(h.div)
               .key("find")
               .attrs(
                 expanded
