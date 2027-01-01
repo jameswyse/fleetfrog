@@ -30,6 +30,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -61,7 +63,9 @@ private fun Notice(notice: LibraryNotice, organiser: LibraryOrganiser, modifier:
     val editor = organiser.editor
     val manager = LocalContext.current.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
     val waits = notice.waits || manager.isTouchExplorationEnabled
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(notice) {
+        keyboard?.hide()
         if (waits) return@LaunchedEffect
         val controls = if (notice.button == null) 0 else AccessibilityManager.FLAG_CONTENT_CONTROLS
         val time = if (android.os.Build.VERSION.SDK_INT < 29) noticeTime
@@ -110,23 +114,36 @@ private fun EditDialog(form: EditForm, editor: LibraryEditor) {
     val busy = editor.working != null
     val fixed = form.entry.isProjectFolder
     val focus = remember(form) { FocusRequester() }
+    val short = LocalConfiguration.current.screenHeightDp < 480
+    val save: @Composable () -> Unit = {
+        TextButton(editor::submit, enabled = !busy && form.name.text.isNotBlank()) { Text(if (form.resends) "Try again" else "Save") }
+    }
+    val cancel: @Composable () -> Unit = { TextButton(editor::cancel, enabled = !busy) { Text("Cancel") } }
     AlertDialog(onDismissRequest = { if (!busy) editor.cancel() }, properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text(if (form.entry.folder == null) "Edit file" else "Edit folder") },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (form.entry.folder == null) "Edit file" else "Edit folder", Modifier.weight(1f))
+                if (short) {
+                    cancel()
+                    save()
+                }
+            }
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (!fixed) OutlinedTextField(form.name, form::type, Modifier.fillMaxWidth().focusRequester(focus), enabled = !busy,
                     label = { Text("Name") }, singleLine = true)
                 form.newerName?.let { Newer("The name is now \"$it\".", "Use this name", form::useNewerName) }
+                FormProblem(form.problem, Modifier.padding(top = 4.dp))
                 OutlinedTextField(form.description, form::describe,
                     Modifier.fillMaxWidth().padding(top = 12.dp).then(if (fixed) Modifier.focusRequester(focus) else Modifier), enabled = !busy,
                     label = { Text("Description") }, minLines = 3, maxLines = 6)
                 form.newerDescription?.let {
                     Newer(if (it.isEmpty()) "The description is now empty." else "The description is now \"$it\".", "Use this description", form::useNewerDescription)
                 }
-                FormProblem(form.problem, Modifier.padding(top = 12.dp))
             }
             LaunchedEffect(form) { focus.requestFocus() }
         },
-        confirmButton = { TextButton(editor::submit, enabled = !busy) { Text(if (form.resends) "Try again" else "Save") } },
-        dismissButton = { TextButton(editor::cancel, enabled = !busy) { Text("Cancel") } })
+        confirmButton = { if (!short) save() },
+        dismissButton = { if (!short) cancel() })
 }

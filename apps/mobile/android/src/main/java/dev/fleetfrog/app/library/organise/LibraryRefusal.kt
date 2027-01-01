@@ -20,7 +20,7 @@ sealed interface LibraryRefusal {
     val message: String
 
     class Told(override val message: String) : LibraryRefusal
-    class Changed(override val message: String) : LibraryRefusal
+    class Changed(override val message: String, val name: String? = null) : LibraryRefusal
     class NoFolder(override val message: String) : LibraryRefusal
     class Share(override val message: String, val clients: List<String>) : LibraryRefusal
     class AnotherProject(override val message: String, val back: MoveBack?) : LibraryRefusal
@@ -51,7 +51,7 @@ sealed interface LibraryRefusal {
                         !undoing -> changedItem
                         names.size == 1 -> "\"${names[0]}\" has changed since, so this can't be undone. Move or rename it yourself instead."
                         else -> "These items have changed since, so this can't be undone. Move or rename them individually. ${names.joinToString(", ")}."
-                    })
+                    }, names.singleOrNull())
                 }
                 "DeletedSince" -> {
                     val names = json.items("entries") { it.getString("name") }

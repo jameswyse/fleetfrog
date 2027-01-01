@@ -175,7 +175,7 @@ class SavedFiles(
         } catch (error: Exception) {
             val refused = error as? HubProblem
             if (refused?.expired == true || (error is IOException && refused == null)) return false
-            if (refused?.itemUnavailable == true) remove(id)
+            if (refused?.itemUnavailable == true) gone(id)
         }
         return true
     }
@@ -224,6 +224,10 @@ class SavedFiles(
         jobs[id] = job
         job.start()
         return job
+    }
+
+    suspend fun gone(id: String) {
+        if (leaving.isEmpty()) remove(id)
     }
 
     suspend fun remove(id: String) {

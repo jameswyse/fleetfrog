@@ -16,6 +16,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
@@ -46,6 +48,7 @@ class LibraryEditor(
     private val request: suspend (String, JSONObject?) -> JSONObject,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext.job))
+    private val copying = Mutex()
     private var left: LibraryChange? = null
     private var restoring: LibraryEntry? = null
     var confirmed = false
@@ -156,10 +159,14 @@ class LibraryEditor(
         reread(change)
     }
 
-    private suspend fun reread(change: LibraryChange) {
+    private fun reread(change: LibraryChange) {
         applied = applied + change.undo()
         saved?.release(change.item)
-        saved?.edited(change.item, change.holdsItems)
+        refreshCopies(change)
+    }
+
+    private fun refreshCopies(change: LibraryChange) {
+        if (saved != null) scope.launch { copying.withLock { saved.edited(change.item, change.holdsItems) } }
     }
 
     private fun start(change: LibraryChange, from: LibraryForm?, again: Boolean = false): Job? {
@@ -221,7 +228,7 @@ class LibraryEditor(
         }
     }
 
-    private suspend fun finished(change: LibraryChange) {
+    private fun finished(change: LibraryChange) {
         val undone = change.undoes != null
         val trashed = change.action == LibraryAction.Trash && !undone
         if (trashed) saved?.hold(change.item) else saved?.release(change.item)
@@ -235,7 +242,7 @@ class LibraryEditor(
             LibraryAction.Trash -> "Moved to Trash"
         }
         if (text != null) show(LibraryNotice(text, "Undo", ended = { if (trashed) reread(change) }) { start(change.undo(), null) })
-        if (!trashed) saved?.edited(change.item, change.holdsItems)
+        if (!trashed) refreshCopies(change)
     }
 
     private suspend fun refused(change: LibraryChange, refusal: LibraryRefusal, from: LibraryForm?, again: Boolean) {
@@ -252,11 +259,11 @@ class LibraryEditor(
                     change.action == LibraryAction.Restore -> "Restore and share"
                     else -> "Move and share"
                 }
-                question = LibraryQuestion(refusal.message, button, declined = { if (undoing) scope.launch { reread(change) } }) { start(change.copy(accepted = refusal.clients), from, again) }
+                question = LibraryQuestion(refusal.message, button, declined = { if (undoing) reread(change) }) { start(change.copy(accepted = refusal.clients), from, again) }
             }
             refusal is LibraryRefusal.AnotherProject && refusal.back != null ->
                 show(LibraryNotice(refusal.message, "Move back", waits = true) { scope.launch { moveBack(change, refusal.back) } })
-            refusal is LibraryRefusal.Changed && from != null -> follow(change, from)
+            refusal is LibraryRefusal.Changed && from != null -> follow(change, refusal.name, from)
             refusal is LibraryRefusal.NoFolder && change.action == LibraryAction.Restore && !undoing && from == null && restoring?.id == change.item ->
                 form = MoveForm(requireNotNull(restoring), restoring = true, request).also { it.problem = refusal.message }
             from != null -> from.problem = refusal.message
@@ -265,8 +272,8 @@ class LibraryEditor(
         if (told) reread(change)
     }
 
-    private suspend fun follow(change: LibraryChange, from: LibraryForm) {
-        val latest = latest(change.item, change.name)
+    private suspend fun follow(change: LibraryChange, name: String?, from: LibraryForm) {
+        val latest = latest(change.item, name ?: change.name)
         reread(change)
         if (form !== from) return
         if (latest == null) {

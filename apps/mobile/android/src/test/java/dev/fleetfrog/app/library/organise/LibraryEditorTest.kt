@@ -245,6 +245,21 @@ class LibraryEditorTest {
         }
     }
 
+    @Test fun aFolderRenamedElsewhereIsFoundByItsNewName() = editing {
+        val named = { name: String -> entryJson(keepTogether = false).put("name", name).put("parent", maps).put("path", JSONArray()) }
+        editor().apply {
+            edit(LibraryEntry(named("Maps")))
+            val open = form as EditForm
+            open.type(TextFieldValue("Shore"))
+            replies += listOf(refuses(409, """{"reason":"ChangedSince","entries":[{"id":"$sampleId","name":"Bilge"}]}"""),
+                { throw HubProblem("", missing = true) }, { JSONObject().put("rows", JSONArray(listOf(named("Bilge")))).put("next", JSONObject.NULL) })
+            submit()
+            settle()
+            assertEquals("Bilge", changes.last().getString("q"))
+            assertEquals("Bilge", open.newerName)
+        }
+    }
+
     @Test fun usingTheNewerNameSavesNothing() = editing {
         editor().apply {
             edit(entry())
@@ -437,6 +452,38 @@ class LibraryEditorTest {
         }
     }
 
+    @Test fun undoWorksWhileOfflineCopiesAreStillBeingChecked() = editing {
+        val item = LibraryItem(itemJson(listOf(fileJson("note.txt")), "note.txt"))
+        val checked = CompletableDeferred<LibraryItem>()
+        val saved = saved { checked.await() }
+        saved.keep(item)
+        editor(saved).apply {
+            replies += listOf(accepts, accepts)
+            archive(item.entry)
+            settle()
+            act(requireNotNull(notice))
+            settle()
+            assertEquals(2, changes.size)
+            checked.complete(item)
+        }
+    }
+
+    @Test fun trashingAFolderKeepsTheCopiesInsideItUntilUndoEnds() = editing {
+        val item = LibraryItem(itemJson(listOf(fileJson("note.txt")), "note.txt"))
+        val saved = saved { throw HubProblem("", missing = true, itemUnavailable = true) }
+        saved.keep(item)
+        editor(saved).apply {
+            replies += accepts
+            trash(LibraryEntry(entryJson(maps, keepTogether = false).put("name", "Maps")))
+            settle()
+            saved.gone(sampleId)
+            saved.updateAll(early = true)
+            assertTrue(saved.has(sampleId))
+            dismiss(requireNotNull(notice))
+            withTimeout(5000) { while (saved.has(sampleId)) yield() }
+        }
+    }
+
     @Test fun aRenameReachesTheOfflineCopyWithoutDownloadingAgain() = editing {
         val item = LibraryItem(itemJson(listOf(fileJson("note.txt")), "note.txt"))
         val renamed = LibraryItem(JSONObject(item.source.toString()).apply { getJSONObject("entry").put("name", "Shore") })
@@ -447,8 +494,7 @@ class LibraryEditorTest {
             (form as EditForm).type(TextFieldValue("Shore"))
             replies += accepts
             submit()
-            settle()
-            assertEquals("Shore", saved.copies[sampleId]?.entry?.name)
+            withTimeout(5000) { while (saved.copies[sampleId]?.entry?.name != "Shore") yield() }
         }
     }
 

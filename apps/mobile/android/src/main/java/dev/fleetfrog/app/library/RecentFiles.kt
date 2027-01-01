@@ -45,6 +45,7 @@ class RecentFiles {
         private set
     var expanded by mutableStateOf(emptySet<String>())
         private set
+    private var generation = 0
     val scroll = LazyListState()
     val newest get() = rows?.firstNotNullOfOrNull { row -> row.entries.firstOrNull { it.contents != null } }
 
@@ -55,12 +56,15 @@ class RecentFiles {
     fun edit(change: (LibraryEntry) -> LibraryEntry?) { rows = rows?.mapNotNull { it.edit(change) } }
 
     suspend fun reload(read: suspend () -> JSONObject) {
+        val current = ++generation
         problem = null
         try {
-            rows = read().items("rows", ::LibraryActivity).filter { it.entries.isNotEmpty() }
+            val latest = read().items("rows", ::LibraryActivity).filter { it.entries.isNotEmpty() }
+            if (generation == current) rows = latest
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (generation != current) return
             if ((error as? HubProblem)?.expired == true) rows = null
             problem = failure(error)
         }

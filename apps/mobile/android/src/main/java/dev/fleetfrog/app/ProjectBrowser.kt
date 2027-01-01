@@ -107,8 +107,10 @@ fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refres
     }
     val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
     val edits = remember(root) { FollowedEdits() }
-    LaunchedEffect(path, refresh, showFiles) { readFiles() }
-    LaunchedEffect(root, applied.size) { edits.follow(applied, { files = files.mapNotNull(it::applyTo) }, ::readFiles) }
+    LaunchedEffect(path, refresh, showFiles, applied.size) {
+        edits.follow(applied, { files = files.mapNotNull(it::applyTo) }) {}
+        readFiles()
+    }
     LaunchedEffect(path, refresh, retry) {
         loading = true
         error = null

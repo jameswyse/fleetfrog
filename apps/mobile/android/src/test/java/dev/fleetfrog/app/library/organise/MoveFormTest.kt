@@ -23,8 +23,8 @@ class MoveFormTest {
         asked.add(path)
         when (path) {
             "/projects" -> JSONObject().put("projects", JSONArray("""[{"id":"p2","name":"Tidebook"},{"id":"p3","name":"orchard"},{"id":"p1","name":"Barn"}]"""))
-            "/library/folders" -> page("a", row(1, "Notes.pdf", folder = false, pinned = true), row(2, "Tidebook", project = "p2"), row(3, "Site", kept = true))
-            "/library/folders?after=a" -> page("b", row(4, "Maps"), row(5, "Zoo.pdf", folder = false))
+            "/library/folders" -> page("a", row(1, "Notes.pdf", folder = false, pinned = true), row(2, "Tidebook", project = "p2"), row(3, "Site", kept = true), row(8, "Oars.pdf", folder = false))
+            "/library/folders?after=a" -> page(null, row(4, "Maps"), row(5, "Zoo.pdf", folder = false))
             "/library/search" -> page(null, row(6, "Orchard maps"), row(7, "Orchard.pdf", folder = false))
             else -> page(null)
         }
@@ -34,9 +34,17 @@ class MoveFormTest {
 
     @Test fun foldersComeWithProjectsThatHaveNoneYet() = runBlocking {
         val form = form(row(9, "Coast.pdf", folder = false, parent = id(4)))
-        assertEquals(listOf("Tidebook", "Maps", "Barn", "orchard"), form.titles())
+        assertEquals(listOf("Barn", "Maps", "orchard", "Tidebook"), form.titles())
         assertEquals(listOf("/projects", "/library/folders", "/library/folders?after=a"), asked)
         assertFalse(requireNotNull(form.choices).more)
+    }
+
+    @Test fun foldersAfterAFileOnAnEarlierPageAreListed() = runBlocking {
+        val form = MoveForm(LibraryEntry(row(9, "Coast.pdf", folder = false)), false) { path, _ ->
+            if (path.endsWith("?after=a")) page(null, row(6, "Shore")) else page("a", row(4, "Maps"), row(5, "Notes.pdf", folder = false))
+        }
+        form.open(FolderChoice(LibraryPlace.Folder(id(2)), "Tidebook", emptyList()))
+        assertEquals(listOf("Maps", "Shore"), form.titles())
     }
 
     @Test fun aFolderNeverOffersItself() = runBlocking {

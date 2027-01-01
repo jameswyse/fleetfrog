@@ -71,7 +71,7 @@ class MoveForm(shown: LibraryEntry, val restoring: Boolean, private val request:
         request("/projects", null).items("projects") { FolderChoice(LibraryPlace.Project(it.getString("id")), it.getString("name"), emptyList()) }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }
-    private val top = FolderStop(LibraryPlace.Top, topLevel, emptyList(), inside(null))
+    val top = FolderStop(LibraryPlace.Top, topLevel, emptyList(), inside(null))
     private val stops = mutableStateListOf(top)
     var text by mutableStateOf("")
         private set
@@ -87,12 +87,13 @@ class MoveForm(shown: LibraryEntry, val restoring: Boolean, private val request:
         val existing = top.inside.folders.filter { it.isProjectFolder }.mapTo(HashSet()) { it.project }
         val missing = top.inside.others.filter { (it.place as LibraryPlace.Project).id !in existing }
         val words = search?.words
-        return choices.choices.filter { it.place !is LibraryPlace.Project } + when {
+        val rows = choices.choices.filter { it.place !is LibraryPlace.Project } + when {
             top.inside.more -> emptyList()
             words != null -> missing.filter { it.title.contains(words, ignoreCase = true) }
             choices === top.inside -> missing
             else -> emptyList()
         }
+        return if (choices === top.inside) rows.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }) else rows
     }
 
     val allowed get() = when (val place = stop.place) {
@@ -104,9 +105,7 @@ class MoveForm(shown: LibraryEntry, val restoring: Boolean, private val request:
     private fun wanted(candidate: LibraryEntry) = candidate.opensAsFolder && !candidate.archived && candidate.id != entry.id
 
     private fun inside(folder: String?) = FolderChoices(Int.MAX_VALUE, Int.MAX_VALUE, if (folder == null) projects else ({ emptyList() }), ::wanted) { cursor ->
-        val page = LibraryPage(request("/library/folders" + folder?.let { "/$it" }.orEmpty() + LibraryPage.query(cursor), null))
-        val last = page.rows.lastOrNull()
-        if (last != null && last.folder == null && !last.pinned) LibraryPage(page.rows, null) else page
+        LibraryPage(request("/library/folders" + folder?.let { "/$it" }.orEmpty() + LibraryPage.query(cursor), null))
     }
 
     fun find(words: String) { text = words }

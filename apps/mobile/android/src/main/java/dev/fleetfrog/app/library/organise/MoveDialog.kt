@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,6 +17,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -55,6 +58,9 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
             Text(if (form.resends) "Try again" else if (form.restoring) "Restore" else "Move")
         }
     }
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(form) { form.top.inside.load() }
     LaunchedEffect(form, form.search) {
         delay(typingPause)
         form.look()
@@ -68,17 +74,18 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
                     Text("Move to folder", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                     if (short) buttons()
                 }
-                if (!form.nested) OutlinedTextField(form.text, form::find, Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !busy,
+                if (!form.nested) OutlinedTextField(form.text, form::find,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "Search folders" }, enabled = !busy,
                     singleLine = true, placeholder = { Text("Search folders") }, leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = if (form.text.isEmpty()) null else ({ IconButton({ form.find("") }) { Icon(Icons.Default.Close, "Clear search") } }),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }))
                 if (form.search == null) Row(Modifier.heightIn(min = 52.dp).padding(start = if (form.nested) 4.dp else 24.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (form.nested) IconButton(form::back, enabled = !busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Text((form.stop.path + form.stop.title).joinToString(" / "), maxLines = 2, overflow = TextOverflow.StartEllipsis,
                         style = MaterialTheme.typography.titleMedium)
                 } else Spacer(Modifier.height(12.dp))
-                Box(Modifier.weight(1f).fillMaxWidth()) { Folders(form, busy) }
+                Box(Modifier.weight(1f).fillMaxWidth()) { Folders(form, busy) { choices -> scope.launch { choices.load() } } }
                 FormProblem(form.problem, Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 if (!short) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) { buttons() }
             }
@@ -87,9 +94,8 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
 }
 
 @Composable
-private fun Folders(form: MoveForm, busy: Boolean) {
+private fun Folders(form: MoveForm, busy: Boolean, load: (FolderChoices) -> Unit) {
     val choices = form.choices ?: return LoadingBar(Modifier.fillMaxWidth())
-    val scope = rememberCoroutineScope()
     val searching = form.search != null
     val rows = form.listed(choices)
     LazyColumn(Modifier.fillMaxSize(), choices.scroll, PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
@@ -108,11 +114,13 @@ private fun Folders(form: MoveForm, busy: Boolean) {
                 }
             }
         }
-        val problem = choices.problem
+        val top = form.top.inside
+        val loading = listOf(choices, top).filter { it === choices || searching }
+        val failed = loading.firstOrNull { it.problem != null }
         when {
-            problem != null -> item { Retry(problem) { scope.launch { choices.load() } } }
-            choices.more -> item {
-                LaunchedEffect(choices) { while (choices.more && choices.problem == null) choices.load() }
+            failed != null -> item { Retry(requireNotNull(failed.problem)) { load(failed) } }
+            loading.any { it.more } -> item {
+                if (choices !== top) LaunchedEffect(choices) { while (choices.more && choices.problem == null) choices.load() }
                 LoadingBar(Modifier.fillMaxWidth().padding(16.dp))
             }
             rows.isEmpty() -> item { Box(Modifier.padding(horizontal = 14.dp)) { Note(if (searching) "No matches" else "No folders") } }

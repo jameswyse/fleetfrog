@@ -98,7 +98,7 @@ class OpenItem(val id: String) {
             if (refused?.expired == true || refused?.itemUnavailable == true) {
                 show(null, null)
             }
-            if (refused?.itemUnavailable == true) saved?.remove(id)
+            if (refused?.itemUnavailable == true) saved?.gone(id)
             if (item == null || saved?.has(id) != true) problem = failure(error)
             if (refused?.expired == true) expired()
         }
