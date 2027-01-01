@@ -2870,3 +2870,35 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "an icon is chosen inside the Edit dialog, and Reset icon goes back to the default",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => import("#/ui/IconPicker.ts"));
+      const { play, hub } = yield* openPage(latest(2));
+      const changeIcon = button("Change icon");
+      const back = button("Back to details");
+      const star = HtmlLocator.role("radio", { name: "star" });
+
+      const openPicker = Effect.gen(function* () {
+        yield* play.click(button("Edit file details"));
+        yield* play.click(changeIcon);
+        yield* TestHost.settle;
+        yield* play.expect(button("Save")).toBeAbsent();
+        yield* play.click(star);
+      });
+
+      yield* openPicker;
+      yield* play.click(back);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.edits, ["SetIcon"]);
+
+      yield* openPicker;
+      yield* play.click(button("Reset icon"));
+      yield* play.click(back);
+      yield* play.expect(changeIcon).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

@@ -23,7 +23,7 @@ const Id = SaveToLibrary.fields.save;
 const optionalId = Schema.optionalKey(Id);
 const Version = Schema.optionalKey(LibraryVersion.fields.version);
 const fields = SaveToLibrary.fields;
-const { CreateFolder, Archive, SetPageValue, SetFolder, Describe } = OrganizeStep.cases;
+const { CreateFolder, Archive, SetPageValue, SetFolder, Describe, SetIcon } = OrganizeStep.cases;
 
 const destination = (folder?: string | null, project?: string) =>
   folder ? { folder } : project ? { project } : null;
@@ -208,6 +208,7 @@ const actions = {
   move: "Move",
   rename: "Rename",
   describe: "Describe",
+  icon: "SetIcon",
   pin: "Pin",
   settings: "SetFolder",
   page: "SetPageValue",
@@ -225,6 +226,7 @@ const Step = Schema.Struct({
   project: optionalId,
   name: Schema.optionalKey(LibraryName),
   description: Schema.optionalKey(Describe.fields.description),
+  icon: Schema.optionalKey(SetIcon.fields.icon),
   pinned: Schema.optionalKey(Schema.Boolean),
   ...Struct.pick(SetFolder.fields, ["opensTo", "keepTogether"]),
   ...Struct.pick(Archive.fields, ["reason", "replacement"]),
@@ -242,7 +244,7 @@ export const organize = operation(
   "library-organize",
   "destructive",
   ["change"],
-  "Preview a tidy-up or restore before applying it. Apply the previewed steps with the same change ID, or pass a previous change ID as undo. For create give a new UUID as id. For create/move give in (folder ID), project or in:null for top level. Only set agreed with permission for a new top-level folder or enabling Keep together on an existing folder (pages can read all its files). opensTo takes a file ID. restore from Trash, restoreVersion from history.",
+  "Preview a tidy-up or restore before applying it. Apply the previewed steps with the same change ID, or pass a previous change ID as undo. For create give a new UUID as id. For create/move give in (folder ID), project or in:null for top level. Only set agreed with permission for a new top-level folder or enabling Keep together on an existing folder (pages can read all its files). icon takes a Lucide name, logo:name, device:name, a 64×64 PNG data URL or null for the default. opensTo takes a file ID. restore from Trash, restoreVersion from history.",
   Organize,
   Effect.fnUntraced(function* (client, { steps, undo, agreed, ...options }) {
     if (undo && !steps) {

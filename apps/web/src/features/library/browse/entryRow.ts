@@ -364,19 +364,24 @@ export function entryRow<M>(
 
   const folderIcon = builtIn?.icon ?? (folder?.opensTo ? FolderSymlink : ordinaryFolder);
 
+  const folderPicture = () =>
+    entry.icon
+      ? PickedIcon(h, { key: "icon", icon: entry.icon, fallback: "group", className: size })
+      : Icon(h, folderIcon, size);
+
   const filePicture = () =>
     contents && !saved
-      ? fileIcon(h, contents.kind, size)
+      ? fileIcon(h, contents.kind, size, entry.icon)
       : libraryPicture(
           h,
-          { id: entry.id, contents: saved },
+          { id: entry.id, contents: saved, ...(entry.icon && { icon: entry.icon }) },
           { compact, session: Boolean(session), size },
         );
 
   const picture = isProject
     ? picked("icon-" + key, size)
     : showFolder && !session
-      ? Icon(h, folderIcon, size)
+      ? folderPicture()
       : filePicture();
 
   const destination =

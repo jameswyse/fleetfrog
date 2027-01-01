@@ -314,6 +314,7 @@ export const LibraryTrash = Schema.Array(
   Schema.Struct({
     ...LibraryTarget.fields,
     title: Schema.String,
+    icon: Schema.optionalKey(Schema.String),
     path: Schema.Array(Schema.String),
     kind: LibraryKindName,
     project: Project,
@@ -466,6 +467,7 @@ export const resumableFileBytes = 8 * 1024 * 1024;
 export const libraryUploadsPath = "/library-uploads";
 export const libraryDownloadsPath = "/library-downloads";
 export const libraryPreviewsPath = "/library-previews";
+export const libraryIconsPath = "/library-icons";
 
 export const addressUnder = (folder: string, path: string) =>
   `${folder}/${path.split("/").map(encodeURIComponent).join("/")}`;

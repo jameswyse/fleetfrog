@@ -772,7 +772,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             continue;
           }
 
-          if (step._tag === "Describe") {
+          if (step._tag === "Describe" || step._tag === "SetIcon") {
             continue;
           }
 

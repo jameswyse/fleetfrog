@@ -3,6 +3,7 @@ import { Html } from "effect/ui/html";
 import { CirclePlay, Globe, Layers } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, libraryPreviewAddress } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -128,8 +129,17 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several")
     );
 }
 
-export function fileIcon<M>(h: Html.H<M>, kind: LibraryKind | "session", size: string) {
+export function fileIcon<M>(
+  h: Html.H<M>,
+  kind: LibraryKind | "session",
+  size: string,
+  icon?: string,
+) {
   const className = "library-file-icon " + size;
+
+  if (icon) {
+    return PickedIcon(h, { key: "icon", icon, fallback: "file", className });
+  }
 
   if (kind === "session") {
     return Icon(h, Layers, className);
@@ -148,6 +158,7 @@ const Thumbnail = Html.component({
     src: Schema.String,
     kind: LibraryKind,
     size: Schema.String,
+    icon: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Boolean,
   message: Schema.Boolean,
@@ -155,10 +166,10 @@ const Thumbnail = Html.component({
   init: () => false,
   update: (_, failed) => failed,
   view: (h, failed) => {
-    const { src, kind, size } = h.props;
+    const { src, kind, size, icon } = h.props;
 
     return failed
-      ? fileIcon(h, kind, size)
+      ? fileIcon(h, kind, size, icon)
       : h.img
           .attrs({ src, alt: "", loading: "lazy", decoding: "async", draggable: "false" })
           .class("size-full object-cover")
@@ -168,15 +179,21 @@ const Thumbnail = Html.component({
 
 export function libraryPicture<M>(
   h: Html.H<M>,
-  { id, contents }: Pick<LibraryEntry, "id" | "contents">,
+  { id, contents, icon }: Pick<LibraryEntry, "id" | "contents" | "icon">,
   { compact, session, size }: { compact: boolean; session: boolean; size: string },
 ) {
-  if (session || compact || !contents) {
-    return fileIcon(h, session ? "session" : (contents?.kind ?? "file"), size);
+  if (session) {
+    return fileIcon(h, "session", size);
+  }
+
+  if (compact || !contents) {
+    return fileIcon(h, contents?.kind ?? "file", size, icon);
   }
 
   const { kind, version, lead, excerpt, preview, missing } = contents;
-  const image = (src: string) => Thumbnail(h, { key: kind + src, props: { src, kind, size } });
+
+  const image = (src: string) =>
+    Thumbnail(h, { key: kind + src, props: { src, kind, size, ...(icon && { icon }) } });
 
   if (preview) {
     return image(libraryPreviewAddress(id, version));
@@ -190,5 +207,5 @@ export function libraryPicture<M>(
     return image(libraryFileAddress(id, version, lead.path));
   }
 
-  return fileIcon(h, kind, size);
+  return fileIcon(h, kind, size, icon);
 }

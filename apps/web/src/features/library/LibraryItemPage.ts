@@ -11,6 +11,7 @@ import { backToList } from "#/ui/backToList.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
@@ -433,6 +434,7 @@ export const LibraryItemPage = Html.component({
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
       const available = unavailable === null;
       const places = loadedPlaces(h.queries.projects);
+      const icon = h.props.entry?.icon;
       const item = AsyncResult.isSuccess(loaded) ? loaded.value : null;
       const failure = failureOf(loaded);
 
@@ -483,6 +485,13 @@ export const LibraryItemPage = Html.component({
                           .class(iconButton + " -ms-2")
                           .onMount(backToList())
                           .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+                        icon &&
+                          PickedIcon(h, {
+                            key: "icon",
+                            icon,
+                            fallback: "file",
+                            className: "size-6 text-accent-text",
+                          }),
                         h.div.class("max-w-full min-w-0").children(
                           h.h1
                             .ref(heading)
@@ -651,6 +660,7 @@ export const LibraryItemPage = Html.component({
           editable: !standalone && current && available && route._tag === "LibraryItem",
           item: item.item,
           title: item.title,
+          ...(icon && { icon }),
           kind: shown.kind,
           version: item.shown.version,
           lastVersion: item.lastVersion ?? item.shown.version,

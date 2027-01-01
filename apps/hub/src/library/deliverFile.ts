@@ -170,3 +170,9 @@ export const sendPreview = Effect.fnUntraced(function* (
     ? HttpServerResponse.empty({ status: 304, headers })
     : HttpServerResponse.uint8Array(preview.data, { contentType: preview.mediaType, headers });
 });
+
+export const sendPicture = (data: Uint8Array) =>
+  HttpServerResponse.uint8Array(data, {
+    contentType: "image/png",
+    headers: { "cache-control": "private, max-age=31536000, immutable" },
+  });

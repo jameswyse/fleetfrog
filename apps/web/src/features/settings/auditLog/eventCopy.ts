@@ -195,7 +195,14 @@ function describeAccountChange({
   return others.length === 0 ? assigned : `${assigned} and changed their ${list.format(others)}`;
 }
 
-function describeItemChange({ name, previousName, projectsChanged, folder, pinned }: OwnerDetail) {
+function describeItemChange({
+  name,
+  previousName,
+  projectsChanged,
+  folder,
+  pinned,
+  iconChanged,
+}: OwnerDetail) {
   if (name === undefined) {
     return "Changed a Library item";
   }
@@ -219,6 +226,13 @@ function describeItemChange({ name, previousName, projectsChanged, folder, pinne
     changes.push({
       first: `${pinned ? "Pinned" : "Unpinned"} “${name}” in the Library`,
       further: `${verb} it`,
+    });
+  }
+
+  if (iconChanged) {
+    changes.push({
+      first: `Changed the icon of “${name}” in the Library`,
+      further: "changed its icon",
     });
   }
 

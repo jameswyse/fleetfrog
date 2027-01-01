@@ -101,7 +101,7 @@ export const describeEntries = Effect.fnUntraced(function* (
   const rows = yield* sql`with ${openLibrary(sql, reader)},
     wanted as (select id,place from unnest(${ids}::uuid[]) with ordinality as w(id,place))
     select json_build_object('id',i.id,'name',i.title,'description',i.description,
-        'parent',i.parent_id,'project',i.project,'path',i.names,'pinned',i.pinned,
+        'icon',i.icon,'parent',i.parent_id,'project',i.project,'path',i.names,'pinned',i.pinned,
         'createdAt',${isoTime(sql, sql`i.created_at`)},
         'changedAt',${isoTime(sql, sql`i.changed_at`)},
         'opened',case when i.opened_at is not null then json_build_object(
@@ -127,8 +127,9 @@ export const describeEntries = Effect.fnUntraced(function* (
     order by w.place`.pipe(Effect.flatMap(decodeRows));
 
   return yield* decodeEntries(
-    rows.map(({ entry, archived, opens, contents, lead }) => ({
+    rows.map(({ entry: { icon, ...entry }, archived, opens, contents, lead }) => ({
       ...entry,
+      ...(icon !== null && { icon }),
       ...(archived && { archived }),
       ...(opens && { opens }),
       contents: contents && {

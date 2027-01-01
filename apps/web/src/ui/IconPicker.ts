@@ -8,7 +8,7 @@ import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 import { Button } from "./Button.ts";
 import { groupSymbols } from "./groupSymbols.ts";
 import { IconTabs } from "./IconTabs.ts";
-import { namedChoice } from "./PickedIcon.ts";
+import { namedChoice, pictureAddress } from "./PickedIcon.ts";
 import { drawImage } from "./resizeImage.ts";
 
 const IconEvents = UiSchema.TaggedEnum({
@@ -24,6 +24,56 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const suggestions = {
+  library: [
+    "folder",
+    "file-text",
+    "book",
+    "book-open",
+    "notebook",
+    "scroll-text",
+    "clipboard-list",
+    "list-checks",
+    "calendar",
+    "map",
+    "route",
+    "globe",
+    "image",
+    "images",
+    "camera",
+    "film",
+    "music",
+    "palette",
+    "brush",
+    "pen-tool",
+    "ruler",
+    "drafting-compass",
+    "box",
+    "boxes",
+    "package",
+    "printer",
+    "cpu",
+    "circuit-board",
+    "wrench",
+    "hammer",
+    "code",
+    "terminal",
+    "server",
+    "database",
+    "chart-line",
+    "receipt",
+    "wallet",
+    "briefcase",
+    "graduation-cap",
+    "flask-conical",
+    "lightbulb",
+    "rocket",
+    "gamepad",
+    "house",
+    "leaf",
+    "heart",
+    "star",
+    "flag",
+  ],
   group: [...groupSymbols.keys()],
   project: [
     "folder",
@@ -116,8 +166,8 @@ const readIcon = Command.make(
 export const IconPicker = Html.component({
   name: "IconPicker",
   props: Schema.Struct({
-    icon: SavedIcon,
-    fallback: Schema.Literals(["group", "project"]),
+    icon: Schema.NullOr(Schema.String),
+    fallback: Schema.Literals(["group", "project", "library"]),
     disabled: Schema.Boolean,
   }),
   model: Schema.Null,
@@ -142,7 +192,7 @@ export const IconPicker = Html.component({
       IconTabs(h, {
         props: {
           current: namedChoice(icon),
-          image: icon?.startsWith("data:") ? icon : null,
+          image: icon && pictureAddress(icon),
           disabled,
           suggestions: suggestions[fallback],
         },

@@ -60,6 +60,14 @@ const patchEntry = (entry: Entry, steps: readonly OrganizeStep[]) => {
       changed.description = step.description;
     }
 
+    if (step._tag === "SetIcon") {
+      if (step.icon === null) {
+        delete changed.icon;
+      } else {
+        changed.icon = step.icon;
+      }
+    }
+
     if (step._tag === "Move") {
       changed.parent = step.to && "folder" in step.to ? step.to.folder : null;
     }

@@ -6,12 +6,23 @@ import { Html } from "effect/ui/html";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import {
+  focusBack,
+  focusTrigger,
+  iconPickerBack,
+  iconTrigger,
+  LazyIconPicker,
+  openingIconPicker,
+} from "#/ui/LazyIconPicker.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
+import { SavedIcon } from "@fleetfrog/protocol/domain/savedIcon";
 import { longestDescription, type OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
 import { EntryCursor } from "@fleetfrog/protocol/library/libraryEntries";
 import { LibraryName, longestName } from "@fleetfrog/protocol/library/libraryNames";
 
+import { fileIcon } from "../libraryPicture.ts";
 import { Entry, projectFolder } from "./entry.ts";
 import { Destination, locationField, missingDestination } from "./location.ts";
 import { Change, Organize, Outcome, Confirmation } from "./organize.ts";
@@ -20,6 +31,10 @@ import { FolderPage, Folders, OpenEntry } from "./treeQueries.ts";
 const Message = UiSchema.TaggedEnum({
   Named: { name: Schema.String },
   Described: { description: Schema.String },
+  ToggledIcons: {},
+  ChangedIcon: { icon: SavedIcon },
+  StartedReading: {},
+  RefusedImage: { message: Schema.String },
   Moved: { to: Destination },
   Toggled: { keep: Schema.Boolean },
   Picked: { file: Schema.String },
@@ -55,6 +70,9 @@ export const EditEntry = Html.component({
     confirmation: Schema.NullOr(Confirmation),
     name: Schema.String,
     description: Schema.String,
+    icon: Schema.NullOr(Schema.String),
+    picking: Schema.Boolean,
+    reading: Schema.Boolean,
     to: Destination,
     file: Schema.String,
     keep: Schema.Boolean,
@@ -96,6 +114,9 @@ export const EditEntry = Html.component({
         confirmation: null,
         name: entry?.name ?? "",
         description: entry?.description ?? "",
+        icon: entry?.icon ?? null,
+        picking: false,
+        reading: false,
         to,
         file: entry?.folder?.opensTo ?? "",
         keep: entry?.folder?.keepTogether ?? false,
@@ -120,6 +141,11 @@ export const EditEntry = Html.component({
     update: {
       Named: ($, { name }) => $.evolve({ name, problem: null }),
       Described: ($, { description }) => $.evolve({ description }),
+      ToggledIcons: ($) =>
+        $.evolve({ picking: !$.model.picking }).run($.model.picking ? focusTrigger : focusBack),
+      ChangedIcon: ($, { icon }) => $.evolve({ icon, reading: false, problem: null }),
+      StartedReading: ($) => $.evolve({ reading: true, problem: null }),
+      RefusedImage: ($, { message }) => $.evolve({ reading: false, problem: message }),
       Moved: ($, { to }) => $.evolve({ to, problem: null, confirmation: null }),
       Picked: ($, { file }) => $.evolve({ file }),
       Toggled: ($, { keep }) => $.evolve({ keep }),
@@ -129,7 +155,7 @@ export const EditEntry = Html.component({
       Submitted: ($) => {
         const { owner } = $.props;
         const { entry, place } = $.model.original;
-        const { to, keep, file } = $.model;
+        const { to, keep, file, icon } = $.model;
         const name = $.model.name === entry?.name ? entry.name : $.model.name.trim();
 
         const description =
@@ -148,14 +174,19 @@ export const EditEntry = Html.component({
         const steps: OrganizeStep[] = [];
 
         if (!entry) {
+          const id = SecureRandom.uuidV4Unsafe();
           steps.push({
             _tag: "CreateFolder",
-            id: SecureRandom.uuidV4Unsafe(),
+            id,
             name,
             in: to,
             keepTogether: keep,
             ...(description && { description }),
           });
+
+          if (icon !== null) {
+            steps.push({ _tag: "SetIcon", id, icon });
+          }
         } else {
           const id = entry.id;
 
@@ -176,6 +207,10 @@ export const EditEntry = Html.component({
 
           if (description !== (entry.description ?? "")) {
             steps.push({ _tag: "Describe", id, description: description || null });
+          }
+
+          if (icon !== (entry.icon ?? null)) {
+            steps.push({ _tag: "SetIcon", id, icon });
           }
 
           if (
@@ -227,13 +262,27 @@ export const EditEntry = Html.component({
     },
     view: (
       h,
-      { original, name, description, to, file, keep, inside, after, problem, confirmation },
+      {
+        original,
+        name,
+        description,
+        icon,
+        picking,
+        reading,
+        to,
+        file,
+        keep,
+        inside,
+        after,
+        problem,
+        confirmation,
+      },
     ) => {
       const { entry, projects } = h.props;
       const folder = !entry || Boolean(entry.folder);
       const saveLabel = entry ? "Save" : "Create folder";
       const fixed = entry && projectFolder(entry);
-      const busy = h.isRunning(Organize);
+      const busy = h.isRunning(Organize) || reading;
       const folders = loadedValue(h.queries.folders);
       const missing = missingDestination(h.props.initialFolder, to, folders);
       const list = loadedValue(h.queries.options);
@@ -248,146 +297,194 @@ export const EditEntry = Html.component({
       const choices = list?.entries ?? [];
       const next = list?.next;
 
+      const title = entry ? (folder ? "Edit folder" : "Edit file") : "New folder";
+
+      const picker = () => [
+        iconPickerBack(h, {
+          label: "Back to details",
+          onPress: Message.ToggledIcons(),
+          disabled: reading,
+        }),
+        h.p.attr("role", "alert").class("text-sm text-danger empty:hidden").children(problem),
+        LazyIconPicker(h, {
+          key: "icons",
+          props: { icon, fallback: "library", disabled: reading },
+          onEmit: {
+            ChangedIcon: (changed) => Message.ChangedIcon({ icon: changed.icon }),
+            StartedReading: () => Message.StartedReading(),
+            RefusedImage: ({ message }) => Message.RefusedImage({ message }),
+          },
+          fallback: (result) => openingIconPicker(h, result),
+        }),
+      ];
+
+      const pictureClass = "size-5";
+
+      const picture = () =>
+        folder
+          ? PickedIcon(h, { key: "icon", icon, fallback: "group", className: pictureClass })
+          : fileIcon(h, entry.contents?.kind ?? "file", pictureClass, icon ?? undefined);
+
       return Dialog(h, {
         key: "edit",
         ...(h.props.initialFolder && { heading: editHeading }),
-        title: entry ? (folder ? "Edit folder" : "Edit file") : "New folder",
+        title,
+        fill: picking,
         open: true,
         onClose: Message.Closed(),
         dismissible: !busy,
         content: [
-          h.form
-            .class("space-y-4 text-sm")
-            .on("submit", Message.Submitted())
-            .children(
-              h.label.class("block font-medium").children(
-                "Name",
-                h.input
-                  .attrs({
-                    name: "name",
-                    required: "",
-                    maxlength: String(longestName),
-                    dir: "auto",
-                    autocomplete: "off",
-                    autofocus: fixed || h.props.initialFolder ? undefined : "",
-                  })
-                  .disabled(Boolean(fixed) || busy)
-                  .class(field)
-                  .value(name)
-                  .on("input", ({ value }) => Message.Named({ name: value })),
-              ),
-              h.label.class("block font-medium").children(
-                "Description",
-                h.textarea
-                  .attrs({
-                    name: "description",
-                    rows: "3",
-                    maxlength: String(longestDescription),
-                    dir: "auto",
-                  })
-                  .class(field)
-                  .value(description)
-                  .on("input", ({ value }) => Message.Described({ description: value })),
-              ),
-              !fixed &&
-                locationField(h, {
-                  folders,
-                  projects,
-                  value: to,
-                  root: folder,
-                  ...(entry && { exclude: entry.id }),
-                  disabled: busy,
-                  onChange: (destination) => Message.Moved({ to: destination }),
-                }),
-              entry?.folder &&
-                h.div.class("space-y-2 border-t border-line pt-4").children(
-                  h.label.class("block font-medium").children(
-                    "Opens to",
-                    Select(h, {
-                      className: "mt-1.5 font-normal",
-                      element: h.select
-                        .attr("name", "opens")
-                        .value(file)
-                        .on("change", ({ value }) =>
-                          value.startsWith("folder/")
-                            ? Message.Browsed({ folder: value.slice(7) })
-                            : Message.Picked({ file: value }),
-                        ),
-                      children: [
-                        h.option.key("list").attr("value", "").children("List of files"),
-                        file &&
-                          !choices.some((e) => e.id === file) &&
-                          h.option
-                            .key(file)
-                            .attr("value", file)
-                            .children(selected?.name ?? "Current file"),
-                        ...choices.map((e) =>
-                          h.option
-                            .key(e.id)
-                            .attr("value", e.folder ? "folder/" + e.id : e.id)
-                            .children(e.folder ? "Browse " + e.name : e.name),
-                        ),
-                      ],
-                    }),
+          picking &&
+            h.div
+              .class("relative flex min-h-0 flex-1 flex-col gap-2 short:gap-0")
+              .children(picker()),
+          !picking &&
+            h.form
+              .class("space-y-4 text-sm")
+              .on("submit", Message.Submitted())
+              .children(
+                h.div.class("flex items-end gap-2").children(
+                  !fixed &&
+                    h.button
+                      .ref(iconTrigger)
+                      .attrs({ type: "button", "aria-label": "Change icon", title: "Change icon" })
+                      .disabled(busy)
+                      .class(
+                        "relative grid size-10 shrink-0 place-items-center rounded-md border border-line bg-canvas text-accent-text after:absolute after:-inset-0.5 hover:bg-fill",
+                      )
+                      .on("click", Message.ToggledIcons())
+                      .children(picture()),
+                  h.label.class("block min-w-0 flex-1 font-medium").children(
+                    "Name",
+                    h.input
+                      .attrs({
+                        name: "name",
+                        required: "",
+                        maxlength: String(longestName),
+                        dir: "auto",
+                        autocomplete: "off",
+                        autofocus: fixed || h.props.initialFolder ? undefined : "",
+                      })
+                      .disabled(Boolean(fixed) || busy)
+                      .class(field)
+                      .value(name)
+                      .on("input", ({ value }) => Message.Named({ name: value })),
                   ),
-                  (inside !== entry.id || after || next) &&
-                    h.div.class("flex gap-3").children(
-                      Button(h, {
-                        tone: "quiet",
-                        onPress: Message.Browsed({ folder: entry.id }),
-                      }).children("Start again"),
-                      next &&
+                ),
+                h.label.class("block font-medium").children(
+                  "Description",
+                  h.textarea
+                    .attrs({
+                      name: "description",
+                      rows: "3",
+                      maxlength: String(longestDescription),
+                      dir: "auto",
+                    })
+                    .class(field)
+                    .value(description)
+                    .on("input", ({ value }) => Message.Described({ description: value })),
+                ),
+                !fixed &&
+                  locationField(h, {
+                    folders,
+                    projects,
+                    value: to,
+                    root: folder,
+                    ...(entry && { exclude: entry.id }),
+                    disabled: busy,
+                    onChange: (destination) => Message.Moved({ to: destination }),
+                  }),
+                entry?.folder &&
+                  h.div.class("space-y-2 border-t border-line pt-4").children(
+                    h.label.class("block font-medium").children(
+                      "Opens to",
+                      Select(h, {
+                        className: "mt-1.5 font-normal",
+                        element: h.select
+                          .attr("name", "opens")
+                          .value(file)
+                          .on("change", ({ value }) =>
+                            value.startsWith("folder/")
+                              ? Message.Browsed({ folder: value.slice(7) })
+                              : Message.Picked({ file: value }),
+                          ),
+                        children: [
+                          h.option.key("list").attr("value", "").children("List of files"),
+                          file &&
+                            !choices.some((e) => e.id === file) &&
+                            h.option
+                              .key(file)
+                              .attr("value", file)
+                              .children(selected?.name ?? "Current file"),
+                          ...choices.map((e) =>
+                            h.option
+                              .key(e.id)
+                              .attr("value", e.folder ? "folder/" + e.id : e.id)
+                              .children(e.folder ? "Browse " + e.name : e.name),
+                          ),
+                        ],
+                      }),
+                    ),
+                    (inside !== entry.id || after || next) &&
+                      h.div.class("flex gap-3").children(
                         Button(h, {
                           tone: "quiet",
-                          onPress: Message.More({ after: next }),
-                        }).children("More files"),
-                    ),
-                ),
-              folder &&
-                !fixed &&
-                (!parent?.keepTogether || keep) &&
-                h.div.class("space-y-1").children(
-                  h.div.class("flex items-center justify-between font-medium").children(
-                    "Keep together",
-                    Switch(h, {
-                      label: "Keep together",
-                      checked: keep,
-                      onToggle: (checked) => Message.Toggled({ keep: checked }),
-                    }),
+                          onPress: Message.Browsed({ folder: entry.id }),
+                        }).children("Start again"),
+                        next &&
+                          Button(h, {
+                            tone: "quiet",
+                            onPress: Message.More({ after: next }),
+                          }).children("More files"),
+                      ),
                   ),
-                  h.p
-                    .class("text-[0.8125rem] text-ink-muted")
-                    .children(
-                      "Show one result in Recent and search. Save the whole folder together.",
-                      keep && " Pages with scripts can read every file in this folder.",
+                folder &&
+                  !fixed &&
+                  (!parent?.keepTogether || keep) &&
+                  h.div.class("space-y-1").children(
+                    h.div.class("flex items-center justify-between font-medium").children(
+                      "Keep together",
+                      Switch(h, {
+                        label: "Keep together",
+                        checked: keep,
+                        onToggle: (checked) => Message.Toggled({ keep: checked }),
+                      }),
                     ),
-                ),
-              missing &&
-                folders &&
-                !problem &&
-                h.p
-                  .attr("role", "alert")
-                  .class("text-danger")
-                  .children("Choose an available folder."),
-              confirmation && !missing && h.p.attr("role", "status").children(confirmation.message),
-              h.p.attr("role", "alert").class("text-danger empty:hidden").children(problem),
-              h.div.class("flex justify-end gap-2").children(
-                Button(h, { tone: "quiet", onPress: Message.Closed(), disabled: busy }).children(
-                  "Cancel",
-                ),
-                Button(h, {
-                  tone: "primary",
-                  type: "submit",
-                  disabled: busy || Boolean(missing),
-                }).children(
-                  confirmation
-                    ? "Move and share"
-                    : h.props.initialFolder && !Equal.equals(original.place, to)
-                      ? "Move"
-                      : saveLabel,
+                    h.p
+                      .class("text-[0.8125rem] text-ink-muted")
+                      .children(
+                        "Show one result in Recent and search. Save the whole folder together.",
+                        keep && " Pages with scripts can read every file in this folder.",
+                      ),
+                  ),
+                missing &&
+                  folders &&
+                  !problem &&
+                  h.p
+                    .attr("role", "alert")
+                    .class("text-danger")
+                    .children("Choose an available folder."),
+                confirmation &&
+                  !missing &&
+                  h.p.attr("role", "status").children(confirmation.message),
+                h.p.attr("role", "alert").class("text-danger empty:hidden").children(problem),
+                h.div.class("flex justify-end gap-2").children(
+                  Button(h, { tone: "quiet", onPress: Message.Closed(), disabled: busy }).children(
+                    "Cancel",
+                  ),
+                  Button(h, {
+                    tone: "primary",
+                    type: "submit",
+                    disabled: busy || Boolean(missing),
+                  }).children(
+                    confirmation
+                      ? "Move and share"
+                      : h.props.initialFolder && !Equal.equals(original.place, to)
+                        ? "Move"
+                        : saveLabel,
+                  ),
                 ),
               ),
-            ),
         ],
       });
     },

@@ -52,6 +52,7 @@ export const FileView = Html.component({
   props: Schema.Struct({
     title: Schema.String,
     kind: LibraryKind,
+    icon: Schema.optionalKey(Schema.String),
     file: PreviewFile,
     showsSource: Schema.Boolean,
     files: Schema.Array(PreviewFile),
@@ -81,6 +82,7 @@ export const FileView = Html.component({
     const {
       title,
       kind,
+      icon,
       file,
       showsSource,
       files,
@@ -120,6 +122,7 @@ export const FileView = Html.component({
           name,
           `${formatBytes(file.size)}. There’s no preview for this kind of file. ${advice.open}`,
           standaloneFrom ? openInLibrary(h, standaloneFrom) : null,
+          icon,
         );
       }
 
