@@ -24,7 +24,7 @@ export const hasDemoT3Code = (machine: DemoMachineKey) => demoT3Repositories.has
 
 const startsAs = new Map<string, Partial<T3Project>>([
   ["mobile", { ownSettings: { ...inherited, scripts: ["Start simulator"] } }],
-  ["design-system", { unfinished: true }],
+  ["api", { unfinished: true }],
 ]);
 
 export const singleRepositoryProjects = (paths: readonly string[]) =>
@@ -118,10 +118,6 @@ export function demoT3Projects(initial: readonly T3Project[]) {
 
       if (!leftover || !foldersOf(leftover).every((folder) => covered.has(folder))) {
         return { id, outcome: "ProjectChanged" as const };
-      }
-
-      if (leftover.unfinished) {
-        return { id, outcome: "Unfinished" as const };
       }
 
       projects.set(id, { ...leftover, archived: true });

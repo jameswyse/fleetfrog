@@ -40,6 +40,15 @@ struct Folder {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OwnSettings {
+    scripts: Vec<String>,
+    default_model: bool,
+    new_threads: bool,
+    others: u64,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "_tag")]
 enum Change {
     Add {
@@ -54,10 +63,12 @@ enum Change {
         folders: Vec<Folder>,
         restores: bool,
     },
+    #[serde(rename_all = "camelCase")]
     Archive {
         chosen: bool,
         title: String,
         unfinished: bool,
+        own_settings: Option<OwnSettings>,
     },
     FolderTaken {
         by: String,
@@ -75,10 +86,9 @@ fn paths(folders: &[Folder]) -> String {
 impl Change {
     fn chosen(&self) -> bool {
         match self {
-            Change::Add { chosen, .. } | Change::Update { chosen, .. } => *chosen,
-            Change::Archive {
-                chosen, unfinished, ..
-            } => *chosen && !unfinished,
+            Change::Add { chosen, .. }
+            | Change::Update { chosen, .. }
+            | Change::Archive { chosen, .. } => *chosen,
             Change::FolderTaken { .. } => false,
         }
     }
@@ -106,11 +116,6 @@ impl Change {
                     parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
                 )
             }
-            Change::Archive {
-                title,
-                unfinished: true,
-                ..
-            } => format!("Keep “{title}”, because it has an unfinished thread"),
             Change::Archive { title, .. } => format!("Archive “{title}”"),
             Change::FolderTaken { by } => {
                 format!("Can't add it, because its folder belongs to “{by}”")
@@ -118,15 +123,36 @@ impl Change {
         }
     }
 
-    fn can_be_chosen(&self) -> bool {
-        !matches!(
-            self,
-            Change::FolderTaken { .. }
-                | Change::Archive {
-                    unfinished: true,
-                    ..
-                }
-        )
+    fn show_archive_notes(&self, page: &mut Page) {
+        if let Change::Archive {
+            unfinished,
+            own_settings,
+            ..
+        } = self
+        {
+            if *unfinished {
+                page.prose(
+                    4,
+                    Tone::Quiet,
+                    "Unfinished threads stay under this project.",
+                    None,
+                );
+            }
+
+            if own_settings.as_ref().is_none_or(|settings| {
+                !settings.scripts.is_empty()
+                    || settings.default_model
+                    || settings.new_threads
+                    || settings.others > 0
+            }) {
+                page.prose(
+                    4,
+                    Tone::Quiet,
+                    "Any custom settings stay with the archived project.",
+                    None,
+                );
+            }
+        }
     }
 }
 
@@ -175,7 +201,7 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
                 .map_or("a machine", |each| each.label.as_str());
             page.line(2, &[cell(label).strong()]);
             for change in &machine.changes {
-                let left_out = change.can_be_chosen() && !change.chosen();
+                let left_out = !matches!(change, Change::FolderTaken { .. }) && !change.chosen();
                 page.prose(
                     4,
                     if change.chosen() {
@@ -190,6 +216,7 @@ pub fn show(page: &mut Page, current: &Value) -> Option<()> {
                     )),
                     None,
                 );
+                change.show_archive_notes(page);
             }
         }
     }

@@ -39,9 +39,36 @@ test(
   "an agent's sync changes nothing until its person approves the changes it lists",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, ask, list, page } = yield* setUp();
-      const { requestId } = yield* receiptOf(yield* ask());
+      const { hub, client, list, page } = yield* setUp();
+      const { revision } = yield* list();
+      assert(revision);
+
+      let unfinished = 1;
+
+      hub.state.answer = (request) => {
+        const reply = hub.t3(request);
+
+        return reply._tag === "Projects"
+          ? {
+              ...reply,
+              projects: reply.projects.map((project, index) => ({
+                ...project,
+                unfinished: index > 0 && index <= unfinished,
+              })),
+            }
+          : reply;
+      };
+
       const planned = changesIn(yield* hub.plan);
+
+      const { requestId } = yield* receiptOf(
+        yield* client("Act", {
+          action: "SyncToT3Code",
+          revision,
+          input: { keys: planned.map(keyOf) },
+        }),
+      );
+
       const shown = waiting(yield* page.show(requestId));
 
       assert.match(shown, {
@@ -56,6 +83,7 @@ test(
       });
       assert(hub.asked.every(({ _tag }) => _tag === "Read"));
 
+      unfinished = 3;
       const done = yield* page.approve(requestId, shown.revision);
       assert.match(done, { _tag: "Finished", outcome: null, done: 1 });
       assert.deepEqual(changesIn(yield* hub.plan), []);

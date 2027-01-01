@@ -252,9 +252,7 @@ export const SyncToT3CodePage = Html.component({
       const noChanges = projects.length === 0 ? describeNoChanges(plan.value, plan.waiting) : null;
 
       const archives = projects.some((project) =>
-        project.machines.some(({ changes }) =>
-          changes.some((change) => change._tag === "Archive" && !change.unfinished),
-        ),
+        project.machines.some(({ changes }) => changes.some((change) => change._tag === "Archive")),
       );
 
       const actions =
@@ -284,7 +282,7 @@ export const SyncToT3CodePage = Html.component({
             h.p
               .class("max-w-[90ch] text-ink-muted")
               .children(
-                "Archiving hides a project from T3 Code's project pickers. Its threads stay in the sidebar under its old name, and you can still reply. To undo it, choose Unarchive in T3 Code's Settings › Projects.",
+                "Archiving hides projects from T3 Code's pickers. Their threads stay in the sidebar. To restore a project, choose Unarchive in T3 Code's Settings › Projects.",
               ),
           projects.length > 0 &&
             planRows(h, plan.value, {

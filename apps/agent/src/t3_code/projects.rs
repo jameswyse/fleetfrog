@@ -173,6 +173,7 @@ pub struct Leftover {
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeftoverOutcome {
     Archived,
+    #[cfg(test)]
     Unfinished,
     ProjectChanged,
     Refused,
@@ -403,7 +404,7 @@ async fn read(server: &T3Server, requested: &[String]) -> Result<Vec<Project>, U
         unfinished_projects(server),
         server.project_settings(),
     );
-    let (projects, unfinished) = (projects?, unfinished?);
+    let projects = projects?;
     let resolved = ResolvedFolders::read(
         projects
             .iter()
@@ -436,7 +437,9 @@ async fn read(server: &T3Server, requested: &[String]) -> Result<Vec<Project>, U
                 .collect(),
             icon: project.icon(&pictures),
             archived: project.archived_at.is_some(),
-            unfinished: unfinished.contains(&project.id),
+            unfinished: unfinished
+                .as_ref()
+                .is_ok_and(|projects| projects.contains(&project.id)),
             own_settings: settings
                 .as_ref()
                 .ok()
@@ -739,8 +742,7 @@ async fn archive(
     combined: &str,
     leftover: &str,
 ) -> Result<LeftoverOutcome, Unavailable> {
-    let (projects, unfinished) =
-        tokio::try_join!(saved_projects(server), unfinished_projects(server))?;
+    let projects = saved_projects(server).await?;
     let saved = |id: &str| projects.iter().find(|project| project.id == id);
     let (Some(combined), Some(leftover)) = (saved(combined), saved(leftover)) else {
         return Ok(LeftoverOutcome::ProjectChanged);
@@ -757,10 +759,6 @@ async fn archive(
         || !resolved.cover(leftover.folders(), combined.folders())
     {
         return Ok(LeftoverOutcome::ProjectChanged);
-    }
-
-    if unfinished.contains(&leftover.id) {
-        return Ok(LeftoverOutcome::Unfinished);
     }
 
     let archived = send(

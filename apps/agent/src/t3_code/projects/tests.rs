@@ -347,6 +347,15 @@ async fn reports_only_projects_that_use_a_requested_folder() {
 }
 
 #[tokio::test]
+async fn lists_projects_even_if_it_cannot_read_their_threads() {
+    let machine = Machine::new(&["web"]).await;
+    machine.save("orchard", "web", &[]);
+    machine.t3.lock().unwrap().threads = vec![json!({})];
+
+    assert_eq!(machine.read(&["web"]).await[0].id, "orchard");
+}
+
+#[tokio::test]
 async fn names_the_settings_a_project_has_of_its_own() {
     let machine = Machine::new(&["web"]).await;
 
@@ -555,7 +564,7 @@ async fn sets_a_picture_and_deletes_it_once_unused() {
 }
 
 #[tokio::test]
-async fn leaves_a_project_alone_when_it_no_longer_matches() {
+async fn archives_a_project_with_a_live_thread_but_leaves_projects_that_do_not_match() {
     let machine = Machine::new(&["web", "api", "docs"]).await;
 
     machine.save("orchard", "web", &["api"]);
@@ -578,13 +587,17 @@ async fn leaves_a_project_alone_when_it_no_longer_matches() {
     assert_eq!(
         outcomes,
         [
-            LeftoverOutcome::Unfinished,
+            LeftoverOutcome::Archived,
             LeftoverOutcome::ProjectChanged,
             LeftoverOutcome::ProjectChanged,
             LeftoverOutcome::ProjectChanged,
             LeftoverOutcome::ProjectChanged,
         ]
     );
+    let commands = machine.commands();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["projectId"], "api");
+    assert_eq!(commands[0]["archived"], true);
 
     machine.set("orchard", "archivedAt", json!("2026-12-31T00:00:00.000Z"));
 

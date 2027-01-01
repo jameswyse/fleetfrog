@@ -163,7 +163,7 @@ function chooseUpdates(updates: readonly PlannedUpdate[], keys: ReadonlySet<stri
 
     const leftovers =
       combined === null || combines
-        ? update.leftovers.filter(({ change }) => !change.unfinished && keys.has(change.key))
+        ? update.leftovers.filter(({ change }) => keys.has(change.key))
         : [];
 
     if (!combines && leftovers.length === 0) {

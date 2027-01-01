@@ -138,6 +138,9 @@ export function preview<V>(draft: ViewDraft<V>) {
   return draft?.preview ? draft.view : undefined;
 }
 
+export const viewButtonClass =
+  "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised max-md:size-11";
+
 export function viewButton<M>(h: Html.H<M>, onPress: M, button = h.button.attr("type", "button")) {
   return button
     .ref(viewTrigger)
@@ -147,9 +150,7 @@ export function viewButton<M>(h: Html.H<M>, onPress: M, button = h.button.attr("
       "aria-label": "View options",
       "aria-haspopup": "dialog",
     })
-    .class(
-      "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised max-md:size-11",
-    )
+    .class(viewButtonClass)
     .on("click", onPress)
     .children(Icon(h, Settings2));
 }

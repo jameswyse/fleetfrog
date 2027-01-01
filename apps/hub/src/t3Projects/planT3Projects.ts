@@ -147,14 +147,6 @@ function planCombined(
   };
 }
 
-const staysByDefault = ({ unfinished, ownSettings }: KnownT3Project["saved"]) =>
-  unfinished ||
-  ownSettings === null ||
-  ownSettings.scripts.length > 0 ||
-  ownSettings.defaultModel ||
-  ownSettings.newThreads ||
-  ownSettings.others > 0;
-
 function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
   const { machineId } = machine;
   const placed = placeProjects(machine, ranked);
@@ -191,12 +183,7 @@ function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
           const shared = project.repositories.filter((key) => repositories.has(key)).length;
           const hasMost = shared > 1 && shared * 2 > repositories.size;
 
-          return (
-            hasMost ||
-            (shared > 0 &&
-              saved.title === project.name &&
-              (!isReplaced(known) || staysByDefault(saved)))
-          );
+          return !isReplaced(known) && (hasMost || (shared > 0 && saved.title === project.name));
         });
 
     const planned = planCombined(machineId, entry, similar?.saved.title ?? null);
@@ -215,14 +202,16 @@ function planMachine(machine: MachineWithT3, ranked: readonly RankedProject[]) {
       spoken.add(saved.id);
 
       const { title, unfinished, ownSettings } = saved;
-      const change = { title, folders: [...folders], unfinished, ownSettings };
+      const archive = { title, folders: [...folders] };
 
       return {
         id: saved.id,
         change: PlannedT3Change.cases.Archive.make({
-          ...change,
-          key: changeKey(machineId, project.projectId, saved.id, change),
-          chosen: planned.combined?.chosen !== false && !staysByDefault(saved),
+          ...archive,
+          unfinished,
+          ownSettings,
+          key: changeKey(machineId, project.projectId, saved.id, archive),
+          chosen: planned.combined?.chosen !== false,
         }),
       };
     });

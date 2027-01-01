@@ -11,7 +11,7 @@ type MachineChanges = PlannedT3Project["machines"][number];
 type SelectableChange = Exclude<PlannedT3Change, { _tag: "FolderTaken" }>;
 
 export function isSelectable(change: PlannedT3Change): change is SelectableChange {
-  return change._tag !== "FolderTaken" && !(change._tag === "Archive" && change.unfinished);
+  return change._tag !== "FolderTaken";
 }
 
 const isTicked = ({ key, chosen }: SelectableChange, flipped: ReadonlySet<string>) =>
