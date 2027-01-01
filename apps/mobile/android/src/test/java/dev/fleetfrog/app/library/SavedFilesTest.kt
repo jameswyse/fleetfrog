@@ -95,17 +95,80 @@ class SavedFilesTest {
         assertTrue(saved.has(sampleId))
     }
 
-    @Test fun anUpdateNeverDropsAFileTheHubLost() = runBlocking {
+    private fun lost(path: String, text: String) = fileJson(path, text).put("missing", true).put("url", org.json.JSONObject.NULL)
+
+    @Test fun filesTheHubLostStaySavedWhileOthersUpdate() = runBlocking {
+        for (path in listOf("b.txt", "renamed.txt")) {
+            val saved = saved().apply { load(); confirm("ari", month) }
+            saved.keep(item("a.txt", "b.txt"))
+            val latest = LibraryItem(itemJson(listOf(fileJson("new.txt"), lost(path, "b.txt"), lost("never saved.txt", "gone")), "new.txt"))
+            val (copy, files) = requireNotNull(saved.update(latest))
+            assertNull(saved.problems[sampleId])
+            assertEquals(listOf("new.txt" to true, path to true, "never saved.txt" to false), copy.files.map { it.path to it.available })
+            assertEquals("new.txt", files.open("new.txt").readText())
+            assertEquals("b.txt", files.open(path).readText())
+            connected = false
+            saved.update(latest)
+            assertNull(saved.problems[sampleId])
+            assertEquals("b.txt", requireNotNull(saved.files(sampleId)).second.open(path).readText())
+            connected = true
+            saved.remove(sampleId)
+        }
+    }
+
+    @Test fun anEditTheHubLostKeepsTheSavedText() = runBlocking {
         val saved = saved().apply { load(); confirm("ari", month) }
         saved.keep(item("a.txt", "b.txt"))
-        val lost = fileJson("b.txt").put("missing", true).put("url", org.json.JSONObject.NULL)
-        saved.update(LibraryItem(itemJson(listOf(fileJson("a.txt"), lost), "a.txt")))
-        saved.finish()
-        assertTrue("b.txt" in stored())
-        assertEquals("b.txt", requireNotNull(saved.files(sampleId)).second.open("b.txt").readText())
+        val latest = LibraryItem(itemJson(listOf(fileJson("a.txt"), lost("b.txt", "edited")), "a.txt"))
+        assertEquals("b.txt", requireNotNull(saved.update(latest)).second.open("b.txt").readText())
         saved.update(item("a.txt"))
-        saved.finish()
         assertEquals(setOf("item.json", "a.txt"), stored())
+    }
+
+    @Test fun aDamagedSavedFileIsDownloadedAgain() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(item("a.txt"))
+        folder.root.walk().first { it.name == "a.txt" }.writeText("A.txt")
+        assertEquals("a.txt", requireNotNull(saved.files(sampleId)).second.open("a.txt").readText())
+        folder.root.walk().first { it.name == "a.txt" }.writeText("A.txt")
+        val copies = requireNotNull(saved.update(item("a.txt", "b.txt")))
+        assertNull(saved.problems[sampleId])
+        assertEquals("a.txt", copies.second.open("a.txt").readText())
+    }
+
+    @Test fun anOpenCopyStopsReadingFilesOnceTheSignInEnds() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(item("index.html", "about.html"))
+        val files = requireNotNull(saved.files(sampleId)).second
+        files.open("index.html")
+        clock = month
+        for (path in listOf("index.html", "about.html")) {
+            assertEquals(lockedMessage, runCatching { files.open(path) }.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test fun anItemKeepsShowingItsSavedCopyUntilTheUpdateArrives() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        assertNull(saved.update(item("a.txt")))
+        saved.keep(item("a.txt"))
+        connected = false
+        assertEquals(listOf("a.txt"), requireNotNull(saved.update(item("b.txt"))).first.files.map { it.path })
+        assertNotNull(saved.problems[sampleId])
+        connected = true
+        assertEquals(listOf("b.txt"), requireNotNull(saved.update(item("b.txt"))).first.files.map { it.path })
+        assertNull(saved.problems[sampleId])
+    }
+
+    @Test fun movingOrPinningASavedItemUpdatesItsRow() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(item("a.txt"))
+        val moved = itemJson(listOf(fileJson("a.txt")), "a.txt")
+        moved.getJSONObject("entry").put("pinned", true).put("path", org.json.JSONArray(listOf("Elsewhere")))
+        connected = false
+        saved.update(LibraryItem(moved))
+        val row = saved().apply { load() }.copies.getValue(sampleId).entry
+        assertTrue(row.pinned)
+        assertEquals(listOf("Elsewhere"), row.path)
     }
 
     @Test fun anEarlierSignInCannotTouchTheNewOnesFiles() = runBlocking {

@@ -33,7 +33,15 @@ internal fun InputStream.copyUpTo(limit: Long, output: OutputStream?): String? {
     return if (total == limit) hex(digest.digest()) else null
 }
 
-class ItemFiles(files: List<LibraryFile>, private val directory: File, private val download: suspend (LibraryFile, File) -> Unit) {
+internal fun matches(place: File, file: LibraryFile) =
+    place.isFile && place.length() == file.size && place.inputStream().use { it.copyUpTo(file.size, null) } == file.sha256
+
+class ItemFiles(
+    files: List<LibraryFile>,
+    private val directory: File,
+    private val check: () -> Unit = {},
+    private val download: suspend (LibraryFile, File) -> Unit,
+) {
     private val listed = files.associateBy { it.path }
     private val ready = ConcurrentHashMap<String, File>()
     private val turns = ConcurrentHashMap<String, Mutex>()
@@ -42,6 +50,7 @@ class ItemFiles(files: List<LibraryFile>, private val directory: File, private v
     fun opened(path: String) = ready[path]?.takeIf(File::isFile)
 
     suspend fun open(path: String): File {
+        check()
         opened(path)?.let { return it }
         val file = listed[path]?.takeIf { it.available }
         val place = file?.let(::place) ?: throw HubProblem("This file is missing from the Library.")
@@ -71,9 +80,6 @@ class ItemFiles(files: List<LibraryFile>, private val directory: File, private v
         val name = file.name.takeIf { it !in listOf("", ".", "..") && '\u0000' !in it } ?: return null
         return File(File(directory, sha), name)
     }
-
-    private fun matches(place: File, file: LibraryFile) =
-        place.isFile && place.length() == file.size && place.inputStream().use { it.copyUpTo(file.size, null) } == file.sha256
 }
 
 object LibraryCache {

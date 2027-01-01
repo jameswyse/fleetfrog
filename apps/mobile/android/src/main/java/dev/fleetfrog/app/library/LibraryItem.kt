@@ -5,6 +5,7 @@ import dev.fleetfrog.app.items
 import dev.fleetfrog.app.number
 import dev.fleetfrog.app.text
 import dev.fleetfrog.app.urlEncoded
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -111,6 +112,17 @@ class LibraryItem(val source: JSONObject) {
     val opening = files.firstOrNull { it.path == lead } ?: files.firstOrNull()
     val pictures = files.filter { it.viewer == Viewer.Image || it.viewer == Viewer.Drawing }
         .takeIf { entry.contents?.kind == "gallery" && it.size > 1 }.orEmpty()
+
+    fun keepingFiles(saved: LibraryItem): LibraryItem {
+        val kept = saved.source.items("files") { it }.map { LibraryFile(it) to it }.filter { (file) -> file.available }
+        val merged = source.items("files") { it }.map { json ->
+            val file = LibraryFile(json)
+            val held = if (file.deleted || file.available) null
+                else kept.firstOrNull { (held) -> held.sha256 == file.sha256 } ?: kept.firstOrNull { (held) -> held.path == file.path }
+            held?.let { (_, heldJson) -> JSONObject(heldJson.toString()).put("path", file.path) } ?: json
+        }
+        return LibraryItem(JSONObject(source.toString()).put("files", JSONArray(merged)))
+    }
 
     fun sameFiles(other: LibraryItem) = entry.name == other.entry.name && version == other.version && lead == other.lead &&
         files.map { listOf(it.path, it.sha256, it.url, it.missing) } == other.files.map { listOf(it.path, it.sha256, it.url, it.missing) }

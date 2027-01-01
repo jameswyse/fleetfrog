@@ -284,7 +284,7 @@ private fun LibraryColumn(scroll: LazyListState, modifier: Modifier = Modifier, 
 private fun ListNote(text: String) = Box(Modifier.padding(horizontal = 14.dp)) { Note(text) }
 
 private fun LazyListScope.savedRows(hub: Hub, saved: SavedFiles?, shown: String?, words: String, open: (LibraryEntry) -> Unit) {
-    if (saved?.locked == true) return item { ListNote("Saved files are locked. Sign in again to open them.") }
+    if (saved?.locked == true) return item { ListNote(lockedMessage) }
     val rows = saved?.copies?.values.orEmpty().map { it.entry }.filter { it.name.contains(words, ignoreCase = true) }
         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     if (rows.isEmpty()) return item { ListNote(if (words.isEmpty()) "No saved files" else "No matches") }

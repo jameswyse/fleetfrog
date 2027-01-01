@@ -25,6 +25,7 @@ import java.util.UUID
 
 private const val manifest = "item.json"
 private const val spareSpace = 1_000_000L
+internal const val lockedMessage = "Saved files are locked. Sign in again to open them."
 private const val noSpace = "There isn't enough space on this device."
 private val warningPeriod = Duration.ofDays(7)
 
@@ -76,7 +77,7 @@ class SavedFiles(
 
     fun files(id: String): Pair<LibraryItem, ItemFiles>? {
         val item = copies[id]?.takeIf { open } ?: return null
-        return directory(id)?.let { item to ItemFiles(item.files, it, download) }
+        return directory(id)?.let { item to ItemFiles(item.files, it, { if (!open) throw HubProblem(lockedMessage) }, download) }
     }
 
     suspend fun load() = withContext(Dispatchers.IO) {
@@ -95,7 +96,7 @@ class SavedFiles(
 
     fun stored(id: String, file: LibraryFile): File? {
         val kept = copies[id]?.takeIf { open }?.files?.firstOrNull { it.sha256 == file.sha256 } ?: return null
-        return directory(id)?.let { File(File(it, requireNotNull(kept.sha256)), kept.name) }?.takeIf(File::isFile)
+        return directory(id)?.let { File(File(it, requireNotNull(kept.sha256)), kept.name) }?.takeIf { matches(it, file) }
     }
 
     @Synchronized fun renewed(expires: Instant) {
@@ -127,10 +128,13 @@ class SavedFiles(
         jobs.values.toList().forEach { it.cancelAndJoin() }
     }
 
-    fun update(latest: LibraryItem) {
-        val kept = copies[latest.entry.id]?.takeIf { open && !it.sameFiles(latest) } ?: return
-        val lost = latest.files.filter { !it.available }.mapTo(HashSet()) { it.path }
-        if (kept.files.none { it.available && it.path in lost }) save(latest, null)
+    suspend fun update(latest: LibraryItem): Pair<LibraryItem, ItemFiles>? {
+        val id = latest.entry.id
+        val kept = copies[id]?.takeIf { open } ?: return null
+        val merged = latest.keepingFiles(kept)
+        if (kept.source.toString() != merged.source.toString()) save(merged, null)
+        jobs[id]?.join()
+        return files(id)
     }
 
     fun save(item: LibraryItem, opened: ItemFiles?) {
@@ -171,7 +175,7 @@ class SavedFiles(
         fun fits() = folder.usableSpace - spareSpace >= files.filter { !File(File(folder, requireNotNull(it.sha256)), it.name).isFile }.sumOf { it.size }
         if (!folder.isDirectory || !fits()) throw HubProblem(noSpace)
         val kept = ItemFiles(item.files, folder) { file, place ->
-            opened?.opened(file.path)?.copyTo(place, overwrite = true) ?: download(file, place)
+            (opened?.opened(file.path) ?: stored(item.entry.id, file))?.copyTo(place, overwrite = true) ?: download(file, place)
         }
         try {
             files.forEach { kept.open(it.path) }
