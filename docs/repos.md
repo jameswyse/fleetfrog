@@ -1,6 +1,6 @@
 # Repos
 
-Open **Repos** before switching machines. **Local work** shows edits, commits to push, branches without an upstream and stashes. Repos remembers the last view you used.
+Open **Repos** before switching machines. **Local work** shows edits, commits to push, branches without an upstream and stashes. Repos remembers the last view you used. Press `/` to search the current view. Press Escape to clear the search, then again to close it.
 
 **Local work** lists the newest work first. FleetFrog checks the modification times of paths Git reports without searching inside untracked folders. When edit times are unavailable, it uses the last commit. Stashes appear together under the newest stash's date. Older agents report undated stashes, which sort last.
 

@@ -5,6 +5,7 @@ import { Locator, Scene, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { keepTabInView } from "#/ui/PageTabs.ts";
 import { RunId, type BatchDetail } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -87,6 +88,7 @@ test("one click selects finished worktrees and leaves main copies for manual sel
     route: AppRoute.CleanUp({ search: { machine: machine.id, show: "finished" } }),
   })
     .loaded("hub", live(snapshot))
+    .expectMount(keepTabInView({ current: "Clean up" }))
     .click(button("Measure 1 machine"))
     .resolve(focusStep, { found: true })
     .resolve(MeasureCopies, {
@@ -133,6 +135,7 @@ test("an incomplete or failed scan offers a retry without using yesterday's size
     route: AppRoute.CleanUp({ search: { machine: machine.id } }),
   })
     .loaded("hub", live({ ...fleet, machines: [online], repositories: [repository] }))
+    .expectMount(keepTabInView({ current: "Clean up" }))
     .click(button("Measure 1 machine"))
     .resolve(focusStep, { found: true })
     .resolve(MeasureCopies, {
@@ -215,6 +218,7 @@ test("a checkout outside the measured disk is listed separately from failures", 
     route: AppRoute.CleanUp({ search: { machine: machine.id } }),
   })
     .loaded("hub", live({ ...fleet, machines: [online], repositories: [repository] }))
+    .expectMount(keepTabInView({ current: "Clean up" }))
     .click(button("Measure 1 machine"))
     .resolve(focusStep, { found: true })
     .resolve(MeasureCopies, {
@@ -436,6 +440,7 @@ test("package caches distinguish matching machine names and respect Show repos",
           machines: [host, { ...host, id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000") }],
         }),
       )
+      .expectMount(keepTabInView({ current: "Clean up" }))
       .click(button("Measure 1 machine"))
       .resolve(focusStep, { found: true })
       .resolve(MeasureCopies, {

@@ -1,5 +1,5 @@
 import { AppRoute } from "#/app/routes.ts";
-import { ViewSwitch } from "#/ui/ViewSwitch.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -10,19 +10,21 @@ export function repositoryViews<M>(
   current: typeof RepositoryView.Type | "clean-up",
   { admin }: { readonly admin: boolean },
 ) {
-  return ViewSwitch(h, {
-    label: "Repos view",
-    views: [
-      { label: "Local work", isShown: current === "local-work", href: AppRoute.LocalWork.href() },
-      {
-        label: "Pull requests",
-        isShown: current === "pull-requests",
-        href: AppRoute.PullRequests.href(),
-      },
-      { label: "Grid", isShown: current === "grid", href: AppRoute.RepositoryGrid.href() },
-      ...(admin
-        ? [{ label: "Clean up", isShown: current === "clean-up", href: AppRoute.CleanUp.href() }]
-        : []),
-    ],
-  });
+  return h.div.class("pb-px").children(
+    PageTabs(h, {
+      label: "Repos view",
+      tabs: [
+        { label: "Local work", current: current === "local-work", href: AppRoute.LocalWork.href() },
+        {
+          label: "Pull requests",
+          current: current === "pull-requests",
+          href: AppRoute.PullRequests.href(),
+        },
+        { label: "Grid", current: current === "grid", href: AppRoute.RepositoryGrid.href() },
+        ...(admin
+          ? [{ label: "Clean up", current: current === "clean-up", href: AppRoute.CleanUp.href() }]
+          : []),
+      ],
+    }),
+  );
 }

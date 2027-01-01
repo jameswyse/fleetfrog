@@ -38,11 +38,7 @@ export function knownIcon(icon: string | null | undefined) {
   );
 }
 
-export function pictureIcon(icon: string | null) {
-  if (!icon || !(icon.startsWith("logo:") || icon.startsWith("device:"))) {
-    return icon;
-  }
-
+export function pictureBytes(icon: string) {
   const location = catalogue().locations.get(icon);
 
   if (!location) {
@@ -55,12 +51,20 @@ export function pictureIcon(icon: string | null) {
   try {
     const bytes = Buffer.alloc(length);
 
-    return readSync(file, bytes, 0, length, offset) === length
-      ? "data:image/png;base64," + bytes.toString("base64")
-      : null;
+    return readSync(file, bytes, 0, length, offset) === length ? bytes : null;
   } finally {
     closeSync(file);
   }
+}
+
+export function pictureIcon(icon: string | null) {
+  if (!icon || !(icon.startsWith("logo:") || icon.startsWith("device:"))) {
+    return icon;
+  }
+
+  const bytes = pictureBytes(icon);
+
+  return bytes ? "data:image/png;base64," + bytes.toString("base64") : null;
 }
 
 export function withPicture<T extends { readonly icon: string | null }>(row: T) {

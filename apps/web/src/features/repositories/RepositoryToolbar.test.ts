@@ -1,7 +1,6 @@
 import { Effect, Layer, Stream } from "effect";
-import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
-import { Locator, TestHost } from "effect/ui/testing";
+import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
@@ -16,7 +15,6 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 
 const props = {
-  admin: true,
   columns: defaultGridColumns,
   fleet,
   layout: defaultRepositoryLayout,
@@ -27,20 +25,29 @@ const props = {
   covered: false,
 };
 
-const search = Locator.attr("aria-label", "Search repositories");
+const search = HtmlLocator.role("searchbox", { name: "Search repositories" });
 
-test("slash focuses and selects the search outside editable fields and dialogs", () => {
-  const scene = HtmlScene.start(RepositoryToolbar, props);
-  scene.expectMount(revealSearch({}));
-  scene.props({ ...props, covered: true });
-  assert.throws(() => scene.fireDocument("keydown", { key: "/" }), /nothing listens/);
-  scene.props(props);
-  scene.fireDocument("keydown", { key: "/", editable: true }).expectIgnored();
-  scene.fireDocument("keydown", { key: "/", modal: true }).expectIgnored();
-  scene.fireDocument("keydown", { key: "/" }).expectDefaultPrevented();
-  assert.equal(scene.pending.length, 2);
-  scene.resolve(HtmlCommand.Focus, { found: true }).resolve(HtmlCommand.Select, { found: true });
-});
+const services = Layer.mergeAll(
+  CurrentSession.toLayer(() => Stream.never),
+  CurrentLayout.toLayer(() => Stream.never),
+  Layer.mock(RepositoryLayoutService, {}),
+  Layer.mock(Hub, {}),
+).pipe(Layer.provideMerge(TestHost.layer()));
+
+test(
+  "slash opens and focuses Grid search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RepositoryToolbar, { ...props, query: "" });
+      const trigger = HtmlLocator.role("button", { name: "Search repositories" });
+      yield* play.focus(trigger);
+      assert.equal(play.root.get(trigger).attrs?.["aria-expanded"], "false");
+      yield* play.press("/");
+      assert.equal(play.root.get(trigger).attrs?.["aria-expanded"], "true");
+      yield* play.expect(search).toBeFocused();
+    }).pipe(Effect.provide(services)),
+  ),
+);
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
@@ -86,15 +93,6 @@ test(
         { _tag: "Searched", query: "" },
         { _tag: "Filtered", filter: "all" },
       ]);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          CurrentSession.toLayer(() => Stream.never),
-          CurrentLayout.toLayer(() => Stream.never),
-          Layer.mock(RepositoryLayoutService, {}),
-          Layer.mock(Hub, {}),
-        ).pipe(Layer.provideMerge(TestHost.layer())),
-      ),
-    ),
+    }).pipe(Effect.provide(services)),
   ),
 );

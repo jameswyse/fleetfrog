@@ -116,6 +116,13 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
       expect(await labelsLeftSmall()).toEqual([]);
 
+      if (address.includes("/repos/")) {
+        await screen
+          .getByRole("button", { name: /^Search (repositories|local work|pull requests)$/ })
+          .press("/");
+        await expect(screen.getByRole("searchbox").first()).toBeFocused();
+      }
+
       for (const width of screenWidths) {
         await browser.setViewport({ width, height: 844 });
         await expect.poll(sidewaysScroll).toBe(0);
@@ -659,6 +666,7 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await expect(copy).toBeVisible();
     await browser.setViewport({ width: 1280, height: 844 });
     const search = screen.getByRole("searchbox", { name: "Search pull requests" });
+    await screen.getByRole("button", { name: "Search pull requests" }).click();
     await search.fill("nothing-matches-this");
     await expect(
       screen.getByText("No matches in the available readings.", { exact: false }),
@@ -674,6 +682,51 @@ test("[deterministic] compare a GitHub head with local work and return to the ri
     await expect(table).toContainText("Update the webhook guide");
     await chooseLayout(screen, "Git");
     await expect(table).toContainText("fix/webhook-retries");
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] Repos and Containers keep summary and detail panels below the toolbar", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+  const aligned = () =>
+    browser.evaluate<boolean>(`(() => {
+    const row = document.querySelector(".page-toolbar")?.getBoundingClientRect();
+    const panel = document.querySelector("aside")?.getBoundingClientRect();
+    return !!row && !!panel && row.right > panel.left && panel.top >= row.bottom && Math.abs(innerHeight - panel.bottom) <= 1;
+  })()`);
+
+  try {
+    await browser.setViewport({ width: 1280, height: 680 });
+
+    for (const [path, label, open] of [
+      [
+        "/repos/grid",
+        "Search repositories",
+        screen
+          .getByRole("rowheader")
+          .getByRole("button", { name: /^web\b/ })
+          .first(),
+      ],
+      [
+        "/containers",
+        "Search containers",
+        screen.getByRole("link", { name: /^lilypad-api-1/ }).first(),
+      ],
+    ] as const) {
+      await browser.goto(hub.url + path);
+      await expect(screen.getByRole("heading", { name: "Summary", exact: true })).toBeVisible();
+      await expect.poll(aligned).toBe(true);
+      await open.click();
+      await expect(screen.getByRole("heading", { name: "Summary", exact: true })).toBeHidden();
+      await expect.poll(aligned).toBe(true);
+      await browser.keyboard.press("/");
+      await expect(screen.getByRole("searchbox", { name: label })).toBeFocused();
+    }
   } finally {
     await hub.close();
   }
@@ -817,6 +870,63 @@ test("[deterministic] grouped searches show their matches and filtered toolbars 
         )
         .toBe(1);
     }
+  } finally {
+    await hub.close();
+  }
+});
+
+test("[deterministic] saved Grid searches stay readable at 200% on a phone", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open("/repos/grid?q=example");
+  await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+  const search = screen.getByRole("searchbox", { name: "Search repositories" });
+  await expect(search).toHaveValue("example");
+  await expect
+    .poll(() =>
+      browser.evaluate<number>(`(() => {
+    const input = document.querySelector(".page-toolbar input[aria-label='Search repositories']");
+    const style = getComputedStyle(input);
+    return (input.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) / parseFloat(style.fontSize);
+  })()`),
+    )
+    .toBeGreaterThanOrEqual(5);
+});
+
+test("[deterministic] Back restores the Containers list after switching resource tabs", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.setViewport({ width: 1280, height: 540 });
+    await browser.goto(hub.url + "/containers");
+    const tabs = screen.getByRole("navigation", { name: "Docker resources" });
+    const images = tabs.getByRole("link", { name: "Images" });
+    await expect(images).toBeVisible();
+
+    const position = () =>
+      browser.evaluate<number>(`(() => {
+      const link = document.querySelector("details a[href*='item=']");
+      return Math.round(link.getBoundingClientRect().top);
+    })()`);
+
+    await expect(screen.getByRole("link", { name: /^lilypad-api-1/ }).first()).toBeVisible();
+    const before = await position();
+    await browser.evaluate("() => window.scrollBy(0, 150)");
+    await expect.poll(position).toBe(before - 150);
+    await images.click();
+    await expect(images).toHaveAttribute("aria-current", "page");
+    await browser.back();
+    await expect(tabs.getByRole("link", { name: "Containers" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect.poll(position).toBe(before - 150);
   } finally {
     await hub.close();
   }

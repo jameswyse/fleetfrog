@@ -324,6 +324,12 @@ test(
       assert.match((yield* read("machine-groups")).current, { groups: [{ icon: "letter-s" }] });
       assert.match((yield* read("icons", "osx")).current, { "logo:macos": "macOS" });
       assert.match((yield* read("icons", "k8s")).current, { "logo:kubernetes": "Kubernetes" });
+      assert.match((yield* read("icons", "Wi-Fi access point")).current, {
+        "device:access-point": "Access point",
+      });
+      assert.match((yield* read("icons", "storage")).current, {
+        "device:nas-8": "NAS, eight bays",
+      });
       assert.match((yield* read("icons", "dokcer")).current, { "logo:docker": "Docker" });
       assert.match((yield* read("icons", "mac minn")).current, { "device:mac-mini": "Mac mini" });
       assert.match((yield* read("icons", "dockr")).current, { "logo:docker": "Docker" });
@@ -366,6 +372,10 @@ test(
       });
       const unknown = yield* Effect.flip(set("mac-min"));
       assert(unknown._tag === "InvalidAction" && unknown.reason.includes("mac-mini"));
+      yield* set("apple-tv");
+      assert.match((yield* read("machines", machineId)).current, {
+        customIcon: { _tag: "Device", name: "apple-tv" },
+      });
       yield* set("mac-mini");
       assert.match((yield* read("machines", machineId)).current, {
         customIcon: { _tag: "Device", name: "mac-mini" },

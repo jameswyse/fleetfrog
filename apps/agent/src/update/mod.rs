@@ -9,6 +9,8 @@
 
 pub mod changelog;
 mod recovery;
+#[cfg(target_os = "macos")]
+pub(crate) use recovery::settings_lock;
 mod release;
 mod signature;
 

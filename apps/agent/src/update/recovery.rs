@@ -42,6 +42,23 @@ fn lock() -> io::Result<File> {
     Ok(directory)
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn settings_lock(exclusive: bool) -> io::Result<File> {
+    create_private_folder(&config::config_directory())?;
+    let directory = File::open(config::config_directory())?;
+    if exclusive {
+        directory.try_lock()?;
+    } else {
+        directory.try_lock_shared()?;
+    }
+    if let Some(trial) = Trial::load()?
+        && (!trial.started || trial.staged()?.program.exists())
+    {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
+    Ok(directory)
+}
+
 fn rollback_message() -> String {
     format!(
         "The update ended before the new agent stayed connected for two minutes. Kept {AGENT_VERSION}."

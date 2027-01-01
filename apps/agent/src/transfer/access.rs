@@ -254,7 +254,11 @@ pub fn allowed(tier: Tier) -> Result<Settings, String> {
             tier.as_str()
         ));
     }
-    read()
+    let settings = read()?;
+    if !settings.is_for_this_pairing() {
+        return Err("Link this machine again before transferring files.".into());
+    }
+    Ok(settings)
 }
 
 impl Settings {

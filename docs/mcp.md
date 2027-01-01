@@ -218,7 +218,7 @@ Use `problems-update` only for something the next agent would act on. Skip progr
 
 Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `move-session` to request a move.
 
-Use `project-groups` for projects and their groups, or `machine-groups` for Fleet groups. Set `icon` to a Lucide name, `logo:docker`, `device:mac-mini` or a 64×64 PNG data URL. To find a logo or device, call `actions-list` with area `icons` and a name or category such as `k8s` or `databases` as `target`. Omit `icon` to keep it or use `null` to reset it. For machines, use `SetMachineIcon` in `machines` with a choice such as `{"_tag":"Device","name":"mac-mini"}`.
+Use `project-groups` for projects and their groups, or `machine-groups` for Fleet groups. Set `icon` to a Lucide name, `logo:docker`, `device:mac-mini` or a 64×64 PNG data URL. To find a logo or device, call `actions-list` with area `icons` and a name or category such as `k8s`, `databases` or `storage` as `target`. Omit `icon` to keep it or use `null` to reset it. For machines, use `SetMachineIcon` in `machines` with a choice such as `{"_tag":"Device","name":"mac-mini"}`.
 
 Use `sessions-outline` to find prompts, saved work, other copies and the session a fork came from. Set `view` to `files` for edits or `totals` for prompt and child session costs. Set `lastCommand` on a `sessions-list` text search in one project to preview a matching prompt's last successful shell command. Leave out `saidBy` and `startedBy` for this lookup. If the lookup times out, the session results still come back.
 
