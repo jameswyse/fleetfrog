@@ -1,0 +1,175 @@
+import Foundation
+import os
+import Testing
+@testable import MobileNavigation
+
+private let pond = HubSignIn(origin: "https://pond.example", token: "first")
+private let day: TimeInterval = 86_400
+
+private func item(_ id: String, _ texts: [String: String], version: Int = 1) -> LibraryItem {
+    let files = texts.keys.sorted().map { listedFile($0, texts[$0] ?? "") }
+    return LibraryItem(entry: madeUpEntry(id), version: version, lead: files.first?.path, files: files)
+}
+
+private struct Shelf {
+    let folder = scratchFolder()
+    let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_800_000_000))
+    let store: OfflineStore
+
+    init() {
+        store = OfflineStore(root: folder) { [clock] in clock.withLock { $0 } }
+    }
+
+    var now: Date { clock.withLock { $0 } }
+    func wait(days: Double) { clock.withLock { $0 += days * day } }
+    func signIn(_ signIn: HubSignIn = pond, account: String = "kit") async throws {
+        try await store.signedIn(signIn, account: account, until: now + 30 * day)
+    }
+    func save(_ id: String, _ texts: [String: String] = ["field.md": "Field notes"], version: Int = 1, as signIn: HubSignIn = pond) async throws {
+        try await store.save(item(id, texts, version: version), signIn) { try received(texts[$0.path] ?? "") }
+    }
+    func names(_ signIn: HubSignIn = pond) async -> [String] { await store.items(signIn).map(\.entry.id) }
+    func text(_ path: String, _ contents: String, in id: String, as signIn: HubSignIn = pond) async -> String? {
+        guard let copy = await store.copy(of: listedFile(path, contents), in: id, signIn) else { return nil }
+        defer { try? FileManager.default.removeItem(at: copy) }
+        return try? String(contentsOf: copy, encoding: .utf8)
+    }
+    func stored() -> [String] {
+        (FileManager.default.enumerator(atPath: folder.path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".md") }
+    }
+    func remove() { try? FileManager.default.removeItem(at: folder) }
+}
+
+@Test func savedFilesLockThirtyDaysAfterTheLastReply() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    shelf.wait(days: 20)
+    await shelf.store.heard(.renewed(until: shelf.now + 30 * day), from: pond)
+    shelf.wait(days: 29)
+    #expect(await shelf.text("field.md", "Field notes", in: "notes") == "Field notes")
+    shelf.wait(days: 2)
+    #expect(await shelf.store.access(pond) == .locked)
+    #expect(await shelf.names() == [])
+    #expect(await shelf.text("field.md", "Field notes", in: "notes") == nil)
+    #expect(shelf.stored().count == 1)
+    let again = HubSignIn(origin: pond.origin, token: "second")
+    try await shelf.signIn(again)
+    #expect(await shelf.names(again) == ["notes"])
+    #expect(await shelf.names() == [])
+}
+
+@Test func anEndedSignInLocksAndADisconnectRemoves() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    await shelf.store.heard(.disconnected, from: HubSignIn(origin: pond.origin, token: "older"))
+    #expect(await shelf.names() == ["notes"])
+    await shelf.store.heard(.ended, from: pond)
+    #expect(await shelf.store.access(pond) == .locked && shelf.stored().count == 1)
+    await shelf.store.heard(.disconnected, from: pond)
+    #expect(shelf.stored().isEmpty)
+    #expect(await shelf.store.access(pond) == .unknown)
+}
+
+@Test func signingInAgainKeepsFilesForTheSameAccountOnly() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    try await shelf.store.signInReplaced(pond.origin)
+    await shelf.store.heard(.disconnected, from: pond)
+    #expect(await shelf.names() == [] && shelf.stored().count == 1)
+    let second = HubSignIn(origin: pond.origin, token: "second")
+    try await shelf.signIn(second)
+    #expect(await shelf.names(second) == ["notes"])
+    let other = HubSignIn(origin: pond.origin, token: "third")
+    try await shelf.signIn(other, account: "fern")
+    #expect(await shelf.names(other) == [] && shelf.stored().isEmpty)
+}
+
+@Test func signingOutRemovesOnlyThatHub() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    let lake = HubSignIn(origin: "https://lake.example", token: "first")
+    for hub in [pond, lake] {
+        try await shelf.signIn(hub)
+        try await shelf.save("notes", as: hub)
+    }
+    await shelf.store.keepOnly([lake.origin])
+    #expect(await shelf.names() == [] && shelf.stored().count == 1)
+    #expect(await shelf.names(lake) == ["notes"])
+}
+
+@Test func aFailedUpdateKeepsTheEarlierCopy() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes", ["a.md": "One", "b.md": "Two"])
+    await #expect(throws: HubError.connection) {
+        try await shelf.store.save(item("notes", ["a.md": "New", "b.md": "Newer"], version: 2), pond) { file in
+            guard file.path == "a.md" else { throw HubError.connection }
+            return try received("New")
+        }
+    }
+    #expect(await shelf.store.item("notes", pond)?.version == 1)
+    #expect(await shelf.text("a.md", "One", in: "notes") == "One")
+    try await shelf.save("notes", ["a.md": "New"], version: 2)
+    #expect(await shelf.store.item("notes", pond)?.version == 2)
+    #expect(shelf.stored().count == 1)
+    await shelf.store.remove("notes", pond)
+    #expect(shelf.stored().isEmpty)
+}
+
+@Test func signingOutWhileSavingLeavesNothingBehind() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    await #expect(throws: OfflineError.interrupted) {
+        try await shelf.store.save(item("notes", ["a.md": "One", "b.md": "Two"]), pond) { [store = shelf.store] file in
+            await store.keepOnly([])
+            return try received(file.path == "a.md" ? "One" : "Two")
+        }
+    }
+    #expect((try? FileManager.default.contentsOfDirectory(atPath: shelf.folder.path)) ?? [] == [])
+}
+
+@Test func anUnreadableSignInRecordNeverDeletesFiles() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    let paths = FileManager.default.enumerator(atPath: shelf.folder.path)?.allObjects as? [String] ?? []
+    let record = shelf.folder.appending(path: try #require(paths.first { $0.hasSuffix("access.json") }))
+    await #expect(throws: OfflineError.interrupted) {
+        try await shelf.store.save(item("map", ["map.md": "Map"]), pond) { _ in
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: record.path)
+            return try received("Map")
+        }
+    }
+    await shelf.store.heard(.disconnected, from: pond)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: record.path)
+    #expect(await shelf.names() == ["notes"])
+}
+
+@Test func damagedCopiesAreNotUsedAndStayOutOfBackups() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    #expect(try shelf.folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    try Data("Changed".utf8).write(to: shelf.folder.appending(path: try #require(shelf.stored().first)))
+    #expect(await shelf.text("field.md", "Field notes", in: "notes") == nil)
+    try await shelf.save("notes")
+    #expect(await shelf.text("field.md", "Field notes", in: "notes") == "Field notes")
+}
+
+@Test func hubRepliesSayWhatHappensToSavedFiles() {
+    let until = "2027-01-31T23:59:59.999Z"
+    #expect(OfflineStore.Reply(status: 200, expires: until, signIn: nil) == instant(until).map { .renewed(until: $0) })
+    #expect(OfflineStore.Reply(status: 401, expires: nil, signIn: nil) == .ended)
+    #expect(OfflineStore.Reply(status: 401, expires: nil, signIn: "disconnected") == .disconnected)
+    for status in [200, 204, 404, 500, 502] { #expect(OfflineStore.Reply(status: status, expires: nil, signIn: "disconnected") == nil) }
+}

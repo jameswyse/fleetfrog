@@ -64,7 +64,7 @@ actor ItemFiles {
         }
     }
 
-    private static func place(for file: LibraryFile, in directory: URL) -> URL? {
+    static func place(for file: LibraryFile, in directory: URL) -> URL? {
         let name = file.name
         guard let sha = file.sha256, sha.wholeMatch(of: /[0-9a-f]{64}/) != nil,
               ![".", "..", ""].contains(name), !name.contains("/"), !name.contains("\0")
@@ -81,7 +81,7 @@ actor ItemFiles {
         guard rename(received.path, place.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    private static func matches(_ url: URL, _ file: LibraryFile) -> Bool {
+    static func matches(_ url: URL, _ file: LibraryFile) -> Bool {
         guard let input = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? input.close() }
         var hash = SHA256()
