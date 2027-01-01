@@ -39,14 +39,18 @@ private struct TimeLeftKey: View {
 private struct PlanCard: View {
     let plan: PlanLimits.Plan
     let name: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         TimelineView(LimitClock(plan: plan)) { clock in
             VStack(alignment: .leading, spacing: 16) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { title; Spacer(minLength: 8); checked(clock.date) }
-                    VStack(alignment: .leading, spacing: 4) { HStack(spacing: 10) { title }; checked(clock.date) }
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 10) { title }
+                        if textSize.isAccessibilitySize { planName }
+                        checked(clock.date)
+                    }.fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(plan.windows.indices, id: \.self) { index in
                     LimitWindowRow(title: plan.windows[index].title, reading: LimitReading(plan.windows[index], of: plan, at: clock.date),
@@ -59,18 +63,23 @@ private struct PlanCard: View {
     @ViewBuilder private var title: some View {
         AgentMark(tool: plan.tool)
         Text(name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        if !textSize.isAccessibilitySize { planName }
+    }
+
+    @ViewBuilder private var planName: some View {
         if let plan = plan.plan { Text(plan).font(.subheadline).foregroundStyle(.secondary) }
     }
 
     private func checked(_ now: Date) -> some View {
-        HStack(spacing: 6) {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
             if let problem = plan.problem(at: now) { Text(problem).foregroundStyle(Color.warning).fontWeight(.medium) }
             if let read = instant(plan.readAt) {
                 Text(read, format: .relative(presentation: .numeric, unitsStyle: .abbreviated)).foregroundStyle(.secondary)
                     .id(now)
                     .accessibilityLabel("Checked " + read.formatted(.relative(presentation: .numeric)))
             }
-        }.font(.subheadline).lineLimit(1)
+        }.font(.subheadline).lineLimit(textSize.isAccessibilitySize ? nil : 1)
     }
 }
 

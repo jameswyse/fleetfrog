@@ -5,6 +5,7 @@ struct UsageGroupScreen: View {
     let group: UsageReport.Group
     let grouping: UsageGrouping
     let report: UsageReport
+    let read: Date
     let period: String
     @Binding var measure: UsageMeasure
     @Binding var selected: String?
@@ -17,7 +18,7 @@ struct UsageGroupScreen: View {
     }
 
     var body: some View {
-        let slots = UsageSlots(report)
+        let slots = UsageSlots(report, at: read)
         let colors = grouping.colors(largestFirst: report.largestFirst(report.measure(measure)).map(\.id))
         ListWithoutLines {
             RefreshProblem(problem: problem, retry: refresh)

@@ -36,7 +36,7 @@ struct UsageScreen: View {
 private struct UsageAndLimits: View {
     private struct Spending {
         let query: UsageQuery
-        let today: String
+        let read: Date
         let report: UsageReport
     }
 
@@ -94,8 +94,8 @@ private struct UsageAndLimits: View {
             }
             .navigationDestination(for: UsageReport.Group.self) { group in
                 if let shown = spending.value {
-                    UsageGroupScreen(hub: hub, group: group, grouping: shown.query.by, report: shown.report,
-                                     period: custom == nil ? range.title : UsageDates().span(shown.query.days),
+                    UsageGroupScreen(hub: hub, group: group, grouping: shown.query.by, report: shown.report, read: shown.read,
+                                     period: current != nil && custom == nil ? range.title : UsageDates().span(shown.query.days),
                                      measure: $measure, selected: $selected, problem: spending.problem, refresh: loadSpending)
                 }
             }
@@ -147,7 +147,7 @@ private struct UsageAndLimits: View {
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
             if let shown = current ?? (spending.problem == nil ? spending.value : nil) {
-                SpendingSections(report: shown.report, by: shown.query.by, today: shown.today, grouping: $grouping,
+                SpendingSections(report: shown.report, by: shown.query.by, read: shown.read, grouping: $grouping,
                                  measure: $measure, selected: $selected)
                     .opacity(current == nil ? 0.5 : 1)
                     .allowsHitTesting(current != nil)
@@ -189,12 +189,14 @@ private struct UsageAndLimits: View {
     }
 
     private func loadSpending() async {
-        let today = UsageDays.day(.now)
-        let query = UsageQuery(days: chosenDays(on: today), by: grouping)
+        let asked = Date.now
+        let query = UsageQuery(days: chosenDays(on: UsageDays.day(asked)), by: grouping)
         await spending.load {
-            Spending(query: query, today: today, report: try await hub.read(query.path(), as: UsageReport.self))
+            Spending(query: query, read: asked, report: try await hub.read(query.path(), as: UsageReport.self))
         }
-        if let shown = current, let selected, !UsageSlots(shown.report).starts.contains(selected) { self.selected = nil }
+        if let shown = current, let selected, !UsageSlots(shown.report, at: shown.read).selectable.contains(selected) {
+            self.selected = nil
+        }
     }
 
     private func loadLimits() async {

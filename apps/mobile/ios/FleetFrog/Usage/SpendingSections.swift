@@ -3,7 +3,7 @@ import SwiftUI
 struct SpendingSections: View {
     let report: UsageReport
     let by: UsageGrouping
-    let today: String
+    let read: Date
     @Binding var grouping: UsageGrouping
     @Binding var measure: UsageMeasure
     @Binding var selected: String?
@@ -12,7 +12,7 @@ struct SpendingSections: View {
         let shown = report.measure(measure)
         let groups = report.largestFirst(shown)
         let colors = by.colors(largestFirst: groups.map(\.id))
-        let slots = UsageSlots(report)
+        let slots = UsageSlots(report, at: read)
         let amounts = selected.map(slots.groups)
         let total = selected.map { slots.total(at: $0) } ?? report.amount
 
@@ -52,7 +52,7 @@ struct SpendingSections: View {
 
     private func comparison(_ measure: UsageMeasure) -> SpendingChart.Comparison? {
         report.change(measure).map {
-            SpendingChart.Comparison(change: $0, before: report.previous.amount, period: UsageFigures.previous(report.days, endingOn: today))
+            SpendingChart.Comparison(change: $0, before: report.previous.amount, period: UsageFigures.previous(report.days, endingOn: UsageDays.day(read)))
         }
     }
 }
