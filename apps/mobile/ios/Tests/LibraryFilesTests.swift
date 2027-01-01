@@ -90,10 +90,11 @@ private actor Downloads {
 
 @Test func onlyTheHubsOwnReasonMeansAnItemWasRemoved() {
     let reason = Data(#"{"reason":"LibraryItemUnavailable"}"#.utf8)
-    #expect(libraryItemRemoved(status: 404, body: reason))
+    #expect(libraryRemoval(status: 404, body: reason) == .removed)
+    #expect(libraryRemoval(status: 404, body: Data(#"{"reason":"LibraryVersionUnavailable"}"#.utf8)) == .versionRemoved)
     for (status, body) in [(404, Data()), (404, Data("Not found".utf8)), (404, Data(#"{"reason":"Other"}"#.utf8)),
                            (401, reason), (503, reason), (200, reason)] {
-        #expect(!libraryItemRemoved(status: status, body: body))
+        #expect(libraryRemoval(status: status, body: body) == nil)
     }
 }
 

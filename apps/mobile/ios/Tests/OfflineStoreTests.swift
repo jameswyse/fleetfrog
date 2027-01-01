@@ -90,6 +90,21 @@ private struct Shelf {
     #expect(await shelf.names(other) == [] && shelf.stored().isEmpty)
 }
 
+@Test(arguments: ["kit", "fern"]) func aRetiredSignInCannotTakeBackTheFiles(from account: String) async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    let earlier = HubSignIn(origin: pond.origin, token: "earlier")
+    try await shelf.signIn(earlier, account: account)
+    try await shelf.store.signInReplaced(pond.origin)
+    try await shelf.signIn(earlier, account: account)
+    await shelf.store.retire(earlier)
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    try await shelf.signIn(earlier, account: account)
+    #expect(await shelf.names() == ["notes"])
+    #expect(await shelf.store.access(earlier) == .unknown)
+}
+
 @Test func aRemovalFoundWithAnotherSignInOrHubDeletesNothing() async throws {
     let shelf = Shelf()
     defer { shelf.remove() }

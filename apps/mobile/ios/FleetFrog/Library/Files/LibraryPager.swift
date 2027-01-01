@@ -1,8 +1,11 @@
 import Foundation
 import Observation
 
-struct LibraryPage: Decodable, Sendable {
-    let rows: [LibraryEntry]
+typealias LibraryPage = HubPage<LibraryEntry>
+typealias LibraryPager = HubPager<LibraryEntry>
+
+struct HubPage<Row: Decodable & Sendable>: Decodable, Sendable {
+    let rows: [Row]
     let next: String?
 
     static func query(after cursor: String?) -> String {
@@ -12,24 +15,22 @@ struct LibraryPage: Decodable, Sendable {
 }
 
 @MainActor @Observable
-final class LibraryPager {
-    private(set) var rows: [LibraryEntry]?
+final class HubPager<Row: Identifiable & Decodable & Sendable> {
+    fileprivate(set) var rows: [Row]?
     private(set) var next: String?
     private(set) var problem: String?
     private(set) var loading = false
     private(set) var hasLaterPages = false
 
-    private let read: @MainActor (String?) async throws -> LibraryPage
+    private let read: @MainActor (String?) async throws -> HubPage<Row>
     private var generation = 0
     private var failed: String?
 
-    init(_ read: @escaping @MainActor (String?) async throws -> LibraryPage) { self.read = read }
+    init(_ read: @escaping @MainActor (String?) async throws -> HubPage<Row>) { self.read = read }
 
     func reload() async { await load(after: nil) }
 
     func reread() async { await load(after: nil, atLeast: rows?.count ?? 0) }
-
-    func apply(_ edit: LibraryEdit) { rows = rows?.compactMap(edit.applied) }
 
     func loadMore() async {
         guard !loading, let next else { return }
@@ -47,7 +48,7 @@ final class LibraryPager {
         defer { if current == generation { loading = false } }
         do {
             var start = cursor
-            var page: LibraryPage
+            var page: HubPage<Row>
             do { page = try await read(cursor) } catch HubError.cursor where cursor != nil {
                 guard current == generation else { return }
                 start = nil
@@ -82,4 +83,8 @@ final class LibraryPager {
             problem = error.localizedDescription
         }
     }
+}
+
+extension HubPager<LibraryEntry> {
+    func apply(_ edit: LibraryEdit) { rows = rows?.compactMap(edit.applied) }
 }

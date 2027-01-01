@@ -80,3 +80,10 @@ func madeUpEntry(_ id: String, folder: Bool = false) -> LibraryEntry {
         #expect(linkedFile(link, from: "guide/read.md", in: files) == nil)
     }
 }
+
+@Test func versionsAreReadAsTheHubSendsThem() throws {
+    let body = #"{"rows":[{"version":3,"kind":"document","size":1024,"files":1,"missing":false,"savedAt":"2027-01-01T12:00:00.000Z","note":"New scale","by":null}],"next":"3"}"#
+    let page = try JSONDecoder().decode(HubPage<LibraryVersion>.self, from: Data(body.utf8))
+    #expect(page.rows == [LibraryVersion(version: 3, savedAt: "2027-01-01T12:00:00.000Z", missing: false, note: "New scale", by: nil)])
+    #expect(page.next == "3")
+}

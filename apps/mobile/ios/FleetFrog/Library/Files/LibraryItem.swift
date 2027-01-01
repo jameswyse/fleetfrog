@@ -134,8 +134,12 @@ func isStreamingPlaylist(_ data: Data) -> Bool {
     data.prefix(4096).range(of: Data("#EXTM3U".utf8)) != nil
 }
 
-func libraryItemRemoved(status: Int, body: Data) -> Bool {
+func libraryRemoval(status: Int, body: Data) -> HubError? {
     struct Reply: Decodable { let reason: String }
-    guard status == 404, let reply = try? JSONDecoder().decode(Reply.self, from: body) else { return false }
-    return reply.reason == "LibraryItemUnavailable"
+    guard status == 404, let reply = try? JSONDecoder().decode(Reply.self, from: body) else { return nil }
+    return switch reply.reason {
+    case "LibraryItemUnavailable": .removed
+    case "LibraryVersionUnavailable": .versionRemoved
+    default: nil
+    }
 }

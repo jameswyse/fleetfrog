@@ -87,8 +87,9 @@ final class OfflineLibrary {
         checked = checkAgain || items.isEmpty ? nil : .now
     }
 
-    func update(_ saved: LibraryItem) async throws -> LibraryItem {
+    func update(_ saved: LibraryItem, found: (LibraryItem) -> Void = { _ in }) async throws -> LibraryItem {
         let item = try await latest(saved)
+        found(item)
         try await replace(saved, with: item)
         Task { await saveIcon(of: item.entry) }
         return await files.item(saved.entry.id, hub.signIn) ?? item
@@ -192,16 +193,22 @@ struct SaveOfflineButton: View {
     var body: some View {
         if offline.saving.contains(item.entry.id) {
             ProgressView().accessibilityLabel("Saving offline")
-        } else if offline.holds(item.entry.id) {
+        } else if let saved = offline.items.first(where: { $0.entry.id == item.entry.id }) {
+            let isCurrent = saved.version == item.version
             Menu {
+                if !isCurrent { save }
                 Button("Remove offline copy", systemImage: "trash", role: .destructive) {
                     Task { await offline.remove(item.entry.id) }
                 }
             } label: {
-                Label("Saved offline", systemImage: "arrow.down.circle.fill")
+                Label(isCurrent ? "Saved offline" : "Save offline", systemImage: isCurrent ? "arrow.down.circle.fill" : "arrow.down.circle")
             }
         } else if item.files.contains(where: { !$0.missing && !$0.deleted }) {
-            Button("Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } }
+            save
         }
+    }
+
+    private var save: some View {
+        Button("Save offline", systemImage: "arrow.down.circle") { Task { await offline.save(item) } }
     }
 }
