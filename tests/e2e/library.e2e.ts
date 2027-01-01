@@ -1023,6 +1023,19 @@ testOwner(
     })`);
 
     assert.ok(page <= content + 1, `The page is ${page}px but its content ends at ${content}px`);
+
+    await expect(versions.getByRole("link", { name: /^Version /u })).toHaveCount(24);
+    await expect(versions.getByRole("listitem").first()).toContainText("v24");
+    await expect(versions.getByRole("listitem").last()).toContainText("v1");
+
+    const currentVersionInList = await browser.evaluate<boolean>(`(() => {
+      const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+      const selected = list.querySelector('[aria-current="page"]').getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      return selected.top >= bounds.top && selected.bottom <= bounds.bottom;
+    })()`);
+
+    assert.ok(currentVersionInList, "The selected version is visible within its list");
   },
 );
 
@@ -1496,7 +1509,8 @@ testOwner(
       assert(Math.abs((await placeOf(read)) - before) <= 2);
     }
 
-    await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
+    const versions = screen.getByRole("region", { name: "Versions 7" });
+    await expect(versions.getByRole("link", { name: /^Version /u })).toHaveCount(7);
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
     await expect(screen.getByText("Edition 392.")).toBeInViewport();
   },
