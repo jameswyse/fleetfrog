@@ -107,19 +107,27 @@ actor OfflineStore {
     }
 
     func icon(of entry: LibraryEntry, _ signIn: HubSignIn) -> Data? {
-        guard let folder = openItems(signIn), let address = entry.iconUrl else { return nil }
+        guard let address = entry.iconUrl, let folder = openItems(signIn) else { return nil }
         return try? Data(contentsOf: Self.icons(in: folder.appending(path: Self.digest(entry.id))).appending(path: Self.digest(address)))
     }
 
-    func save(_ item: LibraryItem, _ signIn: HubSignIn, icon: Data? = nil, updating: Bool = false, download: @escaping ItemFiles.Download) async throws {
+    func saveIcon(_ icon: Data, of entry: LibraryEntry, _ signIn: HubSignIn) throws {
+        guard let address = entry.iconUrl, let folder = openItems(signIn) else { return }
+        let place = folder.appending(path: Self.digest(entry.id))
+        guard Self.exists(Self.manifest(in: place)) else { return }
+        try prepare(Self.icons(in: place))
+        try Self.write(icon, to: Self.icons(in: place).appending(path: Self.digest(address)))
+    }
+
+    func save(_ item: LibraryItem, _ signIn: HubSignIn, updating: Bool = false, download: @escaping ItemFiles.Download) async throws {
         guard let folder = openItems(signIn) else { throw OfflineError.interrupted }
         let place = folder.appending(path: Self.digest(item.entry.id))
         let alreadySaved = Self.exists(Self.manifest(in: place))
         guard alreadySaved || !updating else { throw OfflineError.interrupted }
         let files = ItemFiles(item.files, in: Self.files(in: place), download: download)
+        let wanted = item.files.filter { !$0.missing && !$0.deleted }
         do {
             try prepare(Self.files(in: place))
-            let wanted = item.files.filter { !$0.missing && !$0.deleted }
             for file in wanted {
                 _ = try await files.open(file.path)
                 try Task.checkCancellation()
@@ -128,10 +136,6 @@ actor OfflineStore {
             guard !alreadySaved || Self.exists(Self.manifest(in: place)),
                   wanted.allSatisfy({ ItemFiles.place(for: $0, in: Self.files(in: place)).map(Self.exists) == true }) else {
                 throw OfflineError.interrupted
-            }
-            if let icon, let address = item.entry.iconUrl {
-                try prepare(Self.icons(in: place))
-                try Self.write(icon, to: Self.icons(in: place).appending(path: Self.digest(address)))
             }
             try Self.write(JSONEncoder().encode(item), to: Self.manifest(in: place))
         } catch {
@@ -142,10 +146,7 @@ actor OfflineStore {
         for old in Self.contents(of: Self.icons(in: place)) where old.lastPathComponent != item.entry.iconUrl.map(Self.digest) {
             try? FileManager.default.removeItem(at: old)
         }
-        let listed = Set(item.files.compactMap(\.sha256))
-        for old in Self.contents(of: Self.files(in: place)) where !listed.contains(old.lastPathComponent) {
-            try? FileManager.default.removeItem(at: old)
-        }
+        Self.removeCopies(in: Self.files(in: place), except: wanted)
         announce()
     }
 
@@ -153,6 +154,21 @@ actor OfflineStore {
         guard let record = record(signIn.origin), record.token == Self.digest(signIn.token) else { return }
         try? FileManager.default.removeItem(at: items(signIn.origin, record).appending(path: Self.digest(id)))
         announce()
+    }
+
+    private static func removeCopies(in folder: URL, except wanted: [LibraryFile]) {
+        let kept = Set(wanted.map { ItemFiles.place(for: $0, in: folder).flatMap(canonicalPath) })
+        guard !kept.contains(nil) else { return }
+        for checksum in contents(of: folder) {
+            for copy in contents(of: checksum) {
+                if let path = canonicalPath(copy), !kept.contains(path) { try? FileManager.default.removeItem(at: copy) }
+            }
+            rmdir(checksum.path)
+        }
+    }
+
+    private static func canonicalPath(_ place: URL) -> String? {
+        (try? place.resourceValues(forKeys: [.canonicalPathKey]))?.canonicalPath
     }
 
     private func forget(_ origin: String) {

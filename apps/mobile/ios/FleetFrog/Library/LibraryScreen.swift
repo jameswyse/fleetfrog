@@ -41,7 +41,7 @@ struct LibraryScreen: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: width == .regular ? nil : $selection) {
+            ListWithoutLines(selection: width == .regular ? nil : $selection) {
                 if search != nil {
                     if let results { found(results.files).opacity(searching ? 0.4 : 1) }
                 } else {
@@ -282,6 +282,9 @@ private struct OfflineFiles<Row: View>: View {
         } else if found.isEmpty {
             ContentUnavailableView.search(text: text).listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else {
+            if offline.problem != nil {
+                Section { RefreshProblem(problem: offline.problem) { await offline.refresh(straightAway: true) } }.listRowBackground(Color.card)
+            }
             Section {
                 if case .open(let until) = offline.access, until.timeIntervalSinceNow < 7 * 86_400 {
                     Label("These files lock on \(until.formatted(.dateTime.day().month(.wide))). Open FleetFrog while connected to keep them available.",

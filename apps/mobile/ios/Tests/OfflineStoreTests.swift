@@ -306,6 +306,18 @@ private struct Shelf {
     #expect(try JSONDecoder().decode(LibraryFile.self, from: Data(listed.utf8)).itemId == "one")
 }
 
+@Test func aRenamedFileLeavesNoCopyUnderItsOldName() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes", ["a.md": "One", "walks/a.md": "One", "b.md": "Two", "STRASSE.md": "Three"])
+    try await shelf.save("notes", ["track.md": "One", "B.md": "Two", "straße.md": "Three"], version: 2)
+    #expect(await shelf.text("track.md", "One", in: "notes") == "One")
+    #expect(await shelf.text("B.md", "Two", in: "notes") == "Two")
+    #expect(await shelf.text("straße.md", "Three", in: "notes") == "Three")
+    #expect(shelf.stored().count == 3)
+}
+
 @Test func aFileDeletedOnTheHubIsNotKept() {
     let saved = item("notes", ["a.md": "One", "b.md": "Two"])
     let deleted = LibraryFile(path: "a.md", size: 3, mediaType: "text/markdown", sha256: nil, missing: true, deleted: true, url: nil)
@@ -322,7 +334,8 @@ private struct Shelf {
         entry.iconUrl = address
         let file = listedFile("field.md", "Field notes")
         try await shelf.store.save(LibraryItem(entry: entry, version: 1, lead: file.path, files: [file]), pond,
-                                   icon: picture.map { Data($0.utf8) }, updating: updating) { _ in try received("Field notes") }
+                                   updating: updating) { _ in try received("Field notes") }
+        if let picture { try await shelf.store.saveIcon(Data(picture.utf8), of: entry, pond) }
         return entry
     }
     let heron = try await save("/mobile/v1/library/icons/image:heron", "Heron")
@@ -336,5 +349,7 @@ private struct Shelf {
     #expect(await shelf.store.icon(of: otter, pond) == Data("Otter".utf8))
     _ = try await save(nil, nil, updating: true)
     #expect(await shelf.store.icon(of: otter, pond) == nil)
-    #expect(await shelf.names() == ["notes"])
+    await shelf.store.remove("notes", pond)
+    try await shelf.store.saveIcon(Data("Otter".utf8), of: otter, pond)
+    #expect(await shelf.store.icon(of: otter, pond) == nil)
 }

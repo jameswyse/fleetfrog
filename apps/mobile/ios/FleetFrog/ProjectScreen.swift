@@ -46,7 +46,7 @@ struct ProjectScreen: View {
     private var color: Color { .group(group?.color) }
 
     var body: some View {
-        List {
+        ListWithoutLines {
             RefreshProblem(problem: page.problem, retry: load)
             HStack(spacing: 14) {
                 ProjectGlyph(icon: project.icon, color: color, picture: 36)

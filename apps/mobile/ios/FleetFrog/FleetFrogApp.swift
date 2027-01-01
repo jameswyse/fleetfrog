@@ -151,7 +151,7 @@ struct HubScreen: View {
 
     private func account(_ hub: Hub) -> some View {
         NavigationStack {
-            List {
+            ListWithoutLines {
                 Section("Hubs") {
                     ForEach(hubs) { choice in
                         Button {

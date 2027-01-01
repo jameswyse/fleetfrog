@@ -81,3 +81,12 @@ import Testing
     await page.load { throw HubError.connection }
     #expect(page.value == nil && page.problem == HubError.connection.rawValue)
 }
+
+@MainActor @Test func aCancelledRetryKeepsTheEarlierProblem() async {
+    let page = PageLoad<Int>()
+    await page.load { throw CancellationError() }
+    #expect(page.problem == "Loading stopped.")
+    await page.load { throw HubError.removed }
+    await page.load { throw CancellationError() }
+    #expect(page.value == nil && page.problem == HubError.removed.rawValue)
+}

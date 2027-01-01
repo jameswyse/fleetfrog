@@ -27,9 +27,10 @@ final class OfflineLibrary {
     private(set) var saving: Set<String> = []
     private(set) var ready = false
     private(set) var timesLocked = 0
+    private(set) var problem: String?
     var failure: Failure?
     @ObservationIgnored private var checked: Date?
-    private let store = OfflineStore.shared
+    private let files = OfflineStore.shared
 
     init(hub: Hub) { self.hub = hub }
 
@@ -38,67 +39,94 @@ final class OfflineLibrary {
     func read() async {
         guard UIApplication.shared.isProtectedDataAvailable else { return }
         let earlier = access
-        access = await store.access(hub.signIn)
+        access = await files.access(hub.signIn)
         if case .open = earlier, [.locked, .unknown].contains(access) {
             LibraryCache.clear()
             timesLocked += 1
         }
-        items = await store.items(hub.signIn)
+        items = await files.items(hub.signIn)
         ready = true
     }
 
     func refresh(straightAway: Bool = false) async {
-        if await store.access(hub.signIn) == .unknown { try? await hub.identify() }
+        if await files.access(hub.signIn) == .unknown { try? await hub.identify() }
         await read()
         if !straightAway, let checked, checked.timeIntervalSinceNow > -900 { return }
+        var failure: (any Error)?
+        var reachedHub = true
         for saved in items {
-            do { try await update(saved.entry.id, from: saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
+            let item: LibraryItem
+            do { item = try await latest(saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
                 continue
-            } catch { return }
+            } catch {
+                failure = error
+                reachedHub = false
+                break
+            }
+            do { try await replace(saved, with: item) } catch {
+                if holds(saved.entry.id) { failure = error }
+                continue
+            }
+            await saveIcon(of: item.entry)
         }
-        if !items.isEmpty { checked = .now }
+        if Task.isCancelled { return }
+        if failure == nil || straightAway { problem = failure?.localizedDescription }
+        let checkAgain = !reachedHub || (straightAway && failure != nil)
+        checked = checkAgain || items.isEmpty ? nil : .now
     }
 
-    @discardableResult
-    func update(_ id: String, from saved: LibraryItem) async throws -> LibraryItem {
-        do {
-            let item = try await hub.libraryItem(id).keepingFiles(from: saved)
-            guard item != saved else { return saved }
-            await Task { await save(item, updating: true) }.value
-            return await store.item(id, hub.signIn) ?? item
-        } catch HubError.removed {
-            await remove(id)
+    func update(_ saved: LibraryItem) async throws -> LibraryItem {
+        let item = try await latest(saved)
+        try await replace(saved, with: item)
+        return await files.item(saved.entry.id, hub.signIn) ?? item
+    }
+
+    private func latest(_ saved: LibraryItem) async throws -> LibraryItem {
+        do { return try await hub.libraryItem(saved.entry.id).keepingFiles(from: saved) } catch HubError.removed {
+            await remove(saved.entry.id)
             throw HubError.removed
         }
     }
 
-    func save(_ item: LibraryItem, updating: Bool = false) async {
+    private func replace(_ saved: LibraryItem, with item: LibraryItem) async throws {
+        guard item != saved else { return }
+        try await Task { try await store(item, updating: true) }.value
+    }
+
+    func save(_ item: LibraryItem) async {
+        do { try await store(item, updating: false) } catch {
+            failure = Failure(name: item.entry.name, problem: error.localizedDescription)
+        }
+    }
+
+    private func store(_ item: LibraryItem, updating: Bool) async throws {
         let id = item.entry.id
         guard saving.insert(id).inserted else { return }
         defer { saving.remove(id) }
         do {
-            if await store.access(hub.signIn) == .unknown { try await hub.identify() }
+            if await files.access(hub.signIn) == .unknown { try await hub.identify() }
             let opened = LibraryCache.files(of: item, hub: hub)
-            let icon = try await self.icon(of: item.entry)
-            try await store.save(item, hub.signIn, icon: icon, updating: updating) { file in
+            try await files.save(item, hub.signIn, updating: updating) { file in
                 let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
                 try FileManager.default.copyItem(at: try await opened.open(file.path), to: copy)
                 return copy
             }
         } catch {
-            if !updating { failure = Failure(name: item.entry.name, problem: error.localizedDescription) }
+            await read()
+            throw error
         }
         await read()
+        await saveIcon(of: item.entry)
     }
 
-    private func icon(of entry: LibraryEntry) async throws -> Data? {
-        guard let address = entry.iconUrl else { return nil }
-        if let kept = await store.icon(of: entry, hub.signIn) { return kept }
-        do { return try await hub.picture(address) } catch HubError.missing { return nil }
+    private func saveIcon(of entry: LibraryEntry) async {
+        guard let address = entry.iconUrl, await files.icon(of: entry, hub.signIn) == nil,
+              let icon = try? await hub.picture(address) else { return }
+        try? await files.saveIcon(icon, of: entry, hub.signIn)
     }
 
     func remove(_ id: String) async {
-        await store.remove(id, hub.signIn)
+        await files.remove(id, hub.signIn)
         await read()
     }
 }

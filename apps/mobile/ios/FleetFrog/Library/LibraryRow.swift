@@ -85,7 +85,7 @@ private struct LibraryIcon: View {
     @State private var preview: UIImage?
     @State private var chosen: UIImage?
 
-    private var addresses: [String?] { [entry.picture, entry.iconUrl] }
+    private var longest: CGFloat { LibraryIconSize.tablet.width * scale * 1.5 }
 
     var body: some View {
         let size = width == .compact ? LibraryIconSize.phone : LibraryIconSize.tablet
@@ -112,11 +112,10 @@ private struct LibraryIcon: View {
         .clipShape(shape)
         .overlay { if preview != nil { shape.strokeBorder(Color.primary.opacity(0.1)) } }
         .accessibilityHidden(true)
-        .task(id: addresses) {
-            let longest = LibraryIconSize.tablet.width * scale * 1.5
-            let kept = await OfflineStore.shared.icon(of: entry, hub.signIn)
-            chosen = await HubPictures.load(entry.iconUrl, hub: hub, longest: longest, kept: kept)
-            preview = await HubPictures.load(entry.picture, hub: hub, longest: longest)
+        .task(id: entry.picture) { preview = await HubPictures.load(entry.picture, hub: hub, longest: longest) }
+        .task(id: entry.iconUrl) {
+            let saved = await OfflineStore.shared.icon(of: entry, hub.signIn)
+            chosen = await HubPictures.load(entry.iconUrl, hub: hub, longest: longest, saved: saved)
         }
     }
 }

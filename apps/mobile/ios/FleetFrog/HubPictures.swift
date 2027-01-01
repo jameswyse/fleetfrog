@@ -13,10 +13,10 @@ enum HubPictures {
 
     static func known(_ address: String, hub: Hub) -> UIImage? { cache.object(forKey: key(address, hub)) }
 
-    static func load(_ address: String?, hub: Hub, longest: CGFloat, kept: Data? = nil) async -> UIImage? {
+    static func load(_ address: String?, hub: Hub, longest: CGFloat, saved: Data? = nil) async -> UIImage? {
         guard let address else { return nil }
         if let known = known(address, hub: hub) { return known }
-        var data = kept
+        var data = saved
         if data == nil { data = try? await hub.picture(address) }
         guard let data, let image = await shrink(data, longest: longest) else { return nil }
         cache.setObject(image, forKey: key(address, hub))

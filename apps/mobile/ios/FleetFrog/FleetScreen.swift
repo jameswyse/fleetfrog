@@ -109,7 +109,7 @@ struct FleetScreen: View {
     }
 
     private var sidebar: some View {
-        List {
+        ListWithoutLines {
             if let problem {
                 Section {
                     Text(problem)
@@ -253,7 +253,7 @@ struct FleetScreen: View {
                 ContentUnavailableView("Machine removed", systemImage: "desktopcomputer")
             }
         case .requests:
-            List {
+            ListWithoutLines {
                 RefreshProblem(problem: problem) { await refresh() }
                 ForEach(fleet.requests) { item in
                     Button { review(item) } label: {
@@ -276,7 +276,7 @@ struct FleetScreen: View {
             .scrollContentBackground(.hidden).background(Color.shore)
             .navigationTitle("Waiting for you").refreshable { await refresh() }
         case .alerts:
-            List {
+            ListWithoutLines {
                 RefreshProblem(problem: problem) { await refresh() }
                 ForEach(fleet.alerts) { alert in
                     let summary = VStack(alignment: .leading, spacing: 4) {
@@ -547,7 +547,7 @@ struct MachineScreen: View {
     @State private var compact = false
 
     var body: some View {
-        List {
+        ListWithoutLines {
             HStack(spacing: 14) {
                 MachinePicture(hub: hub, machine: machine).frame(width: 60, height: 54)
                 VStack(alignment: .leading, spacing: 4) {

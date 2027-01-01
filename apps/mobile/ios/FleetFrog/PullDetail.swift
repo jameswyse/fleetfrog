@@ -141,7 +141,7 @@ struct PullDetail: View {
     }
 
     var body: some View {
-        List {
+        ListWithoutLines {
             if let problem {
                 Section { RefreshProblem(problem: problem, retry: retry) }.listRowBackground(Color.card)
             }
