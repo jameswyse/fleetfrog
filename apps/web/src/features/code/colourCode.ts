@@ -10,10 +10,10 @@ const mostColoured = 12_000;
 const longestLine = 1000;
 const nearby = "600px";
 
-const hasShortLines = (code: string) =>
-  "highlights" in CSS && code.split("\n").every((line) => line.length <= longestLine);
-
-const isColoured = (code: string) => code.length <= mostColoured && hasShortLines(code);
+const isColoured = (code: string) =>
+  "highlights" in CSS &&
+  code.length <= mostColoured &&
+  code.split("\n").every((line) => line.length <= longestLine);
 
 const nearView = (block: Element) =>
   Effect.callback<void>((resume) => {
@@ -166,7 +166,7 @@ export const colourFile = Mount.make(
   (block: HTMLElement, _args, changes) =>
     changes.pipe(
       Stream.switchMap(({ code, path }) =>
-        hasShortLines(code) ? colourNearView(block, readInWorker(code, path)) : Stream.empty,
+        "highlights" in CSS ? colourNearView(block, readInWorker(code, path)) : Stream.empty,
       ),
       Stream.runDrain,
       Effect.as(Component.noop),

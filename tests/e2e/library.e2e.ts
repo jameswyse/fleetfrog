@@ -2408,11 +2408,12 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a saved script opens as coloured text, and a longer one stays readable while it's coloured",
+  "[deterministic] a saved script opens as coloured text, even with a very long line or thousands of lines",
   async ({ fleet, browser, screen }) => {
     const script = [
       "#!/bin/sh",
       "# Rotate the pump logs",
+      `# ${"-".repeat(1200)}`,
       "for log in /var/log/pump/*.log; do",
       '  mv "$log" "$log.1"',
       "done",
@@ -2423,7 +2424,7 @@ testOwner(
 
     await addItem({ fleet, browser, screen }, "Rotate pump logs", { "rotate-logs.sh": script });
     await expect(screen.getByText("Rotate the pump logs", { exact: false })).toBeVisible();
-    await expect.poll(() => coloured("comment")).toBe(2);
+    await expect.poll(() => coloured("comment")).toBe(3);
     await expect.poll(() => coloured("keyword")).toBeGreaterThan(0);
 
     const long = Array.from(
