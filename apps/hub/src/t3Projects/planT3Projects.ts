@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { PlannedT3Change } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
 
+import { pictureIcon } from "../icons/iconPictures.ts";
 import {
   chooseMainRepositories,
   hasOnlyRepositoriesOf,
@@ -43,7 +44,9 @@ export interface PlannedUpdate {
 const noColor = "gray";
 const pictureStart = "data:image/png;base64,";
 
-function wantedIcon({ icon, color }: ProjectForT3): T3ProjectChange["icon"] {
+function wantedIcon({ icon: choice, color }: ProjectForT3): T3ProjectChange["icon"] {
+  const icon = pictureIcon(choice);
+
   if (icon === null) {
     return null;
   }

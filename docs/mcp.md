@@ -216,7 +216,9 @@ If undo would move an item into another project, the whole batch stays as it is.
 
 Use `problems-update` only for something the next agent would act on. Skip progress logs. If you hit the problem again, use `problems-report`. Both `projects-show` and `problems-list` include the latest update. Pass the problem ID as `problem` to `problems-list` to read every update, including the `updateId` and `version` needed to edit or delete one.
 
-Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `project-groups` for groups and icons, and `move-session` to request a move.
+Use `actions-list` with area `problem` to edit a problem without reporting it again or to separate a duplicate. Use `move-session` to request a move.
+
+Use `project-groups` for projects and their groups, or `machine-groups` for Fleet groups. Set `icon` to a Lucide name, `logo:docker`, `device:mac-mini` or a 64×64 PNG data URL. The input schema lists the available logos and devices. Omit `icon` to keep it or use `null` to reset it. For machines, use `SetMachineIcon` in `machines` with a choice such as `{"_tag":"Device","name":"mac-mini"}`.
 
 Use `sessions-outline` to find prompts, saved work, other copies and the session a fork came from. Set `view` to `files` for edits or `totals` for prompt and child session costs. Set `lastCommand` on a `sessions-list` text search in one project to preview a matching prompt's last successful shell command. Leave out `saidBy` and `startedBy` for this lookup. If the lookup times out, the session results still come back.
 

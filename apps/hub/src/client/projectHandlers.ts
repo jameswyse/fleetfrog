@@ -9,6 +9,7 @@ import {
   LiveProjects,
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { FileTransfers } from "../agents/fileTransfers.ts";
@@ -25,6 +26,7 @@ import { GithubStore } from "../github/githubStore.ts";
 import { pullRequestPage } from "../github/pullRequestPage.ts";
 import { withPullRequestSessions } from "../history/folderSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { withPicture, fromEarlierDashboard } from "../icons/iconPictures.ts";
 import { ContainerControls } from "../machines/containerControl.ts";
 import { ContainerLogs } from "../machines/containerLogs.ts";
 import { checkContainerUpdates } from "../machines/containers.ts";
@@ -317,7 +319,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             ),
           ),
         ),
-      WatchProjects: () =>
+      WatchProjects: (_, { headers }) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const caller = yield* CurrentCaller;
@@ -335,7 +337,17 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
                 Effect.fnUntraced(function* ([saved, fleet]) {
                   const directory = caller._tag === "Owner" ? yield* readDirectory(owner) : null;
 
-                  return { ...projectSnapshot(saved, fleet, yield* caller.projects), directory };
+                  return {
+                    ...projectSnapshot(saved, fleet, yield* caller.projects),
+                    directory:
+                      directory && !headers[iconHeader]
+                        ? {
+                            ...directory,
+                            groups: directory.groups.map(withPicture),
+                            appearances: directory.appearances.map(withPicture),
+                          }
+                        : directory,
+                  };
                 }),
               ),
               Stream.changesWith(equivalent),
@@ -344,7 +356,13 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
           }),
         ),
       Create: (input) => edit({ ...input, _tag: "Create" }),
-      Rename: (input) => edit({ ...input, _tag: "Rename" }),
+      Rename: (input, { headers }) =>
+        edit({
+          ...input,
+          ...(!headers[iconHeader] &&
+            input.appearance && { appearance: fromEarlierDashboard(input.appearance) }),
+          _tag: "Rename",
+        }),
       Delete: (input) => edit({ ...input, _tag: "Delete" }),
       Link: (input) => edit({ ...input, _tag: "Link" }),
       Correct: (input) => edit({ ...input, _tag: "Correct" }),
@@ -353,11 +371,25 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       EditReference: (input) => edit({ ...input, _tag: "EditReference" }),
       RemoveReference: (input) => edit({ ...input, _tag: "RemoveReference" }),
       OrderServices: (input) => edit({ ...input, _tag: "OrderServices" }),
-      SaveGroups: (input) => arrange({ ...input, _tag: "SaveGroups" }),
-      SaveGroup: (input) => arrange({ ...input, _tag: "SaveGroup" }),
+      SaveGroups: (input, { headers }) =>
+        arrange({
+          ...input,
+          groups: headers[iconHeader] ? input.groups : input.groups.map(fromEarlierDashboard),
+          _tag: "SaveGroups",
+        }),
+      SaveGroup: (input, { headers }) =>
+        arrange({
+          ...input,
+          group: headers[iconHeader] ? input.group : fromEarlierDashboard(input.group),
+          _tag: "SaveGroup",
+        }),
       ArrangeGroups: (input) => arrange({ ...input, _tag: "ArrangeGroups" }),
       DeleteGroup: (input) => arrange({ ...input, _tag: "DeleteGroup" }),
-      SetAppearance: (input) => arrange({ ...input, _tag: "SetAppearance" }),
+      SetAppearance: (input, { headers }) =>
+        arrange({
+          ...(headers[iconHeader] ? input : fromEarlierDashboard(input)),
+          _tag: "SetAppearance",
+        }),
       ListGrants: () =>
         requireOwner.pipe(
           Effect.flatMap(({ owner }) => listGrants(owner)),

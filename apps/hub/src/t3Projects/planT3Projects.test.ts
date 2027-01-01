@@ -346,6 +346,15 @@ test("compares an uploaded picture by its contents and leaves T3's icon when Fle
       [testMachine(birch, "Birch", orchardClones, [saved(current)])],
     ).updates.map(({ command }) => command.icon);
 
+  for (const name of ["logo:docker", "device:mac-mini"]) {
+    const [sent] = changes(name, null);
+    assert(sent?._tag === "Picture");
+    const bytes = Buffer.from(sent.png, "base64");
+    assert.equal(bytes.readUInt32BE(16), 64);
+    assert.equal(bytes.readUInt32BE(20), 64);
+    assert.deepEqual(changes(name, { _tag: "Picture", hash: hash("sha256", bytes) }), []);
+  }
+
   assert.deepEqual(changes(picture, null), [{ _tag: "Picture", png }]);
   assert.deepEqual(
     changes(picture, { _tag: "Picture", hash: hash("sha256", Buffer.from("a picture")) }),

@@ -321,6 +321,9 @@ describe("DemoFleet", () => {
           where owner=${owner} and title like 'Update the webhook guide%'`;
 
         const cutoff = DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: 30 }));
+        yield* sql`update machine_groups set icon='logo:docker' where name='Workstations'`;
+        yield* sql`update project_appearance set icon='device:mac-mini' where owner=${owner}`;
+        yield* sql`update directory_groups set icon='logo:git' where owner=${owner}`;
         const collector = randomUUID();
         yield* sql`insert into claude_collection(owner,machine,observed_at)
           values (${owner},${collector},${DateTime.formatIso(now)})`;
@@ -413,6 +416,7 @@ describe("DemoFleet", () => {
 
           assert.equal(snapshot.machines.length, demoMachines.length);
           assert.equal(snapshot.groups[0]?.name, "Workstations");
+          assert(snapshot.groups[0]?.icon?.startsWith("data:image/png;base64,iVBOR"));
           const laptop = snapshot.machines.find((machine) => machine.name === "MacBook Pro");
           assert.equal(laptop?.picture, "macbook");
           assert(snapshot.machines.some((machine) => machine.repoProblems !== null));
@@ -600,6 +604,10 @@ describe("DemoFleet", () => {
           assert.equal((await request("sessions/not-a-session/0", { headers })).status, 404);
           assert.equal((await request("sessions/" + randomUUID() + "/0", { headers })).status, 404);
           const work = await read("projects", MobileProjectsV1);
+          assert(work.groups[0]?.icon?.startsWith("data:image/png;base64,iVBOR"));
+          assert(
+            work.projects.some((item) => item.icon?.startsWith("data:image/png;base64,iVBOR")),
+          );
           const project = work.projects.find(({ name }) => name === "Lilypad");
           assert(project !== undefined);
           const details = await read("projects/" + project.id, MobileProblemsV1);

@@ -27,6 +27,7 @@ import { RunsSnapshot, type BatchId, type BatchRequest } from "@fleetfrog/protoc
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetsFrom, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 
 import {
   describeCause,
@@ -270,7 +271,7 @@ const makeHub = Effect.gen(function* () {
         Stream.switchMap((detailed) =>
           connected
             .WatchFleet(undefined, {
-              headers: { [fleetViewHeader]: detailed ? "batched" : "overview" },
+              headers: { [iconHeader]: "1", [fleetViewHeader]: detailed ? "batched" : "overview" },
             })
             .pipe(
               fleetsFrom,

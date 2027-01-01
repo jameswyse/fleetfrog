@@ -1,28 +1,26 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Upload } from "lucide";
 
-import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import { SavedIcon } from "@fleetfrog/protocol/domain/savedIcon";
 import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
-import { FileButton } from "./FileButton.ts";
+import { Button } from "./Button.ts";
 import { groupSymbols } from "./groupSymbols.ts";
-import { PickedIcon } from "./PickedIcon.ts";
+import { IconTabs } from "./IconTabs.ts";
+import { namedChoice } from "./PickedIcon.ts";
 import { drawImage } from "./resizeImage.ts";
-import { SymbolGrid } from "./SymbolGrid.ts";
 
 const IconEvents = UiSchema.TaggedEnum({
-  ChangedIcon: { icon: DirectoryIcon },
+  ChangedIcon: { icon: SavedIcon },
   StartedReading: {},
   RefusedImage: { message: Schema.String },
 });
 
 const Message = UiSchema.TaggedEnum({
-  ChangedIcon: { icon: DirectoryIcon },
+  ChangedIcon: { icon: SavedIcon },
   FailedImage: {},
-  PickedFile: { files: Schema.Array(Schema.instanceOf(File)) },
-  ChoseSymbol: { name: Schema.String },
+  PickedFile: { file: Schema.instanceOf(File) },
 });
 
 const suggestions = {
@@ -108,9 +106,7 @@ const readIcon = Command.make(
       ? drawImage(file, drawIcon).pipe(
           Effect.match({
             onSuccess: (icon) =>
-              Schema.is(DirectoryIcon)(icon)
-                ? Message.ChangedIcon({ icon })
-                : Message.FailedImage(),
+              Schema.is(SavedIcon)(icon) ? Message.ChangedIcon({ icon }) : Message.FailedImage(),
             onFailure: () => Message.FailedImage(),
           }),
         )
@@ -120,9 +116,8 @@ const readIcon = Command.make(
 export const IconPicker = Html.component({
   name: "IconPicker",
   props: Schema.Struct({
-    icon: DirectoryIcon,
+    icon: SavedIcon,
     fallback: Schema.Literals(["group", "project"]),
-    uploads: Schema.Boolean,
     disabled: Schema.Boolean,
   }),
   model: Schema.Null,
@@ -131,10 +126,8 @@ export const IconPicker = Html.component({
 }).make({
   init: () => null,
   update: {
-    ChoseSymbol: ($, { name }) => $.emit(IconEvents.ChangedIcon({ icon: name })),
     ChangedIcon: ($, { icon }) => $.emit(IconEvents.ChangedIcon({ icon })),
-    PickedFile: ($, { files: [file] }) =>
-      file ? $.emit(IconEvents.StartedReading()).run(readIcon.make({ file })) : $.model,
+    PickedFile: ($, { file }) => $.emit(IconEvents.StartedReading()).run(readIcon.make({ file })),
     FailedImage: ($) =>
       $.emit(
         IconEvents.RefusedImage({
@@ -143,46 +136,30 @@ export const IconPicker = Html.component({
       ),
   },
   view: (h) => {
-    const { icon, fallback, uploads, disabled } = h.props;
+    const { icon, fallback, disabled } = h.props;
 
-    return h.fieldset.class("min-w-0 space-y-3").children(
-      h.legend.class("font-medium").children("Icon"),
-      h.div.class("flex flex-wrap items-center gap-2").children(
-        h.span
-          .class("grid size-11 place-items-center rounded-xl bg-accent-soft text-accent-text")
-          .children(PickedIcon(h, { key: "icon", icon, fallback, className: "size-6" })),
-        uploads &&
-          FileButton(h, {
-            label: "Upload image",
-            icon: Upload,
-            accept: "image/png,image/jpeg,image/webp",
-            describedBy: "image-help",
-            disabled,
-            onChoose: (files) => Message.PickedFile({ files }),
-          }),
-        icon !== null &&
-          h.button
-            .attr("type", "button")
-            .class(
-              "min-h-9 rounded-md px-2.5 font-medium text-accent-text hover:bg-accent-soft disabled:opacity-60",
-            )
-            .disabled(disabled)
-            .on("click", Message.ChangedIcon({ icon: null }))
-            .children("Reset icon"),
-      ),
-      uploads &&
-        h.p
-          .attr("id", "image-help")
-          .class("text-xs text-ink-muted")
-          .children("PNG, JPEG or WebP up to 5 MB."),
-      SymbolGrid(h, {
+    return h.div.class("min-w-0").children(
+      IconTabs(h, {
         props: {
-          selected: icon ?? (fallback === "group" ? "folder" : null),
-          suggestions: suggestions[fallback],
+          current: namedChoice(icon),
+          image: icon?.startsWith("data:") ? icon : null,
           disabled,
+          suggestions: suggestions[fallback],
         },
-        onEmit: Message.ChoseSymbol,
+        onEmit: (event) =>
+          event._tag === "ChoseImage"
+            ? Message.PickedFile({ file: event.file })
+            : Message.ChangedIcon({
+                icon:
+                  event.icon._tag === "Symbol"
+                    ? event.icon.name
+                    : event.icon._tag.toLowerCase() + ":" + event.icon.name,
+              }),
       }),
+      icon !== null &&
+        Button(h, { disabled, onPress: Message.ChangedIcon({ icon: null }) }).children(
+          "Reset icon",
+        ),
     );
   },
 });

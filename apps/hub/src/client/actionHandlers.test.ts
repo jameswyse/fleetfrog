@@ -300,6 +300,62 @@ test(
 );
 
 test(
+  "settings clients can name artwork, retain group uploads and correct unknown names",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, change, read, revision } = yield* setup;
+      const machineId = hub.machineId;
+      const group = { id: randomUUID(), name: "Lab", color: null };
+
+      const save = (icon?: string | null) =>
+        Effect.gen(function* () {
+          return yield* change("SaveMachineGroup", yield* revision("machine-groups"), {
+            group: { ...group, ...(icon !== undefined && { icon }) },
+            machines: [machineId],
+          });
+        });
+
+      const typo = yield* Effect.flip(save("tree-pnie"));
+      assert(typo._tag === "InvalidAction" && typo.reason.includes("lucide.dev"));
+      yield* save("tree-pine");
+      yield* save("logo:docker");
+      assert.match((yield* read("machine-groups")).current, { groups: [{ icon: "logo:docker" }] });
+      const invalid = yield* Effect.flip(save("logo:dockr"));
+      assert(invalid._tag === "InvalidAction" && invalid.reason.includes("docker"));
+      yield* save("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAg==");
+      yield* save();
+      assert.match((yield* read("machine-groups")).current, {
+        groups: [{ icon: { uploaded: true } }],
+      });
+      yield* save(null);
+      assert.match((yield* read("machine-groups")).current, { groups: [{ icon: null }] });
+
+      const set = (name: string) =>
+        Effect.gen(function* () {
+          return yield* change("SetMachineIcon", yield* revision("machines", machineId), {
+            machineId,
+            icon: { _tag: "Device", name },
+          });
+        });
+
+      const bare = yield* Effect.flip(
+        change("SetMachineIcon", yield* revision("machines", machineId), {
+          machineId,
+          icon: "logo:docker",
+        }),
+      );
+
+      assert(bare._tag === "InvalidAction" && bare.reason.includes('"_tag":"Logo"'));
+      const unknown = yield* Effect.flip(set("missing"));
+      assert(unknown._tag === "InvalidAction" && unknown.reason.includes("mac-mini"));
+      yield* set("mac-mini");
+      assert.match((yield* read("machines", machineId)).current, {
+        customIcon: { _tag: "Device", name: "mac-mini" },
+      });
+    }),
+  ),
+);
+test(
   "machine edits keep later dashboard changes, and groups include all selected machines",
   liveEffect(() =>
     Effect.gen(function* () {
