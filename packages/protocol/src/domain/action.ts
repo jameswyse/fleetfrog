@@ -196,6 +196,7 @@ export const AgentCapabilities = Schema.Struct({
   fastForwardsBranches: Schema.optionalKey(Schema.Boolean),
   deletesArchives: Schema.optionalKey(Schema.Boolean),
   sharedArchive: Schema.optionalKey(Schema.Boolean),
+  findsBorrowingClones: Schema.optionalKey(Schema.Boolean),
   clearsRebuildable: Schema.optionalKey(Schema.Boolean),
   sendsProjectFiles: Schema.optionalKey(Schema.Boolean),
   checksCleanup: Schema.optionalKey(Schema.Boolean),

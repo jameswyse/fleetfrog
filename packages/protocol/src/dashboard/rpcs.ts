@@ -64,7 +64,7 @@ import {
   TailscaleStatus,
 } from "../domain/tailscale.ts";
 import { TraceSettings, TraceStatus } from "../domain/tracing.ts";
-import { InspectionResult } from "../domain/trash.ts";
+import { CappedNames, InspectionResult } from "../domain/trash.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import {
   AuthSettingsView,
@@ -530,6 +530,11 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("ReviewSharedArchive", {
     payload: { machineId: MachineId, path: Schema.String },
     success: SharedArchivePage,
+    error: MachineNotFound,
+  }),
+  Rpc.make("FindBorrowingClones", {
+    payload: { machineId: MachineId, path: Schema.String },
+    success: Schema.NullOr(CappedNames),
     error: MachineNotFound,
   }),
   Rpc.make("InspectCheckout", {

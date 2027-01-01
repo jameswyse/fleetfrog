@@ -23,6 +23,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { changeMenuBar } from "../agents/changeMenuBar.ts";
 import { inspectCheckout } from "../agents/inspectCheckout.ts";
+import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { manageAgent, agentProblem } from "../agents/manageAgent.ts";
 import { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import { Alerts } from "../alerts/alerts.ts";
@@ -73,6 +74,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const createFolder = yield* createRepositoryFolder;
     const shared = yield* inspectSharedArchive;
     const inspect = yield* inspectCheckout;
+    const inspections = yield* InspectionRequests;
     const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
     const releases = yield* ReleaseCheck;
@@ -369,6 +371,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
         checkouts.forget(selection).pipe(Effect.andThen(feed.invalidate), rpcStorage),
       ReviewSharedArchive: (selection) =>
         machines.find(selection.machineId).pipe(Effect.andThen(shared(selection)), rpcStorage),
+      FindBorrowingClones: ({ machineId, path }) =>
+        machines
+          .find(machineId)
+          .pipe(Effect.andThen(inspections.borrowingClones(machineId, path)), rpcStorage),
       InspectCheckout: (selection) =>
         machines.find(selection.machineId).pipe(Effect.andThen(inspect(selection)), rpcStorage),
       RemoveMachine: ({ machineId }) => remove(machineId, recordChange).pipe(rpcStorage),

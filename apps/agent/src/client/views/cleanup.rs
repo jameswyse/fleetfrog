@@ -1,6 +1,7 @@
 use super::super::page::{Cell, Page, cell, column, one_line, shell_word};
 use super::super::terminal::Tone;
 use super::super::values::{bytes, counted};
+use super::inspections::BorrowingClones;
 use super::{inspections, place_name, read, typed, when};
 use crate::time::Utc;
 use serde::Deserialize;
@@ -19,6 +20,7 @@ struct Place {
     moves_to: Option<String>,
     worktrees: Option<Vec<Move>>,
     local_work: Option<LocalWork>,
+    borrowing_clones: Option<BorrowingClones>,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +179,14 @@ impl Place {
             }
         };
         page.prose(2, tone, &work, None);
+        if let Some(clones) = &self.borrowing_clones {
+            page.prose(
+                2,
+                Tone::Warning,
+                &one_line(&clones.breaking("archive")),
+                None,
+            );
+        }
     }
 }
 
@@ -962,6 +972,14 @@ pub fn shared(page: &mut Page, current: &Value, selection: Option<&Value>) -> Op
                 }
             }
             page.prose(0,Tone::Warning,"Anyone with access to the share can read the files. The original moves to Trash after verification.",None);
+            if let Some(clones) = read::<BorrowingClones>(&copy["borrowingClones"]) {
+                page.prose(
+                    0,
+                    Tone::Warning,
+                    &one_line(&clones.breaking("archive")),
+                    None,
+                );
+            }
             if selection.is_none() {
                 page.hint(
                     "Archive with",

@@ -32,6 +32,7 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { inspectSharedArchive } from "../agents/sharedArchives.ts";
 import { askForApproval, lockRequests, type Grant } from "../approvals/approvalRequests.ts";
 import { ClearRebuildable, buildClearance } from "../approvals/reviewBuildFiles.ts";
@@ -416,6 +417,7 @@ export const fleetActions = Effect.gen(function* () {
   const forgetting = yield* forgetCopyActions;
   const machineRemoval = yield* machineRemovalActions;
   const shared = yield* inspectSharedArchive;
+  const { borrowingClones } = yield* InspectionRequests;
 
   const archiveReviews = yield* Cache.make<
     string,
@@ -427,7 +429,7 @@ export const fleetActions = Effect.gen(function* () {
     lookup: () => Effect.fail(new ActionChanged()),
   });
 
-  const cleanup = cleanupActions(inspections, shared, archiveReviews);
+  const cleanup = cleanupActions(inspections, shared, archiveReviews, borrowingClones);
   const builds = yield* buildClearance;
 
   const reviews = yield* Cache.make<string, Identities, ActionChanged>({
