@@ -169,9 +169,13 @@ export class DiskUseMeasurements extends Context.Service<
           return null;
         }
 
-        const { largeItems, ...withoutNames } = row.measurement;
+        if (row.mayNameFolders) {
+          return row.measurement;
+        }
 
-        return row.mayNameFolders && largeItems ? { ...withoutNames, largeItems } : withoutNames;
+        const { largeItems: _named, ...measurement } = row.measurement;
+
+        return { ...measurement, checkouts: [] };
       });
 
       const save = Effect.fnUntraced(function* (machineId: MachineId, use: DiskUse) {

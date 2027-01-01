@@ -10,6 +10,7 @@ import {
   actionConfirmation,
   actionResult,
   cleanupEntry,
+  notificationGapAbove,
   pickEntryAction,
   selectedWorkingTree,
   stateFilter,
@@ -551,6 +552,21 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
     .poll(() => existsSync(path.join(fixtures.projects, "restored-copy", ".git")))
     .toBe(true);
   await archived.getByRole("checkbox").click();
+  await expect(screen.getByRole("button", { name: "Delete 1 copy…" })).toBeVisible();
+  await expect(
+    actionResult(screen, "Restore archived copy shared-copy on E2E machine"),
+  ).toBeVisible();
+
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 1280, height: 680 },
+  ]) {
+    await browser.setViewport(size);
+    await expect
+      .poll(() => notificationGapAbove(browser, ".bottom-actions"))
+      .toBeGreaterThanOrEqual(0);
+  }
+
   await screen.getByRole("button", { name: "Delete 1 copy…" }).click();
   await expect(screen.getByText("This skips the Trash. You can't undo it.")).toBeVisible();
   await screen

@@ -97,7 +97,7 @@ export function shelfPage<M, Listed, Opened>(
 
   return h.div
     .onMount(keepListFocus({}))
-    .class("flex min-w-0 flex-col gap-3 px-4 pt-1 pb-4 sm:px-6")
+    .class("flex min-w-0 flex-1 flex-col gap-3 px-4 pt-1 pb-4 sm:px-6")
     .children(
       repositoryViews(h, "grid", { admin: true }),
       PathBar(h, {

@@ -509,7 +509,7 @@ export const approvals = Effect.gen(function* () {
         return Approval.cases.Finished.make({
           ...approved,
           batchId,
-          outcome: problem ? { _tag: "Failed", message: problem } : null,
+          outcome: problem ? { _tag: "Failed", message: showUnseen(problem) } : null,
           done: problem ? 0 : 1,
           kept: 0,
         });

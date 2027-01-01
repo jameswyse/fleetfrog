@@ -107,6 +107,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
   args: {
     owner: Schema.String,
     action: Change,
+    change: Schema.optionalKey(Schema.String),
     previewOnly: Schema.optionalKey(Schema.Boolean),
     accepted: Schema.optionalKey(Schema.Array(Schema.String)),
   },
@@ -171,17 +172,22 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
   },
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(OwnerClient, (api) => ({ owner, action, previewOnly, accepted = [] }) => {
+    Effect.map(OwnerClient, (api) => ({ owner, action, change, previewOnly, accepted = [] }) => {
       const undo = action._tag === "Undo";
 
       const requestChange = (preview: boolean) => {
-        const change = SecureRandom.uuidV4Unsafe();
+        const id = (preview ? undefined : change) ?? SecureRandom.uuidV4Unsafe();
 
         return api.write(owner, ({ request }) =>
           request((client) =>
             (action._tag === "Apply"
-              ? client("OrganizeLibrary", { change, preview, agreed: true, steps: action.steps })
-              : client("UndoInLibrary", { change, preview, undo: action.undo })
+              ? client("OrganizeLibrary", {
+                  change: id,
+                  preview,
+                  agreed: true,
+                  steps: action.steps,
+                })
+              : client("UndoInLibrary", { change: id, preview, undo: action.undo })
             ).pipe(
               Effect.catchTag("LibraryRefused", ({ reason }) => {
                 const step = action._tag === "Apply" ? action.steps[0] : null;
@@ -219,7 +225,9 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
           const preview = yield* requestChange(true);
 
           if ("_tag" in preview) {
-            return preview;
+            const repeated = change === undefined ? preview : yield* requestChange(false);
+
+            return "_tag" in repeated ? repeated : Outcome.Changed({ change: repeated.change });
           }
 
           const shared = preview.results.filter((result) => result.newReaders);

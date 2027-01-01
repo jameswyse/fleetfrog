@@ -259,7 +259,7 @@ export const SyncToT3CodePage = Html.component({
         projects.length > 0
           ? h.div
               .class(
-                "flex items-center gap-3 max-md:fixed max-md:inset-x-4 max-md:bottom-2 max-md:z-[2] max-md:rounded-xl max-md:border max-md:border-line max-md:bg-surface-raised max-md:p-3 max-md:shadow-lg sm:max-md:inset-x-8",
+                "phone-bottom-actions flex items-center gap-3 max-md:fixed max-md:inset-x-4 max-md:bottom-2 max-md:z-[2] max-md:rounded-xl max-md:border max-md:border-line max-md:bg-surface-raised max-md:p-3 max-md:shadow-lg sm:max-md:inset-x-8",
               )
               .children(
                 h.p

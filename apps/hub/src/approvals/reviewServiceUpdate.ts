@@ -2,11 +2,16 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
-import { ServiceSelection, type ServiceQuery } from "@fleetfrog/protocol/domain/serviceUpdate";
+import {
+  ServiceSelection,
+  type ServiceQuery,
+  type ServiceReview,
+} from "@fleetfrog/protocol/domain/serviceUpdate";
 
 import { revisionOf } from "../client/settingActions.ts";
 import { ContainerControls } from "../machines/containerControl.ts";
 import { askForApproval, lockRequests, type Grant, type RequestRow } from "./approvalRequests.ts";
+import { showUnseen } from "./untrustedText.ts";
 
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 
@@ -64,6 +69,28 @@ export const requestServiceUpdate = Effect.fn("Approvals.requestServiceUpdate")(
   );
 });
 
+const withPaths = <A extends { readonly paths: readonly string[] }>(files: A) => ({
+  ...files,
+  paths: files.paths.map(showUnseen),
+});
+
+const shownReview = ({ files, ...review }: ServiceReview): ServiceReview => ({
+  ...review,
+  name: showUnseen(review.name),
+  tag: showUnseen(review.tag),
+  previous: showUnseen(review.previous),
+  target: showUnseen(review.target),
+  volumes: review.volumes.map(showUnseen),
+  changes: review.changes.map(showUnseen),
+  shared: review.shared.map(showUnseen),
+  ...(files && {
+    files: {
+      ...withPaths(files),
+      ...(files.runtime && { runtime: withPaths(files.runtime) }),
+    },
+  }),
+});
+
 export const reviewServiceUpdate = Effect.fnUntraced(function* (
   request: RequestRow,
   services: ContainerControls["Service"]["services"],
@@ -82,6 +109,12 @@ export const reviewServiceUpdate = Effect.fnUntraced(function* (
     facts: [machine, current.problem, input],
     problem: current.problem,
     describe: (): ApprovalFindings | null =>
-      request.permitted ? { _tag: "UpdateService", ...input.request } : null,
+      request.permitted
+        ? {
+            _tag: "UpdateService",
+            action: input.request.action,
+            review: shownReview(input.request.review),
+          }
+        : null,
   };
 });

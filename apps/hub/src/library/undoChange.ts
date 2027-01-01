@@ -1,7 +1,7 @@
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { laterSteps, laterVersions } from "./laterChanges.ts";
+import { laterArchives, laterSteps, laterVersions } from "./laterChanges.ts";
 import { findRecorded, ItemState, labelOf, projectAbove, refuse } from "./libraryTree.ts";
 import { flipVersion, readVersions, requireApart } from "./treeEdits.ts";
 import { fieldsIn, pick, sameState } from "./writeChange.ts";
@@ -339,7 +339,34 @@ const hasLostReference = Effect.fnUntraced(function* (tree: LibraryTree, item: T
   return false;
 });
 
-const checkPlaces = Effect.fnUntraced(function* (tree: LibraryTree, items: readonly string[]) {
+const isHiddenSince = Effect.fnUntraced(function* (
+  tree: LibraryTree,
+  change: string,
+  folder: string,
+) {
+  const state = tree.stateOf(folder);
+
+  if (state !== "Archived") {
+    return state === "Trashed";
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const nearest = tree.chainFrom(folder).find(({ archive }) => archive !== null);
+
+  const archived = yield* laterArchives(
+    sql,
+    sequenceOf(sql, change),
+    sql`${nearest?.id ?? null}::uuid`,
+  );
+
+  return archived.length > 0;
+});
+
+const checkPlaces = Effect.fnUntraced(function* (
+  tree: LibraryTree,
+  change: string,
+  items: readonly string[],
+) {
   const changed: Changed[] = [];
 
   for (const id of items) {
@@ -356,7 +383,7 @@ const checkPlaces = Effect.fnUntraced(function* (tree: LibraryTree, items: reado
 
     const lost =
       isCurrent &&
-      (item.parent === null ? !item.isFolder : tree.stateOf(item.parent) !== "Current");
+      (item.parent === null ? !item.isFolder : yield* isHiddenSince(tree, change, item.parent));
 
     if (lost || !top || top.parent !== null || (yield* hasLostReference(tree, item))) {
       changed.push({ id, name: labelOf(item) });
@@ -467,7 +494,7 @@ export const undoChange = Effect.fnUntraced(function* (
     }
   }
 
-  yield* refuseChanged(yield* checkPlaces(tree, ids));
+  yield* refuseChanged(yield* checkPlaces(tree, change, ids));
   yield* refuseChanged(findMisplaced(tree, everyStep));
   yield* refuseChanged(yield* findTouched(tree, change, ids, places));
 

@@ -81,8 +81,8 @@ export const filesIn = (
   { projects, excludeTrash }: FileReach,
   version: Statement.Fragment,
 ) => sql`(
-    select s.id,s.item_id as file,s.number,0 as position,s.path,s.size::float8 as size,s.sha256,
-      s.body,s.visible_text,s.missing
+    select s.id,s.item_id as file,s.number,0 as position,substring(s.path from '[^/]+$') as path,
+      s.size::float8 as size,s.sha256,s.body,s.visible_text,s.missing
     from library_versions s where s.id=${version} and s.path is not null
     union all
     select s.id,l.file_id,s.number,l.position,l.path,coalesce(s.size,0)::float8,
