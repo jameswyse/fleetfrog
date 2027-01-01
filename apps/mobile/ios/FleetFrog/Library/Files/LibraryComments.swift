@@ -61,6 +61,8 @@ final class LibraryComments {
         let keep: @MainActor (CommentDraft) async -> Void
     }
 
+    static let unreachable = "Can't reach the hub. Check your connection."
+
     private(set) var rows: [LibraryComment]?
     private(set) var problem: String?
     private(set) var loadProblem: String?
@@ -72,7 +74,6 @@ final class LibraryComments {
 
     @ObservationIgnored private let service: Service
     @ObservationIgnored private var changes = 0
-    @ObservationIgnored private var failedToResolve: (id: String, resolved: Bool)?
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
     init(_ service: Service) { self.service = service }
@@ -80,7 +81,8 @@ final class LibraryComments {
     var open: [LibraryComment] { (rows ?? []).filter { $0.resolvedAt == nil } }
     var resolved: [LibraryComment] { (rows ?? []).filter { $0.resolvedAt != nil } }
     var sending: Bool { adding || resolving }
-    var canSend: Bool { !sending && !trimmed.isEmpty }
+    var canSend: Bool { !sending && !trimmed.isEmpty && !isTooLong }
+    var isTooLong: Bool { trimmed.utf16.count > 10_000 }
 
     private var trimmed: String { draft.text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -97,37 +99,22 @@ final class LibraryComments {
         await restoreDraft()
         guard !sending else { return }
         let before = changes, reply = await service.load()
-        guard before == changes else { return }
-        switch reply {
-        case .comments(let latest):
-            show(latest)
-        case .failed(let reply):
-            loadProblem = switch reply {
-            case .refused: HubError.missing.rawValue
-            case .ended: HubError.expired.rawValue
-            default: "Couldn't load the comments. Check your connection and try again."
-            }
-        }
+        await restoreDraft()
+        if before == changes { take(reply) }
     }
 
     func send(version: Int?) async {
         guard canSend else { return }
         let text = trimmed
-        guard text.utf16.count <= 10_000 else {
-            problem = "Enter a comment of up to 10,000 characters."
-            return
-        }
         adding = true
         changes += 1
         defer { adding = false }
         problem = nil
-        failedToResolve = nil
         if let earlier = draft.unansweredText, earlier != text {
             let id = draft.id
-            guard case .comments(let latest) = await service.load() else { return say(.lost, "add the comment") }
-            show(latest)
+            guard let latest = take(await service.load()) else { return }
             if latest.contains(where: { $0.id == id }) {
-                problem = "Your earlier comment was added."
+                problem = "Your earlier comment was added. Send again to add this one."
                 return
             }
         }
@@ -138,8 +125,12 @@ final class LibraryComments {
             added = draft.id
             show(latest)
             draft = CommentDraft()
+        case .failed(.lost):
+            let id = draft.id
+            guard let latest = take(await service.load()) else { return }
+            if latest.contains(where: { $0.id == id }) { added = id } else { say(.lost, "add the comment") }
         case .failed(let reply):
-            if case .lost = reply {} else { draft = CommentDraft(text: draft.text) }
+            draft = CommentDraft(text: draft.text)
             say(reply, "add the comment")
         }
         keep()
@@ -151,7 +142,6 @@ final class LibraryComments {
         changes += 1
         defer { resolving = false }
         problem = nil
-        failedToResolve = nil
         let before = rows
         rows = rows?.map { row in
             guard row.id == comment.id else { return row }
@@ -163,11 +153,13 @@ final class LibraryComments {
         case .comments(let latest): show(latest)
         case .failed(let reply):
             rows = before
-            if case .refused = reply, case .comments(let latest) = await service.load() {
-                show(latest)
-                if !latest.contains(where: { $0.id == comment.id }) { return }
+            switch reply {
+            case .lost, .refused:
+                guard let latest = take(await service.load()) else { return }
+                let now = latest.first { $0.id == comment.id }
+                if now == nil || (now?.resolvedAt != nil) == resolved { return }
+            default: break
             }
-            failedToResolve = (comment.id, resolved)
             say(reply, resolved ? "resolve the comment" : "reopen the comment")
         }
     }
@@ -177,23 +169,34 @@ final class LibraryComments {
         case .changed: problem = nil
         case .readOnly: isReadOnly = true
         case .ended: problem = HubError.expired.rawValue
-        case .lost: problem = "Couldn't \(action). Check your connection and try again."
+        case .lost: problem = "Couldn't \(action). Try again."
         case .refused(let refusal):
             problem = switch refusal.reason {
             case "NotAllowed": refusal.message()
             case "LibraryItemUnavailable": "Couldn't \(action). \(HubError.missing.rawValue)"
-            default: "Couldn't \(action)."
+            default: "Couldn't \(action). Try again."
             }
+        }
+    }
+
+    @discardableResult private func take(_ reply: CommentsReply) -> [LibraryComment]? {
+        switch reply {
+        case .comments(let latest):
+            show(latest)
+            return latest
+        case .failed(let reply):
+            loadProblem = switch reply {
+            case .refused: HubError.missing.rawValue
+            case .ended: HubError.expired.rawValue
+            default: Self.unreachable
+            }
+            return nil
         }
     }
 
     private func show(_ latest: [LibraryComment]) {
         rows = latest
         loadProblem = nil
-        if let failed = failedToResolve, latest.contains(where: { $0.id == failed.id && ($0.resolvedAt != nil) == failed.resolved }) {
-            failedToResolve = nil
-            problem = nil
-        }
         guard let sent = draft.unansweredText, latest.contains(where: { $0.id == draft.id }) else { return }
         problem = nil
         draft = sent == trimmed ? CommentDraft() : CommentDraft(text: draft.text)

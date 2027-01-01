@@ -38,23 +38,21 @@ private enum LastLibraryAccess {
     }
 }
 
-enum LibrarySheet: Identifiable {
+private enum LibrarySheet: Identifiable {
     case edit(LibraryEntry)
     case move(LibraryEntry)
-    case comments(LibraryEntry, version: Int?)
 
     var id: String {
         switch self {
         case .edit(let entry): "edit/" + entry.id
         case .move(let entry): "move/" + entry.id
-        case .comments(let entry, _): "comments/" + entry.id
         }
     }
 }
 
 extension EnvironmentValues {
-    @Entry var librarySheet: Binding<LibrarySheet?> = .constant(nil)
-    @Entry var connectAgain: () -> Void = {}
+    @Entry fileprivate var librarySheet: Binding<LibrarySheet?> = .constant(nil)
+    @Entry fileprivate var connectAgain: () -> Void = {}
 }
 
 struct LibraryEditScope<Content: View>: View {
@@ -65,7 +63,6 @@ struct LibraryEditScope<Content: View>: View {
     @State private var edits: LibraryEdits
     @State private var comments: CommentsByItem
     @State private var sheet: LibrarySheet?
-    @State private var connectsNext = false
     @Environment(\.scenePhase) private var phase
 
     init(hub: Hub, offline: OfflineLibrary, reconnect: @escaping () -> Void, @ViewBuilder content: () -> Content) {
@@ -81,15 +78,10 @@ struct LibraryEditScope<Content: View>: View {
         content
             .environment(\.librarySheet, $sheet)
             .environment(\.connectAgain, reconnect)
-            .sheet(item: $sheet, onDismiss: connectIfAsked) { shown in
-                switch shown {
+            .sheet(item: $sheet) { sheet in
+                switch sheet {
                 case .edit(let entry): EditEntrySheet(entry: entry)
                 case .move(let entry): MoveSheet(hub: hub, entry: entry)
-                case .comments(let entry, let version): CommentsSheet(entry: entry, version: version, comments: comments[entry.id])
-                        .environment(\.connectAgain) {
-                            connectsNext = true
-                            sheet = nil
-                        }
                 }
             }
             .sharingQuestion(Bindable(edits).sharing) { await edits.share($0) }
@@ -105,12 +97,6 @@ struct LibraryEditScope<Content: View>: View {
                     if network.status == .satisfied { await edits.check() } else { edits.disconnected() }
                 }
             }
-    }
-
-    private func connectIfAsked() {
-        guard connectsNext else { return }
-        connectsNext = false
-        reconnect()
     }
 }
 
@@ -202,9 +188,6 @@ private struct LibraryActions: View {
     @Environment(\.connectAgain) private var connectAgain
 
     var body: some View {
-        if entry.opensAsFolder {
-            Button("Comments", systemImage: "bubble") { sheet.wrappedValue = .comments(entry, version: nil) }.disabled(!edits.connected)
-        }
         if edits.access == .readOnly {
             Button(action: connectAgain) {
                 Label("Connect again", systemImage: "arrow.clockwise")

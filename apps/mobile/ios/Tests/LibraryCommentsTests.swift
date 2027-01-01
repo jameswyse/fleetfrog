@@ -15,12 +15,14 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     var failures: [LibraryReply] = []
     var arrivesAnyway = false
     var heldList: [LibraryComment]?
+    var knowsTheAccount = true
 
     func comments() -> LibraryComments { LibraryComments(service) }
 
     var service: LibraryComments.Service {
         .init(
             load: {
+                self.knowsTheAccount = true
                 if let old = self.heldList {
                     while self.heldList != nil { await Task.yield() }
                     return .comments(old)
@@ -39,7 +41,7 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
                 self.rows = self.rows.map { $0.id == id ? comment(id, $0.text, resolved: resolved) : $0 }
                 return .comments(self.rows)
             },
-            draft: { self.kept },
+            draft: { self.knowsTheAccount ? self.kept : nil },
             keep: { self.kept = $0 })
     }
 }
@@ -66,9 +68,8 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     let notes = Notes(), comments = notes.comments()
     comments.write("Check the scale ")
     notes.failures = [.lost]
-    notes.arrivesAnyway = true
     await comments.send(version: 3)
-    #expect(comments.problem == "Couldn't add the comment. Check your connection and try again.")
+    #expect(comments.problem == "Couldn't add the comment. Try again.")
     #expect(comments.draft.text == "Check the scale " && notes.keptWhenSent.first??.unansweredText == "Check the scale")
     await comments.send(version: 3)
     #expect(Set(notes.sent.map(\.comment)).count == 1 && notes.sent.count == 2)
@@ -78,7 +79,7 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
 @MainActor @Test func aCommentThatArrivedBeforeTheAppClosedIsNotSentTwice() async {
     let notes = Notes(), comments = notes.comments()
     comments.write("Check the scale")
-    notes.failures = [.lost]
+    notes.failures = [.lost, .lost]
     notes.arrivesAnyway = true
     await comments.send(version: 3)
     let reopened = notes.comments()
@@ -89,12 +90,12 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
 @MainActor @Test func changingTheWordsAfterALostReplyShowsTheEarlierComment() async {
     let notes = Notes(), comments = notes.comments()
     comments.write("Check the scale")
-    notes.failures = [.lost]
+    notes.failures = [.lost, .lost]
     notes.arrivesAnyway = true
     await comments.send(version: 3)
     comments.write("Check the scale and the key")
     await comments.send(version: 3)
-    #expect(comments.problem == "Your earlier comment was added." && notes.sent.count == 1)
+    #expect(comments.problem == "Your earlier comment was added. Send again to add this one." && notes.sent.count == 1)
     #expect(comments.draft.text == "Check the scale and the key")
     await comments.send(version: 3)
     #expect(comments.open.map(\.text) == ["Check the scale", "Check the scale and the key"])
@@ -120,14 +121,14 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     #expect(comments.open.map(\.id) == ["m1", "m2"])
     notes.failures = [.lost]
     await comments.resolve(notes.rows[1], true)
-    #expect(comments.open.count == 2 && comments.problem == "Couldn't resolve the comment. Check your connection and try again.")
+    #expect(comments.open.count == 2 && comments.problem == "Couldn't resolve the comment. Try again.")
 }
 
 @MainActor @Test func longCommentsAreNotSent() async {
     let notes = Notes(), comments = notes.comments()
     comments.write(String(repeating: "a", count: 10_001))
     await comments.send(version: nil)
-    #expect(notes.sent.isEmpty && comments.problem == "Enter a comment of up to 10,000 characters.")
+    #expect(notes.sent.isEmpty && comments.isTooLong && !comments.canSend && comments.draft.text.count == 10_001)
 }
 
 @Test func draftsStayWithTheAccountAndGoWhenTheDeviceIsDisconnected() async throws {
@@ -169,15 +170,23 @@ private func comment(_ id: String, _ text: String, resolved: Bool = false) -> Li
     #expect(library.draft.text == "Check the")
 }
 
+@MainActor @Test func aDraftIsThereOnceTheHubSaysWhoIsSignedIn() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.kept = CommentDraft(text: "Check the")
+    notes.knowsTheAccount = false
+    await comments.load()
+    #expect(comments.draft.text == "Check the")
+}
+
 @MainActor @Test func typingKeepsAFailedLoadOnScreen() async {
     let notes = Notes(), comments = notes.comments()
     notes.failures = [.lost]
     await comments.load()
     comments.write("C")
-    #expect(comments.rows == nil && comments.loadProblem == "Couldn't load the comments. Check your connection and try again.")
+    #expect(comments.rows == nil && comments.loadProblem == "Can't reach the hub. Check your connection.")
 }
 
-@MainActor @Test(arguments: [("LibraryItemUnavailable", "Couldn't add the comment. This item is no longer available."), ("IdUsed", "Couldn't add the comment.")])
+@MainActor @Test(arguments: [("LibraryItemUnavailable", "Couldn't add the comment. This item is no longer available."), ("IdUsed", "Couldn't add the comment. Try again.")])
 func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
     let notes = Notes(), comments = notes.comments()
     comments.write("Check the scale")
@@ -186,15 +195,24 @@ func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
     #expect(comments.problem == problem)
 }
 
-@MainActor @Test func aCommentThatArrivedNoLongerSaysItFailed() async {
+@MainActor @Test func aCommentThatArrivedWithoutAReplyIsNotAnError() async {
     let notes = Notes(), comments = notes.comments()
     notes.arrivesAnyway = true
     notes.failures = [.lost]
     comments.write("Check the scale")
     await comments.send(version: 3)
-    #expect(comments.problem != nil)
-    await comments.load()
     #expect(comments.problem == nil && comments.open.map(\.text) == ["Check the scale"] && comments.draft.text.isEmpty)
+    #expect(comments.added == notes.sent[0].comment)
+}
+
+@MainActor @Test func losingTheConnectionSaysOnlyThat() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.failures = [.lost, .lost]
+    comments.write("Check the scale")
+    await comments.send(version: 3)
+    #expect(comments.problem == nil && comments.loadProblem == LibraryComments.unreachable && comments.draft.text == "Check the scale")
+    await comments.send(version: 3)
+    #expect(comments.loadProblem == nil && Set(notes.sent.map(\.comment)).count == 1 && comments.open.count == 1)
 }
 
 @MainActor @Test func aListFromTheHubClearsAnEarlierFailedLoad() async {
@@ -213,15 +231,13 @@ func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
     #expect(items["a"].draft.text == "Check the scale" && items["b"].draft.text.isEmpty)
 }
 
-@MainActor @Test(arguments: [true, false]) func aResolveThatWorkedNoLongerSaysItFailed(_ resolved: Bool) async {
+@MainActor @Test(arguments: [true, false]) func aResolveThatWorkedWithoutAReplyIsNotAnError(_ resolved: Bool) async {
     let notes = Notes(), comments = notes.comments()
-    notes.rows = [comment("m1", "Check the scale", resolved: !resolved)]
+    let shown = comment("m1", "Check the scale", resolved: !resolved)
+    notes.rows = [shown]
     await comments.load()
     notes.failures = [.lost]
-    await comments.resolve(notes.rows[0], resolved)
-    await comments.load()
-    #expect(comments.problem != nil)
     notes.rows = [comment("m1", "Check the scale", resolved: resolved)]
-    await comments.load()
-    #expect(comments.problem == nil)
+    await comments.resolve(shown, resolved)
+    #expect(comments.problem == nil && comments.resolved.count == (resolved ? 1 : 0))
 }

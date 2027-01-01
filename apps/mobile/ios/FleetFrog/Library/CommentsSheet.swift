@@ -2,52 +2,52 @@ import SwiftUI
 
 extension CommentsByItem {
     convenience init(hub: Hub) {
-        func drafts() async -> OfflineStore {
-            if await OfflineStore.shared.access(hub.signIn) == .unknown { try? await hub.identify() }
-            return .shared
-        }
         self.init { item in
             LibraryComments.Service(
-                load: { await hub.comments(on: item) },
+                load: {
+                    if await OfflineStore.shared.access(hub.signIn) == .unknown { try? await hub.identify() }
+                    return await hub.comments(on: item)
+                },
                 add: { await hub.comments(on: item, body: try? JSONEncoder().encode($0)) },
                 resolve: { await hub.comments(on: item, "/" + $0, body: try? JSONEncoder().encode(["resolved": $1])) },
-                draft: { await drafts().draft(for: item, hub.signIn) },
-                keep: { await drafts().keep($0, for: item, hub.signIn) })
+                draft: { await OfflineStore.shared.draft(for: item, hub.signIn) },
+                keep: { await OfflineStore.shared.keep($0, for: item, hub.signIn) })
         }
     }
 }
 
 struct CommentsLine: View {
-    let entry: LibraryEntry
-    let version: Int?
     let comments: LibraryComments
+    let open: () -> Void
     @Environment(LibraryEdits.self) private var edits
-    @Environment(\.librarySheet) private var sheet
 
     var body: some View {
-        Button { sheet.wrappedValue = .comments(entry, version: version) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "bubble").accessibilityHidden(true)
-                Text("Comments")
-                if !comments.open.isEmpty { Text(comments.open.count.formatted()).bold().foregroundStyle(Color.ink) }
-            }
-            .font(.subheadline).foregroundStyle(.secondary)
-            .padding(.horizontal, 18).frame(minHeight: 44).contentShape(Rectangle())
+        Button(action: open) {
+            Label(count, systemImage: "bubble")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).hoverEffect(.highlight)
-        .accessibilityElement(children: .combine)
         .disabled(!edits.connected).opacity(edits.connected ? 1 : 0.5)
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var count: String {
+        switch comments.open.count {
+        case 0: "Comments"
+        case 1: "1 comment"
+        case let count: "\(count.formatted()) comments"
+        }
     }
 }
 
 struct CommentsSheet: View {
-    let entry: LibraryEntry
+    let name: String
     let version: Int?
     let comments: LibraryComments
     @State private var showsResolved = false
     @Environment(LibraryEdits.self) private var edits
-    @Environment(\.connectAgain) private var connectAgain
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -61,8 +61,7 @@ struct CommentsSheet: View {
                             Section {
                                 Button { withAnimation { showsResolved.toggle() } } label: {
                                     HStack {
-                                        Text("Resolved")
-                                        Text(comments.resolved.count.formatted())
+                                        Text("\(comments.resolved.count.formatted()) resolved")
                                         Spacer()
                                         Image(systemName: showsResolved ? "chevron.down" : "chevron.forward").font(.footnote.bold()).accessibilityHidden(true)
                                     }
@@ -73,10 +72,8 @@ struct CommentsSheet: View {
                             }
                             .listRowBackground(Color.card)
                         }
-                    } else if comments.loadProblem == nil {
+                    } else if unreachable == nil {
                         ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
-                    } else {
-                        Button("Try again") { Task { await load() } }.listRowBackground(Color.card)
                     }
                 }
                 .onChange(of: comments.added) { _, added in if let added { Task { await show(added, in: list) } } }
@@ -92,7 +89,7 @@ struct CommentsSheet: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text("Comments").font(.headline)
-                        Text(entry.name).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(name).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                     .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                 }
@@ -111,7 +108,9 @@ struct CommentsSheet: View {
         .onChange(of: comments.isReadOnly) { Task { await edits.check() } }
     }
 
-    private var shownProblem: String? { comments.problem ?? comments.loadProblem }
+    private var unreachable: String? { comments.loadProblem ?? (edits.connected ? nil : LibraryComments.unreachable) }
+    private var canSend: Bool { comments.canSend && unreachable == nil }
+    private var shownProblem: String? { unreachable ?? (comments.isTooLong ? "Comments can have up to 10,000 characters." : comments.problem) }
 
     private func load() async {
         if !edits.connected { await edits.check() }
@@ -125,14 +124,13 @@ struct CommentsSheet: View {
 
     private func row(_ comment: LibraryComment) -> some View {
         let isResolved = comment.resolvedAt != nil
-        let action = isResolved ? "Reopen" : "Resolve", symbol = isResolved ? "checkmark.circle.fill" : "circle"
+        let action = isResolved ? "Reopen" : "Resolve", symbol = isResolved ? "arrow.uturn.backward" : "checkmark.circle"
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(comment.by ?? "You").font(.subheadline.bold())
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     Text(details(of: comment)).font(.footnote).foregroundStyle(.secondary)
                 }
-                Text(comment.text).textSelection(.enabled).padding(.top, 2)
+                Text(comment.text).textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -141,7 +139,7 @@ struct CommentsSheet: View {
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                     .frame(width: 44, height: 44).contentShape(Rectangle()).hoverEffect(.highlight)
                     .padding(.trailing, -12).padding(.top, -8)
-                    .disabled(comments.sending || !edits.connected)
+                    .disabled(comments.sending || unreachable != nil)
             }
         }
         .padding(.vertical, 4)
@@ -151,17 +149,24 @@ struct CommentsSheet: View {
     private func details(of comment: LibraryComment) -> String {
         let time = instant(comment.at).map { $0.timeIntervalSinceNow > -60 ? "Just now" : $0.formatted(.relative(presentation: .numeric)) }
         let older = comment.version.flatMap { $0 == version ? nil : "Version \($0)" }
-        return [time, older, comment.editedAt == nil ? nil : "Edited"].compactMap(\.self).joined(separator: " · ")
+        return [comment.by ?? "You", time, older, comment.editedAt == nil ? nil : "Edited"].compactMap(\.self).joined(separator: " · ")
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let problem = shownProblem {
-                Label(problem, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red)
+                HStack(spacing: 12) {
+                    Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    if unreachable != nil {
+                        Spacer(minLength: 0)
+                        Button("Try again") { Task { await load() } }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                }
+                .font(.subheadline)
             }
             if edits.access == .allowed {
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField("Add a comment", text: Binding(get: { comments.draft.text }, set: comments.write), axis: .vertical)
+                    TextField("Add a comment", text: Binding(get: { comments.draft.text }, set: { comments.write($0) }), axis: .vertical)
                         .lineLimit(1...6)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .background(Color.card, in: RoundedRectangle(cornerRadius: 20))
@@ -172,23 +177,14 @@ struct CommentsSheet: View {
                         }
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).foregroundStyle(comments.canSend ? Color.linkBlue : Color.secondary)
-                    .disabled(!comments.canSend)
-                    .accessibilityLabel("Add comment")
+                    .buttonStyle(.plain).foregroundStyle(canSend ? Color.linkBlue : Color.secondary)
+                    .disabled(!canSend)
+                    .accessibilityLabel("Send")
                 }
-            } else {
-                Button(action: connectAgain) {
-                    VStack(alignment: .leading) {
-                        Text("Connect again").bold().foregroundStyle(Color.linkBlue)
-                        Text("To add comments").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                .disabled(!edits.connected)
             }
         }
-        .disabled(!edits.connected)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(.horizontal, 16).padding(.vertical, edits.access == .allowed || shownProblem != nil ? 8 : 0)
         .background(.regularMaterial)
     }
 }

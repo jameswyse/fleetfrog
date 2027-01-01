@@ -11,6 +11,7 @@ struct LibraryItemScreen: View {
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
     @State private var attempt = 0
+    @State private var showsComments = false
     @Environment(OfflineLibrary.self) private var offline
     @Environment(LibraryEdits.self) private var edits
     @Environment(CommentsByItem.self) private var commentsByItem
@@ -30,7 +31,7 @@ struct LibraryItemScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ReadingArea(footer: footer))
+        .modifier(ReadingArea(line: line))
         .navigationTitle(page.value?.item.entry.name ?? entry.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let opened = page.value, opened.item.files.count > 1 {
@@ -63,6 +64,9 @@ struct LibraryItemScreen: View {
             await load()
         }
         .hidesTabsWhileReading()
+        .sheet(isPresented: $showsComments) {
+            CommentsSheet(name: page.value?.item.entry.name ?? entry.name, version: page.value?.item.version, comments: comments)
+        }
         .task(id: [edits.access != .hidden && edits.connected ? "ready" : nil, page.value?.item.version.map(String.init)]) {
             if edits.access != .hidden && edits.connected && page.value != nil { await comments.load() }
         }
@@ -72,9 +76,8 @@ struct LibraryItemScreen: View {
         }
     }
 
-    private var footer: CommentsLine? {
-        guard edits.access != .hidden, let item = page.value?.item else { return nil }
-        return CommentsLine(entry: item.entry, version: item.version, comments: comments)
+    private var line: CommentsLine? {
+        edits.access == .hidden ? nil : CommentsLine(comments: comments) { showsComments = true }
     }
 
     @ViewBuilder private func content(_ opened: Opened) -> some View {
@@ -135,16 +138,16 @@ private struct WhileOpen<Content: View>: View {
 }
 
 private struct ReadingArea: ViewModifier {
-    var footer: CommentsLine?
+    var line: CommentsLine?
     @Environment(\.tabBarHeight) private var tabBarHeight
 
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
+            line
             content
-            footer
         }
         .padding(.bottom, tabBarHeight)
-        .ignoresSafeArea(edges: tabBarHeight == 0 && footer == nil ? .bottom : [])
+        .ignoresSafeArea(edges: tabBarHeight == 0 ? .bottom : [])
         .background(Color.shore)
     }
 }
