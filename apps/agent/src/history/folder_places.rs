@@ -155,8 +155,11 @@ fn is_forgotten_worktree(folder: &str) -> bool {
 }
 
 pub fn places_of(folder: &str) -> Result<Places, Silent> {
-    let folder = paths::resolve("/", folder);
-    let resolved = paths::resolve_existing(&folder).map_err(|_| Silent)?;
+    let recorded = folder;
+    let folder = paths::resolve("/", recorded);
+    let resolved = paths::resolve_existing(recorded)
+        .or_else(|_| paths::resolve_existing(&folder))
+        .map_err(|_| Silent)?;
 
     if is_forgotten_worktree(&folder) || is_forgotten_worktree(&resolved) {
         return Ok(Places::Forgotten);

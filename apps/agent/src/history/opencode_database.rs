@@ -43,6 +43,19 @@ const LAST_STEP: &str = "
     select max(seq) from session_message
      where session_id = ?1 and type in ('assistant', 'compaction', 'idle')";
 
+const COMMAND_FOLDERS: &str = "
+    select distinct call.value ->> '$.state.input.workdir'
+      from session_message m,
+           json_each(case when json_valid(m.data) then m.data else '{}' end, '$.content') call
+     where m.session_id = ?1 and m.type = 'assistant' and instr(m.data, '\"workdir\"')
+       and call.type = 'object'";
+
+const COMMAND_FOLDERS_IN_PARTS: &str = "
+    select distinct p.data ->> '$.state.input.workdir'
+      from session_message m join session_part p on p.message_id = m.id
+     where m.session_id = ?1 and p.type = 'tool' and instr(p.data, '\"workdir\"')
+       and json_valid(p.data)";
+
 const MESSAGES_BEFORE: &str =
     "select count(*) from session_message where session_id = ?1 and seq < ?2";
 
@@ -120,6 +133,21 @@ impl Session {
             active: now.saturating_sub(self.changed) < active_for,
             source: Source::Opencode(self.clone()),
         })
+    }
+
+    pub(super) fn command_folders(&self) -> io::Result<Vec<String>> {
+        let read = || {
+            let db = sqlite::open(&self.database)?;
+            let mut folders = sqlite::texts(&db, COMMAND_FOLDERS, &self.id)?;
+
+            if db.query_row(HAS_PARTS, [], |row| row.get(0))? {
+                folders.extend(sqlite::texts(&db, COMMAND_FOLDERS_IN_PARTS, &self.id)?);
+            }
+
+            Ok(folders)
+        };
+
+        read().map_err(failure)
     }
 
     pub(super) fn messages_before(&self, end: u64) -> io::Result<u64> {

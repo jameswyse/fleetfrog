@@ -102,10 +102,11 @@ Run `fleetfrog agent allow sessions ~/clients/acme` to collect them again, and `
 
 Removing an exclusion can send past and future sessions to the hub. Turn off management on the machine if you want to keep that choice local.
 
-FleetFrog leaves out a session that ever worked in the folder, in a link to it or in one of its Git worktrees, along with the session's subagents and forks. Once you've chosen a folder, it also leaves out any session when it can't tell where the session ran.
+FleetFrog leaves out a session that ever worked in the folder, in a link to it or in one of its Git worktrees, along with the session's subagents and forks. That includes a session that started somewhere else and ran a command in the folder. Once you've chosen a folder, it also leaves out any session when it can't tell where the session ran.
 
-- Sessions already collected stay on the hub until you delete them. So does anything a session sent before it moved into the folder.
+- Sessions already collected stay on the hub until you delete them. So does anything a session sent before it moved into the folder. To find them, search Sessions for the folder's path.
 - A session that works somewhere else but reads the folder's files is still collected.
+- FleetFrog goes by the folder the coding agent records, not by the text of a command. A session that only runs commands such as `cd ~/clients/acme && ls` is usually still collected.
 - Another clone of the same repo is a separate folder, so choose that too.
 - FleetFrog can't recognise a worktree you deleted before you chose the folder, so choose the worktree's old path too.
 - The folder's repos still appear in Fleet.
