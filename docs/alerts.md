@@ -19,6 +19,8 @@ To stop an alert for good, choose **Turn off for this disk** in its menu, or for
 | GitHub token expires soon              | From 14 days before the token expires                                                     |
 | Checkouts unavailable or can't be read | An online machine can't reach or read a repo for 15 minutes                               |
 
+When a machine's main disk is nearly full, the hub measures it again. If one category, folder or file accounts for much of the growth since the disk last had space, the alert names it.
+
 Available disk space on a Mac includes storage macOS can reclaim. The hub only treats a machine as a server once you've said what it's for.
 
 With no dashboard open, the hub still reads Tailscale, GitHub and your sandbox providers every hour, or every 10 minutes while a read fails.

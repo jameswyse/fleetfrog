@@ -1,20 +1,29 @@
 import { randomBytes } from "node:crypto";
 
-import { Context, DateTime, Effect, Layer, Option, Stream } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { DiskUse } from "@fleetfrog/protocol/domain/diskUse";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installationWithMachine } from "../client/testInstallation.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { clear } from "./alertAnswer.ts";
+import { clear, describeDay } from "./alertAnswer.ts";
 import { Alerts } from "./alerts.ts";
 import { testAnswer } from "./testAlerts.ts";
 
 const admin = { role: "admin", signedIn: true } as const;
 
 const everything = { conditions: [], machines: [], including: null, limit: 50 } as const;
+
+const usedDisk = (freeBytes: number) => ({
+  name: "/",
+  holdsHome: true,
+  totalBytes: 500e9,
+  freeBytes,
+  purgeableBytes: 0,
+});
 
 const startAlerts = Layer.build(Layer.fresh(Alerts.layer)).pipe(
   Effect.map((context) => Context.get(context, Alerts)),
@@ -149,6 +158,85 @@ test(
       yield* machines.remove(machineId);
       yield* feed.invalidate;
       assert.deepEqual(yield* checkAlerts(), []);
+    }),
+  ),
+);
+
+test(
+  "a nearly full disk is measured again, and its alert then says what grew",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { agent, agents, alerts, asMachine, checkAlerts, feed, machineId, sql } =
+        yield* installationWithMachine;
+
+      const now = yield* DateTime.now;
+
+      const measured = (daysAgo: number, freeBytes: number, containerBytes: number): DiskUse => ({
+        measuredAt: DateTime.subtract(now, { days: daysAgo }),
+        disk: usedDisk(freeBytes),
+        sharesBlocks: false,
+        groups: [{ kind: "containers", bytes: containerBytes, incomplete: false, parts: [] }],
+        checkouts: [],
+      });
+
+      yield* sql`insert into disk_use ${sql.insert({
+        machine_id: machineId,
+        measurement_json: yield* Schema.encodeEffect(Schema.fromJsonString(DiskUse))(
+          measured(3, 100e9, 20e9),
+        ),
+      })}`;
+
+      const commands = yield* agents.connect({
+        machineId,
+        capabilities: {
+          allowedTiers: [],
+          policyReadable: true,
+          updatesItself: false,
+          measuresDiskUse: true,
+        },
+      });
+
+      const requests = yield* commands.pipe(
+        Stream.filter((command) => command._tag === "MeasureDiskUse"),
+        Stream.toQueue({ capacity: "unbounded" }),
+      );
+
+      yield* agent.ReportUsage(
+        {
+          usage: {
+            cpuUsedShare: null,
+            memoryUsedBytes: null,
+            loadAverage: [0, 0, 0],
+            sampledAt: now,
+            disks: [usedDisk(30e9)],
+          },
+        },
+        asMachine,
+      );
+      yield* feed.invalidate;
+
+      yield* alerts.settle([
+        testAnswer(`${machineId}//`, {
+          condition: "disk-nearly-full",
+          machineId,
+          since: DateTime.subtract(now, { minutes: 5 }),
+        }),
+      ]);
+
+      const space = "Root is 94% full, 30 GB free";
+      assert.match(yield* checkAlerts(), [{ detail: space }]);
+
+      const { requestId } = yield* Queue.take(requests);
+      yield* agent.ReportDiskUse(
+        { requestId, result: { _tag: "Measured", use: measured(0, 30e9, 80e9) } },
+        asMachine,
+      );
+
+      const since = describeDay(DateTime.subtract(now, { days: 3 }));
+      assert.match(yield* checkAlerts(), [
+        { detail: `${space}. Containers grew 60 GB since ${since}` },
+      ]);
+      assert.equal(yield* Queue.size(requests), 0);
     }),
   ),
 );
