@@ -434,7 +434,6 @@ export const PullRequestsPage = Html.component({
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
         repositoryViews(h, "pull-requests", { admin: isAdmin(session) }),
         FilterBar(h, {
-          toolbar: true,
           key: "filters",
           shown: true,
           status: {

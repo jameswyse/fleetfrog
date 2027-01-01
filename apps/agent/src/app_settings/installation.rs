@@ -138,7 +138,11 @@ pub(super) async fn replace_missing_cli() -> Result<(), String> {
         return Err(OTHER_COPY.into());
     }
     files::replace_private(&job.path, definition.as_bytes()).map_err(|_| RETRY)?;
-    super::LATEST.lock().unwrap().snapshot = None;
+    super::LATEST
+        .lock()
+        .unwrap()
+        .snapshot
+        .take_if(|s| !matches!(s.hub, crate::menu_bar::HubState::NotRunning));
     Ok(())
 }
 

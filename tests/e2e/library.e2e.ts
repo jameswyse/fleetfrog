@@ -991,6 +991,120 @@ async function saveVersion(
   assert.match(saved, /"_tag":"Saved"/);
 }
 
+testOwner(
+  "[deterministic] a Library document does not outline the page after a key press",
+  async ({ fleet, browser, screen }) => {
+    const file = "Garden notes.md";
+
+    await addItem({ fleet, browser, screen }, "Garden notes", { [file]: "Check the soil." });
+
+    const main = screen.getByRole("main");
+    const preview = screen.getByRole("region", { name: "Preview", exact: true });
+
+    await preview.getByText(file, { exact: true }).click();
+    await expect(main).toBeFocused();
+    await browser.keyboard.press("ArrowDown");
+    assert.equal(
+      await browser.evaluate<string>(
+        'getComputedStyle(document.querySelector("main")).outlineStyle',
+      ),
+      "none",
+    );
+
+    await link(screen, "Skip to content").press("Enter");
+    await expect(browser).toHaveURL(/#content$/u);
+    await expect(main).toBeFocused();
+    await browser.keyboard.press("Tab");
+    assert.ok(
+      await browser.evaluate<boolean>(`document.activeElement.matches(":focus-visible") &&
+        getComputedStyle(document.activeElement).outlineStyle !== "none"`),
+    );
+  },
+);
+
+testOwner(
+  "[deterministic] a long version history does not extend the Library page",
+  async ({ fleet, browser, screen }) => {
+    const file = "Garden trials.md";
+
+    const markdown = [
+      "[Jump to the final checklist](#final-checklist)",
+      ...Array.from({ length: 50 }, (_, index) => `- [ ] Check tray ${index + 1}`),
+      "## Final checklist",
+      "End of the garden trial.",
+    ].join("\n\n");
+
+    await addItem({ fleet, browser, screen }, "Garden trials", { [file]: markdown });
+    const item = await itemIdFromAddress(browser);
+    await browser.goto(`${fleet.url}/library`);
+
+    for (let after = 1; after < 24; after += 1) {
+      await saveVersion(browser, item, {
+        file,
+        text: `${markdown}\n\nEdition ${after + 1}.`,
+        after,
+      });
+    }
+
+    await browser.goto(`${fleet.url}/library/${item}/versions/2`);
+    const versions = screen.getByRole("region", { name: "Versions 24" });
+    await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(screen.getByRole("heading", { name: "Final checklist" })).toBeAttached();
+
+    const { page, content } = await browser.evaluate<{ page: number; content: number }>(`({
+      page: document.documentElement.scrollHeight,
+      content: Math.ceil(document.querySelector("main").getBoundingClientRect().bottom + window.scrollY),
+    })`);
+
+    assert.ok(page <= content + 1, `The page is ${page}px but its content ends at ${content}px`);
+
+    await expect(versions.getByRole("link", { name: /^Version /u })).toHaveCount(24);
+    await expect(versions.getByRole("listitem").first()).toContainText("v24");
+    await expect(versions.getByRole("listitem").last()).toContainText("v1");
+
+    const currentVersionInList = await browser.evaluate<boolean>(`(() => {
+      const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+      const selected = list.querySelector('[aria-current="page"]').getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      return selected.top >= bounds.top && selected.bottom <= bounds.bottom;
+    })()`);
+
+    assert.ok(currentVersionInList, "The selected version is visible within its list");
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await expect(screen.getByRole("link", { name: /^Version 24\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    const olderRowTop = (scroll: boolean) =>
+      browser.evaluate<number>(`(() => {
+        const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+        const row = list.querySelector('a[href$="/versions/14"]').closest("li");
+        if (${scroll}) list.scrollTop = row.offsetTop;
+        return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      })()`);
+
+    const beforeSave = await olderRowTop(true);
+
+    await saveVersion(browser, item, { file, text: `${markdown}\n\nEdition 25.`, after: 24 });
+    await expect(screen.getByRole("link", { name: /^Version 25\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    const afterSave = await olderRowTop(false);
+
+    assert.ok(
+      Math.abs(afterSave - beforeSave) <= 1,
+      `The older version moved from ${beforeSave}px to ${afterSave}px within its list`,
+    );
+  },
+);
+
 const attack = "parent.postMessage('attack', '*')";
 
 testOwner(
@@ -1461,7 +1575,8 @@ testOwner(
       assert(Math.abs((await placeOf(read)) - before) <= 2);
     }
 
-    await expect(button(screen, "+6 versions saved around the same time")).toBeVisible();
+    const versions = screen.getByRole("region", { name: "Versions 7" });
+    await expect(versions.getByRole("link", { name: /^Version /u })).toHaveCount(7);
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
     await expect(screen.getByText("Edition 392.")).toBeInViewport();
   },

@@ -44,6 +44,7 @@ import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { switchFilter } from "../overview/filters/pageFilters.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
 import { toolbarSearch } from "../overview/overviewSearch.ts";
+import { SummaryButton, summaryPreference } from "../overview/SummaryButton.ts";
 import { fileSize } from "../repositories/folderSize.ts";
 import { ContainerCleanup } from "./ContainerCleanup.ts";
 import { ContainerControls, Control, Request, controlResult } from "./ContainerControls.ts";
@@ -64,12 +65,14 @@ import { ChangeService, ReviewService } from "./ServiceUpdate.ts";
 
 const actionResult = { subject: Schema.String, ...controlResult };
 
+const containerSummary = summaryPreference("containers");
 const ContainerFilter = Schema.NullOr(Schema.Literals(["problems", "updates"]));
 
 const Message = UiSchema.TaggedEnum({
   Searched: { q: Schema.String },
   Filtered: { only: ContainerFilter },
   More: {},
+  ToggledSummary: {},
   ToolbarMeasured: { height: Schema.Finite },
   ChangingService: { selection: ServiceSelection, subject: Schema.String },
   Submitted: { request: Request, subject: Schema.String },
@@ -517,6 +520,7 @@ export const ContainersPage = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Containers"]), admin: Schema.Boolean }),
   model: Schema.Struct({
     toolbarHeight: Schema.Finite,
+    summaryOpen: Schema.Boolean,
     q: Schema.String,
     only: ContainerFilter,
     limit: Schema.Int,
@@ -530,11 +534,23 @@ export const ContainersPage = Html.component({
   },
 })
   .make({
-    init: () => ({ toolbarHeight: 0, q: "", only: null, limit: 100, result: null }),
+    init: () => ({
+      toolbarHeight: 0,
+      summaryOpen: containerSummary.load() ?? true,
+      q: "",
+      only: null,
+      limit: 100,
+      result: null,
+    }),
     update: {
       Searched: ($, { q }) => $.evolve({ q, limit: 100 }),
       Filtered: ($, { only }) => $.evolve({ only, limit: 100 }),
       ToolbarMeasured: ($, { height }) => $.evolve({ toolbarHeight: height }),
+      ToggledSummary: ($) => {
+        const open = !$.model.summaryOpen;
+
+        return $.evolve({ summaryOpen: open }).run(containerSummary.save(open));
+      },
       More: ($) => $.evolve({ limit: $.model.limit + 100 }),
       ChangingService: ($, { selection, subject }) =>
         $.evolve({ result: null }).run(
@@ -562,7 +578,7 @@ export const ContainersPage = Html.component({
         $.evolve({ result: { subject, status, problem: failure } }),
       Dismissed: ($) => $.evolve({ result: null }),
     },
-    view: (h, { toolbarHeight, q, only, limit, result: outcome }) => {
+    view: (h, { toolbarHeight, summaryOpen, q, only, limit, result: outcome }) => {
       const fleet = currentFleet(h.queries.fleet);
 
       if (!fleet || !AsyncResult.isSuccess(h.queries.inventories)) {
@@ -681,7 +697,11 @@ export const ContainersPage = Html.component({
       return h.div
         .class(
           "flex min-h-0 flex-1 flex-col text-sm",
-          !full && "lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(21rem,1fr)] lg:grid-rows-[auto_1fr]",
+          !full && "lg:grid lg:grid-rows-[auto_1fr]",
+          !full &&
+            (item || summaryOpen
+              ? "lg:grid-cols-[minmax(0,2fr)_minmax(21rem,1fr)]"
+              : "lg:grid-cols-[minmax(0,1fr)]"),
         )
         .style({
           "--panel-top": `calc(var(--app-header-height) + ${full ? 0 : toolbarHeight}px)`,
@@ -711,7 +731,6 @@ export const ContainersPage = Html.component({
               FilterBar(h, {
                 key: "filters",
                 shown: toolbarShown,
-                toolbar: true,
                 status: {
                   text: plural(total, kind.slice(0, -1)),
                   hint: null,
@@ -752,6 +771,8 @@ export const ContainersPage = Html.component({
                         })),
                       },
                     }),
+                  !item &&
+                    SummaryButton(h, { open: summaryOpen, toggle: Message.ToggledSummary() }),
                   h.a
                     .class(toolClass(false) + " lg:hidden")
                     .attrs({
@@ -998,6 +1019,7 @@ export const ContainersPage = Html.component({
             .class(
               "min-w-0 max-lg:min-h-[calc(100dvh-var(--app-header-height))] border-line bg-surface lg:sticky lg:top-(--panel-top) lg:h-[calc(100dvh-var(--panel-top))] lg:overflow-auto lg:border-s",
               !panel && "max-lg:hidden",
+              !item && !summaryOpen && "lg:hidden",
               viewing && "flex flex-col max-lg:h-[calc(100dvh-var(--app-header-height))]",
               full && "lg:!border-s-0",
             )

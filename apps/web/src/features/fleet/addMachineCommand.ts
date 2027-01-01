@@ -1,3 +1,5 @@
+import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
+
 import type { Platform } from "@fleetfrog/protocol/domain/machine";
 
 const releasePattern = /^[1-9]\d*\.\d+\.\d+$/;
@@ -5,6 +7,12 @@ const releases = "https://github.com/jameswyse/fleetfrog/releases/download";
 
 export function isRelease(version: string) {
   return releasePattern.test(version);
+}
+
+export function macAppDownload(version: string) {
+  return isRelease(version) && compareVersions(version, "2.0.0") >= 0
+    ? `${releases}/v${version}/FleetFrog.dmg`
+    : null;
 }
 
 export function addWindowsCommand(version: string, pairingString: string) {

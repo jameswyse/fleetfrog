@@ -20,7 +20,7 @@ const shortPeriodNames = {
 } satisfies Record<keyof typeof periodNames, string>;
 
 const periodButton =
-  "inline-flex min-h-7.5 shrink-0 items-center justify-center rounded-sm border border-transparent px-2 text-sm font-medium whitespace-nowrap tabular-nums max-md:min-h-11 max-md:flex-auto lg:px-3 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text";
+  "inline-flex min-h-7.5 shrink-0 items-center justify-center rounded-sm border border-transparent px-2 text-sm font-medium whitespace-nowrap tabular-nums max-md:min-h-11 max-md:min-w-[44px] max-md:flex-auto max-md:px-0.5 lg:px-3 not-aria-pressed:hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text";
 
 function dateButtons(
   h: Html.H<Message>,
@@ -79,7 +79,7 @@ export function periodPicker(h: Html.H<Message>, field: DatesField, draft: DateD
     .key("period")
     .attrs({ role: "group", "aria-label": fieldNames[field.id].label })
     .class(
-      "flex min-w-0 flex-wrap gap-0.5 rounded-md border border-line bg-surface p-0.5 max-md:flex-1",
+      "flex min-w-0 flex-wrap gap-0.5 rounded-md border border-line bg-surface p-0.5 max-md:flex-[1_1_4.5rem]",
     )
     .children(dateButtons(h, field, { draft, short: true }));
 }

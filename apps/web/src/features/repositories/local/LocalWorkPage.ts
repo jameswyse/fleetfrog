@@ -328,7 +328,6 @@ export const LocalWorkPage = Html.component({
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
         repositoryViews(h, "local-work", { admin: isAdmin(session) }),
         FilterBar(h, {
-          toolbar: true,
           key: "filters",
           shown: true,
           status: {

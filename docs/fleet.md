@@ -34,9 +34,41 @@ Machine icons save as soon as you choose them. For a Fleet group, you can try se
 
 ## Add a machine
 
-The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install the agent, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
+### Add a Mac
 
-Pairing again keeps the machine's permissions. If dashboard management is on, admins on the new hub can change them. To prevent that, run `fleetfrog agent deny management` on the machine before pairing.
+On a Mac with Apple silicon and macOS 14 or later, use the app included with FleetFrog 2.0 and later. If your hub is older, [use the command line](#install-from-the-command-line).
+
+1. On the Mac, open **Fleet › Add machine** in the dashboard and choose **Download** under **Mac app**.
+2. Open `FleetFrog.dmg`, drag FleetFrog to Applications and open it there. If you can't update apps in the shared Applications folder, use the Applications folder in your home folder.
+3. Enter the address you use to open the dashboard. Choose what to share before granting any permissions. For **AI coding agent sessions**, choose **Leave out folders** to keep chats from those folders on this Mac.
+4. Check the Mac's name in your browser and choose **Add this Mac**. If it's already in Fleet, choose **Reconnect a machine**. It keeps its settings and history, and its coding sessions still go to the account shown in the browser. Return to the app to finish connecting.
+
+If you can't open a browser on the Mac, create a pairing code in **Fleet › Add machine** on another device. Choose **Copy pairing code** and paste it into **Use a pairing code** in the app. If approval went through but the Mac lost the reply, use **Pair again** in Fleet to get a code for the same Mac.
+
+If macOS asks for Local Network access, choose **Allow**. Only approve a plain HTTP address if something else encrypts the connection, such as Tailscale. Check each address the app asks about.
+
+To send files, choose **Open Files** after connecting. [Link the machines](#send-files-between-machines) and choose which folders to share. Selecting file transfers during setup doesn't give access to any folders.
+
+### Switch from the command line to the app
+
+An existing agent keeps updating without the app. To switch, install the app as above and choose **Switch to this app**. Stop any agent you started in a terminal first. The app takes over the background service and keeps your pairing, permissions, folder choices, transfer links and login setting. macOS may ask for access again.
+
+If the app can't connect within two minutes, FleetFrog restarts the previous agent. [Check Local Network access](#if-it-doesnt-appear-or-stays-offline) before trying again.
+
+After upgrading, use the current `fleetfrog` command to change permissions. Version 1.6 drops the **Show repos** choice when it saves permissions. Check `fleetfrog --version` if you have more than one copy.
+
+### Change hubs or remove the Mac app
+
+Open FleetFrog **Settings › General** on the Mac.
+
+- **Change hub** applies the permissions you choose for the new hub. The Mac keeps its excluded and shared folders. A different hub address turns off sending and receiving. A new machine ID means you also need to link the Mac again in **Files**. Use the saved code or a code from another linked machine. If both the address and machine ID stay the same, select file transfers to keep your existing transfer permissions.
+- **Remove from this Mac** stops the agent and moves the app to the Trash. The Mac keeps its pairing and settings. The hub keeps its history. To revoke access, remove the machine in Fleet. If you reinstall, choose **Register and start**.
+
+### Install from the command line
+
+The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install it, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
+
+Pairing again from the command line keeps the machine's permissions. If dashboard management is on, admins on the new hub can change them. To prevent that, run `fleetfrog agent deny management` on the machine before pairing.
 
 1. Choose **Add machine**. Pick what the computer is for and whether to send past and future coding sessions to the hub. Then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
@@ -107,7 +139,9 @@ A machine's **Overview** lists its coding agents and their versions, and which s
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
 
-You can also turn off **Show repos** on the computer itself, which an admin can't undo unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, including emptying the Trash. Work already running may finish. To bring them back, allow them again:
+On a Mac, open **Settings › Repos** and turn off **Show repos**. To exclude folders from session sharing, open **Settings › AI coding agent sessions** and choose **Add folder** under **Folders to leave out**.
+
+When you turn off **Show repos** on the computer, an admin can't undo it unless you let the hub [change permissions](#choose-what-the-hub-can-do). Its repos leave the dashboard, including any in the Trash. The agent stops reading them and refuses Git actions and clean-up, including emptying the Trash. Work already running may finish. From the command line, use the first command to turn Repos off and the second to turn it back on.
 
 ```sh
 fleetfrog agent deny repositories
@@ -159,7 +193,7 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 Run `fleetfrog agent allow containers` on each machine you want to include. The agent needs access to the local Docker socket. On a Mac it can use Docker Desktop or OrbStack. Remote Docker contexts are skipped.
 
-Admins can open **Containers** to see Compose projects on machines reporting now. Select an offline machine in **Summary** to see its last reading. To find unhealthy containers or those with updates available, open **Filters** on the **Containers** tab. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It uses Compose labels to identify projects, services, one-off jobs and dependencies.
+Admins can open **Containers** to see Compose projects on machines reporting now. On desktop, hiding **Summary** gives the list more room. The browser remembers this choice across Docker resource tabs, separately from the Repos grid. Select an offline machine in **Summary** to see its last reading. To find unhealthy containers or those with updates available, open **Filters** on the **Containers** tab. The agent checks every five minutes and checks container state every 30 seconds while the page is visible. It sends names, image tags and sizes, published ports, status, timestamps and links between resources. It uses Compose labels to identify projects, services, one-off jobs and dependencies.
 
 To let admins read logs and start, stop and restart containers, also run `fleetfrog agent allow container-control` on that machine. A project action applies only to that machine. Restart applies only to running containers. Project actions skip one-off jobs created with `docker compose run`. FleetFrog protects its own services and refuses containers Docker would delete when they stop.
 

@@ -105,7 +105,7 @@ Each file has its own versions. Saving a change to a file adds a new version and
 
 An open file follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
 
-To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back.
+To read an earlier version, choose it under **Versions**, which lists saves newest first. The page stays on it when a new one arrives. **Follow the latest** takes you back.
 
 To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. For Markdown, choose **Formatted** to see the changes marked in the formatted document. Other files are listed as added, removed or changed.
 

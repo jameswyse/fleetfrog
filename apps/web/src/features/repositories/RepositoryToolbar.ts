@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Archive, ClipboardList, GitBranch, MessagesSquare } from "lucide";
+import { Archive, GitBranch, MessagesSquare } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -12,13 +12,13 @@ import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { singleFilter } from "../overview/filters/pageFilters.ts";
 import { LayoutButtons } from "../overview/LayoutButtons.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
-import { overviewSearch, toolbarSearch } from "../overview/overviewSearch.ts";
+import { toolbarSearch } from "../overview/overviewSearch.ts";
+import { SummaryButton } from "../overview/SummaryButton.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { GridFilter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
 import { GridViewEvents, ViewControls } from "./ViewControls.ts";
 
-export const repositorySearch = Html.ref("Repository search", "input");
 export const summaryButtonId = "repository-summary";
 
 export const ToolbarEvents = {
@@ -54,31 +54,19 @@ export function repositoryBar<M, R, State extends string>(
     readonly count: (value: State | "all") => number;
     readonly shown: boolean;
     readonly inlineStates: boolean;
-    readonly shortcut: boolean;
     readonly onFilter: (filter: State | "all") => M;
     readonly onSearch: (query: string) => M;
     readonly onClearSearch: M;
     readonly actions: View.Children<M, R>;
   },
 ) {
-  const {
-    states,
-    filter,
-    query,
-    count,
-    shown,
-    shortcut,
-    onFilter,
-    onSearch,
-    onClearSearch,
-    actions,
-  } = options;
+  const { states, filter, query, count, shown, onFilter, onSearch, onClearSearch, actions } =
+    options;
 
   const search = { label: "Search repositories", value: query, onSearch, onClear: onClearSearch };
 
   return FilterBar(h, {
     key: "filters",
-    toolbar: shortcut,
     shown,
     status: {
       text: plural(count(filter), "repo"),
@@ -102,9 +90,7 @@ export function repositoryBar<M, R, State extends string>(
       }),
     ],
     onClear: onFilter("all"),
-    search: shortcut
-      ? toolbarSearch(h, { ...search, shown })
-      : overviewSearch(h, { ...search, shortcut, inputRef: repositorySearch }),
+    search: toolbarSearch(h, { ...search, shown }),
     actions,
   });
 }
@@ -150,7 +136,6 @@ export const RepositoryToolbar = Html.component({
         query,
         count,
         shown: !covered,
-        shortcut: true,
         onFilter: (value) => Events.Filtered({ filter: value }),
         onSearch: (value) => Events.Searched({ query: value }),
         onClearSearch: Events.Searched({ query: "" }),
@@ -199,23 +184,11 @@ export const RepositoryToolbar = Html.component({
                     h.span.class("sr-only").children("Archived"),
                     h.span.class("tabular-nums").children(String(archived)),
                   ),
-              h.button
-                .key("summary")
-                .attrs({
-                  type: "button",
-                  id: summaryButtonId,
-                  title:
-                    summaryOpen === undefined
-                      ? "Summary"
-                      : summaryOpen
-                        ? "Hide summary"
-                        : "Show summary",
-                  "aria-expanded":
-                    summaryOpen === undefined ? undefined : summaryOpen ? "true" : "false",
-                })
-                .on("click", Events.ToggledSummary())
-                .class(toolClass(Boolean(summaryOpen)), summaryOpen === undefined && "lg:hidden")
-                .children(Icon(h, ClipboardList), h.span.class("sr-only").children("Summary")),
+              SummaryButton(h, {
+                open: summaryOpen,
+                toggle: Events.ToggledSummary(),
+                id: summaryButtonId,
+              }),
               FleetActions(h, { key: "fleet", props: { fleet, machine: null, live } }),
             ),
         ],

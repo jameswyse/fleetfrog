@@ -13,7 +13,6 @@ import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Select } from "#/ui/Select.ts";
-import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 
 import { failureOf } from "../../sessions/sessionFailure.ts";
 import { describeMissing } from "../libraryFailure.ts";
@@ -23,6 +22,7 @@ import { previewKind } from "../preview/previewKind.ts";
 import { shownTextBytes } from "../preview/ReadText.ts";
 import { ChangedFile } from "./ChangedFile.ts";
 import { compareFiles, hasLines, type FileChange, type SavedFile } from "./compareFiles.ts";
+import { DocumentLayout } from "./DocumentLayout.ts";
 import { otherFiles } from "./otherFiles.ts";
 
 import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
@@ -304,7 +304,7 @@ export const LibraryComparePage = Html.component({
         }),
         h.div
           .key("body")
-          .class("mx-auto w-full max-w-repositories space-y-4 px-4 pt-4 pb-10 text-sm sm:px-8")
+          .class("w-full space-y-4 px-4 pt-4 pb-10 text-sm sm:px-6")
           .children(
             h.div
               .key("summary")
@@ -316,16 +316,10 @@ export const LibraryComparePage = Html.component({
                   .children(failure === undefined && files && summarise(files)),
                 failure === undefined &&
                   readable.some(isDocument) &&
-                  ViewSwitch(h, {
-                    label: "Show documents as",
-                    views: [
-                      { label: "Text", isShown: view === undefined, href: shownAs({}) },
-                      {
-                        label: "Formatted",
-                        isShown: view === "formatted",
-                        href: shownAs({ view: "formatted" }),
-                      },
-                    ],
+                  DocumentLayout(h, {
+                    text: shownAs({}),
+                    formatted: shownAs({ view: "formatted" }),
+                    showFormatted: view === "formatted",
                   }),
               ),
             content(),

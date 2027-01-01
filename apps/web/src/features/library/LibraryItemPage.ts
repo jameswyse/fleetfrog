@@ -109,7 +109,6 @@ const Message = UiSchema.TaggedEnum({
   ClosedAdd: {},
   LeftItem: {},
   Added: {},
-  ToggledFold: { version: Schema.Int },
 });
 type Message = typeof Message.Type;
 
@@ -245,7 +244,6 @@ export const LibraryItemPage = Html.component({
     restoring: Schema.NullOr(LibraryTarget),
     problem: Schema.NullOr(Schema.String),
     adding: Schema.NullOr(Saving.cases.Version),
-    unfolded: Schema.Array(Schema.Int),
     position: ReadingPosition,
     editing: Schema.NullOr(
       Schema.Struct({
@@ -309,7 +307,6 @@ export const LibraryItemPage = Html.component({
       restoring: null,
       problem: null,
       adding: null,
-      unfolded: [],
       position: atStart,
       editing: null,
     }),
@@ -390,15 +387,10 @@ export const LibraryItemPage = Html.component({
           Changed: () => $.run(focusHeading),
           Refused: ({ message }) => $.evolve({ problem: message }),
         }),
-      ToggledFold: ($, { version }) =>
-        $.evolve({
-          unfolded: (open) =>
-            open.includes(version) ? open.filter((other) => other !== version) : [...open, version],
-        }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
       LeftItem: ($) =>
-        $.evolve({ restoring: null, adding: null, unfolded: [], position: atStart, editing: null }),
+        $.evolve({ restoring: null, adding: null, position: atStart, editing: null }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -417,10 +409,7 @@ export const LibraryItemPage = Html.component({
 
       return [Head.title(props.route.search.standalone ? item.title : item.title + " · FleetFrog")];
     },
-    view: (
-      h,
-      { opened, deleted, restoring, problem, adding, unfolded, editing, position: reading },
-    ) => {
+    view: (h, { opened, deleted, restoring, problem, adding, editing, position: reading }) => {
       const { owner, route, overview } = h.props;
       const { standalone, ...normalSearch } = route.search;
       const { project } = normalSearch;
@@ -805,8 +794,7 @@ export const LibraryItemPage = Html.component({
                   itemVersions(h, {
                     item,
                     search,
-                    unfolded,
-                    onUnfold: (version) => Message.ToggledFold({ version }),
+                    requestedVersion: route._tag === "LibraryVersion" ? route.params.version : null,
                     compared: inTrash ? null : comparedVersions(item),
                     action:
                       current &&

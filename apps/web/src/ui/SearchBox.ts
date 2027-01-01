@@ -63,6 +63,9 @@ export function SearchBox<M>(
     (options.clear?.(h.button) ?? h.button)
       .attrs({ type: "button", "aria-label": "Clear the search" })
       .on("click", options.onClear)
+      .on("keydown", ({ key, composing }) =>
+        key === "Escape" && !composing ? options.onEscape : undefined,
+      )
       .class(
         "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 max-xs:end-0 pointer-coarse:end-0 pointer-coarse:size-9 max-md:size-11! max-md:end-0! place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
       )

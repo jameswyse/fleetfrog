@@ -6,7 +6,7 @@ import type { Html } from "effect/ui/html";
 
 import type { ChoicesField, FilterSymbol } from "./filterFields.ts";
 
-export function shortcutButton<M>(
+function shortcutButton<M>(
   h: Html.H<M>,
   options: {
     readonly key: string;
@@ -15,10 +15,9 @@ export function shortcutButton<M>(
     readonly on: boolean;
     readonly onPress: M | undefined;
     readonly symbol?: FilterSymbol | undefined;
-    readonly compact?: boolean;
   },
 ) {
-  const { key, label, count, on, onPress, symbol, compact } = options;
+  const { key, label, count, on, onPress, symbol } = options;
 
   return h.button
     .key(key)
@@ -30,7 +29,7 @@ export function shortcutButton<M>(
     .on("click", () => onPress)
     .class(
       "inline-flex min-h-9 items-center rounded-md border border-transparent text-sm font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
-      compact ? "gap-1 px-1.5 @sm:gap-2 @sm:px-3 max-md:min-h-11" : "gap-2 px-3",
+      "gap-2 px-3",
     )
     .children(
       symbolText(h, symbol),
@@ -52,20 +51,21 @@ export function shortcutButtons(
     .attrs({ role: "group", "aria-label": fieldNames[id].label, "data-measure": "" })
     .class("flex w-max gap-0.5")
     .children(
-      shortcutButton(h, {
-        key: "all",
-        label: "All",
-        count: shortcuts?.allCount ?? null,
-        on: current === undefined,
-        onPress: current && clear(choice(current.key)),
-      }),
-      options.map(({ key, label, count, symbol }) =>
+      !options.some((option) => option.isDefault) &&
+        shortcutButton(h, {
+          key: "all",
+          label: "All",
+          count: shortcuts?.allCount ?? null,
+          on: current === undefined,
+          onPress: current && clear(choice(current.key)),
+        }),
+      options.map(({ key, label, count, symbol, isDefault }) =>
         shortcutButton(h, {
           key: "option-" + key,
           label,
           count,
           symbol,
-          on: current?.key === key,
+          on: isDefault ? !current : current?.key === key,
           onPress: current?.key === key ? undefined : Message.Changed(choice(key)),
         }),
       ),

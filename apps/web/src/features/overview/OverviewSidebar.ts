@@ -65,6 +65,7 @@ export function OverviewSidebar<M, R>(
     readonly listed: boolean;
     readonly picker?: boolean;
     readonly search: string;
+    readonly shortcut?: boolean;
     readonly searchRef: Renderer.Ref<HTMLInputElement>;
     readonly onSearch: (search: string) => M;
     readonly onClearSearch: M;
@@ -113,6 +114,7 @@ export function OverviewSidebar<M, R>(
           !collapsed &&
             SearchBox(h, {
               inputRef: searchRef,
+              shortcut: options.shortcut ?? true,
               label: words.search,
               placeholder: "Search",
               value: search,

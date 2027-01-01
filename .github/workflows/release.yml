@@ -115,14 +115,12 @@ jobs:
           path: apps/agent/unsigned-macos.tar
           if-no-files-found: error
       - if: runner.os == 'macOS'
-        continue-on-error: true
         working-directory: apps/agent
         run: |
           mkdir mac-app
           ./${{ matrix.asset }} write-unsigned-app mac-app/FleetFrog.app
           tar -cf unsigned-mac-app.tar -C mac-app FleetFrog.app
       - if: runner.os == 'macOS'
-        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-mac-app
@@ -212,15 +210,114 @@ jobs:
           APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+      - run: test -s signed/FleetFrog.dmg && test -s signed/FleetFrog.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-mac-app
           path: signed/*
           if-no-files-found: error
 
+  draft:
+    name: Prepare the GitHub release
+    outputs:
+      release-id: ${{ steps.prepare.outputs.id }}
+    needs: [version, agent, agent-windows, sign-macos, sign-mac-app]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - name: Check for an existing release or draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "v$VERSION" <<< "$tags"; then
+            echo "::error::A release or draft already exists for v$VERSION. Rerun the failed jobs in the original run. For a new build, delete the unpublished draft first."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          install: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/builds
+          pattern: fleetfrog-*
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: signed-mac-app
+          path: ${{ runner.temp }}/builds/signed-mac-app
+      - run: |
+          mkdir assets
+          cd assets
+          builds="$RUNNER_TEMP/builds"
+          mv "$builds/fleetfrog-linux-x86_64/fleetfrog-linux-x86_64" .
+          mv "$builds/fleetfrog-linux-aarch64/fleetfrog-linux-aarch64" .
+          mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64" .
+          mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64-app.zip" .
+          mv "$builds/fleetfrog-windows-x86_64/fleetfrog-windows-x86_64.exe" .
+          mv "$builds/fleetfrog-windows-aarch64/fleetfrog-windows-aarch64.exe" .
+          mv "$builds/signed-mac-app/FleetFrog.dmg" .
+          mv "$builds/signed-mac-app/FleetFrog.zip" .
+          cp ../scripts/release/install.sh .
+          sha256sum fleetfrog-* FleetFrog.dmg FleetFrog.zip install.sh > SHA256SUMS
+      - working-directory: assets
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::The RELEASE_SIGNING_KEY secret is empty."
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          ssh-keygen -Y sign -f "$key" -n fleetfrog-release SHA256SUMS
+          rm -f "$key"
+          release_key=$(sed -n 's/^release_key="\(.*\)"$/\1/p' install.sh)
+          echo "releases@fleetfrog.dev $release_key" > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I releases@fleetfrog.dev \
+            -n fleetfrog-release -s SHA256SUMS.sig < SHA256SUMS
+      - run: >-
+          node scripts/release/sign-checksums.mjs assets/SHA256SUMS
+          apps/agent/src/update/release-key.ml-dsa-87.pem
+        env:
+          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            assets/fleetfrog-*
+            assets/FleetFrog.dmg
+            assets/FleetFrog.zip
+            assets/SHA256SUMS*
+            assets/install.sh
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          node scripts/release/notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" assets/* \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "FleetFrog $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -sr --arg tag "v$VERSION" --arg sha "$GITHUB_SHA" '.[][] | select(.draft and .tag_name == $tag and .target_commitish == $sha) | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   hub-image:
     name: Hub image for ${{ matrix.platform }}
-    needs: version
+    needs: [version, draft]
     if: needs.version.outputs.release == 'true'
     permissions:
       contents: read
@@ -275,11 +372,11 @@ jobs:
     name: Versioned hub image
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
-    needs: [version, agent, agent-windows, sign-macos, hub-image]
+    needs: [version, draft, hub-image]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
-      contents: read
+      contents: write
       id-token: write
       packages: write
     steps:
@@ -297,8 +394,14 @@ jobs:
       - id: manifest
         working-directory: ${{ runner.temp }}/digests
         env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.draft.outputs.release-id }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" != true ]; then
+            echo "::error::This run's draft is no longer available. Check the release for v$VERSION before retrying."
+            exit 1
+          fi
           docker buildx imagetools create --tag "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -309,76 +412,16 @@ jobs:
           push-to-registry: true
 
   release:
-    name: GitHub release
-    needs: [version, agent, agent-windows, sign-macos, hub-manifest]
+    name: Publish the GitHub release
+    needs: [draft, hub-manifest]
     runs-on: ubuntu-24.04
-    environment: release
     permissions:
-      attestations: write
       contents: write
-      id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          install: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: ${{ runner.temp }}/builds
-          pattern: fleetfrog-*
-      - run: |
-          mkdir assets
-          cd assets
-          builds="$RUNNER_TEMP/builds"
-          mv "$builds/fleetfrog-linux-x86_64/fleetfrog-linux-x86_64" .
-          mv "$builds/fleetfrog-linux-aarch64/fleetfrog-linux-aarch64" .
-          mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64" .
-          mv "$builds/fleetfrog-macos-aarch64/fleetfrog-macos-aarch64-app.zip" .
-          mv "$builds/fleetfrog-windows-x86_64/fleetfrog-windows-x86_64.exe" .
-          mv "$builds/fleetfrog-windows-aarch64/fleetfrog-windows-aarch64.exe" .
-          cp ../scripts/release/install.sh .
-          sha256sum fleetfrog-* install.sh > SHA256SUMS
-      - working-directory: assets
+      - run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=true --silent
         env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: |
-          if [ -z "$RELEASE_SIGNING_KEY" ]; then
-            echo "::error::The RELEASE_SIGNING_KEY secret is empty."
-            exit 1
-          fi
-          umask 077
-          key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
-          ssh-keygen -Y sign -f "$key" -n fleetfrog-release SHA256SUMS
-          rm -f "$key"
-          release_key=$(sed -n 's/^release_key="\(.*\)"$/\1/p' install.sh)
-          echo "releases@fleetfrog.dev $release_key" > "$RUNNER_TEMP/allowed_signers"
-          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I releases@fleetfrog.dev \
-            -n fleetfrog-release -s SHA256SUMS.sig < SHA256SUMS
-      - run: >-
-          node scripts/release/sign-checksums.mjs assets/SHA256SUMS
-          apps/agent/src/update/release-key.ml-dsa-87.pem
-        env:
-          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            assets/fleetfrog-*
-            assets/SHA256SUMS*
-            assets/install.sh
-      - env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          node scripts/release/notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" assets/* \
-            --latest \
-            --target "$GITHUB_SHA" \
-            --title "FleetFrog $VERSION" \
-            --notes-file "$RUNNER_TEMP/notes.md"
+          RELEASE_ID: ${{ needs.draft.outputs.release-id }}
 
   promote:
     name: Publish image tags and website

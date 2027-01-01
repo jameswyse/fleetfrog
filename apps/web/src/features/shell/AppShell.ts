@@ -337,7 +337,7 @@ export const AppShell = Html.component({
                 ),
               h.main
                 .attrs({ id: "content", tabindex: "-1" })
-                .class("flex min-h-0 flex-1 flex-col")
+                .class("flex min-h-0 flex-1 flex-col focus-visible:outline-none")
                 .children(
                   user === null &&
                     h.p
