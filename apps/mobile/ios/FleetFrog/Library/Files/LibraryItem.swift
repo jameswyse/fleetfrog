@@ -48,7 +48,7 @@ struct LibraryItem: Codable, Equatable, Sendable {
 
     func keepingFiles(from saved: LibraryItem) -> LibraryItem {
         let kept = Dictionary(saved.files.filter { !$0.missing && !$0.deleted }.map { ($0.path, $0) }) { first, _ in first }
-        return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { $0.missing ? kept[$0.path] ?? $0 : $0 })
+        return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { $0.missing && !$0.deleted ? kept[$0.path] ?? $0 : $0 })
     }
 
     enum Opening: Equatable {

@@ -241,3 +241,10 @@ private struct Shelf {
     #expect(await shelf.text("b.md", "New", in: "notes") == "New")
     #expect(kept.version == 2 && kept.files[2].missing)
 }
+
+@Test func aFileDeletedOnTheHubIsNotKept() {
+    let saved = item("notes", ["a.md": "One", "b.md": "Two"])
+    let deleted = LibraryFile(path: "a.md", size: 3, mediaType: "text/markdown", sha256: nil, missing: true, deleted: true, url: nil)
+    let reply = LibraryItem(entry: saved.entry, version: 2, lead: "b.md", files: [deleted, saved.files[1]])
+    #expect(reply.keepingFiles(from: saved) == reply)
+}
