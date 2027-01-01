@@ -48,6 +48,13 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
             else -> editor.cancel()
         }
     }
+    val short = screen.screenHeightDp < 480
+    val buttons: @Composable () -> Unit = {
+        TextButton(editor::cancel, enabled = !busy) { Text("Cancel") }
+        Button(editor::submit, enabled = !busy && form.search == null && form.allowed) {
+            Text(if (form.resends) "Try again" else if (form.restoring) "Restore" else "Move")
+        }
+    }
     LaunchedEffect(form, form.search) {
         delay(typingPause)
         form.look()
@@ -56,8 +63,11 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
         Surface(if (roomy) Modifier.safeDrawingPadding().padding(24.dp).widthIn(max = 560.dp).heightIn(max = 720.dp).fillMaxSize() else Modifier.fillMaxSize(),
             shape = if (roomy) AlertDialogDefaults.shape else MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.surface) {
             Column(if (roomy) Modifier else Modifier.safeDrawingPadding()) {
-                Text("Move to folder", Modifier.padding(start = 24.dp, top = 20.dp, end = 24.dp, bottom = 12.dp).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall)
+                Row(Modifier.padding(start = 24.dp, top = if (short) 4.dp else 20.dp, end = 16.dp, bottom = if (short) 4.dp else 12.dp),
+                    Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Text("Move to folder", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                    if (short) buttons()
+                }
                 if (!form.nested) OutlinedTextField(form.text, form::find, Modifier.fillMaxWidth().padding(horizontal = 16.dp), enabled = !busy,
                     singleLine = true, placeholder = { Text("Search folders") }, leadingIcon = { Icon(Icons.Default.Search, null) },
                     trailingIcon = if (form.text.isEmpty()) null else ({ IconButton({ form.find("") }) { Icon(Icons.Default.Close, "Clear search") } }),
@@ -70,12 +80,7 @@ internal fun MoveDialog(form: MoveForm, editor: LibraryEditor) {
                 } else Spacer(Modifier.height(12.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) { Folders(form, busy) }
                 FormProblem(form.problem, Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    TextButton(editor::cancel, enabled = !busy) { Text("Cancel") }
-                    Button(editor::submit, enabled = !busy && form.search == null && form.allowed) {
-                        Text(if (form.resends) "Try again" else if (form.restoring) "Restore" else "Move")
-                    }
-                }
+                if (!short) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) { buttons() }
             }
         }
     }
