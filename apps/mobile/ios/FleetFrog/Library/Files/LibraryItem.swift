@@ -68,6 +68,8 @@ struct LibraryFile: Codable, Identifiable, Hashable, Sendable {
         case markdown, text, image, drawing, pdf, website, video, unknown, unsupported
     }
 
+    var isLarge: Bool { size > 20_000_000 }
+
     static let largestText = 2_000_000
     private static let largestImage = 50_000_000
     private static let textTypes: Set = ["application/json", "application/toml", "application/xml", "application/yaml"]

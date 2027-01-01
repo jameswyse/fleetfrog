@@ -8,6 +8,8 @@ final class SiteViewer: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var canGoBack = false
     private(set) var loading = true
     private(set) var stopped = false
+    var problem: SiteProblem?
+    @ObservationIgnored private var requested: URL?
     @ObservationIgnored private var reloaded = false
     @ObservationIgnored private let source: SiteFiles
     @ObservationIgnored private var observation: NSKeyValueObservation?
@@ -64,6 +66,7 @@ final class SiteViewer: NSObject, WKNavigationDelegate, WKUIDelegate {
                  preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         preferences.allowsContentJavaScript = false
         guard let url = action.request.url, !action.shouldPerformDownload else { return (.cancel, preferences) }
+        if action.targetFrame?.isMainFrame == true && source.address.contains(url) { requested = url }
         if action.targetFrame?.isMainFrame == true, let folder = source.folder(at: url) {
             webView.load(URLRequest(url: folder))
             return (.cancel, preferences)
@@ -86,6 +89,14 @@ final class SiteViewer: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { loading = false }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         loading = false
+        let error = error as NSError
+        if error.domain == SiteProblem.errorDomain {
+            problem = SiteProblem(errorCode: error.code, message: error.localizedDescription)
+        }
+    }
+
+    func retry() {
+        if let requested { view.load(URLRequest(url: requested)) }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

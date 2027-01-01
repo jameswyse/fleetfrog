@@ -5,6 +5,7 @@ struct LibraryItemScreen: View {
     let hub: Hub
     let entry: LibraryEntry
     @State private var page = PageLoad<Opened>()
+    @State private var attempt = 0
 
     private struct Opened {
         let item: LibraryItem
@@ -13,10 +14,10 @@ struct LibraryItemScreen: View {
 
     var body: some View {
         Group {
-            if let opened = page.value {
+            if let opened = page.value, page.problem != HubError.removed.rawValue {
                 content(opened)
             } else if let problem = page.problem {
-                FileProblem(problem: problem) { Task { await load() } }
+                FileProblem(problem: problem) { attempt += 1 }
             } else {
                 ProgressView()
             }
@@ -28,7 +29,7 @@ struct LibraryItemScreen: View {
             if let opened = page.value, opened.item.files.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
-                        LibraryFileList(opened: (opened.item, opened.files))
+                        LibraryFileList(opened: (opened.item, opened.files), recheck: load)
                     } label: {
                         Label("Files", systemImage: "list.bullet")
                     }
@@ -36,7 +37,7 @@ struct LibraryItemScreen: View {
             }
         }
         .hidesTabsWhileReading()
-        .task { if page.value == nil { await load() } }
+        .task(id: attempt) { if page.value == nil || page.problem != nil { await load() } }
     }
 
     @ViewBuilder private func content(_ opened: Opened) -> some View {
@@ -44,13 +45,13 @@ struct LibraryItemScreen: View {
         case .nothing:
             ContentUnavailableView("No files", systemImage: "doc")
         case .file(let file):
-            LibraryFileView(file: file, listed: opened.item.files, files: opened.files)
+            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: load).id(opened.item.version)
         case .images(let images):
             ScrollView {
                 LazyVStack(spacing: 18) {
                     ForEach(images) { file in
                         NavigationLink {
-                            LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files)
+                            LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: load)
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 if file.viewer == .image { FilePicture(files: opened.files, file: file, label: file.name) }
@@ -84,12 +85,13 @@ private struct ReadingArea: ViewModifier {
 
 private struct LibraryFileList: View {
     let opened: (item: LibraryItem, files: ItemFiles)
+    let recheck: () async -> Void
 
     var body: some View {
         List {
             ForEach(opened.item.files.filter { !$0.deleted }) { file in
                 NavigationLink {
-                    LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files)
+                    LibraryFileScreen(file: file, listed: opened.item.files, files: opened.files, recheck: recheck)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(file.name)
@@ -110,9 +112,10 @@ private struct LibraryFileScreen: View {
     let file: LibraryFile
     let listed: [LibraryFile]
     let files: ItemFiles
+    let recheck: () async -> Void
 
     var body: some View {
-        LibraryFileView(file: file, listed: listed, files: files)
+        LibraryFileView(file: file, listed: listed, files: files, recheck: recheck)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(ReadingArea())
             .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
@@ -124,10 +127,9 @@ private struct LibraryFileView: View {
     let file: LibraryFile
     let listed: [LibraryFile]
     let files: ItemFiles
+    let recheck: () async -> Void
     @State private var page = PageLoad<Shown>()
-    @State private var requested = false
-
-    private static let largestAutomaticDownload = 20_000_000
+    @State private var attempt = 0
 
     private enum Shown {
         case markdown([Conversation.Block], URL)
@@ -165,14 +167,14 @@ private struct LibraryFileView: View {
                 }
             case .none:
                 if let problem = page.problem {
-                    FileProblem(problem: problem) { Task { await load() } }
-                } else if waits && !requested {
+                    FileProblem(problem: problem) { attempt += 1 }
+                } else if waits && attempt == 0 {
                     ContentUnavailableView {
                         Label(file.name, systemImage: "doc")
                     } description: {
                         if file.viewer == .unsupported { Text("FleetFrog can't show this type of file.") }
                     } actions: {
-                        Button("Download (\(Int64(file.size).formatted(.byteCount(style: .file))))") { requested = true }
+                        Button("Download (\(Int64(file.size).formatted(.byteCount(style: .file))))") { attempt += 1 }
                     }
                 } else {
                     ProgressView()
@@ -184,17 +186,16 @@ private struct LibraryFileView: View {
                 ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) }
             }
         }
-        .task(id: requested) { if page.value == nil && (requested || !waits) { await load() } }
+        .task(id: attempt) { if page.value == nil && (attempt > 0 || !waits) { await load() } }
     }
 
     private var isPartOfSite: Bool { file.viewer == .website && listed.count > 1 }
 
-    private var waits: Bool {
-        file.size > Self.largestAutomaticDownload || file.viewer == .unsupported
-    }
+    private var waits: Bool { file.isLarge || file.viewer == .unsupported }
 
     private func load() async {
         await page.load { try await Self.show(file, at: files.open(file.path)) }
+        if page.problem == HubError.missing.rawValue { await recheck() }
     }
 
     nonisolated private static func show(_ file: LibraryFile, at url: URL) async throws -> Shown {

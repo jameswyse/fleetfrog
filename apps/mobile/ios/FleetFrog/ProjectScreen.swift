@@ -29,7 +29,7 @@ struct ProjectScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @State private var page = PageLoad<Content>()
-    @State private var recentFiles: [LibraryEntry] = []
+    @State private var recentFiles = PageLoad<[LibraryEntry]>()
     @State private var scrolled = false
     @State private var destination: Destination?
 
@@ -92,10 +92,12 @@ struct ProjectScreen: View {
     @ViewBuilder private func summary(_ overview: ProjectOverview) -> some View {
         let counts = overview.counts
         links(overview.links)
-        if !recentFiles.isEmpty {
+        let files = recentFiles.value ?? []
+        if !files.isEmpty || recentFiles.problem != nil {
             Section {
-                ForEach(recentFiles.prefix(3)) { ProjectFileLink(hub: hub, entry: $0) }
-                if recentFiles.count > 3 {
+                RefreshProblem(problem: recentFiles.problem, retry: loadFiles)
+                ForEach(files.prefix(3)) { ProjectFileLink(hub: hub, entry: $0) }
+                if files.count > 3 {
                     NavigationLink("See all files") { ProjectFiles(hub: hub, path: path) }
                 }
             } header: {
@@ -194,6 +196,10 @@ struct ProjectScreen: View {
             }
             return .legacy(try await hub.read(path, as: Issues.self))
         }
-        if hasLibrary, let files = try? await hub.read(path + "/library/recent", as: LibraryPage.self) { recentFiles = files.rows }
+        if hasLibrary { await loadFiles() }
+    }
+
+    private func loadFiles() async {
+        await recentFiles.load { try await hub.read(path + "/library/recent", as: LibraryPage.self).rows }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Network
 import Testing
 import WebKit
@@ -108,8 +109,10 @@ private func hostilePage(_ outside: String) -> String {
     func status(_ address: String, _ change: (inout URLRequest) -> Void = { _ in }) async throws -> (Int, String, HTTPURLResponse) {
         var request = URLRequest(url: try #require(URL(string: address)))
         change(&request)
-        let reply = await source.reply(to: request)
-        return (reply.response.statusCode, String(decoding: reply.body, as: UTF8.self), reply.response)
+        do {
+            let reply = try await source.reply(to: request)
+            return (reply.response.statusCode, String(decoding: reply.body.subdata(in: reply.range), as: UTF8.self), reply.response)
+        } catch let problem as SiteProblem { return (problem.errorCode, "", HTTPURLResponse()) }
     }
 
     for (path, text) in [("", "Home"), ("index.html?a=1#b", "Home"), ("walk/", "Walk"), ("maps/start%20%231%20%25.html", "Map")] {
@@ -174,4 +177,39 @@ private func hostilePage(_ outside: String) -> String {
     #expect(viewer != nil)
     viewer = nil
     #expect(await seen.next() == "stopped")
+}
+
+@MainActor @Test func aPageThatFailsToLoadCanBeRetried() async throws {
+    let texts = ["index.html": "<title>Home</title>", "walk.html": "<title>Walk</title>"]
+    let online = OSAllocatedUnfairLock(initialState: true)
+    let folder = scratchFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = SiteFiles(files: ItemFiles(texts.map { listedFile($0.key, $0.value, type: "text/html") }, in: folder) {
+        guard online.withLock({ $0 }) else { throw HubError.connection }
+        return try received(texts[$0.path] ?? "")
+    })
+    let viewer = try await SiteViewer.open(source, at: "index.html")
+    try await wait { viewer.view.title == "Home" && !viewer.loading }
+    online.withLock { $0 = false }
+    viewer.view.load(URLRequest(url: try #require(source.address.url(for: "walk.html"))))
+    try await wait { viewer.problem != nil }
+    #expect(viewer.problem?.message == HubError.connection.rawValue)
+    #expect(viewer.view.title == "Home" && viewer.view.url == source.address.url(for: "index.html"))
+    viewer.problem = nil
+    online.withLock { $0 = true }
+    viewer.retry()
+    try await wait { viewer.view.title == "Walk" }
+    #expect(viewer.view.title == "Walk" && viewer.problem == nil)
+    viewer.view.load(URLRequest(url: try #require(source.address.url(for: "about.html"))))
+    try await wait { viewer.problem != nil }
+    #expect(viewer.problem?.errorCode == SiteProblem.notSaved.errorCode)
+    #expect(viewer.view.title == "Walk")
+}
+
+@Test func largeRangesArriveInParts() {
+    let reply = SiteFiles.Reply(response: HTTPURLResponse(), body: Data(), range: 5..<2_500_000)
+    #expect(reply.parts.first?.lowerBound == reply.range.lowerBound && reply.parts.last?.upperBound == reply.range.upperBound)
+    #expect(reply.parts.allSatisfy { $0.count <= 1 << 20 })
+    #expect(zip(reply.parts, reply.parts.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+    #expect(SiteFiles.Reply(response: HTTPURLResponse(), body: Data(), range: 0..<0).parts.isEmpty)
 }

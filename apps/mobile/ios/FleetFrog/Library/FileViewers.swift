@@ -141,6 +141,15 @@ struct WebsiteFile: View {
                 }
             }
         }
+        .alert("Couldn't open this page", isPresented: Binding(get: { viewer?.problem != nil }, set: { if !$0 { viewer?.problem = nil } }),
+               presenting: viewer?.problem) { problem in
+            if problem.errorCode == SiteProblem.notSaved.errorCode {
+                Button("OK", role: .cancel) {}
+            } else {
+                Button("Try again") { viewer?.retry() }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: { Text($0.message) }
         .task(id: attempt) {
             guard viewer == nil else { return }
             problem = nil

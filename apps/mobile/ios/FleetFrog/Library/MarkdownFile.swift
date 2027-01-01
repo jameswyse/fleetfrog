@@ -48,7 +48,7 @@ struct FilePicture: View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: 10))
-            } else if failed {
+            } else if failed || file.isLarge {
                 Label(label, systemImage: "photo").foregroundStyle(.secondary)
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -58,7 +58,7 @@ struct FilePicture: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isImage)
         .task {
-            guard image == nil else { return }
+            guard image == nil, !file.isLarge else { return }
             do {
                 image = await readPicture(try await files.open(file.path))
                 failed = image == nil

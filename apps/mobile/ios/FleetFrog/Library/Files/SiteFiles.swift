@@ -31,6 +31,17 @@ struct SiteAddress {
     }
 }
 
+struct SiteProblem: CustomNSError, LocalizedError {
+    static let errorDomain = SiteAddress.scheme
+    static let notSaved = SiteProblem(errorCode: 404, message: "This page isn't in the saved site.")
+
+    let errorCode: Int
+    let message: String
+
+    var errorDescription: String? { message }
+    var errorUserInfo: [String: Any] { [NSLocalizedDescriptionKey: message] }
+}
+
 @MainActor
 final class SiteFiles: NSObject, WKURLSchemeHandler {
     let address: SiteAddress
@@ -55,12 +66,21 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
         tasks[id] = Task {
-            let reply = await reply(to: task.request)
-            guard !Task.isCancelled else { return }
+            do {
+                let reply = try await reply(to: task.request)
+                guard !Task.isCancelled else { return }
+                task.didReceive(reply.response)
+                for part in reply.parts {
+                    task.didReceive(reply.body.subdata(in: part))
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                }
+                task.didFinish()
+            } catch {
+                guard !Task.isCancelled else { return }
+                task.didFailWithError(error as? SiteProblem ?? SiteProblem(errorCode: 1, message: error.localizedDescription))
+            }
             tasks[id] = nil
-            task.didReceive(reply.response)
-            task.didReceive(reply.body)
-            task.didFinish()
         }
     }
 
@@ -84,26 +104,32 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
     struct Reply {
         let response: HTTPURLResponse
         let body: Data
+        let range: Range<Int>
+
+        var parts: [Range<Int>] {
+            stride(from: range.lowerBound, to: range.upperBound, by: 1 << 20).map { $0..<min($0 + (1 << 20), range.upperBound) }
+        }
     }
 
-    func reply(to request: URLRequest) async -> Reply {
-        let url = request.url ?? URL(filePath: "/")
-        let missing = Self.reply(url, status: 404, headers: [:], body: Data())
-        guard (request.httpMethod ?? "GET") == "GET", let path = address.path(in: url) else { return missing }
+    func reply(to request: URLRequest) async throws -> Reply {
+        guard (request.httpMethod ?? "GET") == "GET", let url = request.url, let path = address.path(in: url)
+        else { throw SiteProblem.notSaved }
         if path.isEmpty, let drawing, let source = address.url(for: drawing) {
             return Self.reply(url, status: 200, headers: ["Content-Type": "text/html; charset=utf-8"],
                               body: Data(Self.page(showing: source, named: drawing).utf8))
         }
-        guard let file = files.file(at: path) ?? index(of: path) ?? index(of: path + "/"), let place = try? await files.open(file.path),
-              let data = try? Data(contentsOf: place, options: .mappedIfSafe), !isStreamingPlaylist(data)
-        else { return missing }
+        guard let file = files.file(at: path) ?? index(of: path) ?? index(of: path + "/"),
+              !file.missing, !file.deleted
+        else { throw SiteProblem.notSaved }
+        let data = try Data(contentsOf: try await files.open(file.path), options: .mappedIfSafe)
+        guard !isStreamingPlaylist(data) else { throw SiteProblem.notSaved }
         let text = file.mediaType.hasPrefix("text/") ? "; charset=utf-8" : ""
         var headers = ["Content-Type": file.mediaType + text, "Accept-Ranges": "bytes"]
         guard let range = Self.range(request.value(forHTTPHeaderField: "Range"), size: data.count) else {
             return Self.reply(url, status: 200, headers: headers, body: data)
         }
         headers["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(data.count)"
-        return Self.reply(url, status: 206, headers: headers, body: data.subdata(in: range))
+        return Self.reply(url, status: 206, headers: headers, body: data, range: range)
     }
 
     private func index(of folder: String) -> LibraryFile? {
@@ -128,12 +154,13 @@ final class SiteFiles: NSObject, WKURLSchemeHandler {
         """
     }
 
-    private static func reply(_ url: URL, status: Int, headers: [String: String], body: Data) -> Reply {
-        let fixed = ["Content-Length": String(body.count), "Content-Security-Policy": policy,
+    private static func reply(_ url: URL, status: Int, headers: [String: String], body: Data, range: Range<Int>? = nil) -> Reply {
+        let range = range ?? 0..<body.count
+        let fixed = ["Content-Length": String(range.count), "Content-Security-Policy": policy,
                      "X-Content-Type-Options": "nosniff", "X-DNS-Prefetch-Control": "off",
                      "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"]
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: headers.merging(fixed) { _, own in own })
-        return Reply(response: response ?? HTTPURLResponse(), body: body)
+        return Reply(response: response ?? HTTPURLResponse(), body: body, range: range)
     }
 }
