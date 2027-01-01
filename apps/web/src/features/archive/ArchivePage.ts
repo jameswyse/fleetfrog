@@ -38,6 +38,7 @@ import { CheckoutReading, ForgetCheckoutDialog } from "../repositories/Unavailab
 import { archivedCheckouts, planUnarchive } from "./archiveAvailability.ts";
 import { DeleteArchivesDialog } from "./DeleteArchivesDialog.ts";
 import { folderName, RestoreArchiveDialog } from "./RestoreArchiveDialog.ts";
+import { savedAt } from "./savedCopy.ts";
 import { deletesSharedCopies, ReadSharedCopies, usesSharedArchive } from "./SharedArchive.ts";
 
 const ArchiveDialogs = UiSchema.TaggedEnum({
@@ -220,7 +221,7 @@ function sharedRow(
     ...(deletable &&
       !deletingNow && {
         choice: {
-          label: `Select ${name} from ${sourceName}`,
+          label: `Select ${name} from ${sourceName}, saved ${savedAt(record)}`,
           checked: selected.includes(record.id),
           disabled: selected.length >= maximumBatchRuns && !selected.includes(record.id),
           onToggle: Message.ToggledCopy({ id: record.id }),
@@ -502,7 +503,7 @@ export const ArchivePage = Html.component({
         shown: shown.length,
         empty: savedCopies > 0 && copies === null ? null : "Nothing is archived.",
         filters: [
-          ...(savedCopies > 0
+          ...(savedCopies > 0 || kind !== undefined
             ? [
                 kindFilter({
                   names: kindNames,

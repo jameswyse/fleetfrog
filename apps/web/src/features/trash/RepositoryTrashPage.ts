@@ -59,6 +59,7 @@ function describeEntry({ item, repositoryLabel }: TrashEntry) {
       origin: repositoryLabel,
       originIsPath: false,
       details: ["Stash"],
+      lastCommit: null,
     };
   }
 
@@ -69,6 +70,7 @@ function describeEntry({ item, repositoryLabel }: TrashEntry) {
       origin: `${repositoryLabel} · ${item.branch.sha.slice(0, 7)} ${item.branch.subject}`,
       originIsPath: false,
       details: ["Branch"],
+      lastCommit: null,
     };
   }
 
@@ -83,6 +85,7 @@ function describeEntry({ item, repositoryLabel }: TrashEntry) {
       ...(checkout.branch === null ? [] : [checkout.branch]),
       formatBytes(checkout.sizeBytes),
     ],
+    lastCommit: checkout.lastCommit?.subject ?? null,
   };
 }
 
@@ -162,12 +165,19 @@ export const RepositoryTrashPage = Html.component({
       const all = repositoryTrashRows(fleet, h.queries.runs);
 
       const shown = all.filter(({ entry }) => {
-        const { name, origin } = describeEntry(entry);
+        const { name, origin, details, lastCommit } = describeEntry(entry);
 
         return (
           (machine === undefined || entry.machine.id === machine) &&
           (kind === undefined || kindOf(entry) === kind) &&
-          matchesSearch(q, [name, origin, entry.repositoryLabel, machineLabel(entry.machine)])
+          matchesSearch(q, [
+            name,
+            origin,
+            ...details,
+            lastCommit ?? "",
+            entry.repositoryLabel,
+            machineLabel(entry.machine),
+          ])
         );
       });
 
@@ -190,17 +200,17 @@ export const RepositoryTrashPage = Html.component({
             return blocked === null ? null : { tone: "blocked", text: blocked };
           };
 
+          const { lastCommit, ...described } = describeEntry(entry);
+
           return {
             key: entry.key,
-            ...describeEntry(entry),
+            ...described,
             machine: entry.machine,
             machineName: machineLabel(entry.machine),
             note:
               [
                 ...(keptUntil === null ? [] : [`Kept until ${dateOnly.format(keptUntil)}`]),
-                ...(entry.item._tag === "Checkout" && entry.item.checkout.lastCommit !== null
-                  ? [entry.item.checkout.lastCommit.subject]
-                  : []),
+                ...(lastCommit === null ? [] : [lastCommit]),
               ].join(" · ") || null,
             status: status(),
             at: entry.deletedAt,

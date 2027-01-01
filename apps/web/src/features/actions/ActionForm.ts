@@ -55,6 +55,7 @@ export function ActionForm<M, R>(
     title: options.title,
     open: true,
     onClose: options.onClose,
+    dismissible: !options.pending,
     content: [
       container.class("space-y-4 text-sm").children(
         options.body,
@@ -63,7 +64,7 @@ export function ActionForm<M, R>(
           .class("text-danger")
           .children(Predicate.isString(options.error) ? options.error : options.error?.message),
         h.div.class("flex flex-wrap justify-end gap-3 max-md:[&_button]:min-h-[44px]").children(
-          Button(h, { onPress: options.onClose })
+          Button(h, { onPress: options.onClose, disabled: options.pending })
             .attr("autofocus", options.focusCancel ? "" : undefined)
             .children(options.label === null ? "Close" : "Cancel"),
           options.label !== null &&

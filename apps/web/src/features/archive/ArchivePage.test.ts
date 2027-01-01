@@ -21,6 +21,7 @@ import { button, connectedFleet, live, noRuns, pressEscape } from "../cleanup/te
 import { actionButtons } from "../library/browse/mounts.ts";
 import { menuAction, openRowMenu, pickRowAction } from "../repositories/shelf/testShelf.ts";
 import { ArchivePage } from "./ArchivePage.ts";
+import { savedAt } from "./savedCopy.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -261,6 +262,7 @@ test(
       yield* pick("shop on studio", "Restore…");
       yield* play.expect(button("Restore copy")).toHaveAttribute("disabled", "");
       yield* play.expect(HtmlLocator.role("textbox", { name: "New folder" })).toBeAbsent();
+      yield* play.expect(Locator.text(`Saved ${savedAt(sharedEntry.record)}`)).toExist();
       yield* play.change(machineChoice("Restore on"), deleting.id);
       yield* play.click(button("Restore copy"));
       assert.match(yield* next, {
@@ -287,7 +289,10 @@ test(
   "deleting a saved copy offers the machines that can, and waits for the person to choose",
   testEffect(() =>
     Effect.gen(function* () {
-      const { next, pick, play } = yield* openSaved([sharing, deleting, stalled], [sharedEntry]);
+      const { context, next, pick, play } = yield* openSaved(
+        [sharing, deleting, stalled],
+        [sharedEntry],
+      );
 
       yield* pick("shop on studio", "Delete permanently");
       yield* play.expect(button("Delete 1 copy")).toHaveAttribute("disabled", "");
@@ -311,6 +316,9 @@ test(
           },
         },
       });
+      yield* play.expect(button("Cancel")).toHaveAttribute("disabled", "");
+      yield* pressEscape.pipe(Effect.provide(context));
+      yield* play.expect(dialog).toHaveCount(1);
     }),
   ),
 );
@@ -414,6 +422,47 @@ test("search, kind and machine narrow local and shared copies together", () => {
   assert(archive.query(Locator.text("No matches.")));
   assert(archive.query(button("Show all")));
 });
+
+test(
+  "the Shared archive filter stays visible after the last shared copy is deleted",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { context } = yield* connectedFleet(archives);
+
+      const play = yield* HtmlPlay.make(ArchivePage, {
+        route: AppRoute.Archive({ search: { kind: "shared" } }),
+      }).pipe(Effect.provide(Layer.merge(Layer.succeedContext(context), router)));
+
+      yield* play.expect(Locator.text("No matches.")).toExist();
+      assert(play.root.query(Locator.text("Shared archive")));
+    }),
+  ),
+);
+
+test(
+  "two saves of the same repo are told apart by when they were saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const later = {
+        ...sharedEntry,
+        record: {
+          ...sharedEntry.record,
+          id: secondEntry.record.id,
+          archivedAt: DateTime.add(sharedEntry.record.archivedAt, { minutes: 1 }),
+        },
+      };
+
+      const { play } = yield* openSaved([deleting], [later, sharedEntry]);
+      const [newer, older] = [savedAt(later.record), savedAt(sharedEntry.record)];
+
+      assert.notEqual(newer, older);
+      assert.deepEqual(
+        play.root.all(HtmlLocator.role("checkbox")).map(({ attrs }) => attrs?.["aria-label"]),
+        [`Select shop from studio, saved ${newer}`, `Select shop from studio, saved ${older}`],
+      );
+    }),
+  ),
+);
 
 test(
   "Archive lists a linked worktree with its main checkout and unarchives only the main path",

@@ -16,6 +16,7 @@ import {
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { chooseMachine } from "./chooseMachine.ts";
+import { savedAt } from "./savedCopy.ts";
 import { reviewFiles } from "./SharedArchive.ts";
 
 export function folderName(path: string) {
@@ -96,9 +97,12 @@ export const RestoreArchiveDialog = Html.component({
         onClose: Message.Closed(),
         onSubmit: Message.Submitted(),
         body: [
-          h.p
-            .class("wrap-anywhere")
-            .children("From ", entry.record.originalPath, ` on ${entry.sourceName}`),
+          h.div.children(
+            h.p
+              .class("wrap-anywhere")
+              .children("From ", entry.record.originalPath, ` on ${entry.sourceName}`),
+            h.p.class("text-ink-muted").children(`Saved ${savedAt(entry.record)}`),
+          ),
           chooseMachine(h, {
             label: "Restore on",
             machines,

@@ -34,8 +34,8 @@ const trashed = {
   originalPath: "/work/tide-clock",
   identity: { _tag: "Remote", host: "github.com", path: "acme/tide-clock" },
   directoryName: "tide-clock",
-  branch: "main",
-  lastCommit: null,
+  branch: "fix-invoice",
+  lastCommit: { sha: "abcdef123", subject: "Update totals", committedAt: at },
   trashedAt: at,
   firstSeenAt: at,
   sizeBytes: 4096,
@@ -125,8 +125,12 @@ test("Trash lists checkouts, branches and stashes, and search and filters narrow
   trash.props({ route: AppRoute.RepositoryTrash({ search: { kind: "branch" } }) });
   assert.deepEqual(rows(), ["Actions for topic on studio"]);
   assert(!trash.query(empty));
-  trash.props({ route: AppRoute.RepositoryTrash({ search: { q: "work tide" } }) });
-  assert.deepEqual(rows(), ["Actions for tide-clock on studio"]);
+
+  for (const q of ["work tide", "fix-invoice", "update totals"]) {
+    trash.props({ route: AppRoute.RepositoryTrash({ search: { q } }) });
+    assert.deepEqual(rows(), ["Actions for tide-clock on studio"]);
+  }
+
   assert(!trash.query(empty));
 });
 
