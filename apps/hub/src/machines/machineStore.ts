@@ -25,6 +25,7 @@ import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
+import { knownIcon } from "../icons/iconPictures.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { chosenAndSupported } from "./machineFeatures.ts";
 import { readingRow } from "./readingRow.ts";
@@ -330,6 +331,12 @@ export class MachineStore extends Context.Service<
         decodeRows(rows).pipe(
           Effect.map((decoded) =>
             decoded.map((row) => {
+              const icon = row.custom_icon_json;
+
+              const unknown =
+                (icon?._tag === "Logo" || icon?._tag === "Device") &&
+                !knownIcon(icon._tag.toLowerCase() + ":" + icon.name);
+
               const chosenFeatures = {
                 repositories: row.has_repositories,
                 sessions: row.has_sessions,
@@ -342,7 +349,7 @@ export class MachineStore extends Context.Service<
                 customName: row.custom_name,
                 sshName: row.ssh_name,
                 includeInFleetStats: row.include_in_fleet_stats,
-                customIcon: row.custom_icon_json,
+                customIcon: unknown ? null : icon,
                 groupId: row.group_id,
                 purpose: row.purpose,
                 links: row.links_json,

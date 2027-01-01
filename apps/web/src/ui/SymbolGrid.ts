@@ -43,7 +43,7 @@ export const SymbolGrid = Html.component({
           .toSorted((a, b) => Number(b === query) - Number(a === query))
       : suggestions;
 
-    return h.div.class("flex min-h-0 flex-1 flex-col gap-3").children(
+    return h.div.class("flex min-h-0 flex-1 flex-col gap-3 short:gap-1").children(
       h.input
         .class(
           "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-sm",
@@ -61,7 +61,7 @@ export const SymbolGrid = Html.component({
       matches.length > 0 &&
         h.div
           .class(
-            "grid auto-rows-max overflow-y-auto overscroll-contain grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
+            "grid auto-rows-max overflow-y-auto grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
           )
           .children(
             matches.slice(0, shown).map((name) =>

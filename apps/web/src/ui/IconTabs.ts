@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Search, Upload } from "lucide";
 
@@ -7,8 +7,10 @@ import { Icon } from "#/ui/Icon.ts";
 import { IconArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { SymbolGrid } from "#/ui/SymbolGrid.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
-import { devices, logos, isDeviceName, isLogoName } from "@fleetfrog/protocol/domain/iconCatalogue";
+import { devices, isDeviceName } from "@fleetfrog/protocol/domain/iconCatalogue";
 import { MachineIcon, NamedMachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
+
+import { openingIconPicker } from "./LazyIconPicker.ts";
 
 const Source = Schema.Literals(["Devices", "Symbols", "Logos", "Upload"]);
 
@@ -32,14 +34,13 @@ const sources = {
   Logo: "Logos",
 } as const;
 
-const pictures = {
-  Devices: Object.keys(devices)
-    .filter(isDeviceName)
-    .map((name) => ({ icon: { _tag: "Device", name } as const, label: devices[name] })),
-  Logos: Object.keys(logos)
-    .filter(isLogoName)
-    .map((name) => ({ icon: { _tag: "Logo", name } as const, label: logos[name] })),
-};
+const LogoGrid = Component.lazy("LogoGrid", () =>
+  import("./LogoGrid.ts").then((module) => module.LogoGrid),
+);
+
+const pictures = Object.keys(devices)
+  .filter(isDeviceName)
+  .map((name) => ({ icon: { _tag: "Device", name } as const, label: devices[name] }));
 
 export const IconTabs = Html.component({
   name: "IconTabs",
@@ -68,8 +69,8 @@ export const IconTabs = Html.component({
     const { current, image, suggestions, disabled } = h.props;
     const needle = query.trim().toLowerCase();
 
-    const pictureGrid = (from: keyof typeof pictures) => {
-      const matches = pictures[from].filter(({ label }) => label.toLowerCase().includes(needle));
+    const pictureGrid = (from: "Devices" | "Logos") => {
+      const matches = pictures.filter(({ label }) => label.toLowerCase().includes(needle));
 
       return [
         h.label
@@ -95,43 +96,50 @@ export const IconTabs = Html.component({
               )
               .on("input", ({ value }) => Message.Searched({ query: value })),
           ),
-        h.fieldset
-          .class(
-            "mt-3 grid min-h-0 min-w-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(6.25rem,100%),1fr))] content-start gap-1.5 overflow-y-auto overscroll-contain p-0.5",
-          )
-          .children(
-            h.legend.class("sr-only").children(from),
-            matches.map(({ icon, label }) =>
-              h.label
-                .key(icon.name)
-                .class(
-                  "relative grid cursor-pointer content-center justify-items-center gap-1.5 rounded-lg border border-transparent px-1.5 pt-2.5 pb-2 text-center text-xs text-ink-muted hover:bg-fill has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent-text has-focus-visible:outline-2 has-focus-visible:outline-accent",
-                )
-                .children(
-                  h.input
-                    .class("sr-only")
-                    .attrs({ type: "radio", name: "icon" })
-                    .disabled(disabled)
-                    .checked(current?._tag === icon._tag && current.name === icon.name)
-                    .on("change", () => Message.Chose({ icon })),
-                  IconArt(h, { key: icon.name, icon, className: "w-15" }),
-                  label,
-                ),
-            ),
-            h.p
-              .attr("role", "status")
-              .class("col-span-full text-ink-muted not-empty:p-3")
+        from === "Logos"
+          ? LogoGrid(h, {
+              key: "logos-" + query,
+              props: { query, current: current?._tag === "Logo" ? current.name : null, disabled },
+              fallback: (result) => openingIconPicker(h, result),
+              onEmit: ({ name }) => Message.Chose({ icon: MachineIcon.cases.Logo.make({ name }) }),
+            })
+          : h.fieldset
+              .class(
+                "mt-3 short:mt-1 grid min-h-0 min-w-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(6.25rem,100%),1fr))] content-start gap-1.5 overflow-y-auto p-0.5",
+              )
               .children(
-                matches.length === 0 && `No ${from.toLowerCase()} match. Try a shorter word.`,
+                h.legend.class("sr-only").children(from),
+                matches.map(({ icon, label }) =>
+                  h.label
+                    .key(icon.name)
+                    .class(
+                      "relative grid cursor-pointer content-center justify-items-center gap-1.5 rounded-lg border border-transparent px-1.5 pt-2.5 pb-2 text-center text-xs text-ink-muted hover:bg-fill has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent-text has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                    )
+                    .children(
+                      h.input
+                        .class("sr-only")
+                        .attrs({ type: "radio", name: "icon" })
+                        .disabled(disabled)
+                        .checked(current?._tag === icon._tag && current.name === icon.name)
+                        .on("change", () => Message.Chose({ icon })),
+                      IconArt(h, { key: icon.name, icon, className: "w-15" }),
+                      label,
+                    ),
+                ),
+                h.p
+                  .attr("role", "status")
+                  .class("col-span-full text-ink-muted not-empty:p-3")
+                  .children(
+                    matches.length === 0 && `No ${from.toLowerCase()} match. Try a shorter word.`,
+                  ),
               ),
-          ),
       ];
     };
 
     const upload = () =>
       h.label
         .class(
-          "relative grid min-h-0 flex-1 overflow-y-auto overscroll-contain cursor-pointer content-center justify-items-center gap-2 rounded-xl border border-dashed border-ink-muted p-5 text-center focus-within:border-accent focus-within:outline-2 focus-within:outline-accent hover:bg-fill",
+          "relative grid min-h-0 flex-1 overflow-y-auto cursor-pointer content-center justify-items-center gap-2 rounded-xl border border-dashed border-ink-muted p-5 text-center focus-within:border-accent focus-within:outline-2 focus-within:outline-accent hover:bg-fill",
         )
         .children(
           image
@@ -172,17 +180,21 @@ export const IconTabs = Html.component({
       ],
     };
 
-    return h.div.class("flex min-h-0 flex-1 flex-col").children(
-      SourceTabs(h, {
-        key: "source",
-        fill: true,
-        label: "Icon type",
-        tabs: Source.literals.map((value) => ({ value, label: value })),
-        current: source,
-        onChoose: (value) => Message.ChangedSource({ source: value }),
-        header: (list) => h.div.class("border-b border-line").children(list),
-        content: h.div.class("flex min-h-0 flex-1 flex-col pt-3").children(contents[source]()),
-      }),
-    );
+    return h.div
+      .class("flex min-h-56 flex-1 flex-col short:min-h-48 short:max-md:min-h-50")
+      .children(
+        SourceTabs(h, {
+          key: "source",
+          fill: true,
+          label: "Icon type",
+          tabs: Source.literals.map((value) => ({ value, label: value })),
+          current: source,
+          onChoose: (value) => Message.ChangedSource({ source: value }),
+          header: (list) => h.div.class("border-b border-line").children(list),
+          content: h.div
+            .class("flex min-h-0 flex-1 flex-col pt-3 short:pt-1")
+            .children(contents[source]()),
+        }),
+      );
   },
 });

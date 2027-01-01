@@ -93,6 +93,29 @@ test("[deterministic] Escape returns from group icons before closing View option
     await trigger.press("Enter");
     await expect(button("Back to group")).toBeFocused();
     await screen.getByRole("tab", { name: "Logos" }).click();
+    await browser.setViewport({ width: 844, height: 390 });
+    const logos = screen.getByRole("searchbox", { name: "Search logos" });
+    const first = screen.getByRole("radio", { name: "FleetFrog", exact: true });
+    await expect(first).toBeVisible();
+    await logos.press("Tab");
+    await expect(first).toBeFocused();
+    await browser.keyboard.press("PageDown");
+    await browser.keyboard.press("PageDown");
+    await expect(screen.getByRole("radiogroup", { name: "Logos" })).toBeInViewport({ ratio: 1 });
+    await browser.keyboard.press("Home");
+    await expect(first).toBeFocused();
+    await expect(logos).toBeInViewport({ ratio: 1 });
+    await expect(button("Apply")).toBeInViewport({ ratio: 1 });
+    await browser.evaluate('document.documentElement.style.fontSize = "150%"');
+    await logos.press("Tab");
+    await expect(first).toBeFocused();
+    await browser.keyboard.press("PageDown");
+    await expect(first).not.toBeFocused();
+    await expect(browser.locator('label:has(input[type="radio"]:focus)')).toBeInViewport({
+      ratio: 1,
+    });
+    await browser.evaluate('document.documentElement.style.fontSize = ""');
+    await logos.fill("docker");
     const docker = screen.getByRole("radio", { name: "Docker", exact: true });
     await docker.press("Space");
     await expect(docker).toBeChecked();

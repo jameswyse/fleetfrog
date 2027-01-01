@@ -76,7 +76,12 @@ export function GroupPanel<M>(
   const memberList = () =>
     group &&
     h.fieldset
-      .class("min-w-0", single ? "[&_ul]:max-h-[11.25rem]" : "flex min-h-0 flex-1 flex-col")
+      .class(
+        "min-w-0",
+        single
+          ? "[&_ul]:max-h-[11.25rem]"
+          : "flex min-h-0 flex-1 flex-col short:sm:col-start-2 short:sm:row-span-full",
+      )
       .children(
         h.legend
           .class("mb-2 font-medium")
@@ -147,12 +152,15 @@ export function GroupPanel<M>(
     .class(
       "min-w-0",
       !single &&
-        "grid h-full grid-rows-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
+        "grid h-full grid-rows-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] short:md:grid-cols-1",
     )
     .children(
       !single &&
         h.div
-          .class("min-w-0 space-y-3 overflow-y-auto overscroll-contain", editing && "max-md:hidden")
+          .class(
+            "min-w-0 space-y-3 overflow-y-auto overscroll-contain",
+            editing && "max-md:hidden short:hidden",
+          )
           .children(
             Button(h, {
               tone: "quiet",
@@ -225,8 +233,9 @@ export function GroupPanel<M>(
       h.div
         .class(
           "min-w-0",
-          !single && "flex min-h-0 flex-col md:border-s md:border-line md:ps-5",
-          !editing && "max-md:hidden",
+          !single &&
+            "flex min-h-0 flex-col md:border-s md:border-line md:ps-5 short:md:border-s-0 short:md:ps-0",
+          !editing && "max-md:hidden short:hidden",
         )
         .children(
           !single &&
@@ -235,7 +244,7 @@ export function GroupPanel<M>(
             Button(h, {
               tone: "quiet",
               onPress: options.onBack,
-              className: "-ms-3 mb-3 md:hidden",
+              className: "-ms-3 mb-3 md:hidden short:md:inline-flex short:mb-1 short:self-start",
             }).children(Icon(h, ArrowLeft), "Back to groups"),
           !group
             ? h.p
@@ -252,7 +261,7 @@ export function GroupPanel<M>(
                   )
               : [
                   picking &&
-                    h.div.class("flex min-h-0 flex-1 flex-col gap-2").children(
+                    h.div.class("relative flex min-h-0 flex-1 flex-col gap-2 short:gap-0").children(
                       iconPickerBack(h, {
                         label: "Back to group",
                         onPress: options.onToggleIcons,
@@ -276,7 +285,13 @@ export function GroupPanel<M>(
                     ),
                   h.div
                     .key(group.id)
-                    .class("min-w-0", fields)
+                    .class(
+                      "min-w-0",
+                      fields,
+                      !single &&
+                        !picking &&
+                        "short:sm:grid short:sm:grid-cols-2 short:sm:grid-rows-[auto_auto_minmax(0,1fr)] short:sm:gap-x-5 short:sm:gap-y-1",
+                    )
                     .children(
                       h.div.class("flex items-end gap-2 [&>div]:min-w-0 [&>div]:flex-1").children(
                         kind !== "repository" &&
@@ -325,7 +340,7 @@ export function GroupPanel<M>(
                             "Selecting a repository moves it out of its current group. Pinned repositories stay in Pinned until you unpin them.",
                           ),
                       !single &&
-                        h.div.class("border-t border-line pt-3").children(
+                        h.div.class("border-t border-line pt-3 short:pt-1").children(
                           Button(h, {
                             tone: "quietDanger",
                             className: "-ms-3",

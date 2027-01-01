@@ -839,6 +839,7 @@ test(
         "revision",
         "failure",
         ...settingsAreas,
+        "icons",
         ...fleetAreas,
         ...deletionAreas,
         requestsArea,

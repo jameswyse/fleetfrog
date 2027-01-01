@@ -9,6 +9,6 @@ export default defineConfig({
     "process.env.FLEETFROG_COMMIT": JSON.stringify(process.env.FLEETFROG_COMMIT ?? ""),
     "process.env.FLEETFROG_RELEASE": JSON.stringify(process.env.FLEETFROG_RELEASE ?? ""),
   },
-  copy: "src/demo/library",
+  copy: ["src/demo/library", "src/icons/pictures.bin", "src/icons/pictures.json"],
   deps: { alwaysBundle: [/^@fleetfrog\//] },
 });

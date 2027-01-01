@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
-import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
+import { iconHeader, iconVersion } from "@fleetfrog/protocol/domain/savedIcon";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
@@ -51,7 +51,7 @@ test(
         id: MachineGroupId.make("01000000-0000-4000-8000-000000000000"),
         name: "Lab",
         color: null,
-        icon: "logo:git",
+        icon: "logo:apple",
       };
 
       yield* first.SaveMachineGroup({ group, machines: [] });
@@ -66,20 +66,44 @@ test(
       yield* first.SaveMachineGroup({ group: earlier, machines: [] });
 
       const modern = yield* second
+        .WatchFleet(undefined, { headers: { [iconHeader]: iconVersion } })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      const previous = yield* second
         .WatchFleet(undefined, { headers: { [iconHeader]: "1" } })
         .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
+      assert.deepEqual(previous.groups, [earlier]);
       assert.deepEqual(modern.groups, [group]);
       yield* second.SaveMachineGroups(
         { expected: { groups: [group], members: {} }, next: { groups: [earlier], members: {} } },
-        { headers: { [iconHeader]: "1" } },
+        { headers: { [iconHeader]: iconVersion } },
       );
 
       const reset = yield* second
-        .WatchFleet(undefined, { headers: { [iconHeader]: "1" } })
+        .WatchFleet(undefined, { headers: { [iconHeader]: iconVersion } })
         .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
       assert.deepEqual(reset.groups, [earlier]);
+      const docker = { ...group, icon: "logo:docker" };
+      const fixed = { headers: { [iconHeader]: "1" } };
+      yield* second.SaveMachineGroup({ group: docker, machines: [] }, fixed);
+
+      const known = yield* second
+        .WatchFleet(undefined, fixed)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(known.groups, [docker]);
+      yield* second.SaveMachineGroups(
+        { expected: { groups: [docker], members: {} }, next: { groups: [earlier], members: {} } },
+        fixed,
+      );
+
+      const cleared = yield* second
+        .WatchFleet(undefined, fixed)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(cleared.groups, [earlier]);
     }).pipe(Effect.provide(dashboard)),
   ),
 );

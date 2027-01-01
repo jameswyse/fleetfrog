@@ -266,6 +266,7 @@ testOwner(
     await icons.click();
     const tab = (name: string) => screen.getByRole("tab", { name, exact: true });
     await tab("Logos").click();
+    await screen.getByRole("searchbox", { name: "Search logos" }).fill("docker");
     const docker = screen.getByRole("radio", { name: "Docker", exact: true });
     await docker.press("Space");
     await expect(docker).toBeChecked();

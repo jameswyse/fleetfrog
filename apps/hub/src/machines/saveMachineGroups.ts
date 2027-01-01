@@ -5,8 +5,14 @@ import { MachineGroupChanged, MachineGroupNameTaken } from "@fleetfrog/protocol/
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
+import { knownIcon } from "../icons/iconPictures.ts";
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
-import { earlierGroup, keepHiddenIcon, MachineGroupStore } from "./machineGroupStore.ts";
+import {
+  displayedGroup,
+  keepHiddenIcon,
+  MachineGroupStore,
+  type GroupIconMode,
+} from "./machineGroupStore.ts";
 
 import type { MachineGroups } from "@fleetfrog/protocol/dashboard/rpcs";
 
@@ -21,7 +27,10 @@ export const saveMachineGroups = Effect.gen(function* () {
   const groups = yield* MachineGroupStore;
   const placement = yield* SandboxesPlaceStore;
 
-  return ({ expected, next }: { expected: Groups; next: Groups }, legacyIcons = false) =>
+  return (
+    { expected, next }: { expected: Groups; next: Groups },
+    iconMode: GroupIconMode = "open",
+  ) =>
     Effect.gen(function* () {
       yield* sql`lock table settings in row exclusive mode`;
       yield* sql`lock table machine_groups in share row exclusive mode`;
@@ -40,11 +49,18 @@ export const saveMachineGroups = Effect.gen(function* () {
       const paired = new Set<string>(machines.map(({ id }) => id));
 
       if (
-        !Equal.equals(legacyIcons ? current.map(earlierGroup) : current, expected.groups) ||
+        !Equal.equals(
+          current.map((group) => displayedGroup(group, iconMode)),
+          expected.groups,
+        ) ||
         !Equal.equals(members, expected.members) ||
         (expected.sandboxesBefore !== undefined && expected.sandboxesBefore !== position) ||
         (expected.sandboxesBefore === undefined) !== (next.sandboxesBefore === undefined) ||
         new Set(ids).size !== ids.length ||
+        next.groups.some(
+          ({ id, icon }) =>
+            !knownIcon(icon) && !current.some((group) => group.id === id && group.icon === icon),
+        ) ||
         (next.sandboxesBefore !== undefined &&
           next.sandboxesBefore !== null &&
           !ids.includes(next.sandboxesBefore)) ||
@@ -64,9 +80,10 @@ export const saveMachineGroups = Effect.gen(function* () {
 
       const byId = new Map(current.map((group) => [group.id, group]));
 
-      const saved = legacyIcons
-        ? next.groups.map((group) => keepHiddenIcon(group, byId.get(group.id)))
-        : next.groups;
+      const saved =
+        iconMode !== "open"
+          ? next.groups.map((group) => keepHiddenIcon(group, byId.get(group.id), iconMode))
+          : next.groups;
 
       if (Array.isReadonlyArrayNonEmpty(saved)) {
         yield* sql`insert into machine_groups ${sql.insert(saved)}
