@@ -725,7 +725,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   width: min(26rem, 100vw);
   max-height: calc(100dvh - var(--app-header-height) - var(--bottom-actions-height));
   margin: 0;
-  padding: 0 1rem 1rem;
+  padding: 0.25rem 1rem 1rem;
   overflow: hidden auto;
   overscroll-behavior: contain;
   border: 0;
@@ -742,9 +742,9 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   padding-bottom: 5rem;
 }
 :root:has(.bottom-actions) .toasts {
-  --bottom-actions-height: 4.25rem;
+  --bottom-actions-height: 4.5rem;
   @media (width < 47rem) {
-    --bottom-actions-height: 6.25rem;
+    --bottom-actions-height: 6.5rem;
   }
 }
 .toast[data-limited] {

@@ -46,6 +46,51 @@ test("[deterministic] phone Clean up keeps the step and review visible at 200% t
   }
 });
 
+for (const size of [
+  { width: 1280, height: 680 },
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+]) {
+  test(`[deterministic] Clean up keeps notifications off its buttons at ${size.width}x${size.height}`, async ({
+    browser,
+    screen,
+  }) => {
+    const hub = await startDemoHub({ signal: AbortSignal.timeout(110_000) });
+
+    const gapAboveButtons = () =>
+      browser.evaluate<number>(`
+        document.querySelector(".bottom-actions").getBoundingClientRect().top -
+          Math.max(...[...document.querySelectorAll(".toast:not([data-limited])")].map(
+            (toast) => toast.getBoundingClientRect().bottom,
+          ))
+      `);
+
+    try {
+      await browser.setViewport(size);
+      await browser.goto(hub.url + "/repos/clean-up");
+      await screen.getByRole("checkbox", { name: /^MacBook Pro/ }).check();
+      await screen.getByRole("button", { name: "Measure 1 machine" }).click();
+      await screen.getByRole("button", { name: "Search repos and folders" }).click();
+      const search = screen.getByRole("searchbox", { name: "Search repos and folders" });
+      await search.fill("vite");
+      await screen.getByRole("checkbox", { name: /\/vite on/ }).check();
+      await screen.getByRole("button", { name: "Review 1 folder" }).click();
+      await screen.getByRole("button", { name: /^Move 1 main copy/ }).click();
+      await screen.getByRole("button", { name: "Close", exact: true }).click();
+      await search.fill("astro");
+      await screen.getByRole("checkbox", { name: /\/astro on/ }).check();
+      await expect(actionResult(screen, "Clean up vite on MacBook Pro")).toBeVisible();
+      await expect.poll(gapAboveButtons).toBeGreaterThanOrEqual(0);
+      await screen.getByRole("button", { name: "Review 1 folder" }).click();
+      await expect(screen.getByRole("button", { name: /^Move 1 main copy/ })).toBeVisible();
+      await expect(actionResult(screen, "Clean up vite on MacBook Pro")).toBeVisible();
+      await expect.poll(gapAboveButtons).toBeGreaterThanOrEqual(0);
+    } finally {
+      await hub.close();
+    }
+  });
+}
+
 test("[deterministic] clean up worktrees created after the daily disk measurement", async ({
   app,
   screen,

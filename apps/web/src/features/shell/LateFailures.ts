@@ -23,8 +23,14 @@ export const LateFailures = Html.component({
   init: () => null,
   subscriptions: () => [reported],
   update: {
-    FailedLate: ($, { failure }) =>
-      $.send(ToastProvider, { _tag: "RequestedAdd", toast: lateFailureToast(failure) }),
+    FailedLate: ($, { failure }) => {
+      const toast = lateFailureToast(failure);
+
+      return $.send(ToastProvider, { _tag: "RequestedClose", id: toast.id }).send(ToastProvider, {
+        _tag: "RequestedAdd",
+        toast,
+      });
+    },
   },
   view: (h) => h.text(""),
 });

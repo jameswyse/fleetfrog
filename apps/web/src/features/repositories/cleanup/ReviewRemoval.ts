@@ -465,7 +465,7 @@ export const ReviewRemoval = Html.component({
 
       return h.section
         .attrs(started ? showsResult(batchId) : {})
-        .class("w-full space-y-4 text-sm")
+        .class("flex w-full flex-1 flex-col space-y-4 text-sm")
         .children(
           h.div
             .attr("role", "status")
@@ -605,7 +605,7 @@ export const ReviewRemoval = Html.component({
               .children("On a Mac, Time Machine snapshots can hold space until they expire."),
           h.div
             .class(
-              "bottom-actions flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3",
+              "bottom-actions mt-auto flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3",
             )
             .children(
               started &&
