@@ -175,7 +175,7 @@ export const LogoGrid = Html.component({
     }
 
     return h.div
-      .class("mt-3 short:mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain")
+      .class("mt-3 short:mt-1 min-h-0 flex-1 overflow-y-auto")
       .attrs({ role: "radiogroup", "aria-label": "Logos" })
       .onMount(watchRows().pipe(Mount.map((window) => Message.Measured({ window }))))
       .children(

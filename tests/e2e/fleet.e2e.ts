@@ -106,6 +106,15 @@ test("[deterministic] Escape returns from group icons before closing View option
     await expect(first).toBeFocused();
     await expect(logos).toBeInViewport({ ratio: 1 });
     await expect(button("Apply")).toBeInViewport({ ratio: 1 });
+    await browser.evaluate('document.documentElement.style.fontSize = "150%"');
+    await logos.press("Tab");
+    await expect(first).toBeFocused();
+    await browser.keyboard.press("PageDown");
+    await expect(first).not.toBeFocused();
+    await expect(browser.locator('label:has(input[type="radio"]:focus)')).toBeInViewport({
+      ratio: 1,
+    });
+    await browser.evaluate('document.documentElement.style.fontSize = ""');
     await logos.fill("docker");
     const docker = screen.getByRole("radio", { name: "Docker", exact: true });
     await docker.press("Space");

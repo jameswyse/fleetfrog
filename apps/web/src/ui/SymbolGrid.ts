@@ -61,7 +61,7 @@ export const SymbolGrid = Html.component({
       matches.length > 0 &&
         h.div
           .class(
-            "grid auto-rows-max overflow-y-auto overscroll-contain grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
+            "grid auto-rows-max overflow-y-auto grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
           )
           .children(
             matches.slice(0, shown).map((name) =>

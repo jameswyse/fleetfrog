@@ -105,7 +105,7 @@ export const IconTabs = Html.component({
             })
           : h.fieldset
               .class(
-                "mt-3 short:mt-1 grid min-h-0 min-w-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(6.25rem,100%),1fr))] content-start gap-1.5 overflow-y-auto overscroll-contain p-0.5",
+                "mt-3 short:mt-1 grid min-h-0 min-w-0 flex-1 auto-rows-max grid-cols-[repeat(auto-fill,minmax(min(6.25rem,100%),1fr))] content-start gap-1.5 overflow-y-auto p-0.5",
               )
               .children(
                 h.legend.class("sr-only").children(from),
@@ -139,7 +139,7 @@ export const IconTabs = Html.component({
     const upload = () =>
       h.label
         .class(
-          "relative grid min-h-0 flex-1 overflow-y-auto overscroll-contain cursor-pointer content-center justify-items-center gap-2 rounded-xl border border-dashed border-ink-muted p-5 text-center focus-within:border-accent focus-within:outline-2 focus-within:outline-accent hover:bg-fill",
+          "relative grid min-h-0 flex-1 overflow-y-auto cursor-pointer content-center justify-items-center gap-2 rounded-xl border border-dashed border-ink-muted p-5 text-center focus-within:border-accent focus-within:outline-2 focus-within:outline-accent hover:bg-fill",
         )
         .children(
           image
@@ -180,19 +180,21 @@ export const IconTabs = Html.component({
       ],
     };
 
-    return h.div.class("flex min-h-0 flex-1 flex-col").children(
-      SourceTabs(h, {
-        key: "source",
-        fill: true,
-        label: "Icon type",
-        tabs: Source.literals.map((value) => ({ value, label: value })),
-        current: source,
-        onChoose: (value) => Message.ChangedSource({ source: value }),
-        header: (list) => h.div.class("border-b border-line").children(list),
-        content: h.div
-          .class("flex min-h-0 flex-1 flex-col pt-3 short:pt-1")
-          .children(contents[source]()),
-      }),
-    );
+    return h.div
+      .class("flex min-h-56 flex-1 flex-col short:min-h-48 short:max-md:min-h-50")
+      .children(
+        SourceTabs(h, {
+          key: "source",
+          fill: true,
+          label: "Icon type",
+          tabs: Source.literals.map((value) => ({ value, label: value })),
+          current: source,
+          onChoose: (value) => Message.ChangedSource({ source: value }),
+          header: (list) => h.div.class("border-b border-line").children(list),
+          content: h.div
+            .class("flex min-h-0 flex-1 flex-col pt-3 short:pt-1")
+            .children(contents[source]()),
+        }),
+      );
   },
 });

@@ -238,7 +238,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
   const panel = (content: View.Children<M, R>) =>
     h.div
       .class(
-        "min-h-0 flex-1 overflow-y-auto overscroll-contain short:py-1 pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
+        "min-h-0 flex-1 overflow-y-auto overscroll-contain short:py-1 short:max-md:pb-0 pointer-coarse:has-[[data-dragging]]:overflow-hidden px-5 py-4 max-sm:px-3 @max-[16rem]/view:p-1",
       )
       .children(content);
 
