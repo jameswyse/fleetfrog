@@ -167,6 +167,10 @@ const TailscalePage = Component.lazy("TailscalePage", () =>
   import("#/features/settings/tailscale/TailscalePage.ts").then((module) => module.TailscalePage),
 );
 
+const RepositoryTrashPage = Component.lazy("RepositoryTrashPage", () =>
+  import("#/features/trash/RepositoryTrashPage.ts").then((module) => module.RepositoryTrashPage),
+);
+
 const TrashPage = Component.lazy("TrashPage", () =>
   import("#/features/trash/TrashPage.ts").then((module) => module.TrashPage),
 );
@@ -238,6 +242,7 @@ export function page<M>(
       AuditLogPage(h, { fallback, key, props: { route, admin: user?.role === "admin" } }),
     Running: (route) => RunningPage(h, { fallback, key, props: { route } }),
     Archive: (route) => ArchivePage(h, { fallback, key, props: { route } }),
+    RepositoryTrash: (route) => RepositoryTrashPage(h, { fallback, key, props: { route } }),
     Trash: () => TrashPage(h, { fallback, key, props: { owner, admin: user?.role !== "user" } }),
     About: () => AboutPage(h, { fallback, key, props: { access: user?.role ?? "Open" } }),
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),

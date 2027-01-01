@@ -2,9 +2,7 @@ import { Equal, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Archive } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -45,6 +43,7 @@ import {
   repositoryMembers,
   startRepositoryGroups,
 } from "./repositoryGroups.ts";
+import { filledShelves } from "./shelf/shelves.ts";
 
 const ownerId = "group-by-owner";
 
@@ -82,6 +81,7 @@ const Props = Schema.Struct({
   repositories: Schema.Array(Repository),
   layout: RepositoryLayout,
   archived: Schema.Int,
+  trashed: Schema.Int,
   opening: Schema.optionalKey(GroupOpening),
   sessions: Schema.optionalKey(Schema.Boolean),
 });
@@ -427,7 +427,8 @@ export const ViewControls = Html.component({
       FailedChangeViewLayout: ($, { error }) => $.send(ToastProvider, layoutChange.failed(error)),
     },
     view: (h, { draft, groups, options, tab, busy, error, nameError }) => {
-      const { archived, machines, opening } = h.props;
+      const { archived, trashed, machines, opening } = h.props;
+      const shelves = filledShelves({ archived, trashed });
       const view = gridView(h.props);
 
       const trigger = viewButton(h, Message.Edited({ draft: editView(null, view) }));
@@ -556,16 +557,19 @@ export const ViewControls = Html.component({
                   }),
                 ),
             ),
-            archived > 0 &&
+            shelves.length > 0 &&
               h.div.class(menuDivider).children(
-                h.a
-                  .attr("href", AppRoute.Archive.href())
-                  .class(menuItemClass)
-                  .children(
-                    Icon(h, Archive, "text-ink-muted"),
-                    "Archived",
-                    h.span.class("ms-auto text-ink-muted tabular-nums").children(String(archived)),
-                  ),
+                shelves.map(({ name, href, icon, count }) =>
+                  h.a
+                    .key(name)
+                    .attr("href", href)
+                    .class(menuItemClass)
+                    .children(
+                      Icon(h, icon, "text-ink-muted"),
+                      name,
+                      h.span.class("ms-auto text-ink-muted tabular-nums").children(String(count)),
+                    ),
+                ),
               ),
           ],
         }),

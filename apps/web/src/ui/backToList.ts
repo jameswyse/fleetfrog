@@ -11,7 +11,9 @@ function listBefore(link: HTMLAnchorElement) {
     .entries()
     .slice(0, current)
     .flatMap((entry) => (entry.url === null ? [] : [{ key: entry.key, url: new URL(entry.url) }]))
-    .findLast(({ url }) => !url.pathname.startsWith(underSection));
+    .findLast(
+      ({ url }) => url.pathname === list.pathname || !url.pathname.startsWith(underSection),
+    );
 
   const isList =
     before?.url.pathname === list.pathname &&
