@@ -80,7 +80,7 @@ export const MachineIconPicker = Html.component({
     const { machine, saving } = h.props;
     const current = shownIcon(machine);
 
-    return h.div.children(
+    return h.div.class("flex min-h-0 flex-1 flex-col").children(
       IconTabs(h, {
         props: {
           current: current._tag === "Image" ? null : current,

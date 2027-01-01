@@ -180,10 +180,13 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
 
   const deleting = page._tag === "Delete" && target !== null;
 
+  const details = page._tag === "Details" || page._tag === "Create";
+
   const editor =
     dialog &&
     Dialog(h, {
       key: "project",
+      fill: details,
       title: dialogTitle(page),
       open: true,
       onClose: Message.Cancelled(),
@@ -192,7 +195,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       returnFocus: !model.fromList,
       content: [
         h.div
-          .class("space-y-4 text-sm")
+          .class("space-y-4 text-sm", details && "flex min-h-0 flex-1 flex-col")
           .children(
             feedback,
             deleting

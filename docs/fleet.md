@@ -28,7 +28,7 @@ Use **View options › Groups** to create a group or edit several groups togethe
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
-Machine icons save as soon as you choose them. For a Fleet group, apply the group changes to save its icon. Resetting a machine icon restores automatic detection.
+Machine icons save as soon as you choose them. For a Fleet group, you can try several icons before you choose **Apply**. Press Escape once to return to the group and again to discard your edits. Resetting a machine icon restores automatic detection.
 
 ## Add a machine
 

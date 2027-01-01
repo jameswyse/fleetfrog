@@ -140,6 +140,7 @@ export const MachineIconControl = Html.component({
                 ),
           Dialog(h, {
             key: "picker",
+            fill: true,
             title: "Icon for " + machineLabel(machine),
             open,
             onClose: Message.ClosedPicker(),

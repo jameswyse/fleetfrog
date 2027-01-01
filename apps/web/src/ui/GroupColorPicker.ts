@@ -15,14 +15,14 @@ export function GroupColorPicker<M>(
     onChoose: (color: GroupColor | null) => M;
   },
 ) {
-  return h.fieldset.children(
-    h.legend.class("mb-2 font-medium").children(options.legend),
-    h.div.class("flex flex-wrap gap-1").children(
+  return h.fieldset.class("min-w-0").children(
+    h.legend.class("sr-only").children(options.legend),
+    h.div.class("grid grid-cols-9").children(
       [null, ...groupColors].map((color) =>
         h.label
           .key(color ?? "none")
           .class(
-            "group-mark grid size-10 cursor-pointer place-items-center rounded-lg has-checked:bg-ink/10 focus-within:outline-2",
+            "group-mark grid min-h-10 cursor-pointer place-items-center rounded-lg has-checked:bg-ink/10 focus-within:outline-2",
           )
           .attr("title", color ?? "No colour")
           .attr("data-color", color ?? "none")

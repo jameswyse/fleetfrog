@@ -17,6 +17,8 @@ Open **Projects** and choose **Create project**. To start with several at once, 
 
 Then open the project and add its repos, services and folders. You can also organise projects into groups.
 
+You can try several icons before saving a project or applying group changes. Press Escape to return to the editor with your choice.
+
 A project uses its group colour for symbols. Device illustrations, logos and uploaded pictures keep their own colours. FleetFrog sends these to T3 Code as pictures. Resetting the icon in FleetFrog leaves the existing T3 Code icon alone.
 
 On a phone, choose **View options › More details** to see machines, repo totals and costs in the project list. Your browser remembers this choice for Projects. Inside a project, tap the current section name to switch sections. Tap **Project list** to search for another project.

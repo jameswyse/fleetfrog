@@ -254,7 +254,7 @@ export function ViewDialog<M, V extends object | string, R = never>(
     className: peeking
       ? "pointer-events-auto mx-auto mt-auto mb-4 max-w-[calc(100vw-1rem)] rounded-xl border p-1"
       : "@container/view m-auto flex max-md:[&_button:not([role=switch])]:min-h-11 max-md:[&_button:not([role=switch])]:min-w-11 max-md:[&_select]:text-base max-md:[&_select]:min-h-11 max-md:[&_a]:min-h-11 max-md:[&_label:has(input)]:min-h-11 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border text-sm short:block short:overflow-y-auto short:overscroll-contain max-xs:w-[calc(100vw-1rem)] " +
-        (groups ? "max-w-[50rem] h-[44rem]" : width),
+        (groups ? "max-w-[50rem] h-[min(52rem,100dvh-2rem)]" : width),
     content: (p) => [
       (peeking ? h.div.onMount(inspectPage({ phone: options.phoneDetails !== undefined })) : h.div)
         .class(
