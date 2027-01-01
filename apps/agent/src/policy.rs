@@ -403,7 +403,8 @@ mod tests {
                 Tier::Send,
                 Tier::Receive,
                 Tier::Management,
-                Tier::T3Projects
+                Tier::T3Projects,
+                Tier::Skills
             ]
         );
         assert!(read.incomplete);
@@ -412,7 +413,7 @@ mod tests {
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","t3-projects","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","t3-projects","skills","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -446,7 +447,8 @@ mod tests {
                 Tier::Send,
                 Tier::Receive,
                 Tier::Management,
-                Tier::T3Projects
+                Tier::T3Projects,
+                Tier::Skills
             ]
         );
         assert!(read.incomplete);
@@ -487,7 +489,8 @@ mod tests {
                     Tier::Send,
                     Tier::Receive,
                     Tier::Management,
-                    Tier::T3Projects
+                    Tier::T3Projects,
+                    Tier::Skills
                 ]
             );
             assert!(read.incomplete);
@@ -505,7 +508,8 @@ mod tests {
                 Tier::Repositories,
                 Tier::ContainerCleanup,
                 Tier::Management,
-                Tier::T3Projects
+                Tier::T3Projects,
+                Tier::Skills
             ]
         );
         assert!(!read.policy.allows(Tier::ContainerCleanup));
@@ -525,7 +529,8 @@ mod tests {
                 Tier::Send,
                 Tier::Receive,
                 Tier::Management,
-                Tier::T3Projects
+                Tier::T3Projects,
+                Tier::Skills
             ]
         );
         assert_eq!(

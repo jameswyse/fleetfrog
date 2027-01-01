@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { sendToMachines } from "./machineSkills.ts";
 import { skillsPublisher } from "./skillAccess.ts";
 import { buildItem, refuse, setChecksum } from "./skillItem.ts";
 import { checkSetSize, draftedItems, moveEdits } from "./skillSets.ts";
@@ -33,6 +34,7 @@ const addVersion = Effect.fnUntraced(function* (
 ) {
   const { number, items, restoredFrom, requestedBy } = version;
 
+  const sql = yield* SqlClient.SqlClient;
   yield* checkSetSize(items);
   const saved = yield* saveVersion(owner, { ...version, checksum: setChecksum(items) });
 
@@ -48,6 +50,8 @@ const addVersion = Effect.fnUntraced(function* (
       },
     }),
   );
+
+  yield* sql.afterCommit(sendToMachines(owner));
 
   return saved;
 });

@@ -497,6 +497,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs, SkillRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs, SkillRpcs).of({
       ReadSkills: () => Effect.fail(new Denied()),
+      ReadMachineSkills: () => Effect.fail(new Denied()),
       ReadSkillVersion: () => Effect.fail(new Denied()),
       ReadSkillFile: () => Effect.fail(new Denied()),
       EditSkillsDraft: () => Effect.fail(new Denied()),

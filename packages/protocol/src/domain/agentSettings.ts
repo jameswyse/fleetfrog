@@ -6,8 +6,12 @@ export const AgentPermission = Schema.Literals([
   "repositories",
   ...Tier.literals.filter((tier) => tier !== "management"),
   "t3-projects",
+  "skills",
 ]);
 export type AgentPermission = typeof AgentPermission.Type;
+
+export const ReportedPermission = Schema.Literals(["repositories", "t3-projects", "skills"]);
+export const isReportedPermission = Schema.is(ReportedPermission);
 
 export const AgentFolders = Schema.Struct({
   excluded: Schema.Array(Schema.String),
@@ -44,6 +48,7 @@ export const permissionNames = {
   send: "Send files",
   receive: "Receive files",
   "t3-projects": "Sync projects to T3 Code",
+  skills: "Install skills and instructions",
 } satisfies Record<AgentPermission, string>;
 
 export const tierNames = {
@@ -71,6 +76,8 @@ export const consequences = {
   receive: "Let your other linked machines write or replace files in the folders you choose.",
   "t3-projects":
     "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them.",
+  skills:
+    "Keep the skills, AGENTS.md and CLAUDE.md you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them.",
 } satisfies Record<AgentPermission, string>;
 
 export function quotedPermission(tier: AgentPermission) {
@@ -93,8 +100,8 @@ export function allowsPermission(caps: AgentCapabilities, permission: AgentPermi
     return caps.permissions?.repositories !== false;
   }
 
-  return permission === "t3-projects"
-    ? caps.permissions?.["t3-projects"] === true
+  return isReportedPermission(permission)
+    ? caps.permissions?.[permission] === true
     : caps.allowedTiers.includes(permission);
 }
 
@@ -129,10 +136,7 @@ export function settingProblem(
 
   const { tier, allow } = op;
 
-  if (
-    (tier === "repositories" || tier === "t3-projects") &&
-    caps.permissions?.[tier] === undefined
-  ) {
+  if (isReportedPermission(tier) && caps.permissions?.[tier] === undefined) {
     return "Update the agent first.";
   }
 

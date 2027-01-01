@@ -31,7 +31,7 @@ fn invisible(c: char) -> bool {
         || matches!(c, '\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{206f}'|'\u{feff}')
 }
 
-pub(super) fn protected(path: &str) -> bool {
+pub fn protected(path: &str) -> bool {
     path.len() > 4096
         || path.split('/').count() > 64
         || path.split('/').any(|part| {

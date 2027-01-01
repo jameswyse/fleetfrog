@@ -118,6 +118,7 @@ export const Machine = Schema.Struct({
   features: MachineFeatures,
   allowsRepositories: Schema.optionalKey(Schema.Boolean),
   allowsT3Projects: Schema.optionalKey(Schema.Boolean),
+  allowsSkills: Schema.optionalKey(Schema.Boolean),
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),

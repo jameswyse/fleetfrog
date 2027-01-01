@@ -20,7 +20,7 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
-import { settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
+import { isReportedPermission, settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
 import { affected } from "@fleetfrog/protocol/domain/containerControl";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -140,6 +140,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const permissions = {
     repositories: true,
     "t3-projects": hasDemoT3Code(machine.spec.key) && machine.spec.key !== "studio",
+    skills: false,
   };
 
   const t3Projects = demoT3Projects(startingT3Projects(machine));
@@ -541,7 +542,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
           switch (operation._tag) {
             case "Permission":
-              if (operation.tier === "repositories" || operation.tier === "t3-projects") {
+              if (isReportedPermission(operation.tier)) {
                 permissions[operation.tier] = operation.allow;
               } else if (operation.allow) {
                 tiers.add(operation.tier);

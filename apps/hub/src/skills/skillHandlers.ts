@@ -5,6 +5,7 @@ import { CurrentCaller, Denied, SkillRpcs } from "@fleetfrog/protocol/dashboard/
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { snapshot } from "../persistence/transaction.ts";
 import { editDraft } from "./editDraft.ts";
+import { readMachineSkills } from "./machineSkills.ts";
 import { publishSkills, restoreSkills } from "./publishSkills.ts";
 import { requestSkillsPublish } from "./requestSkillsPublish.ts";
 import { skillsReader } from "./skillAccess.ts";
@@ -22,6 +23,7 @@ export const SkillHandlers = SkillRpcs.toLayer({
         versions: readVersions(owner),
       });
     }).pipe(snapshot),
+  ReadMachineSkills: () => Effect.flatMap(skillsReader, readMachineSkills).pipe(rpcStorage),
   ReadSkillVersion: ({ version }) =>
     Effect.gen(function* () {
       const found = yield* readPublished(yield* skillsReader, version);

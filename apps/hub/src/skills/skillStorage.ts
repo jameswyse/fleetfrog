@@ -3,6 +3,7 @@ import { hash } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { WantedSkills } from "@fleetfrog/protocol/skills/installedSkills";
 import {
   DraftChange,
   ItemName,
@@ -13,6 +14,7 @@ import {
 import { JsonColumn } from "../persistence/database.ts";
 import { refuse } from "./skillItem.ts";
 
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { SkillVersionContents } from "@fleetfrog/protocol/skills/skillSet";
 
@@ -64,6 +66,18 @@ export const readVersions = Effect.fnUntraced(function* (owner: UserId) {
 
   return yield* sql`select ${versionColumns(sql)} from skill_versions
     where owner=${owner} order by number desc`.pipe(Effect.flatMap(decodeVersions));
+});
+
+const decodeWanted = Schema.decodeUnknownEffect(Schema.Array(WantedSkills));
+
+export const wantedOn = Effect.fnUntraced(function* (machine: MachineId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [latest] = yield* sql`select v.number as version,v.checksum
+    from skill_versions v join machines m on m.owner=v.owner
+    where m.id=${machine} order by v.number desc limit 1`.pipe(Effect.flatMap(decodeWanted));
+
+  return latest ?? null;
 });
 
 export const readPublished = Effect.fnUntraced(function* (owner: UserId, number?: number) {

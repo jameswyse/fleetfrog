@@ -186,6 +186,7 @@ import { openIconNames } from "./0188_openIconNames.ts";
 import { diskGrowth } from "./0189_diskGrowth.ts";
 import { libraryIcons } from "./0190_libraryIcons.ts";
 import { skills } from "./0191_skills.ts";
+import { machineSkills } from "./0192_machineSkills.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -376,4 +377,5 @@ export const migrations = {
   "0189_diskGrowth": diskGrowth,
   "0190_libraryIcons": libraryIcons,
   "0191_skills": skills,
+  "0192_machineSkills": machineSkills,
 };

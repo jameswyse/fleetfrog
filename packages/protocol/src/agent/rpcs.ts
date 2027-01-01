@@ -26,6 +26,8 @@ import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeTurn, T3ThreadAnswer } from "../domain/t3Code.ts";
 import { T3ProjectsReply, T3ProjectsRequest } from "../domain/t3Projects.ts";
 import { BorrowingClones, InspectionResult, TrashedCheckout } from "../domain/trash.ts";
+import { InstalledSkills, SkillList, WantedSkills } from "../skills/installedSkills.ts";
+import { SkillFile } from "../skills/skillSet.ts";
 import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
 import { MenuBarReading } from "./menuBar.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
@@ -74,6 +76,7 @@ export const HubCommand = Schema.TaggedUnion({
     watchingContainers: Schema.optionalKey(Schema.Boolean),
     recordsCodingAgents: Schema.optionalKey(Schema.Boolean),
     postQuantumFingerprint: Schema.optionalKey(Schema.String),
+    skills: Schema.optionalKey(WantedSkills),
   },
   Refresh: {},
   RefreshLimits: {},
@@ -223,6 +226,12 @@ export class AgentRpcs extends RpcGroup.make(
     success: T3CodeTurn,
   }),
   Rpc.make("ReportCodingAgents", { payload: { programs: Schema.Array(CodingAgentProgram) } }),
+  Rpc.make("ReadSkillList", { payload: {}, success: Schema.NullOr(SkillList) }),
+  Rpc.make("ReadSkillContents", {
+    payload: { checksum: SkillFile.fields.checksum },
+    success: Schema.NullOr(Schema.Uint8ArrayFromBase64),
+  }),
+  Rpc.make("ReportSkills", { payload: { report: InstalledSkills } }),
   Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),

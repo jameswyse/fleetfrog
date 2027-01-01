@@ -62,7 +62,11 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
     return tier === "update" ? updatesItself : feature === null || machine.features[feature];
   });
 
-  if (tiers.length === 0 && !permissions?.["t3-projects"]) {
+  const reported = (["t3-projects", "skills"] as const).filter(
+    (permission) => permissions?.[permission],
+  );
+
+  if (tiers.length === 0 && reported.length === 0) {
     return null;
   }
 
@@ -71,7 +75,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
 
   const allowedList = tierList.format([
     ...allowed.map((tier) => tierNames[tier]),
-    ...(permissions?.["t3-projects"] ? [tierNames["t3-projects"]] : []),
+    ...reported.map((permission) => tierNames[permission]),
   ]);
 
   if (machine.connection.capabilities.settings && allowedTiers.includes("management")) {
