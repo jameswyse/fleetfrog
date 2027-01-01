@@ -54,7 +54,7 @@ struct LibraryItemScreen: View {
         case .nothing:
             ContentUnavailableView("No files", systemImage: "doc")
         case .file(let file):
-            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: load).id(opened.item.version)
+            LibraryFileView(file: file, listed: opened.item.files, files: opened.files, recheck: load).id(opened.item.readingID(of: file))
         case .images(let images):
             ScrollView {
                 LazyVStack(spacing: 18) {
@@ -149,13 +149,14 @@ private struct LibraryFileScreen: View {
     let recheck: () async -> Void
 
     var body: some View {
+        let shown = page.value?.item.current(file) ?? file
         WhileOpen(page: page, recheck: recheck) { opened in
-            LibraryFileView(file: opened.item.files.first { $0.path == file.path } ?? file, listed: opened.item.files,
-                            files: opened.files, recheck: recheck).id(opened.item.version)
+            LibraryFileView(file: shown, listed: opened.item.files, files: opened.files, recheck: recheck)
+                .id(opened.item.readingID(of: shown))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(ReadingArea())
-        .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(shown.name).navigationBarTitleDisplayMode(.inline)
         .hidesTabsWhileReading()
     }
 }

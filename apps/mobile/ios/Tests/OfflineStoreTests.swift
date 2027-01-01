@@ -353,3 +353,23 @@ private struct Shelf {
     try await shelf.store.saveIcon(Data("Otter".utf8), of: otter, pond)
     #expect(await shelf.store.icon(of: otter, pond) == nil)
 }
+
+@Test func anOpenFileFollowsItsRenameAndKeepsItsPlaceWhenOthersChange() {
+    func file(_ path: String, _ sha: String, id: String?) -> LibraryFile {
+        LibraryFile(path: path, size: 3, mediaType: path.hasSuffix(".md") ? "text/markdown" : "text/css", sha256: sha,
+                    missing: false, deleted: false, url: nil, itemId: id)
+    }
+    func holding(_ files: [LibraryFile], version: Int) -> LibraryItem {
+        LibraryItem(entry: madeUpEntry("site"), version: version, lead: nil, files: files)
+    }
+    let shore = file("shore.css", "sand", id: "one"), notes = file("notes.md", "walk", id: "two")
+    let first = holding([shore, notes], version: 1)
+    let renamed = holding([file("shore.css", "rock", id: "three"), file("beach.css", "sand", id: "one"), notes], version: 2)
+    #expect(renamed.current(shore)?.path == "beach.css")
+    #expect(renamed.current(file("shore.css", "sand", id: nil))?.sha256 == "rock")
+    #expect(holding([notes], version: 3).current(shore) == nil)
+    let added = holding([shore, notes, file("new.css", "kelp", id: "four")], version: 2)
+    #expect(added.readingID(of: shore) == first.readingID(of: shore))
+    #expect(added.readingID(of: notes) != first.readingID(of: notes))
+    #expect(renamed.readingID(of: file("shore.css", "rock", id: "one")) != first.readingID(of: shore))
+}

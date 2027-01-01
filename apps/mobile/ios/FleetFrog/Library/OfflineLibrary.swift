@@ -96,7 +96,9 @@ final class OfflineLibrary {
     func save(_ item: LibraryItem) async {
         do { try await store(item, updating: false) } catch {
             failure = Failure(name: item.entry.name, problem: error.localizedDescription)
+            return
         }
+        await saveIcon(of: item.entry)
     }
 
     private func store(_ item: LibraryItem, updating: Bool) async throws {
@@ -116,7 +118,6 @@ final class OfflineLibrary {
             throw error
         }
         await read()
-        await saveIcon(of: item.entry)
     }
 
     private func saveIcon(of entry: LibraryEntry) async {

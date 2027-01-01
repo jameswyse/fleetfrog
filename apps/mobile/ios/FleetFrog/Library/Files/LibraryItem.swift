@@ -47,6 +47,16 @@ struct LibraryItem: Codable, Equatable, Sendable {
         return entry.contents?.kind == "gallery" && images.count > 1 ? .images(images) : .file(file)
     }
 
+    func current(_ file: LibraryFile) -> LibraryFile? {
+        let present = files.filter { !$0.deleted }
+        return present.first { $0.itemId != nil && $0.itemId == file.itemId } ?? present.first { $0.path == file.path }
+    }
+
+    func readingID(of file: LibraryFile) -> [String?] {
+        let usesOtherFiles = [.website, .markdown].contains(file.viewer)
+        return [file.path, file.sha256, usesOtherFiles ? version.map(String.init) : nil]
+    }
+
     func keepingFiles(from saved: LibraryItem) -> LibraryItem {
         let held = saved.files.filter { !$0.missing && !$0.deleted }
         return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { file in
