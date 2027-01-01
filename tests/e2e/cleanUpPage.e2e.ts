@@ -138,12 +138,7 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
 
   await screen.getByRole("button", { name: "Clear build files" }).click();
   await screen.getByText(main, { exact: true }).click();
-  const result = actionResult(screen, "Clean up folders on E2E machine");
-
-  if (await result.isVisible()) {
-    await result.getByRole("button", { name: "Dismiss", exact: true }).click();
-  }
-
+  await expect(actionResult(screen, "Clean up folders on E2E machine")).toHaveCount(0);
   await screen.getByRole("button", { name: "Review 1 folder", exact: true }).click();
   await screen.getByRole("button", { name: "Delete 1 build folder", exact: true }).click();
   await screen.getByRole("button", { name: "Back to list", exact: true }).click();

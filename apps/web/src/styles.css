@@ -176,6 +176,10 @@
 
 @custom-variant short (@media (height < 31rem));
 
+@utility bottom-actions {
+  anchor-name: --bottom-actions;
+}
+
 @custom-variant dark {
   :root[data-color-scheme="dark"] & {
     @slot;
@@ -720,9 +724,11 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 .toasts {
-  inset: auto 0 0 auto;
+  position-anchor: --bottom-actions;
+  inset: var(--app-header-height) 0
+    clamp(0px, anchor(--bottom-actions top, 0px), 100dvh - var(--app-header-height) - 12rem) auto;
   width: min(26rem, 100vw);
-  max-height: calc(100dvh - var(--app-header-height));
+  height: auto;
   margin: 0;
   padding: 1rem;
   overflow: hidden auto;
@@ -739,6 +745,12 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 :root:has(.refresh-notice.floating-notice) .toasts {
   padding-bottom: 5rem;
+}
+.toasts > :first-child {
+  margin-top: auto;
+}
+.toast[data-limited] {
+  display: none;
 }
 .toast {
   pointer-events: auto;

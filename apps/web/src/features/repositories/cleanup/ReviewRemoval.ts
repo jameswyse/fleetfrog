@@ -22,7 +22,7 @@ import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 import { describeOutcome } from "../../actions/actionCopy.ts";
 import { ready, submission } from "../../actions/ActionForm.ts";
 import { progressClasses } from "../../actions/RunActivity.ts";
-import { showsResult } from "../../actions/shownResult.ts";
+import { rememberResult, showsResult } from "../../actions/shownResult.ts";
 import { batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { inspectCheckout } from "../../cleanup/InspectCheckout.ts";
 import { BatchCancellation, RunCancellation } from "../../settings/auditLog/CancelButton.ts";
@@ -106,6 +106,7 @@ const Message = UiSchema.TaggedEnum({
   ...batchResults,
   Checked: { results: inspections },
   Submitted: {},
+  ShowedResult: {},
   Closed: {},
 });
 
@@ -228,6 +229,12 @@ export const ReviewRemoval = Html.component({
       query: LiveBatch,
       dropPrevious: true,
       args: ({ model }) => (model.started ? { batchId: model.batchId } : undefined),
+      onChange: (detail) =>
+        AsyncResult.isSuccess(detail) &&
+        detail.value._tag === "Ready" &&
+        detail.value.value.batch.finishedAt !== null
+          ? Message.ShowedResult()
+          : undefined,
     },
   },
 })
@@ -248,6 +255,7 @@ export const ReviewRemoval = Html.component({
     },
     update: {
       Checked: ($, { results }) => $.evolve({ results }),
+      ShowedResult: ($) => $.run(rememberResult.make({ batchId: $.model.batchId })),
       Closed: ($) => {
         const detail = $.queries.detail;
 
@@ -597,7 +605,7 @@ export const ReviewRemoval = Html.component({
               .children("On a Mac, Time Machine snapshots can hold space until they expire."),
           h.div
             .class(
-              "flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3",
+              "bottom-actions flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3",
             )
             .children(
               started &&

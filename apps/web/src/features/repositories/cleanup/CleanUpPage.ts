@@ -699,7 +699,7 @@ export const CleanUpPage = Html.component({
         count > 0 &&
           h.div
             .class(
-              "sticky bottom-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:group-has-[:focus-visible:not([type=search])]/cleanup:static max-xs:contents",
+              "bottom-actions sticky bottom-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:group-has-[:focus-visible:not([type=search])]/cleanup:static max-xs:contents",
             )
             .children(
               h.p
@@ -743,7 +743,7 @@ export const CleanUpPage = Html.component({
               Button(h, {
                 tone: "primary",
                 className:
-                  "max-xs:sticky max-xs:bottom-2 max-xs:shadow-lg max-xs:group-has-[:focus-visible:not([type=search])]/cleanup:static",
+                  "max-xs:bottom-actions max-xs:sticky max-xs:bottom-2 max-xs:shadow-lg max-xs:group-has-[:focus-visible:not([type=search])]/cleanup:static",
                 disabled: count > maximumBatchRuns,
                 onPress: Message.Reviewed({ items: selectedItems, open: openKeys }),
               }).children("Review " + plural(count, "folder")),
