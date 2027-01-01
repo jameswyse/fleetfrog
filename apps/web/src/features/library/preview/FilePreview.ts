@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Schema, Stream } from "effect";
 import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { AppWindow, CloudOff, CodeXml, FileX, Maximize, Minimize, Pencil } from "lucide";
+import { CloudOff, FileX, Maximize, Minimize, Pencil } from "lucide";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
@@ -22,6 +22,7 @@ import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
+import { otherView } from "./otherView.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
@@ -305,7 +306,8 @@ export const FilePreview = Html.component({
       const images = files.filter((other) => previewKind(other) === "image");
       const showsSource = sourceOf === file.path;
       const isPage = available && !file.missing && previewKind(file) === "page";
-      const position = images.findIndex((other) => other.path === file.path);
+      const other = available ? otherView(file, { showsText: showsSource }) : null;
+      const position = images.findIndex((image) => image.path === file.path);
 
       const shownProps = { ...h.props, path: file.path };
       const canEdit = placeWhere(isEditable, shownProps) !== undefined;
@@ -383,14 +385,10 @@ export const FilePreview = Html.component({
                     triggerClass: barButton,
                   }),
                 h.slots.actions,
-                isPage &&
+                other !== null &&
                   h.button
                     .key("source")
-                    .attrs({
-                      type: "button",
-                      "aria-label": showsSource ? "Show the page" : "Show the source",
-                      title: showsSource ? "Show the page" : "Show the source",
-                    })
+                    .attrs({ type: "button", "aria-label": other.label, title: other.label })
                     .on(
                       "click",
                       showsSource
@@ -398,7 +396,7 @@ export const FilePreview = Html.component({
                         : Message.ShowedSource({ path: file.path }),
                     )
                     .class(barButton)
-                    .children(Icon(h, showsSource ? AppWindow : CodeXml)),
+                    .children(Icon(h, other.icon)),
                 h.button
                   .key("screen")
                   .attrs({

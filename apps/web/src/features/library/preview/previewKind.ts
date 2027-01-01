@@ -8,10 +8,12 @@ export type PreviewKind =
   | "model"
   | "page"
   | "markdown"
+  | "table"
   | "text"
   | "none";
 
 const videoTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
+const tableTypes = new Set(["text/csv", "text/tab-separated-values"]);
 
 export function previewKind({
   mediaType,
@@ -39,6 +41,10 @@ export function previewKind({
 
   if (mediaType === "text/markdown") {
     return "markdown";
+  }
+
+  if (tableTypes.has(mediaType)) {
+    return "table";
   }
 
   return isText(mediaType) ? "text" : "none";

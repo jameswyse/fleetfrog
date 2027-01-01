@@ -2438,6 +2438,36 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] a CSV file opens as a table whose headings stay in view while it scrolls and sorts",
+  async ({ fleet, browser, screen }) => {
+    const rows = Array.from(
+      { length: 120 },
+      (_, index) => `Bed ${index + 1},"Gate, north side",${120 - index}`,
+    );
+
+    await addItem({ fleet, browser, screen }, "Watering log", {
+      "watering.csv": ["Bed,Spot,Litres", ...rows].join("\n"),
+    });
+    await expect(screen.getByRole("columnheader", { name: "Litres" })).toBeVisible();
+    await expect(screen.getByRole("cell", { name: "Gate, north side" }).first()).toBeVisible();
+
+    const headingBelowTop = () =>
+      browser.evaluate<number>(`(() => {
+        const scroller = document.querySelector("table").closest("[data-link-scroller]");
+        scroller.scrollTop = 1500;
+        const heading = document.querySelector("th").getBoundingClientRect();
+        return Math.round(heading.top - scroller.getBoundingClientRect().top - scroller.clientTop);
+      })()`);
+
+    await expect.poll(headingBelowTop).toBe(0);
+    await screen.getByRole("button", { name: "Litres" }).click();
+    await expect(screen.getByRole("row").nth(1)).toContainText("Bed 120");
+    await screen.getByRole("button", { name: "Show the text" }).click();
+    await expect(screen.getByText('Bed 1,"Gate, north side",120', { exact: false })).toBeVisible();
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 

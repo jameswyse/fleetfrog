@@ -1191,6 +1191,52 @@ test(
 );
 
 test(
+  "a CSV file opens as a table that sorts and shows a long file in parts, with its text a button away",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const beds = Array.from({ length: 600 }, (_, index) => `Bed ${index + 1},${index + 1}`);
+
+      const { play } = yield* openPage(latest(1), {
+        items: [
+          savedItem(1, { title: "Watering", kind: "document", files: [savedFile("watering.csv")] }),
+        ],
+        text: () => `Bed,Litres\n"North, by the gate",0.5\n${beds.join("\n")}\n`,
+      });
+
+      const rows = () =>
+        play.root.all(Locator.tag("tr").pipe(Locator.inside(Locator.tag("tbody"))));
+
+      const firstRow = () => rows().slice(0, 1).map(Locator.textOf).join();
+      const litres = HtmlLocator.role("columnheader", { name: "Litres" });
+
+      yield* play.expect(Locator.text("North, by the gate")).toExist();
+      assert.equal(rows().length, 500);
+      yield* play.expect(Locator.text("500 of 601 rows")).toExist();
+
+      yield* play.click(button("Litres"));
+      assert.equal(play.root.get(litres).attrs?.["aria-sort"], "ascending");
+      assert.equal(firstRow(), "North, by the gate0.5");
+      yield* play.click(button("Litres"));
+      assert.equal(play.root.get(litres).attrs?.["aria-sort"], "descending");
+      assert.equal(firstRow(), "Bed 600600");
+      yield* play.click(button("Litres"));
+      assert.equal(play.root.get(litres).attrs?.["aria-sort"], undefined);
+      assert.equal(firstRow(), "North, by the gate0.5");
+
+      yield* play.click(button("Show more rows"));
+      assert.equal(rows().length, 601);
+      assert.equal(play.root.all(button("Show more rows")).length, 0);
+
+      yield* play.click(button("Show the text"));
+      yield* play.expect(Locator.tag("pre")).toExist();
+      assert.equal(play.root.all(Locator.tag("table")).length, 0);
+      yield* play.click(button("Show the table"));
+      yield* play.expect(litres).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a change in a page's source is offered only while the source shows",
   testEffect(() =>
     Effect.gen(function* () {
