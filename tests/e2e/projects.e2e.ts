@@ -150,9 +150,12 @@ testOwner(
     await expect(search).toBeFocused();
     await search.fill("clone");
     await search.press("Tab");
+    await expect(button(screen, "Clear the search")).toBeFocused();
+    await browser.keyboard.press("Tab");
 
     if (await browser.evaluate<boolean>("matchMedia('(width < 47rem)').matches")) {
       const actions = button(screen, "Actions");
+      await expect(actions).toBeVisible();
       await actions.click();
       await expect(button(screen, "Fetch 1 repo")).toBeVisible();
       await button(screen, "Pull 1 repo…").press("Escape");
