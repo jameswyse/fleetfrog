@@ -169,7 +169,7 @@ docker compose exec hub fleetfrog-hub set-up-code
 ```
 
 1. Open `http://<hub machine>:7420` using a private address all your computers can reach. Enter the code to create your account.
-2. Choose **Add machine** for each computer and run its command there. The agent runs on Linux with systemd and on Macs with Apple silicon.
+2. Choose **Add machine** and run the command on each Linux computer with systemd or Mac with Apple silicon. From FleetFrog 2.0, you can also [use the Mac app](docs/fleet.md#add-a-mac) on Apple silicon with macOS 14 or later.
 
 The [installation guide](docs/install.md) explains each step. To connect your coding agents, see [Connect your agents](docs/mcp.md).
 
