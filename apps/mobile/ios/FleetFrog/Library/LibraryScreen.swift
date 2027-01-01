@@ -271,16 +271,16 @@ private struct OfflineFiles<Row: View>: View {
                 Text("Sign in again to open them.")
             } actions: {
                 Button("Sign in again", action: reconnect)
-            }.listRowBackground(Color.clear)
+            }.listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if !offline.ready {
-            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if offline.items.isEmpty {
             ContentUnavailableView("No saved files", systemImage: "arrow.down.circle", description: Text("Open a file and choose Save offline."))
-                .listRowBackground(Color.clear)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if found.isEmpty && text.isEmpty {
-            ContentUnavailableView.search.listRowBackground(Color.clear)
+            ContentUnavailableView.search.listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if found.isEmpty {
-            ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
+            ContentUnavailableView.search(text: text).listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else {
             Section {
                 if case .open(let until) = offline.access, until.timeIntervalSinceNow < 7 * 86_400 {

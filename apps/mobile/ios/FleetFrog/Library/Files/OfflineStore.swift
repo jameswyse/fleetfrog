@@ -17,6 +17,8 @@ enum OfflineError: String, LocalizedError {
 }
 
 actor OfflineStore {
+    static let changed = Notification.Name("OfflineStoreChanged")
+
     enum Reply: Equatable, Sendable {
         case renewed(until: Date)
         case ended, disconnected
@@ -76,6 +78,7 @@ actor OfflineStore {
         for place in Self.contents(of: root) where !kept.contains(place.lastPathComponent) {
             try? FileManager.default.removeItem(at: place)
         }
+        announce()
     }
 
     func items(_ signIn: HubSignIn) -> [LibraryItem] {
@@ -117,14 +120,21 @@ actor OfflineStore {
         for old in Self.contents(of: Self.files(in: place)) where !listed.contains(old.lastPathComponent) {
             try? FileManager.default.removeItem(at: old)
         }
+        announce()
     }
 
     func remove(_ id: String, _ signIn: HubSignIn) {
         guard let record = record(signIn.origin), record.token == Self.digest(signIn.token) else { return }
         try? FileManager.default.removeItem(at: items(signIn.origin, record).appending(path: Self.digest(id)))
+        announce()
     }
 
-    private func forget(_ origin: String) { try? FileManager.default.removeItem(at: folder(origin)) }
+    private func forget(_ origin: String) {
+        try? FileManager.default.removeItem(at: folder(origin))
+        announce()
+    }
+
+    private func announce() { NotificationCenter.default.post(name: Self.changed, object: nil) }
 
     private func folder(_ origin: String) -> URL { root.appending(path: Self.digest(origin)) }
 
@@ -142,6 +152,7 @@ actor OfflineStore {
     private func write(_ record: Record, for origin: String) throws {
         try prepare(folder(origin))
         try Self.write(JSONEncoder().encode(record), to: Self.record(in: folder(origin)))
+        announce()
     }
 
     private func prepare(_ folder: URL) throws {

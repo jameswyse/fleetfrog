@@ -35,7 +35,9 @@ final class OfflineLibrary {
     func holds(_ id: String) -> Bool { items.contains { $0.entry.id == id } }
 
     func read() async {
+        let earlier = access
         access = await store.access(hub.signIn)
+        if case .open = earlier, [.locked, .unknown].contains(access) { LibraryCache.clear() }
         items = await store.items(hub.signIn)
         ready = true
     }
@@ -102,6 +104,9 @@ struct OfflineScope<Content: View>: View {
         content
             .environment(offline)
             .task(id: phase) { if phase == .active { await offline.refresh() } }
+            .onReceive(NotificationCenter.default.publisher(for: OfflineStore.changed).receive(on: RunLoop.main)) { _ in
+                Task { await offline.read() }
+            }
             .alert("Couldn't save \(offline.failure?.name ?? "this file") offline",
                    isPresented: Binding(get: { offline.failure != nil }, set: { if !$0 { offline.failure = nil } })) {
                 Button("OK", role: .cancel) {}
