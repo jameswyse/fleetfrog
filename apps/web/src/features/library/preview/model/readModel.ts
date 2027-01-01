@@ -94,14 +94,44 @@ function countTriangles({ index, attributes: { position } }: BufferGeometry) {
 const lineFeed = 10;
 const carriageReturn = 13;
 const backslash = 92;
-const cornerLines = new Set(["f", "l", "p"].map((letter) => letter.codePointAt(0)));
+const face = 102;
+const polyline = 108;
+const point = 112;
+const object = 111;
+const group = 103;
+const usesMaterial = 117;
+const startsPart = new Set([object, group, usesMaterial]);
+const partCost = 100;
 const spaces = /\s/u;
 
-function countObjCorners(text: string) {
+function cornersBuilt(lineStart: number, corners: number) {
+  if (lineStart === face) {
+    return Math.max(0, corners - 2) * 3;
+  }
+
+  if (lineStart === polyline) {
+    return Math.max(0, corners - 1) * 2;
+  }
+
+  return lineStart === point ? Math.max(1, corners) : 0;
+}
+
+function weighObj(text: string) {
+  let drawn = 0;
+  let other = 0;
+  let lineStart = 0;
   let corners = 0;
-  let lineStarted = false;
-  let lineHasCorners = false;
   let inCorner = false;
+
+  const endLine = () => {
+    const built = cornersBuilt(lineStart, corners);
+
+    drawn += built;
+    other += built > 0 || lineStart === 0 ? 0 : startsPart.has(lineStart) ? partCost : 1;
+    lineStart = 0;
+    corners = 0;
+    inCorner = false;
+  };
 
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
@@ -111,26 +141,26 @@ function countObjCorners(text: string) {
     if (code === backslash && continuesAfter === lineFeed) {
       index += next === carriageReturn ? 2 : 1;
     } else if (code === lineFeed) {
-      lineStarted = false;
-      inCorner = false;
+      endLine();
     } else if ((code <= 32 || code >= 160) && spaces.test(text.charAt(index))) {
       inCorner = false;
-    } else if (!lineStarted) {
-      lineStarted = true;
-      lineHasCorners = cornerLines.has(code);
-    } else if (lineHasCorners && !inCorner) {
+    } else if (lineStart === 0) {
+      lineStart = code;
+    } else if (!inCorner) {
       inCorner = true;
       corners += 1;
     }
   }
 
-  return corners;
+  endLine();
+
+  return Math.max(drawn, other);
 }
 
 function readObj(bytes: ArrayBuffer) {
   const text = new TextDecoder().decode(bytes);
 
-  if (countObjCorners(text) > mostObjCorners) {
+  if (weighObj(text) > mostObjCorners) {
     throw new ModelTooLarge();
   }
 
@@ -172,6 +202,8 @@ const readers: Record<
   gltf: (bytes, readBeside) => readGltf(bytes, readBeside).then(upright),
 };
 
+const mostDrawn: Partial<Record<ModelFormat, number>> = { glb: mostTriangles, gltf: mostTriangles };
+
 export async function readModel(bytes: ArrayBuffer, format: ModelFormat, readBeside: ReadBeside) {
   const model = await readers[format](bytes, readBeside);
   const meshes: Mesh[] = [];
@@ -186,7 +218,7 @@ export async function readModel(bytes: ArrayBuffer, format: ModelFormat, readBes
     (mesh) => countTriangles(mesh.geometry) * (mesh instanceof InstancedMesh ? mesh.count : 1),
   );
 
-  if (triangles.reduce((total, count) => total + count, 0) > mostTriangles) {
+  if (triangles.reduce((total, count) => total + count, 0) > (mostDrawn[format] ?? Infinity)) {
     throw new ModelTooLarge();
   }
 

@@ -1,4 +1,4 @@
-import { Box3, Loader, Vector3 } from "three";
+import { Box3, Light, Loader, Vector3 } from "three";
 import { zipSync } from "three/addons/libs/fflate.module.js";
 import { assert, test } from "ubqtest";
 
@@ -106,8 +106,20 @@ type SavedMaterial = {
 };
 
 type SavedClaim = {
-  readonly accessors?: ReadonlyArray<{ componentType: number; count: number; type: string }>;
-  readonly bufferViews?: ReadonlyArray<{ buffer: number; byteLength: number }>;
+  readonly accessors?: ReadonlyArray<{
+    bufferView?: number;
+    componentType: number;
+    count: number;
+    type: string;
+    sparse?: object;
+  }>;
+  readonly bufferViews?: ReadonlyArray<{
+    buffer: number;
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+  }>;
+  readonly nodes?: ReadonlyArray<{ mesh: number; extensions: object }>;
 };
 
 const scene = (buffer: SavedBuffer, material: SavedMaterial = {}) =>
@@ -219,6 +231,21 @@ test("an OBJ with more corners than the largest STL could hold is refused before
   );
 });
 
+test("an OBJ is weighed by what would be built from it, not by how it's written", async () => {
+  await assert.rejects(
+    readModel(text(`v 0 0 0\nf${" 1".repeat(3_000_003)}\n`), "obj"),
+    ModelTooLarge,
+  );
+
+  await assert.rejects(readModel(text("o\n".repeat(90_001)), "obj"), ModelTooLarge);
+  await assert.rejects(readModel(text("v\n".repeat(9_000_001)), "obj"), ModelTooLarge);
+
+  assert.deepEqual(
+    sizeOf(await readModel(text("v 0 0 0\nv 10 0 0\nv 10 20 0\nv 0 20 0\nf 1 2 3 4\n"), "obj")),
+    [10, 0, 20],
+  );
+});
+
 test("a glTF that claims more than the page can hold is refused before anything is set aside for it", async () => {
   const claiming = (claim: SavedClaim) =>
     readModel(text(JSON.stringify({ ...JSON.parse(scene({ uri: "lid.bin" })), ...claim })), "gltf");
@@ -236,6 +263,56 @@ test("a glTF that claims more than the page can hold is refused before anything 
       ],
     }),
     ModelTooLarge,
+  );
+
+  await assert.rejects(
+    claiming({ bufferViews: [{ buffer: 0, byteOffset: 4, byteLength: -8 }] }),
+    /byteLength/u,
+  );
+
+  await assert.rejects(
+    claiming({
+      bufferViews: [{ buffer: 0, byteLength: 36, byteStride: 250_000_000 }],
+      accessors: [
+        {
+          bufferView: 0,
+          componentType: 5126,
+          count: 2,
+          type: "VEC3",
+          sparse: {
+            count: 0,
+            indices: { bufferView: 0, componentType: 5125 },
+            values: { bufferView: 0 },
+          },
+        },
+      ],
+    }),
+    ModelTooLarge,
+  );
+
+  await assert.rejects(
+    claiming({
+      accessors: [{ bufferView: 0, componentType: 5120, count: 7_000_000, type: "SCALAR" }],
+      nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { SCALE: 0 } } } }],
+    }),
+    ModelTooLarge,
+  );
+});
+
+test("a glTF that moves shows still, and nothing is read for its movement", async () => {
+  const moving = JSON.stringify({
+    ...JSON.parse(scene({})),
+    animations: [
+      {
+        channels: [{ sampler: 0, target: { node: 0, path: "translation" } }],
+        samplers: [{ input: 7, output: 7 }],
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    sizeOf(await readModel(glb(moving, new Uint8Array(triangle.buffer)), "glb")),
+    [10, 0, 20],
   );
 });
 
@@ -341,5 +418,10 @@ test("a glTF with a skeleton, or with a light that has parts under it, is measur
     ],
   });
 
-  assert.deepEqual(sizeOf(await readModel(glb(rigged, body), "glb")), [10, 0, 20]);
+  const shown = await readModel(glb(rigged, body), "glb");
+  const lights: string[] = [];
+  shown.model.traverse((part) => lights.push(...(part instanceof Light ? [part.type] : [])));
+
+  assert.deepEqual(sizeOf(shown), [10, 0, 20]);
+  assert.deepEqual(lights, []);
 });

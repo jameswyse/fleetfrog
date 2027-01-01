@@ -2599,7 +2599,7 @@ testOwner(
         "hose.gltf": sceneOf({ uri: `${otherSite.url}/hose.bin` }, "hose.png"),
       });
       await expect(
-        screen.getByText("This file couldn’t be shown.", { exact: false }),
+        screen.getByText("This model needs files that aren’t saved with it.", { exact: false }),
       ).toBeVisible();
 
       assert.deepEqual(otherSite.requests, []);

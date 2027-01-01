@@ -27,9 +27,15 @@ const Drawing = UiSchema.TaggedEnum({
   Loading: {},
   Shown: { size: Schema.Array(Schema.Finite) },
   TooLarge: {},
+  Incomplete: {},
   Failed: {},
 });
 type Drawing = typeof Drawing.Type;
+
+class ModelIncomplete extends Schema.TaggedError<
+  ModelIncomplete,
+  { readonly brand: unique symbol }
+>()("ModelIncomplete", {}) {}
 
 const Pictured = { Pictured: { image: UploadedImage } };
 
@@ -112,7 +118,7 @@ const showModel = Mount.makeStream(
                   const beside = fileBeside(files, path, url);
 
                   if (beside === undefined || beside.missing) {
-                    throw new Error("The model needs a file that isn't saved with it.");
+                    throw new ModelIncomplete();
                   }
 
                   room -= beside.size;
@@ -128,8 +134,13 @@ const showModel = Mount.makeStream(
 
                 return drawModel(model, container);
               },
-              catch: (cause) =>
-                cause instanceof ModelTooLarge ? Drawing.TooLarge() : Drawing.Failed(),
+              catch: (cause) => {
+                if (cause instanceof ModelTooLarge) {
+                  return Drawing.TooLarge();
+                }
+
+                return cause instanceof ModelIncomplete ? Drawing.Incomplete() : Drawing.Failed();
+              },
             }),
             (model) => Effect.sync(model.close),
             { interruptible: true },
@@ -181,8 +192,10 @@ const showModel = Mount.makeStream(
 );
 
 const notes = {
-  TooLarge: "This model is too large to show here.",
-  Failed: "This file couldn’t be shown.",
+  TooLarge: (advice: string) => `This model is too large to show here. ${advice}`,
+  Incomplete: () =>
+    "This model needs files that aren’t saved with it. Save it again in one folder with the files it names.",
+  Failed: (advice: string) => `This file couldn’t be shown. ${advice}`,
 };
 
 const tool =
@@ -270,7 +283,7 @@ export const ModelPreview = Html.component({
                   h,
                   kinds[kind].icon,
                   fileName,
-                  `${notes[drawing._tag]} ${previewAdvice[place].open}`,
+                  notes[drawing._tag](previewAdvice[place].open),
                 ),
           ),
       drawing._tag !== "TooLarge" &&

@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import {
+  AnimationClip,
   Color,
   Group,
   Light,
@@ -20,25 +21,45 @@ import { largestUnpacked, ModelTooLarge } from "./modelLimits.ts";
 
 export type ReadBeside = (url: string) => Promise<ArrayBuffer>;
 
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 const SavedScene = Schema.Struct({
   buffers: Schema.optional(Schema.Array(Schema.Struct({ uri: Schema.optional(Schema.String) }))),
   bufferViews: Schema.optional(
     Schema.Array(
       Schema.Struct({
-        buffer: Schema.Int,
-        byteOffset: Schema.optional(Schema.Int),
-        byteLength: Schema.optional(Schema.Int),
+        buffer: Count,
+        byteOffset: Schema.optional(Count),
+        byteLength: Schema.optional(Count),
+        byteStride: Schema.optional(Count),
       }),
     ),
   ),
   accessors: Schema.optional(
     Schema.Array(
       Schema.Struct({
-        bufferView: Schema.optional(Schema.Int),
+        bufferView: Schema.optional(Count),
         sparse: Schema.optional(Schema.Unknown),
-        count: Schema.optional(Schema.Int),
+        count: Schema.optional(Count),
         type: Schema.optional(Schema.String),
         componentType: Schema.optional(Schema.Int),
+      }),
+    ),
+  ),
+  meshes: Schema.optional(
+    Schema.Array(Schema.Struct({ primitives: Schema.optional(Schema.Array(Schema.Unknown)) })),
+  ),
+  nodes: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        mesh: Schema.optional(Count),
+        extensions: Schema.optional(
+          Schema.Struct({
+            EXT_mesh_gpu_instancing: Schema.optional(
+              Schema.Struct({ attributes: Schema.optional(Schema.Record(Schema.String, Count)) }),
+            ),
+          }),
+        ),
       }),
     ),
   ),
@@ -75,6 +96,7 @@ const byteSizes = new Map([
 ]);
 
 const largestNumber = 4;
+const placementBytes = 64;
 const nowhere = "data:,";
 const withoutRequests = new LoadingManager().setURLModifier(() => nowhere);
 const embedded = /^data:[^,]*;base64,/iu;
@@ -91,13 +113,17 @@ function embeddedBytes(url: string) {
   return bytes.buffer;
 }
 
+type SavedFiles = GLTFLoaderPlugin & { loadAnimation: () => Promise<AnimationClip> };
+
 const savedFiles =
   (readBeside: ReadBeside) =>
-  (parser: GLTFParser): GLTFLoaderPlugin => {
+  (parser: GLTFParser): SavedFiles => {
     const {
       buffers = [],
       bufferViews = [],
       accessors = [],
+      meshes = [],
+      nodes = [],
       materials = [],
     } = Schema.decodeUnknownSync(SavedScene)(parser.json);
 
@@ -106,13 +132,23 @@ const savedFiles =
     const filled = accessors
       .filter(({ bufferView, sparse }) => bufferView === undefined || sparse !== undefined)
       .map(
-        ({ count = 0, type = "", componentType = 0 }) =>
+        ({ bufferView = -1, count = 0, type = "", componentType = 0 }) =>
           count *
-          (itemSizes.get(type) ?? largestItem) *
-          (byteSizes.get(componentType) ?? largestNumber),
+          Math.max(
+            bufferViews[bufferView]?.byteStride ?? 0,
+            (itemSizes.get(type) ?? largestItem) * (byteSizes.get(componentType) ?? largestNumber),
+          ),
       );
 
-    const unpacked = [...copied, ...filled].reduce((total, bytes) => total + Math.max(0, bytes), 0);
+    const placed = nodes.map(({ mesh = -1, extensions }) => {
+      const [first = -1] = Object.values(extensions?.EXT_mesh_gpu_instancing?.attributes ?? {});
+
+      return (
+        (accessors[first]?.count ?? 0) * (meshes[mesh]?.primitives?.length ?? 0) * placementBytes
+      );
+    });
+
+    const unpacked = [...copied, ...filled, ...placed].reduce((total, bytes) => total + bytes, 0);
 
     if (unpacked > largestUnpacked) {
       throw new ModelTooLarge();
@@ -140,6 +176,7 @@ const savedFiles =
           ? null
           : bytesAt(url).then((bytes) => bytes.slice(byteOffset, byteOffset + byteLength));
       },
+      loadAnimation: () => Promise.resolve(new AnimationClip()),
       loadMaterial: (index) => {
         const { baseColorFactor: [red = 1, green = 1, blue = 1] = [], baseColorTexture } =
           materials[index]?.pbrMetallicRoughness ?? {};
@@ -168,14 +205,20 @@ export async function readGltf(bytes: ArrayBuffer, readBeside: ReadBeside) {
 
   const model = new Group().add(scene);
   const uncolored = new MeshStandardMaterial({ name: Loader.DEFAULT_MATERIAL_NAME });
+  const lights: Light[] = [];
 
   model.traverse((part) => {
     if (part instanceof Light) {
-      part.intensity = 0;
+      lights.push(part);
     } else if (isMesh(part) && !hasColorFromFile(part)) {
       part.material = uncolored;
     }
   });
+
+  for (const light of lights) {
+    light.parent?.add(new Group().copy(light, false).add(...light.children));
+    light.removeFromParent();
+  }
 
   return model;
 }
