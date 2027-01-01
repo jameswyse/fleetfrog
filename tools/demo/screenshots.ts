@@ -191,20 +191,6 @@ const encoder = `<script>
   }
 </script>`;
 
-async function openLibraryProject(browser: Browser, url: string) {
-  const page = await browser.newPage();
-
-  try {
-    await page.goto(url + screens.library.path);
-    await page.getByRole("button", { name: /^Lilypad\s*\d/ }).click();
-    await page.waitForFunction(
-      () => (localStorage.getItem("fleetfrog.openLibraryProjects") ?? "[]") !== "[]",
-    );
-  } finally {
-    await page.close();
-  }
-}
-
 async function capture(
   browser: Browser,
   { url, screenshot }: { url: string; screenshot: Screenshot },
@@ -339,8 +325,6 @@ try {
 
     writeFileSync(path.join(repository, socialPreviewFile), social);
     process.stdout.write(`Wrote ${socialPreviewFile}\n`);
-
-    await openLibraryProject(browser, hub.url);
 
     const waiting = screenshots.values();
 
