@@ -18,7 +18,11 @@ If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when 
 
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. The average uses stored readings. Peak also includes the last reading if it falls within the selected period. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.
 
-Usage compares the last seven days in your device's time zone with the seven days before them. Tap a bar to see that day's totals. Tap it again to return to the week. Estimated costs are in US dollars. A ≥ marks a minimum when some prices are missing.
+On iPhone and iPad, Usage shows what your agents used over the dates you choose, in your device's time zone, with the change since the period before. Group it by provider, project or model, and tap a row to see that one on its own. Tap a bar to see one day, and tap it again to return to the whole period. Estimated costs are in US dollars. A + after a cost means some prices are missing, so the real cost is higher.
+
+Limits shows how much of each plan is left and when it resets. The mark on a bar shows how much of the time is left. If the bar ends before the mark, the plan will run out before it resets at the rate you're using it. The hub checks limits every 10 minutes, so refreshing shows its latest reading.
+
+On Android, or with an older hub, Usage shows the last seven days and weekly limits together. A ≥ there marks a minimum when some prices are missing.
 
 The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
 

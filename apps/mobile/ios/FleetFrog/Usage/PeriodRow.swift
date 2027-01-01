@@ -32,7 +32,7 @@ struct PeriodRow: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "calendar")
-                Text(custom == nil ? range.title : "Custom")
+                Text(custom == nil ? range.title : "Custom").lineLimit(1)
                 Image(systemName: "chevron.down").imageScale(.small)
             }
             .font(.body.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
@@ -70,10 +70,12 @@ struct CustomDates: View {
         NavigationStack {
             Form {
                 DatePicker("From", selection: $from, in: ...to, displayedComponents: .date)
+                    .listRowSeparator(.hidden)
                 DatePicker("To", selection: $to, in: from...max(from, today), displayedComponents: .date)
+                    .listRowSeparator(.hidden)
             }
             .environment(\.timeZone, .gmt).environment(\.calendar, Self.utc)
-            .navigationTitle("Custom").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Custom dates").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

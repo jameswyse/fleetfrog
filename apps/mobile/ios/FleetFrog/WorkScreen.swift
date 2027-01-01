@@ -434,7 +434,7 @@ struct AgentSessions: View {
     var body: some View {
         Group {
             if !recent.isEmpty {
-                Section("Recent sessions") {
+                Section {
                     ForEach(recent) { item in
                         NavigationLink {
                             SessionScreen(hub: hub, session: item)
@@ -447,6 +447,8 @@ struct AgentSessions: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Recent sessions").font(.headline).foregroundStyle(Color.ink).textCase(nil)
                 }.listRowBackground(Color.card)
             }
         }
