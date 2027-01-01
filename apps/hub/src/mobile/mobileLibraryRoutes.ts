@@ -246,6 +246,26 @@ const describeItem = ({ entry, shown }: LibraryOpened) =>
       })) ?? [],
   });
 
+const describeVersion = (opened: LibraryOpened) => {
+  const {
+    entry,
+    shown,
+    versions: [version],
+  } = opened;
+
+  const contents =
+    shown && version
+      ? {
+          ...version,
+          lead: shown.files.find(({ path }) => path === shown.lead) ?? shown.files[0] ?? null,
+          excerpt: null,
+          preview: shown.preview,
+        }
+      : null;
+
+  return describeItem({ ...opened, entry: { ...entry, contents } });
+};
+
 const isPlainFolder = ({ entry }: LibraryOpened) =>
   entry.folder !== null && !entry.folder.keepTogether;
 
@@ -256,7 +276,7 @@ const item = Effect.gen(function* () {
     return mobileNotFound;
   }
 
-  const opened = yield* openFromLibrary({ id: path.value.item }, "latest");
+  const opened = yield* openFromLibrary({ id: path.value.item }, "shown");
 
   return isPlainFolder(opened) ? mobileNotFound : yield* describeItem(opened);
 }).pipe(Effect.catchTag("LibraryItemMissing", () => itemUnavailable));
@@ -269,9 +289,9 @@ const olderVersion = Effect.gen(function* () {
   }
 
   const { item: id, version } = path.value;
-  const opened = yield* openFromLibrary({ id, version });
+  const opened = yield* openFromLibrary({ id, version }, "shown");
 
-  return isPlainFolder(opened) ? mobileNotFound : yield* describeItem(opened);
+  return isPlainFolder(opened) ? mobileNotFound : yield* describeVersion(opened);
 }).pipe(
   Effect.catchTags({
     LibraryItemMissing: () => itemUnavailable,
