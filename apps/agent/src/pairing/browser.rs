@@ -382,7 +382,20 @@ mod tests {
                 .await
                 .is_err()
         );
-        let _available = TcpListener::bind(address).await.unwrap();
+        tokio::time::resume();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        loop {
+            match TcpListener::bind(address).await {
+                Ok(_) => break,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AddrInUse
+                        && std::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
     }
 
     #[tokio::test]

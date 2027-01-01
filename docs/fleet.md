@@ -147,7 +147,9 @@ On Linux, the agent runs as your user. If `lvs` needs root access, Fleet shows m
 
 ### Choose where it looks for repos
 
-When you first pair a machine, the agent looks for `~/code`, `~/src`, `~/dev` and `~/Projects`. If `~/Projects` is missing, it looks for `~/projects` instead. It searches those folders up to five levels deep. Add any others, including folders you create later, under **Repository folders** in the machine's settings.
+If you pair with Repos off, add your folders under **Repository folders** in the machine's settings after you turn Repos on.
+
+When you first pair with Repos on, the agent looks for `~/code`, `~/src`, `~/dev` and `~/Projects`. If `~/Projects` is missing, it looks for `~/projects` instead. It searches those folders up to five levels deep. Add any others, including folders you create later, under **Repository folders** in the machine's settings.
 
 To archive repos you're finished with, set an **Archive folder** there too.
 

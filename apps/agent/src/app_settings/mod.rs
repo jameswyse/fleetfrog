@@ -1,3 +1,4 @@
+mod setup;
 mod window;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,6 +106,7 @@ enum Choice {
     AddInbox,
     RemoveFolder { tier: Tier, folder: String },
     Start,
+    RegisterAndStart,
 }
 
 #[derive(Serialize)]
@@ -120,6 +122,7 @@ struct Shown {
     problem: Option<String>,
     version: String,
     launch_agent: Option<service::LaunchAgent>,
+    needs_registration: bool,
     live: Live,
     permissions: BTreeMap<&'static str, Permission>,
     unreadable_permissions: Option<String>,
@@ -225,6 +228,7 @@ impl Shown {
             problem,
             version: agent_build(),
             launch_agent: service::launch_agent(),
+            needs_registration: needs_registration(),
             permissions: permissions.into(),
             unreadable_permissions: policy.as_ref().err().map(|error| error.path.clone()),
             unreadable_left_out: left_out.as_ref().err().map(|error| error.path.clone()),
@@ -281,7 +285,8 @@ fn apply(choice: Choice) -> Result<Option<String>, String> {
         Choice::RemoveFolder { tier, folder } => {
             save(Change::RemoveTransferFolder { path: folder, tier })
         }
-        Choice::Start => start(),
+        Choice::Start => start(false),
+        Choice::RegisterAndStart => start(true),
     }
     .map(|()| None)
 }
@@ -302,6 +307,18 @@ fn add_folder(tier: Tier, folder: String) -> Result<(), String> {
 fn save(change: Change) -> Result<(), String> {
     let _lock = policy::lock_policy().map_err(|error| error.message)?;
 
+    if let Change::Permission {
+        tier: Tier::Sessions,
+        allow: true,
+    } = change
+    {
+        private_folders::load().map_err(|error| {
+            format!(
+                "Fix the folders to leave out before sharing sessions. {}",
+                error.message
+            )
+        })?;
+    }
     change.save_locked()
 }
 
@@ -313,18 +330,30 @@ pub fn change_menu_bar(change: impl FnOnce(&mut settings::Settings)) -> Result<(
 
 pub fn start_if_manual() {
     if service::launch_agent().is_some_and(|agent| !agent.start_at_login)
-        && let Err(error) = start()
+        && let Err(error) = start(false)
     {
         log::warning("Could not start the agent when opening FleetFrog", error);
     }
 }
 
-fn start() -> Result<(), String> {
-    tokio::runtime::Builder::new_current_thread()
+fn needs_registration() -> bool {
+    service::launch_agent().is_some_and(|agent| !window::can_start(agent.path))
+}
+
+fn start(register: bool) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| error.to_string())?
-        .block_on(service::start())
+        .map_err(|error| error.to_string())?;
+    if needs_registration() {
+        if !register {
+            return Err("Choose Register and start to use this copy of FleetFrog.".into());
+        }
+        return runtime.block_on(service::install()).map(drop).map_err(|_| {
+            "Couldn't register FleetFrog. Check your LaunchAgents folder and try again.".into()
+        });
+    }
+    runtime.block_on(service::start())
 }
 
 fn answer(choice: Option<&str>) -> String {
@@ -358,9 +387,11 @@ mod tests {
     const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/app_settings");
 
     fn runs_alone(name: &str) -> bool {
-        const VARIABLE: &str = "FLEETFROG_APP_SETTINGS_TEST";
+        isolated(format!("app_settings::tests::{name}"))
+    }
 
-        let name = format!("app_settings::tests::{name}");
+    pub(super) fn isolated(name: String) -> bool {
+        const VARIABLE: &str = "FLEETFROG_APP_SETTINGS_TEST";
 
         if std::env::var(VARIABLE).as_ref() == Ok(&name) {
             return true;
@@ -408,7 +439,7 @@ mod tests {
             .args(["-import-objc-header", &format!("{FOLDER}/bridge.h")])
             .args(["-o", &program])
             .args(["CheckMessages", "SettingsFiles", "SettingsModel"].map(source))
-            .args(["AppLocation", "SettingsSections", "SettingsWindow"].map(source))
+            .args(["AppLocation", "SettingsSections", "SettingsWindow", "Setup"].map(source))
             .output()
             .unwrap();
 
@@ -497,6 +528,7 @@ mod tests {
                     folder: "/Users/kermit/FleetFrog Inbox".into()
                 },
                 Choice::Start,
+                Choice::RegisterAndStart,
             ]
         );
     }
@@ -542,6 +574,28 @@ mod tests {
         assert!(!manual.exists());
         start_if_manual();
         assert_eq!(std::fs::read_to_string(calls).unwrap(), started);
+    }
+
+    #[test]
+    fn sessions_can_only_be_enabled_with_readable_exclusions() {
+        if !runs_alone("sessions_can_only_be_enabled_with_readable_exclusions") {
+            return;
+        }
+        let enable = r#"{"permission":{"tier":"sessions","allow":true}}"#;
+        let disable = r#"{"permission":{"tier":"sessions","allow":false}}"#;
+        after(disable);
+        let folder = crate::paths::join(&crate::paths::home(), "Private");
+        std::fs::create_dir(&folder).unwrap();
+        let omitted = after(&serde_json::json!({"leaveOut":{"folder":folder}}).to_string());
+        assert_eq!(omitted["permissions"]["sessions"]["on"], false);
+        let enabled = after(enable);
+        assert_eq!(enabled["permissions"]["sessions"]["on"], true);
+        assert_eq!(enabled["leftOut"], serde_json::json!([folder]));
+        after(disable);
+        std::fs::write(crate::private_folders::list_path(), "{").unwrap();
+        let refused = after(enable);
+        assert_eq!(refused["permissions"]["sessions"]["on"], false);
+        assert!(refused["problem"].is_string());
     }
 
     #[test]

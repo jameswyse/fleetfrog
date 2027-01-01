@@ -187,6 +187,7 @@ test("reconnecting from the Mac app keeps the existing settings and warns who ge
     .change(reconnect, { checked: true })
     .change(replaced, { value: machine.id });
 
+  assert.match(formText(scene), /existing settings in FleetFrog/);
   assert.match(formText(scene), /past and future coding sessions/);
   assert.match(formText(scene), /That account may not be yours/);
   assert.match(formText(scene), /another agent is connected/);

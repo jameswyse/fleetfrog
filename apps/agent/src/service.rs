@@ -216,7 +216,11 @@ fn launchd_plist(command: &[String]) -> String {
         .iter()
         .map(|argument| format!("    <string>{}</string>", escape_xml(argument)))
         .collect();
-    let environment: Vec<String> = service_environment()
+    let mut environment = service_environment();
+    if paths::env("FLEETFROG_CONFIG_DIR").is_some() || paths::env("XDG_CONFIG_HOME").is_some() {
+        environment.push(("FLEETFROG_CONFIG_DIR", crate::config::config_directory()));
+    }
+    let environment: Vec<String> = environment
         .iter()
         .map(|(name, value)| {
             format!(
@@ -367,6 +371,17 @@ pub async fn install() -> Result<String, ServiceError> {
     run("systemctl", &["--user", "restart", &systemd_unit_name()]).await?;
 
     Ok(unit)
+}
+
+#[cfg(target_os = "macos")]
+pub fn register_app() -> Result<(), ServiceError> {
+    if is_installed() {
+        return Err(ServiceError::CommandFailed(
+            "FleetFrog is already installed.".into(),
+        ));
+    }
+    let command = agent_command()?;
+    write_file(&login_plist(), &launchd_plist(&command))
 }
 
 #[cfg(target_os = "macos")]

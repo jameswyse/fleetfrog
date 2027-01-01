@@ -153,10 +153,10 @@ fn hub_replies_match_the_agent_decoders() {
             }
             match tag.as_str() {
                 "Pair" => {
-                    let Ok((machine_id, token)) = credentials(&exit) else {
+                    let Ok(pairing) = credentials(&exit) else {
                         panic!("missing pairing credentials")
                     };
-                    assert_eq!(json!({"machineId":machine_id,"token":token}), *reply);
+                    assert_eq!(json!(pairing), *reply);
                 }
                 "RegisterArchive" | "BeginArchiveDeletion" => assert!(reply.is_boolean()),
                 "TargetVersion" => {

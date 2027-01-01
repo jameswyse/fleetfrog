@@ -17,7 +17,18 @@ enum AppLocation {
         return URL(fileURLWithPath: String(program.dropLast("/Contents/MacOS/FleetFrog".count)), isDirectory: true)
     }
 
-    @MainActor static func current(identifier: String, service: String?, failed: Set<String>) -> AppLocation {
+    static func canStart(service: String) -> Bool {
+        guard let copy = registeredApp(service: service) else { return true }
+        guard let identifier = Bundle.main.bundleIdentifier,
+              copy.resolvingSymlinksInPath().path == Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        else { return false }
+        if case .installed(startManualService: true) = current(identifier: identifier, service: service, failed: []) {
+            return true
+        }
+        return false
+    }
+
+    static func current(identifier: String, service: String?, failed: Set<String>) -> AppLocation {
         let home = ProcessInfo.processInfo.environment["HOME"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser
         let folders = [
@@ -152,4 +163,10 @@ public func checkLocation(
         }
     }
     MainActor.assumeIsolated { open(failed: []) }
+}
+
+@_cdecl("fleetfrog_can_start")
+public func canStart(_ service: UnsafePointer<CChar>) -> Bool {
+    guard #available(macOS 14, *) else { return false }
+    return AppLocation.canStart(service: String(cString: service))
 }

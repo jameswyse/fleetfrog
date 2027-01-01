@@ -71,7 +71,11 @@ struct GeneralSection: View {
         Section {
             LabeledContent {
                 if shown.live.connection == .notRunning {
-                    Button("Start") { model.choose(.start) }
+                    if shown.needsRegistration {
+                        Button("Register and start") { model.choose(.registerAndStart) }
+                    } else {
+                        Button("Start") { model.choose(.start) }
+                    }
                 } else if let address = shown.live.dashboard, let dashboard = URL(string: address) {
                     Button("Open dashboard") { NSWorkspace.shared.open(dashboard) }
                 }
@@ -89,7 +93,11 @@ struct GeneralSection: View {
                                 .accessibilityHidden(true)
                             Text(shown.live.status).font(.headline)
                         }
-                        Text(shown.live.hub).foregroundStyle(.secondary)
+                        if shown.needsRegistration && shown.live.connection == .notRunning {
+                            Text("Register this copy to replace the one that can't start.").foregroundStyle(.secondary)
+                        } else {
+                            Text(shown.live.hub).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -212,6 +220,7 @@ struct SessionsSection: View {
         Section {
             UnreadablePermissions(shown: shown)
             PermissionToggle(model: model, shown: shown, tier: .sessions)
+                .disabled(model.saving || (shown.unreadableLeftOut != nil && shown.permissions["sessions"]?.on != true))
         }
         Section {
             Unreadable(

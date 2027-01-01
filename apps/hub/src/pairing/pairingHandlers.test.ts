@@ -130,11 +130,14 @@ test(
       });
 
       const again = { kind: "KnownMachine", machineId, createdBy: null } as const;
-      yield* pair(again);
+      assert.deepEqual((yield* pair(again)).features, features);
       assert.deepEqual((yield* machines.find(machineId)).features, features);
 
       const windows = { ...info, platform: "windows" as const, supports: ["updates"] };
-      yield* pair(again, windows);
+      assert.deepEqual((yield* pair(again, windows)).features, {
+        repositories: false,
+        sessions: false,
+      });
       yield* machines.recordConnection({
         machineId,
         info: { ...windows, supports: ["updates", "repositories", "sessions"] },
@@ -149,26 +152,49 @@ test(
 );
 
 test(
-  "pairing a machine again ends the connection made with its old token",
+  "reconnecting after either pairing reply is lost keeps one machine and retires the old connection",
   testEffect(() =>
     Effect.gen(function* () {
       const sessions = yield* AgentSessions;
+      const machines = yield* MachineStore;
 
-      const { machineId } = yield* pair({
+      yield* pair({
         kind: "NewMachine",
         createdBy: null,
         settings: { purpose: null, features: { repositories: true, sessions: true } },
       });
+
+      const [listed] = yield* machines.all;
+      assert(listed);
+      const machineId = listed.id;
+      const reconnect = pair({ kind: "KnownMachine", machineId, createdBy: null });
+      const first = yield* reconnect;
+      assert.equal(first.machineId, machineId);
 
       const commands = yield* sessions.connect({
         machineId,
         capabilities: { allowedTiers: [], policyReadable: true, updatesItself: false },
       });
 
-      yield* pair({ kind: "KnownMachine", machineId, createdBy: null });
+      yield* reconnect;
       yield* Stream.runDrain(commands);
 
       assert(!(yield* sessions.online).has(machineId));
+      assert.deepEqual(
+        yield* machines.findIdByTokenHash(hashAgentToken(first.token)),
+        Option.none(),
+      );
+
+      const recovered = yield* reconnect;
+      assert.equal(recovered.machineId, machineId);
+      assert.deepEqual(
+        (yield* machines.all).map((machine) => machine.id),
+        [machineId],
+      );
+      assert.deepEqual(
+        yield* machines.findIdByTokenHash(hashAgentToken(recovered.token)),
+        Option.some(machineId),
+      );
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );
