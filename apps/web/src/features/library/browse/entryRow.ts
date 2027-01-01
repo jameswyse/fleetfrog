@@ -249,7 +249,8 @@ export function entryRow<M>(
 
   const count = folder?.files;
 
-  const amount = plural(count ?? 0, builtIn?.holds ?? "file");
+  const uncounted = builtIn?.holds === "item" && !count;
+  const amount = uncounted ? "" : plural(count ?? 0, builtIn?.holds ?? "file");
 
   const summary = folder ? amount : activity(entry);
 

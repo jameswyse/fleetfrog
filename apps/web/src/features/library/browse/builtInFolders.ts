@@ -35,7 +35,7 @@ const isBuiltIn = (id: string): id is BuiltInId => Object.hasOwn(builtInFolders,
 export const builtInFolder = ({ id }: { readonly id: string }): BuiltInFolder | null =>
   isBuiltIn(id) ? builtInFolders[id] : null;
 
-export const builtInEntry = (id: BuiltInId, count: number, changedAt = ""): LibraryEntry => ({
+export const builtInEntry = (id: BuiltInId, count = 0, changedAt = ""): LibraryEntry => ({
   id,
   name: builtInFolders[id].name,
   path: [],

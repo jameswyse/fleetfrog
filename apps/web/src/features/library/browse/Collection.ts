@@ -520,10 +520,16 @@ export const Collection = Html.component({
       projects.reduce((latest, p) => (p.changedAt > latest ? p.changedAt : latest), ""),
     );
 
+    const archivedCount = loadedValue(h.queries.archived)?.archived;
+    const trashedCount = loadedValue(h.queries.trash)?.length;
+
+    const showsArchive = archivedCount ?? failureOf(h.queries.archived) !== undefined;
+    const showsTrash = trashedCount ?? failureOf(h.queries.trash) !== undefined;
+
     const shelves = [
-      builtInEntry("archive", loadedValue(h.queries.archived)?.archived ?? 0),
-      builtInEntry("trash", loadedValue(h.queries.trash)?.length ?? 0),
-    ].filter((entry) => entry.folder?.files);
+      ...(showsArchive ? [builtInEntry("archive", archivedCount)] : []),
+      ...(showsTrash ? [builtInEntry("trash", trashedCount)] : []),
+    ];
 
     const current = [projectsFolder, ...shelves, ...entries].find((e) => e.id === menu?.target);
 

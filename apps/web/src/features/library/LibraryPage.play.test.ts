@@ -2710,6 +2710,9 @@ test(
   ),
 );
 
+const openMenu = (play: LibraryPage["play"], name: string) =>
+  play.fire(button("Actions for " + name), "contextmenu", { clientX: 20, clientY: 20, button: 2 });
+
 test(
   "the Library's Trash searches and restores without leaving the Library",
   testEffect(() =>
@@ -2726,13 +2729,6 @@ test(
       yield* change(orchardItems);
       yield* TestHost.settle;
 
-      const openMenu = (name: string) =>
-        play.fire(button("Actions for " + name), "contextmenu", {
-          clientX: 20,
-          clientY: 20,
-          button: 2,
-        });
-
       yield* play.type(shelfSearch("Trash"), "pump");
       yield* TestClock.adjust("300 millis");
       yield* TestHost.settle;
@@ -2743,7 +2739,7 @@ test(
       yield* TestHost.settle;
       yield* play.expect(link("Connector lid")).toExist();
 
-      yield* openMenu("Pump report");
+      yield* openMenu(play, "Pump report");
       yield* play.click(menuItem("Restore"));
       yield* TestHost.settle;
       assert.deepEqual(hub.edits, ["Restore"]);
@@ -2794,5 +2790,76 @@ test(
       const description = play.root.get(Locator.attr("id", String(about)));
       assert.match(Locator.textOf(description), /Document/u);
     }).pipe(Effect.provide(Layer.merge(TestHost.layer(), TestMediaQueries.layer))),
+  ),
+);
+
+test(
+  "Trash runs one action at a time, so each restored item is reported by its own name",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openPage(
+        AppRoute.Library({ search: { browse: "trash" } }),
+      );
+
+      yield* Ref.set(hub.trashed, [
+        { item: itemId(1), version: null },
+        { item: itemId(2), version: null },
+      ]);
+      yield* change(orchardItems);
+      yield* hub.organizing.close;
+      yield* openMenu(play, "Pump report");
+      yield* play.click(menuItem("Restore"));
+      yield* openMenu(play, "Connector lid");
+      yield* play.expect(menuItem("Restore")).toHaveAttribute("aria-disabled", "true");
+      yield* play.expect(menuItem("Delete permanently")).toHaveAttribute("aria-disabled", "true");
+      yield* hub.organizing.open;
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump report")).toBeAbsent();
+      yield* play.expect(link("Connector lid")).toExist();
+      assert.deepEqual(hub.edits, ["Restore"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Trash stays in Folders when its count can't load, and says when its list may be out of date",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, change } = yield* openPage(AppRoute.Library());
+      yield* Ref.set(hub.trashInterrupted, true);
+      yield* visit("/library?browse=folders");
+      yield* play.expect(link("Trash")).toExist();
+      yield* play.expect(link("Archive")).toBeAbsent();
+      yield* play.expect(Locator.text("0 items")).toBeAbsent();
+
+      yield* Ref.set(hub.trashInterrupted, false);
+      yield* Ref.set(hub.trashed, [{ item: itemId(1), version: null }]);
+      yield* change(orchardItems);
+      yield* visit("/library?browse=trash");
+      yield* play.expect(link("Connector lid")).toExist();
+
+      yield* Ref.set(hub.trashInterrupted, true);
+      yield* change(orchardItems);
+      yield* play.expect(link("Connector lid")).toExist();
+      yield* play.expect(Locator.text("Couldn’t refresh the trash.")).toExist();
+      assert.equal(play.root.all(button("Try again")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Archive opened from a search in Projects shows only its own path and order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, change } = yield* openPage(AppRoute.Library());
+      yield* Ref.set(hub.archives, [archivedByAgent(itemId(2))]);
+      yield* change(orchardItems);
+      yield* visit("/library?browse=projects&archived=true");
+      yield* play.expect(heading("Archive")).toExist();
+      yield* play.expect(heading("Projects")).toBeAbsent();
+      yield* play.expect(button("Archived, sorted descending")).toExist();
+      yield* play.expect(link("Pump report")).toExist();
+      assert.equal(play.root.all(link("Back to folders")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -20,6 +20,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { keepRowFocus } from "#/ui/keepRowFocus.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import { LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
 import { searchWords } from "@fleetfrog/protocol/library/searchWords";
@@ -178,6 +179,7 @@ export const TrashList = Html.component({
       const shown = sortTrash(all.filter(matches(filter)), savedView.sort);
       const places = loadedPlaces(h.queries.projects) ?? noPlaces;
       const grid = savedView.layout === "grid";
+      const busy = chosen !== null;
       const live = chosen && findUnchanged(all, chosen.entry);
       const current = shown.find((entry) => targetKey(entry) === menu?.target);
 
@@ -207,6 +209,7 @@ export const TrashList = Html.component({
             {
               kind: "action",
               label: "Restore",
+              disabled: busy,
               icon: Icon(h, ArchiveRestore),
               onPick: Message.Chose({ action: "Restore", entry }),
             },
@@ -215,6 +218,7 @@ export const TrashList = Html.component({
             {
               kind: "action",
               label: "Delete permanently",
+              disabled: busy,
               icon: Icon(h, Trash2),
               onPick: Message.Chose({ action: "Erase", entry }),
               opensDialog: true,
@@ -225,6 +229,11 @@ export const TrashList = Html.component({
       };
 
       return h.div.children(
+        RefreshNotice(h, {
+          subject: "the trash",
+          results: [h.queries.trash],
+          onRetry: Message.Retried(),
+        }),
         ContextMenu(h, {
           key: "entries",
           label: "Actions for " + (current ? targetName(current) : "item"),

@@ -359,7 +359,9 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
+  const trashInterrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
+  const organizing = yield* Latch.make(true);
 
   const trashed = yield* Ref.make<
     ReadonlyArray<
@@ -590,8 +592,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         };
       }),
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
-    LibraryTrash: () =>
-      Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
+    LibraryTrash: Effect.fnUntraced(function* () {
+      if (yield* Ref.get(trashInterrupted)) {
+        return yield* new StorageUnavailable();
+      }
+
+      return yield* Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
         targets.flatMap((target) =>
           all
             .filter((other) => other.item === target.item)
@@ -608,7 +614,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
               ...target,
             })),
         ),
-      ),
+      );
+    }),
     ArchiveLibraryItem: Effect.fnUntraced(function* (archiving) {
       yield* answering.await;
 
@@ -727,6 +734,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       }),
     OrganizeLibrary: ({ change, preview = false, steps }) =>
       Effect.gen(function* () {
+        yield* organizing.await;
         const results: Array<LibraryChanged["results"][number]> = [];
 
         for (const step of steps) {
@@ -990,6 +998,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     items,
     unavailable,
     interrupted,
+    trashInterrupted,
     answering,
+    organizing,
   };
 });

@@ -637,7 +637,7 @@ export const LibraryOverview = Html.component({
       const insideKept =
         keptAncestor(ancestors ?? [], pending ? last.directory?.id : directoryId) !== null;
 
-      const projectsOnly = pending ? last.projects : search.browse === "projects";
+      const projectsOnly = !shelf && (pending ? last.projects : search.browse === "projects");
 
       const order = typedText(typed) === "" && { sort: folderSort(view) };
 
