@@ -1,7 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
-import { type Layer, DateTime, Effect, Schema, type Scope } from "effect";
-import { HttpRouter } from "effect/http";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -11,7 +10,6 @@ import {
   MobileLibraryRecentV1,
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
 import { UserId } from "@fleetfrog/protocol/domain/user";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readRecent } from "../library/browseLibrary.ts";
 import { eraseFromLibrary } from "../library/eraseItems.ts";
@@ -19,103 +17,26 @@ import { libraryReader } from "../library/libraryAccess.ts";
 import { commentOnLibrary } from "../library/libraryComments.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
 import { markOpened, recordOpened } from "../library/openEntry.ts";
-import {
-  barn,
-  newFolder,
-  orchard,
-  organize,
-  owner,
-  save,
-  treeLibrary,
-} from "../library/testTree.ts";
+import { barn, newFolder, orchard, organize, owner, save } from "../library/testTree.ts";
 import { findFile } from "../library/versionFiles.ts";
 import { disconnectDevice } from "./connectedDevices.ts";
-import { MobileLibraryRoutes } from "./mobileLibraryRoutes.ts";
-import { mobileSessionHash } from "./mobileSessions.ts";
-
-const origin = "https://pond.example.test";
-const library = "/mobile/v1/library";
-
-const device = Effect.fnUntraced(function* (user: UserId) {
-  const sql = yield* SqlClient.SqlClient;
-  const secret = randomBytes(32).toString("base64url");
-  const id = randomUUID();
-  const now = yield* DateTime.now;
-  const created = DateTime.formatIso(now);
-  const expires = DateTime.formatIso(DateTime.add(now, { days: 30 }));
-  yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at,device_id,device_label)
-    values (${mobileSessionHash(origin, secret)},${user},${created},${expires},${id},'Phone')`;
-
-  return { id, secret };
-});
-
-const setup = Effect.gen(function* () {
-  const context = yield* Effect.context<Layer.Success<typeof treeLibrary>>();
-
-  const routes = yield* Effect.acquireRelease(
-    Effect.sync(() => HttpRouter.toWebHandler(MobileLibraryRoutes, { disableLogger: true })),
-    (server) => Effect.promise(() => server.dispose()),
-  );
-
-  const signedIn = yield* device(owner);
-
-  const request = (path: string, init?: RequestInit, secret: string | null = signedIn.secret) =>
-    Effect.promise(() => {
-      const headers = new Headers(init?.headers);
-      headers.set("host", "pond.example.test");
-      headers.set("x-forwarded-proto", "https");
-
-      if (secret) {
-        headers.set("authorization", "Bearer " + secret);
-      }
-
-      return routes.handler(new Request(origin + path, { ...init, headers }), context);
-    });
-
-  return { request, signedIn };
-});
-
-const run = <A, E>(
-  body: () => Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof treeLibrary>>,
-) => liveEffect(() => body().pipe(Effect.provide(treeLibrary)));
-
-const readJson = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
-  Effect.fnUntraced(function* (response: Response) {
-    assert.equal(response.status, 200);
-    assert(response.headers.get("fleetfrog-expires-at"));
-
-    return yield* Schema.decodeUnknownEffect(schema)(yield* Effect.promise(() => response.json()));
-  });
+import {
+  assertUnavailable,
+  device,
+  itemDetails,
+  library,
+  postJson,
+  readJson,
+  run,
+  setup,
+} from "./testMobileLibrary.ts";
 
 const page = readJson(MobileLibraryPageV1);
 const recent = readJson(MobileLibraryRecentV1);
 const item = readJson(MobileLibraryItemV1);
 
-const assertUnavailable = Effect.fnUntraced(function* (response: Response) {
-  assert.equal(response.status, 404);
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(
-    yield* Effect.promise(() => response.text()),
-    '{"reason":"LibraryItemUnavailable"}',
-  );
-});
-
-interface SearchInput {
-  readonly q?: string;
-  readonly kinds?: readonly string[];
-  readonly projects?: readonly string[];
-  readonly after?: string;
-}
-
-const searchBody = (body: SearchInput) => ({
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
-
 const projectRecent = (id: string) => `/mobile/v1/projects/${id}/library/recent`;
 const folderPage = (id: string) => `${library}/folders/${id}`;
-const itemDetails = (id: string) => `${library}/items/${id}`;
 
 const atCursor = (path: string, next: string) => `${path}?after=${encodeURIComponent(next)}`;
 
@@ -222,7 +143,7 @@ test(
       const contents = yield* page(yield* request(folderPage(folder)));
       const forProject = yield* page(yield* request(projectRecent(orchard)));
       const search = { q: "coast", kinds: ["document"], projects: [orchard] };
-      const matches = yield* page(yield* request(`${library}/search`, searchBody(search)));
+      const matches = yield* page(yield* request(`${library}/search`, postJson(search)));
       assert(contents.next && forProject.next && matches.next);
       assert.deepEqual(
         contents.rows.map(({ name }) => name),
@@ -245,7 +166,7 @@ test(
       );
 
       const moreMatches = yield* page(
-        yield* request(`${library}/search`, searchBody({ ...search, after: matches.next })),
+        yield* request(`${library}/search`, postJson({ ...search, after: matches.next })),
       );
 
       for (const [first, last] of [
@@ -263,12 +184,12 @@ test(
       assert.equal((yield* request(atCursor(folderPage(root.id), contents.next))).status, 400);
       assert.deepEqual(
         yield* page(
-          yield* request(`${library}/search`, searchBody({ q: "coast", kinds: ["image"] })),
+          yield* request(`${library}/search`, postJson({ q: "coast", kinds: ["image"] })),
         ),
         { rows: [], next: null },
       );
       assert.equal(
-        (yield* request(`${library}/search`, searchBody({ kinds: ["wrong"] }))).status,
+        (yield* request(`${library}/search`, postJson({ kinds: ["wrong"] }))).status,
         400,
       );
     }),
@@ -425,7 +346,7 @@ test(
       }
 
       assert.deepEqual(
-        (yield* page(yield* request(`${library}/search`, searchBody({ q: "survey" })))).rows.map(
+        (yield* page(yield* request(`${library}/search`, postJson({ q: "survey" })))).rows.map(
           ({ id }) => id,
         ),
         [active.id],
@@ -475,7 +396,7 @@ test(
       }
 
       yield* disconnectDevice(owner, signedIn.id);
-      const wrong = yield* request(`${library}/search`, searchBody({ q: "survey" }));
+      const wrong = yield* request(`${library}/search`, postJson({ q: "survey" }));
       assert.equal(wrong.status, 401);
       assert.equal(wrong.headers.get("fleetfrog-sign-in"), "disconnected");
 
@@ -534,7 +455,7 @@ test(
       yield* organize({ _tag: "Trash", id: companion.id });
       assert.equal((yield* request(companion.url)).status, 404);
       assert.deepEqual(
-        yield* page(yield* request(`${library}/search`, searchBody({ q: "masthead" }))),
+        yield* page(yield* request(`${library}/search`, postJson({ q: "masthead" }))),
         { rows: [], next: null },
       );
     }),
@@ -632,12 +553,12 @@ test(
         from library_items i where i.last_version=0 and not i.is_folder`;
 
       const query = { q: "persimmon" };
-      const first = yield* page(yield* request(`${library}/search`, searchBody(query)));
+      const first = yield* page(yield* request(`${library}/search`, postJson(query)));
       assert.equal(first.rows.length, 50);
       assert(first.next);
 
       const second = yield* page(
-        yield* request(`${library}/search`, searchBody({ ...query, after: first.next })),
+        yield* request(`${library}/search`, postJson({ ...query, after: first.next })),
       );
 
       assert.equal(second.rows[0]?.name, "600.md");
