@@ -1,5 +1,22 @@
 # @fleetfrog/agent
 
+## 2.1.0
+
+### Minor Changes
+
+- See the largest files and folders that the disk breakdown leaves out. The Disk tab now lists old build folders outside your repos and large temporary files, and a Mac's Time Machine snapshots when its disk is nearly full. Machines that already allow **Show repos** start sending the names of these files and folders once they update. Turn off **Show repos** to stop it. ([#944](https://github.com/jameswyse/fleetfrog/pull/944))
+
+### Patch Changes
+
+- Name the clones on the same machine that borrow Git history from a repo before you move it to the trash or delete it. Those clones break when the repo moves, and work again if you restore it. ([#976](https://github.com/jameswyse/fleetfrog/pull/976))
+- Leave out a session that started somewhere else and ran commands in a folder you've left out. After the update, the agent checks earlier sessions again before it sends any more of them. Sessions already on the hub stay there until you delete them. ([#971](https://github.com/jameswyse/fleetfrog/pull/971))
+- Keep a `log.txt` that Go didn't write when you clean the Go cache. FleetFrog now asks you to move it first. ([#976](https://github.com/jameswyse/fleetfrog/pull/976))
+- Keep the files on a drive or network share that is mounted inside a repo. Deleting a copy permanently, emptying the repos trash and removing a worktree used to delete those files too. FleetFrog now refuses and names the mount, so you can unmount it first. ([#964](https://github.com/jameswyse/fleetfrog/pull/964))
+- Keep sessions from folders you leave out on the machine when a Git worktree's main folder can't be identified, or a session moves while it's being sent. ([#959](https://github.com/jameswyse/fleetfrog/pull/959))
+- Find T3 Code, `gh` and coding agents in the folders your login shell adds after you choose **Register and start** in the Mac app. ([#962](https://github.com/jameswyse/fleetfrog/pull/962))
+- Keep the agent working when you empty or restore a Trash item on a drive that has stopped responding. The action now fails after about 10 seconds instead. ([#964](https://github.com/jameswyse/fleetfrog/pull/964))
+- Keep the files on a drive or network share that is mounted inside a repo when you stash or discard changes. Git used to move untracked files off the drive and into the stash. FleetFrog now refuses and names the drive, unless Git ignores its folder. ([#970](https://github.com/jameswyse/fleetfrog/pull/970))
+
 ## 2.0.0
 
 ### Major Changes

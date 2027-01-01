@@ -1,5 +1,23 @@
 # @fleetfrog/hub
 
+## 2.1.0
+
+### Minor Changes
+
+- See what filled a disk. When a machine's main disk is nearly full, the alert now names the category or folder that grew most since the disk last had space. ([#956](https://github.com/jameswyse/fleetfrog/pull/956))
+- Let agents set or reset a Library item's icon with library-organize, and undo it like a rename. ([#952](https://github.com/jameswyse/fleetfrog/pull/952))
+- Get ready to organise the Library from the FleetFrog app. When you connect a phone or tablet, the sign-in page now says that the app can comment on Library items, edit their details and move them, including to the Archive or Trash. Ones you connected earlier can still only read until you connect them again. ([#974](https://github.com/jameswyse/fleetfrog/pull/974))
+- See the largest files and folders that the disk breakdown leaves out. The Disk tab now lists old build folders outside your repos and large temporary files, and a Mac's Time Machine snapshots when its disk is nearly full. Machines that already allow **Show repos** start sending the names of these files and folders once they update. Turn off **Show repos** to stop it. ([#944](https://github.com/jameswyse/fleetfrog/pull/944))
+- Send compatible mobile apps the symbol, logo or upload chosen for a machine. ([#967](https://github.com/jameswyse/fleetfrog/pull/967))
+
+### Patch Changes
+
+- Name the clones on the same machine that borrow Git history from a repo before you move it to the trash or delete it. Those clones break when the repo moves, and work again if you restore it. ([#976](https://github.com/jameswyse/fleetfrog/pull/976))
+- Keep archived files when you delete the folder they came from. They used to leave the Archive with the folder, and were permanently deleted along with it. Files in a folder that's still in the Trash are back in the Archive after this update. When you permanently delete a folder, FleetFrog tells you how many archived items stay. ([#960](https://github.com/jameswyse/fleetfrog/pull/960))
+- Mark hidden characters in the details you review before you update a service. Revoking a client now stops a file transfer it started. A Library file shows its own name, not the folder it was uploaded in, and turning off **Show repos** on a computer also hides its repos from the last disk measurement. ([#973](https://github.com/jameswyse/fleetfrog/pull/973))
+- Let `fleetfrog library organize --undo` put back a file moved to the Trash from an archived folder. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+- Load the Library's author filter faster when your sessions hold many saves. ([#963](https://github.com/jameswyse/fleetfrog/pull/963))
+
 ## 2.0.0
 
 ### Major Changes

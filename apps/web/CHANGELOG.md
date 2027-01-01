@@ -1,5 +1,30 @@
 # @fleetfrog/web
 
+## 2.1.0
+
+### Minor Changes
+
+- Get ready to organise the Library from the FleetFrog app. When you connect a phone or tablet, the sign-in page now says that the app can comment on Library items, edit their details and move them, including to the Archive or Trash. Ones you connected earlier can still only read until you connect them again. ([#974](https://github.com/jameswyse/fleetfrog/pull/974))
+- See the largest files and folders that the disk breakdown leaves out. The Disk tab now lists old build folders outside your repos and large temporary files, and a Mac's Time Machine snapshots when its disk is nearly full. Machines that already allow **Show repos** start sending the names of these files and folders once they update. Turn off **Show repos** to stop it. ([#944](https://github.com/jameswyse/fleetfrog/pull/944))
+- Choose an icon for a Library file or folder from its Edit dialog. ([#952](https://github.com/jameswyse/fleetfrog/pull/952))
+
+### Patch Changes
+
+- Retry an undo in the Library when its reply was lost, instead of saying the item has changed. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+- Keep notifications off the buttons at the bottom of **Clean up**, and skip one when the review already showed the result. Phones show two notifications at a time and say how many older ones are waiting. ([#961](https://github.com/jameswyse/fleetfrog/pull/961))
+- Name the clones on the same machine that borrow Git history from a repo before you move it to the trash or delete it. Those clones break when the repo moves, and work again if you restore it. ([#976](https://github.com/jameswyse/fleetfrog/pull/976))
+- Say when a link's folder may have been deleted, instead of blaming your connection. You can also turn off **Keep together** and move a folder into one that's kept together in a single edit. ([#962](https://github.com/jameswyse/fleetfrog/pull/962))
+- Stop results from your last Library search mixing with the new ones while they load. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+- Upload the files you drop on a Library folder, even if something you were dragging earlier was moved by someone else. That earlier item could be moved there instead. ([#962](https://github.com/jameswyse/fleetfrog/pull/962))
+- Keep archived files when you delete the folder they came from. They used to leave the Archive with the folder, and were permanently deleted along with it. Files in a folder that's still in the Trash are back in the Archive after this update. When you permanently delete a folder, FleetFrog tells you how many archived items stay. ([#960](https://github.com/jameswyse/fleetfrog/pull/960))
+- Keep a Library list on screen when it can't refresh, and keep your place in a long list when a file is added above it. ([#962](https://github.com/jameswyse/fleetfrog/pull/962))
+- Name the item when a move would let more agents open it, and close **Move and share** when you go on to something else. ([#962](https://github.com/jameswyse/fleetfrog/pull/962))
+- Say when an expanded Library folder could not refresh. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+- Keep notifications off the buttons at the bottom of **Archive** and **Sync to T3 Code**. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+- Keep Library folders where they are while you drag one. Empty projects now appear below them, so a folder no longer lands in the wrong project. ([#962](https://github.com/jameswyse/fleetfrog/pull/962))
+- Keep your place in a long Library folder when you go back from a file. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+- Keep a long Library folder on screen in grid view while its files refresh. ([#972](https://github.com/jameswyse/fleetfrog/pull/972))
+
 ## 2.0.0
 
 ### Major Changes
