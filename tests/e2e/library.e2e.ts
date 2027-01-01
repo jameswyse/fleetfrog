@@ -2581,12 +2581,12 @@ testOwner(
       await addItem({ fleet, browser, screen }, "Pump cover", {
         "cover.obj": `mtllib ${otherSite.url}/cover.mtl\nv 0 0 0\nv 10 0 0\nv 0 20 0\nf 1 2 3\n`,
       });
-      await expect(shown("Pump cover")).toBeVisible();
+      await expect(shown("Pump cover.obj")).toBeVisible();
 
       await addItem({ fleet, browser, screen }, "Pump clip", {
         "clip.glb": glbOf(sceneOf({}, `${otherSite.url}/clip.png`)),
       });
-      await expect(shown("Pump clip")).toBeVisible();
+      await expect(shown("Pump clip.glb")).toBeVisible();
 
       await addItem({ fleet, browser, screen }, "Pump foot", {
         "foot.bin": modelCorners,
