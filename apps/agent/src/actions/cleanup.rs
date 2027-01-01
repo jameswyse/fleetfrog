@@ -110,12 +110,7 @@ impl CleanupTarget {
                 "The branch or commit has changed since the disk scan.",
             ));
         }
-        let mounts = Mounts::read().await.map_err(GitError::Failed)?;
-        if let Some(mount) = mounts.mounted_under(path) {
-            return Err(GitError::Failed(format!(
-                "A filesystem is mounted at {mount}. Unmount it before removing this folder."
-            )));
-        }
+        Mounts::refuse_under(path).await.map_err(GitError::Failed)?;
         Ok(location)
     }
 }

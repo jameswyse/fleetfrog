@@ -3,12 +3,16 @@ use std::process::Command;
 
 use tokio::sync::OnceCell;
 
+use crate::actions::archive::Folders;
 use crate::cancel::Cancel;
+use crate::checkout_disks::Mounts;
 use crate::discovery::{LocalFolders, find_unknown_checkouts};
 use crate::git::{CheckoutLocation, locate_checkout, read_git_status, read_worktree_status};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::process::GitError;
-use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
+use crate::protocol::{
+    ActionOutcome, Head, Operation, Placement, Upstream, Worktree, WorktreeState,
+};
 use crate::test_support::{Sandbox, context, git, worktree_pair};
 use crate::time::Utc;
 
@@ -3306,4 +3310,148 @@ async fn deepening_a_shallow_clone_can_put_an_unchanged_branch_on_the_remote() {
     let after = older().await;
     assert_eq!(after.local_commits, 0);
     assert!(after.pushed);
+}
+
+async fn checkouts_with_data_folders(home: &Sandbox) -> (CheckoutLocation, CheckoutLocation) {
+    let (main, linked) = worktree_pair(home).await;
+    fs::write(home.path("main/.git/info/exclude"), "data/\n").unwrap();
+    for name in ["main", "linked"] {
+        fs::create_dir(home.path(&format!("{name}/data"))).unwrap();
+        fs::write(home.path(&format!("{name}/data/precious")), name).unwrap();
+    }
+    (main, linked)
+}
+
+fn names_the_mount(outcome: &impl std::fmt::Debug, mount: &str) -> bool {
+    format!("{outcome:?}").contains(&format!("A filesystem is mounted at {mount}."))
+}
+
+#[tokio::test]
+async fn permanent_deletion_refuses_a_mount_in_the_checkout_or_a_worktree() {
+    use crate::actions::trash::delete_checkout;
+    for name in ["main", "linked"] {
+        let home = Sandbox::new();
+        let (main, _) = checkouts_with_data_folders(&home).await;
+        let reviewed = inspect_checkout(&main, Fetch::NotAllowed, context().cancel)
+            .await
+            .unwrap();
+        let mount = home.path(&format!("{name}/data"));
+        Mounts::pretend(&mount, true);
+
+        let review = inspect_checkout(&main, Fetch::NotAllowed, context().cancel)
+            .await
+            .unwrap();
+        let deleted = delete_checkout(
+            &main,
+            &reviewed.fingerprint,
+            true,
+            Fetch::NotAllowed,
+            &context(),
+        )
+        .await;
+
+        assert!(names_the_mount(&review.deletion_problem, &mount));
+        assert!(names_the_mount(&deleted, &mount), "{deleted:?}");
+        for name in ["main", "linked"] {
+            assert!(fs::exists(home.path(&format!("{name}/data/precious"))).unwrap());
+        }
+        Mounts::pretend(&mount, false);
+    }
+}
+
+#[tokio::test]
+async fn removing_a_worktree_refuses_a_mount_before_stashing_its_changes() {
+    let home = Sandbox::new();
+    let (main, linked) = checkouts_with_data_folders(&home).await;
+    fs::write(home.path("linked/new"), "unsaved").unwrap();
+    let inspect = || {
+        inspect_worktree(
+            &main.path,
+            &main.common_directory,
+            &linked.path,
+            context().cancel,
+        )
+    };
+    let reviewed = inspect().await.unwrap().unwrap();
+    let mount = home.path("linked/data");
+    Mounts::pretend(&mount, true);
+
+    let review = inspect().await;
+    let removed = crate::actions::worktree::remove_worktree(
+        &Folders {
+            roots: vec![home.path("")],
+            archive_folder: None,
+        },
+        &main,
+        &linked.path,
+        &reviewed.fingerprint,
+        false,
+        None,
+        &context(),
+    )
+    .await;
+
+    assert!(names_the_mount(&review, &mount), "{review:?}");
+    assert!(names_the_mount(&removed, &mount), "{removed:?}");
+    assert!(fs::exists(home.path("linked/data/precious")).unwrap());
+    assert!(fs::exists(home.path("linked/new")).unwrap());
+    Mounts::pretend(&mount, false);
+}
+
+#[tokio::test]
+async fn emptying_the_trash_keeps_an_item_with_a_mount_until_it_is_unmounted() {
+    use crate::actions::trash::{purge_checkout, restore_checkout, trash_checkout};
+    for folder in ["checkout", "worktrees/1-linked"] {
+        let home = Sandbox::new();
+        let trash = home.path("trash");
+        let (main, _) = checkouts_with_data_folders(&home).await;
+        let trash_main = async || {
+            let reviewed = inspect_checkout(&main, Fetch::NotAllowed, context().cancel)
+                .await
+                .unwrap();
+            trash_checkout(&main, &reviewed.fingerprint, false, &trash, &context())
+                .await
+                .unwrap();
+            crate::store::list_trash(&trash).unwrap().pop().unwrap().id
+        };
+        let purge = async |id: &str| purge_checkout(&trash, &trash, id, &context()).await;
+        let id = trash_main().await;
+        let mount = format!("{trash}/{id}/{folder}/data");
+        Mounts::pretend(&mount, true);
+
+        let kept = purge(&id).await;
+        assert!(names_the_mount(&kept, &mount), "{kept:?}");
+        assert!(fs::exists(format!("{mount}/precious")).unwrap());
+
+        let restored = restore_checkout(&trash, &id, &context()).await.unwrap();
+        assert!(
+            matches!(restored, ActionOutcome::Succeeded { .. }),
+            "{restored:?}"
+        );
+        Mounts::pretend(&mount, false);
+
+        let id = trash_main().await;
+        let purged = purge(&id).await.unwrap();
+        assert!(
+            matches!(purged, ActionOutcome::Succeeded { .. }),
+            "{purged:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn removing_a_folder_refuses_a_mount_inside_it_but_still_removes_a_link() {
+    let home = Sandbox::new();
+    let folder = home.path("folder");
+    let link = home.path("link");
+    fs::create_dir_all(home.path("folder/data")).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    Mounts::pretend(&home.path("folder/data"), true);
+
+    assert!(crate::store::remove_tree(&folder).await.is_err());
+    crate::store::remove_tree(&link).await.unwrap();
+
+    assert!(fs::exists(home.path("folder/data")).unwrap());
+    assert!(!fs::exists(&link).unwrap());
+    Mounts::pretend(&home.path("folder/data"), false);
 }

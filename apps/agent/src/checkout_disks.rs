@@ -16,6 +16,10 @@ pub struct Mounts {
     subtrees: BTreeMap<String, String>,
 }
 
+#[cfg(test)]
+static PRETEND_MOUNTS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 #[cfg(target_os = "macos")]
 fn volume_uuid(point: &str) -> Option<String> {
     let path = std::ffi::CString::new(point).ok()?;
@@ -152,13 +156,53 @@ impl Mounts {
             .map(String::as_str)
     }
 
+    pub async fn refuse_under(path: &str) -> Result<(), String> {
+        let folder = path.to_owned();
+        let resolved = ask(path, move || paths::resolve_existing(&folder))
+            .await
+            .map_err(|_| crate::silent_drives::NOT_ANSWERING.to_owned())?
+            .map_err(|error| format!("Couldn't check {path} for mounted disks. {error}"))?;
+
+        match Self::read().await?.mounted_under(&resolved) {
+            Some(mount) => Err(format!(
+                "A filesystem is mounted at {mount}. Unmount it before removing this folder."
+            )),
+            None => Ok(()),
+        }
+    }
+
     pub async fn read() -> Result<Self, String> {
         ask("mount table", read_mounts)
             .await
             .ok()
             .flatten()
+            .map(|mounts| {
+                #[cfg(test)]
+                let mounts = mounts.with_pretend_mounts();
+                mounts
+            })
             .filter(|mounts| mounts.entries.contains_key("/"))
             .ok_or_else(|| "Couldn't read the list of mounted disks.".into())
+    }
+
+    #[cfg(test)]
+    pub fn pretend(point: &str, mounted: bool) {
+        let mut points = PRETEND_MOUNTS.lock().unwrap();
+
+        if mounted {
+            points.insert(point.to_owned());
+        } else {
+            points.remove(point);
+        }
+    }
+
+    #[cfg(test)]
+    fn with_pretend_mounts(mut self) -> Self {
+        let points = PRETEND_MOUNTS.lock().unwrap();
+
+        self.entries
+            .extend(points.iter().map(|point| (point.clone(), point.clone())));
+        self
     }
 
     #[cfg(target_os = "macos")]

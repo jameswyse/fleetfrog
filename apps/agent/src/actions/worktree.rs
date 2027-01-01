@@ -1,5 +1,6 @@
 use super::archive::Folders;
 use super::git_actions::delete_branches;
+use crate::checkout_disks::Mounts;
 use crate::discovery::recovery_checkout;
 use crate::git::{
     git_directories, git_file_target, linked_git_file, list_worktrees, read_operation,
@@ -149,6 +150,10 @@ pub async fn remove_worktree(
             return Ok(skipped(SkipReason::NoSuchWorktree));
         }
 
+        Mounts::refuse_under(worktree)
+            .await
+            .map_err(GitError::Failed)?;
+
         let uncommitted_before = read_uncommitted_files(worktree).await.ok();
         let Some(inspection) =
             inspect_worktree(path, &repository.common_directory, worktree, context.cancel).await?
@@ -291,6 +296,9 @@ pub async fn remove_worktree(
             let mut args = vec!["worktree", "remove"];
             args.extend(force_flags(&inspection));
             args.push(worktree);
+            Mounts::refuse_under(worktree)
+                .await
+                .map_err(GitError::Failed)?;
             run_git_action(GitAction::new(path, &args, context.output), context.cancel).await?;
         }
 

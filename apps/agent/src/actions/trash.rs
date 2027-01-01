@@ -2,6 +2,7 @@
 
 use aws_lc_rs::rand::SecureRandom;
 
+use crate::checkout_disks::Mounts;
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{
     Fetch, cache_deletion_fingerprint, checkout_contents, inspect_checkout, unsaved_files_digest,
@@ -225,6 +226,10 @@ pub async fn delete_checkout(
         return Ok(problem);
     }
 
+    Mounts::refuse_under(&location.path)
+        .await
+        .map_err(GitError::Failed)?;
+
     let inspection = inspect_checkout(location, fetch, context.cancel).await?;
     if context.cleanup.is_some() {
         super::cleanup::check_clone(&inspection)?;
@@ -271,6 +276,9 @@ pub async fn delete_checkout(
         if !git::links_back(&worktree.path, &location.common_directory) {
             return Ok(skipped(SkipReason::ChangedSinceInspection));
         }
+        Mounts::refuse_under(&worktree.path)
+            .await
+            .map_err(GitError::Failed)?;
 
         run_git_action(
             GitAction::new(
@@ -519,6 +527,9 @@ pub async fn purge_checkout(
         return Ok(failed(
             "The archive check was interrupted. Restore this copy before archiving it again.",
         ));
+    }
+    if let Err(problem) = Mounts::refuse_under(&store::item_directory(&trashed.root, id)).await {
+        return Ok(failed(problem));
     }
     let checked_checkout = if let Some(worktrees) = &trashed.worktrees {
         if let Some(problem) = purge_problem(&trashed, worktrees, id).await? {
