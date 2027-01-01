@@ -18,6 +18,7 @@ use crate::{http, machine};
 
 const LIFETIME: Duration = Duration::from_secs(600);
 const LONGEST_NAME: usize = 64;
+const MAC_APP: &str = "mac-app";
 const HUB_HEADER: &str = "x-fleetfrog-hub";
 const STAY_ON_THE_PAGE: &str =
     "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
@@ -89,8 +90,9 @@ struct Reply {
     body: Vec<u8>,
 }
 
-struct ApprovalRequest {
+pub struct ApprovalRequest {
     hub: Hub,
+    mac_app: bool,
     listener: TcpListener,
     verifier: String,
     state: String,
@@ -126,20 +128,25 @@ impl Hub {
     }
 
     pub async fn approve(self) -> Result<PairingInvite, ApprovalError> {
-        let request = self.request_approval().await?;
+        let request = self
+            .request_approval(cfg!(windows).then_some("windows"))
+            .await?;
 
-        if !open_browser(&request.link) {
+        if !open_browser(request.link()) {
             return Err(ApprovalError::NoBrowser);
         }
 
         eprintln!(
             "Approve this machine in your browser. If it didn't open, open this link on this machine.\n{}\nNo browser here? {ADD_MACHINE}",
-            request.link
+            request.link()
         );
         request.wait().await
     }
 
-    async fn request_approval(self) -> Result<ApprovalRequest, ApprovalError> {
+    pub async fn request_approval(
+        self,
+        platform: Option<&str>,
+    ) -> Result<ApprovalRequest, ApprovalError> {
         let unavailable = |error: std::io::Error| ApprovalError::Unreachable(error.to_string());
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -163,12 +170,13 @@ impl Hub {
             ("expires", &expires.to_string()),
         ]);
 
-        if cfg!(windows) {
-            link.query_pairs_mut().append_pair("platform", "windows");
+        if let Some(platform) = platform {
+            link.query_pairs_mut().append_pair("platform", platform);
         }
 
         Ok(ApprovalRequest {
             hub: self,
+            mac_app: platform == Some(MAC_APP),
             listener,
             verifier,
             state,
@@ -179,7 +187,11 @@ impl Hub {
 }
 
 impl ApprovalRequest {
-    async fn wait(self) -> Result<PairingInvite, ApprovalError> {
+    pub fn link(&self) -> &Url {
+        &self.link
+    }
+
+    pub async fn wait(self) -> Result<PairingInvite, ApprovalError> {
         let answer = browser_approval::answer(
             self.listener,
             &self.hub.origin,
@@ -192,7 +204,7 @@ impl ApprovalRequest {
             Ok(Ok(Answer::Declined)) => return Err(ApprovalError::Declined),
             Ok(Ok(Answer::Approved { code })) => code,
         };
-        let exchange = json!({"code": code, "verifier": self.verifier}).to_string();
+        let exchange = exchange_body(&code, &self.verifier, self.mac_app);
         let reply = self.hub.send("POST", exchange.as_bytes()).await?;
 
         if reply.status != 200 {
@@ -209,6 +221,14 @@ impl ApprovalRequest {
             post_quantum_fingerprint: offer.post_quantum_fingerprint,
         })
     }
+}
+
+fn exchange_body(code: &str, verifier: &str, mac_app: bool) -> String {
+    let mut body = json!({"code": code, "verifier": verifier});
+    if mac_app {
+        body["platform"] = json!(MAC_APP);
+    }
+    body.to_string()
 }
 
 impl Hub {
@@ -319,6 +339,62 @@ fn plain_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn mac_request() -> ApprovalRequest {
+        let origin = "https://pond.example".to_string();
+        Hub {
+            url: Url::parse(&origin).unwrap(),
+            origin,
+        }
+        .request_approval(Some("mac-app"))
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_the_app_confirms_the_mac_approval_during_exchange() {
+        let request = mac_request().await;
+        let body = |app| {
+            serde_json::from_str::<Value>(&exchange_body("code", &request.verifier, app)).unwrap()
+        };
+        assert_eq!(body(request.mac_app)["platform"], "mac-app");
+        assert_eq!(
+            body(false),
+            json!({"code": "code", "verifier": request.verifier})
+        );
+    }
+
+    #[tokio::test]
+    async fn the_mac_app_can_reopen_the_same_request_and_cancel_it() {
+        let request = mac_request().await;
+        let link = request.link().clone();
+        let address = request.listener.local_addr().unwrap();
+        assert!(address.ip().is_loopback());
+        assert!(
+            link.query_pairs()
+                .any(|(key, value)| key == "platform" && value == "mac-app")
+        );
+        assert!(!link.as_str().contains(&request.verifier));
+
+        tokio::time::pause();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), request.wait())
+                .await
+                .is_err()
+        );
+        let _available = TcpListener::bind(address).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn reopening_a_mac_request_does_not_extend_its_ten_minutes() {
+        let request = mac_request().await;
+        let link = request.link().clone();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(599)).await;
+        assert_eq!(request.link(), &link);
+        let result = tokio::time::timeout(Duration::from_secs(2), request.wait()).await;
+        assert!(matches!(result, Ok(Err(ApprovalError::Expired))));
+    }
 
     fn reply(status: u16, hub: Option<&str>, body: &str) -> Reply {
         Reply {

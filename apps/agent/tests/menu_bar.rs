@@ -218,9 +218,14 @@ async fn the_menu_runs_as_an_app_while_its_agent_runs_as_background_work() {
 
     until_the_hub_is_read(&world).await;
 
-    let menu = until_the_menu_runs(&world).await;
+    let menu = until_menus(
+        &world,
+        "one menu runs above background priority",
+        |menus| matches!(menus, [menu] if menu.has_an_agent && menu.priority > BACKGROUND_WORK),
+    )
+    .await
+    .remove(0);
 
-    assert!(menu.priority > BACKGROUND_WORK, "{menu:?}");
     assert!(
         !output("lsappinfo", &["info", &output("lsappinfo", &["front"])]).contains(&menu.pid),
         "it came to the front"

@@ -56,8 +56,11 @@ const approved = {
   approvedAt: pairedAt,
 };
 
-function answeredAddress(approval: typeof approved | null) {
-  const { search } = answeredRequest(request, approval);
+function answeredAddress(approval: typeof approved | null, platform?: string) {
+  const { search } = answeredRequest(
+    platform === undefined ? request : { ...request, platform },
+    approval,
+  );
 
   return AppRoute.ConnectMachine.href({ search });
 }
@@ -78,7 +81,7 @@ function open({
       ? AppRoute.ConnectMachine.href({
           search: platform === undefined ? request : { ...request, platform },
         })
-      : answeredAddress(answer);
+      : answeredAddress(answer, platform);
 
   const route = Option.getOrThrow(AppRoute.parse(address));
   assert(route._tag === "ConnectMachine");
@@ -159,7 +162,67 @@ test("a Windows PC is added with repos and sessions off, without being asked abo
   );
 });
 
-test("any other platform is asked about repos and sessions", () => {
+const macApp = { platform: "mac-app" };
+
+test("the Mac app asks once about features and sends no browser choices", () => {
+  const scene = open(macApp);
+
+  assert.equal(title(scene), "Add this Mac to your fleet?");
+  assert.match(formText(scene), /laptop will send hardware and usage details to hub.example/);
+  assert.match(formText(scene), /If someone sent you this link, close the page/);
+  assert(!scene.query(Locator.attr("id", "new-machine-purpose")));
+  assert(!scene.query(Locator.attr("id", "new-machine-repositories")));
+  assert(!scene.query(radio("Yes")));
+  assert(scene.query(button("Add this Mac")));
+  scene.submit(Locator.tag("form")).expectExact(
+    ApproveMachine.make({
+      request: { ...request, ...macApp },
+      target: { platform: "mac-app", machineId: null },
+    }),
+  );
+});
+
+test("reconnecting from the Mac app keeps the existing settings and warns who gets sessions", () => {
+  const scene = open(macApp)
+    .change(reconnect, { checked: true })
+    .change(replaced, { value: machine.id });
+
+  assert.match(formText(scene), /past and future coding sessions/);
+  assert.match(formText(scene), /That account may not be yours/);
+  assert.match(formText(scene), /another agent is connected/);
+  scene.submit(Locator.tag("form")).expectExact(
+    ApproveMachine.make({
+      request: { ...request, ...macApp },
+      target: { platform: "mac-app", machineId: machine.id },
+    }),
+  );
+});
+
+test("approval sends the person back to the Mac app even after a reload or connection", () => {
+  const scene = open({ ...macApp, answer: approved });
+  assert.equal(title(scene), "Mac approved");
+  assert(scene.query(Locator.text("Continue in FleetFrog on laptop.")));
+  scene.loaded("fleet", live({ ...fleet, machines: [laptop] })).expectNone();
+  assert.equal(title(scene), "Mac approved");
+  assert(!scene.query(Locator.tag("form")));
+});
+
+test("a Mac request can't be approved after expiry, decline or without admin access", () => {
+  for (const props of [{ now: expires }, { answer: null }, { mayAdd: false }]) {
+    const scene = open({ ...macApp, ...props });
+    assert(!scene.query(Locator.tag("form")));
+    assert(!scene.query(button("Add this Mac")));
+  }
+
+  open(macApp)
+    .click(button("Decline"))
+    .expectExact(
+      AnswerMachine.make({ request: { ...request, ...macApp }, approval: null }),
+      focusHeading,
+    );
+});
+
+test("the CLI and unknown platforms are asked about repos and sessions", () => {
   for (const scene of [open(), open({ platform: "darwin" })]) {
     assert(!formText(scene).includes(reports));
     assert(scene.query(Locator.attr("id", "new-machine-repositories")));

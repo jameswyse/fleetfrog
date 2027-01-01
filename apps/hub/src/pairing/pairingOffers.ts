@@ -54,6 +54,7 @@ export class PairingOffers extends Context.Service<
     readonly approve: (
       target: PairingTarget & { readonly machineId: MachineId },
       challenge: string,
+      platform?: typeof PairingExchange.Type.platform,
     ) => Effect.Effect<MachineApproval, TailscaleServeUnavailable | MachineAlreadyApproved>;
     readonly exchange: (
       exchange: typeof PairingExchange.Type,
@@ -74,6 +75,7 @@ export class PairingOffers extends Context.Service<
         string,
         {
           readonly target: PairingTarget;
+          readonly platform: typeof PairingExchange.Type.platform;
           readonly codeHash: string | null;
           readonly codeExpiresAt: DateTime.Utc;
           readonly forgetAt: DateTime.Utc;
@@ -152,7 +154,7 @@ export class PairingOffers extends Context.Service<
             }),
           ),
         ),
-        approve: Effect.fn("PairingOffers.approve")(function* (target, challenge) {
+        approve: Effect.fn("PairingOffers.approve")(function* (target, challenge, platform) {
           yield* endpoint;
           const now = yield* DateTime.now;
 
@@ -170,6 +172,7 @@ export class PairingOffers extends Context.Service<
 
           approvals.set(challenge, {
             target,
+            platform,
             codeHash: hashCode(code),
             codeExpiresAt: DateTime.addDuration(now, approvalLifetime),
             forgetAt: DateTime.addDuration(now, offerLifetime),
@@ -177,13 +180,14 @@ export class PairingOffers extends Context.Service<
 
           return { code: Redacted.make(code), machineId: target.machineId, approvedAt: now };
         }),
-        exchange: Effect.fn("PairingOffers.exchange")(function* ({ code, verifier }) {
+        exchange: Effect.fn("PairingOffers.exchange")(function* ({ code, verifier, platform }) {
           const now = yield* DateTime.now;
           const challenge = tokenChallenge(verifier);
           const approval = approvals.get(challenge);
 
           if (
             approval === undefined ||
+            approval.platform !== platform ||
             approval.codeHash === null ||
             !sameSecret(approval.codeHash, hashCode(code)) ||
             DateTime.isLessThan(approval.codeExpiresAt, now)
