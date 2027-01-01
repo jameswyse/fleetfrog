@@ -12,7 +12,7 @@ import {
 } from "../actions/testActionTargets.ts";
 import { testAlert } from "../alerts/testAlerts.ts";
 import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
-import { countPassing, currentReadings, describeFleet, fleetSections } from "./fleetView.ts";
+import { countPassing, machineReadings, describeFleet, fleetSections } from "./fleetView.ts";
 import { at, cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
 import type { ActiveAlert } from "@fleetfrog/protocol/domain/alert";
@@ -156,6 +156,26 @@ test("sorting by network counts what a machine receives and sends", () => {
   );
 });
 
+test("an offline machine sorts by its last disk use, which no longer counts as nearly full", () => {
+  const disk = (freeBytes: number) => ({
+    usage: {
+      cpuUsedShare: null,
+      memoryUsedBytes: null,
+      disks: [{ name: "Disk", holdsHome: true, totalBytes: 100, freeBytes, purgeableBytes: 0 }],
+      sampledAt: at,
+    },
+  });
+
+  const full = named(3, "full", { ...disk(2), connection: offline.connection });
+  const roomy = named(4, "roomy", disk(60));
+
+  assert.deepEqual(
+    shown([roomy, full], { grouped: false, sort: { by: "disk", descending: true } }),
+    [[null, ["full", "roomy"]]],
+  );
+  assert.equal(machineReadings(full).diskNearlyFull, false);
+});
+
 test("a reading from before a machine disconnected doesn't count as current", () => {
   const stopped = named(3, "stopped", { connection: offline.connection });
 
@@ -184,10 +204,10 @@ test("a home filesystem is nearly full even when its thin pool has room", () => 
   };
 
   const computer = named(1, "work", { usage: { ...usage, disks: [home, pool] } });
-  const readings = currentReadings(computer);
+  const readings = machineReadings(computer);
   assert.deepEqual(readings.nearlyFullDisks, [home]);
   assert.equal(readings.disk, 0.1);
-  assert.equal(currentReadings({ ...computer, diskFigure: { _tag: "FullestDisk" } }).disk, 0.95);
+  assert.equal(machineReadings({ ...computer, diskFigure: { _tag: "FullestDisk" } }).disk, 0.95);
 });
 
 test("Needs attention shows the machines with an alert, and combines with online and offline", () => {
@@ -295,7 +315,7 @@ test("commits waiting in a worktree count as something to push", () => {
 
 test("purgeable space and a large disk with room to spare aren't nearly full", () => {
   const names = (...disks: ReadonlyArray<Partial<Disk>>) =>
-    currentReadings(
+    machineReadings(
       named(1, "work", {
         usage: {
           ...usage,

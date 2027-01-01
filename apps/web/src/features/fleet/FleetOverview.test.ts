@@ -633,7 +633,7 @@ test(
               fleet: { ...saved.fleet, compact },
             }));
             yield* TestHost.settle;
-            assert.match(row(), /4 cores.*8 GB.*98%/s);
+            assert.match(row(), /4 cores.*8 GB.*98%, 3.9 of 4 TB, when last online/s);
             assert.notContains(row(), "25%");
             assert.notContains(row(), "nearly full");
             assert(play.root.query(Locator.attr("title", "When last online")));

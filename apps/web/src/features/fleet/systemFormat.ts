@@ -124,8 +124,7 @@ export function describeProcessorCount(system: SystemInfo): string {
   return plural(cores, unit);
 }
 
-export const shownDiskOf = ({ usage, diskFigure }: Machine) =>
-  usage && shownDisk(usage.disks, diskFigure);
+const shownDiskOf = ({ usage, diskFigure }: Machine) => usage && shownDisk(usage.disks, diskFigure);
 
 export function describeReadingAmount(machine: Machine, metric: ReadingMetric): string | null {
   const {

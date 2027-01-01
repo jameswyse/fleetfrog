@@ -2,11 +2,10 @@ import { Pause, TriangleAlert } from "lucide";
 
 import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { describeCapacity, describeReadingAmount, percent, shownDiskOf } from "./systemFormat.ts";
+import { describeCapacity, describeReadingAmount, percent } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -131,31 +130,6 @@ export function capacityCell<M>(h: Html.H<M>, reading: ReadingMetric, amount: st
     .children(h.span.class("block @machines:sr-only").children(readingLabel(h, reading)), amount);
 }
 
-function rememberedCell<M>(
-  h: Html.H<M>,
-  machine: Machine,
-  { reading, compact }: { readonly reading: ReadingMetric; readonly compact: boolean },
-) {
-  const capacity = describeCapacity(machine, reading);
-
-  if (capacity !== null) {
-    return capacityCell(h, reading, capacity);
-  }
-
-  const disk = reading === "disk" ? shownDiskOf(machine) : null;
-
-  return ReadingCell(h, {
-    reading,
-    compact,
-    share: disk && diskShare(disk),
-    unread: unreadNote(machine),
-    amount: disk && describeReadingAmount(machine, reading),
-    keepsAmount: disk !== null && disk.name !== null,
-    past: true,
-    ...(disk && { title: "When last online" }),
-  });
-}
-
 export function MachineReadingCell<M>(
   h: Html.H<M>,
   {
@@ -166,7 +140,23 @@ export function MachineReadingCell<M>(
   const { reading, share, stopped = false } = options;
 
   if (machine.connection._tag !== "Online") {
-    return rememberedCell(h, machine, options);
+    const capacity = describeCapacity(machine, reading);
+    const amount = share === null ? null : describeReadingAmount(machine, reading);
+
+    return capacity !== null
+      ? capacityCell(h, reading, capacity)
+      : ReadingCell(h, {
+          ...options,
+          unread: unreadNote(machine),
+          amount,
+          past: true,
+          ...(share !== null && {
+            title: "When last online",
+            spoken: [percent.format(share), amount, "when last online"]
+              .filter((part) => part !== null)
+              .join(", "),
+          }),
+        });
   }
 
   return ReadingCell(h, {
