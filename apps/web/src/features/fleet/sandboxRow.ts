@@ -23,8 +23,7 @@ import {
   OverviewPlainRow,
 } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
-import { ReadingCell } from "./ReadingCell.ts";
-import { readingLabels } from "./readingLabels.ts";
+import { capacityCell, ReadingCell } from "./ReadingCell.ts";
 import { stateWords, type Listed } from "./sandboxGroup.ts";
 import { cornerDot, statusDot } from "./statusDot.ts";
 import { statusLabel } from "./statusLabel.ts";
@@ -268,16 +267,6 @@ function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOptions
         h.span
           .class(detailNote(compact) + "@machines:ps-4 " + wrapsInTable)
           .children(describeStop(stops.time, now)),
-    );
-}
-
-function capacityCell<M>(h: Html.H<M>, reading: ReadingMetric, amount: string) {
-  return h.span
-    .key(reading)
-    .class(overviewCell + "col-span-2 text-[0.8125rem] text-ink-muted @max-machines:self-start")
-    .children(
-      h.span.class("block @machines:sr-only").children(readingLabels[reading] + " "),
-      amount,
     );
 }
 

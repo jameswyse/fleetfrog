@@ -124,7 +124,8 @@ export function describeProcessorCount(system: SystemInfo): string {
   return plural(cores, unit);
 }
 
-const shownDiskOf = ({ usage, diskFigure }: Machine) => usage && shownDisk(usage.disks, diskFigure);
+export const shownDiskOf = ({ usage, diskFigure }: Machine) =>
+  usage && shownDisk(usage.disks, diskFigure);
 
 export function describeReadingAmount(machine: Machine, metric: ReadingMetric): string | null {
   const {
@@ -150,6 +151,19 @@ export function describeReadingAmount(machine: Machine, metric: ReadingMetric): 
         ? describeDiskAmount(disk)
         : `${diskLabel({ name: disk.name })}, ${describeDiskAmount(disk)}`),
   }[metric];
+}
+
+export function describeCapacity(
+  { info: { system } }: Machine,
+  metric: ReadingMetric,
+): string | null {
+  return system === null
+    ? null
+    : {
+        cpu: describeProcessorCount(system),
+        memory: formatExactMemory(system.memoryBytes),
+        disk: null,
+      }[metric];
 }
 
 export function freeMemory({ usage, info: { system } }: Machine): string | null {

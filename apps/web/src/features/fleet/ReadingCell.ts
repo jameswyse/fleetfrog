@@ -2,10 +2,11 @@ import { Pause, TriangleAlert } from "lucide";
 
 import { Gauge } from "#/ui/Gauge.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { describeReadingAmount, percent } from "./systemFormat.ts";
+import { describeCapacity, describeReadingAmount, percent, shownDiskOf } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -26,6 +27,14 @@ export function missingReading<M>(h: Html.H<M>, unread: string) {
       h.span.class("sr-only").children(unread),
     );
 }
+
+const readingLabel = <M>(h: Html.H<M>, reading: ReadingMetric) =>
+  reading === "memory"
+    ? [
+        h.span.class("md:hidden").children("RAM "),
+        h.span.class("max-md:hidden").children("Memory "),
+      ]
+    : readingLabels[reading] + " ";
 
 export function ReadingCell<M>(
   h: Html.H<M>,
@@ -80,14 +89,7 @@ export function ReadingCell<M>(
             .children(Icon(h, readingIcons[reading], "size-3.75")),
           h.span
             .class("text-ink-muted md:@max-md:sr-only @machines:sr-only max-md:text-xs")
-            .children(
-              reading === "memory"
-                ? [
-                    h.span.class("md:hidden").children("RAM "),
-                    h.span.class("max-md:hidden").children("Memory "),
-                  ]
-                : readingLabels[reading] + " ",
-            ),
+            .children(readingLabel(h, reading)),
           share === null
             ? missingReading(h, unread)
             : h.span
@@ -122,6 +124,38 @@ export function ReadingCell<M>(
     );
 }
 
+export function capacityCell<M>(h: Html.H<M>, reading: ReadingMetric, amount: string) {
+  return h.span
+    .key(reading)
+    .class(overviewCell + "col-span-2 text-[0.8125rem] text-ink-muted @max-machines:self-start")
+    .children(h.span.class("block @machines:sr-only").children(readingLabel(h, reading)), amount);
+}
+
+function rememberedCell<M>(
+  h: Html.H<M>,
+  machine: Machine,
+  { reading, compact }: { readonly reading: ReadingMetric; readonly compact: boolean },
+) {
+  const capacity = describeCapacity(machine, reading);
+
+  if (capacity !== null) {
+    return capacityCell(h, reading, capacity);
+  }
+
+  const disk = reading === "disk" ? shownDiskOf(machine) : null;
+
+  return ReadingCell(h, {
+    reading,
+    compact,
+    share: disk && diskShare(disk),
+    unread: unreadNote(machine),
+    amount: disk && describeReadingAmount(machine, reading),
+    keepsAmount: disk !== null && disk.name !== null,
+    past: true,
+    ...(disk && { title: "When last online" }),
+  });
+}
+
 export function MachineReadingCell<M>(
   h: Html.H<M>,
   {
@@ -130,6 +164,10 @@ export function MachineReadingCell<M>(
   }: Omit<Parameters<typeof ReadingCell>[1], "unread" | "amount"> & { readonly machine: Machine },
 ) {
   const { reading, share, stopped = false } = options;
+
+  if (machine.connection._tag !== "Online") {
+    return rememberedCell(h, machine, options);
+  }
 
   return ReadingCell(h, {
     ...options,
