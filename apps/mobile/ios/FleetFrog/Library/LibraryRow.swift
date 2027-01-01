@@ -49,6 +49,7 @@ extension LibraryEntry {
 struct LibraryRow: View {
     let hub: Hub
     let entry: LibraryEntry
+    var title: String?
     let detail: [String?]
     @Environment(\.dynamicTypeSize) private var size
 
@@ -57,8 +58,8 @@ struct LibraryRow: View {
             if !size.isAccessibilitySize { LibraryIcon(hub: hub, entry: entry) }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(entry.name).font(.headline).foregroundStyle(Color.ink).lineLimit(2)
-                    if entry.pinned {
+                    Text(title ?? entry.name).font(.headline).foregroundStyle(Color.ink).lineLimit(2)
+                    if entry.pinned && title == nil {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Pinned")
                     }
                 }

@@ -74,6 +74,8 @@ struct HubScreen: View {
     @State private var revealing = false
     @State private var tab = UserDefaults.standard.string(forKey: "lastTab") ?? "Fleet"
     @State private var accountOpen = false
+    @State private var libraryHubs = UserDefaults.standard.stringArray(forKey: "libraryHubs") ?? []
+    @Environment(\.scenePhase) private var phase
     @State private var lastWidgetRequest = 0
 
     var body: some View {
@@ -84,12 +86,15 @@ struct HubScreen: View {
                     address = hub.origin
                     connect()
                 }
-                AppTabs(selection: $tab) {
+                AppTabs(hasLibrary: libraryHubs.contains(hub.origin), selection: $tab) {
                     FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil)
                 } work: { work in
                     WorkScreen(hub: hub, work: work, reconnect: reconnect)
                         .id(work == .usage ? widgetRefresh : 0)
+                } library: {
+                    LibraryScreen(hub: hub, reconnect: reconnect)
                 }
+                .task(id: phase) { if phase == .active { await findLibrary(hub) } }
                 .environment(\.accountOpen, $accountOpen)
                 .sheet(isPresented: $accountOpen) {
                     NavigationStack {
@@ -177,6 +182,14 @@ struct HubScreen: View {
         } message: {
             Text(problem ?? "")
         }
+    }
+
+    private func findLibrary(_ hub: Hub) async {
+        let discovery = Hub(origin: hub.origin, token: "")
+        guard let version = try? await discovery.read("", as: MobileVersion.self) else { return }
+        let others = libraryHubs.filter { origin in origin != hub.origin && hubs.contains { $0.origin == origin } }
+        libraryHubs = others + (version.features?.contains("library") == true ? [hub.origin] : [])
+        UserDefaults.standard.set(libraryHubs, forKey: "libraryHubs")
     }
 
     private func save(_ change: () throws -> Void) {

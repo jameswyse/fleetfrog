@@ -1,0 +1,268 @@
+import SwiftUI
+
+struct LibraryScreen: View {
+    let hub: Hub
+    let reconnect: () -> Void
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.tabReturn) private var tabReturn
+    @AppStorage("libraryView") private var view = Mode.recent
+    @State private var recent = PageLoad<LibraryRecent>()
+    @State private var folders: LibraryFolders
+    @State private var results: LibraryPager?
+    @State private var text = ""
+    @State private var kind: LibrarySearch.Kind?
+    @State private var selection: LibraryEntry?
+    @State private var openGroups: Set<String> = []
+
+    private enum Mode: String, CaseIterable {
+        case recent = "Recent", folders = "Folders"
+    }
+
+    init(hub: Hub, reconnect: @escaping () -> Void) {
+        self.hub = hub
+        self.reconnect = reconnect
+        _folders = State(initialValue: LibraryFolders { folder, cursor in
+            let path = "/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor)
+            return try await hub.read(path, as: LibraryPage.self)
+        })
+    }
+
+    private var search: LibrarySearch? { LibrarySearch(text: text, kind: kind) }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: width == .regular ? nil : $selection) {
+                if let results, search != nil {
+                    found(results)
+                } else if search != nil {
+                    ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                } else {
+                    Picker("View", selection: $view) {
+                        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                    if view == .recent { activity } else { tree }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden).background(Color.shore)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .listSectionSpacing(16)
+            .searchable(text: $text, prompt: "Search files")
+            .navigationTitle("Library")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar(removing: .sidebarToggle)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Type", selection: $kind) {
+                            Text("All types").tag(LibrarySearch.Kind?.none)
+                            ForEach(LibrarySearch.Kind.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                        }
+                    } label: {
+                        Label("Type", systemImage: kind == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityValue(kind?.rawValue ?? "All types")
+                    AccountButton()
+                }
+            }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .refreshable { await load() }
+            .navigationSplitViewColumnWidth(360)
+        } detail: {
+            NavigationStack {
+                if let selection {
+                    LibraryItemScreen(hub: hub, entry: selection)
+                } else {
+                    ContentUnavailableView("Choose a file", systemImage: "books.vertical")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.shore)
+                }
+            }.id(selection?.id)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: tabReturn) { if width == .compact { selection = nil } }
+        .task(id: search) {
+            guard let search else {
+                results = nil
+                return
+            }
+            if !text.isEmpty { do { try await Task.sleep(for: .milliseconds(280)) } catch { return } }
+            let pager = LibraryPager { cursor in
+                var page = search
+                page.after = cursor
+                return try await hub.searchLibrary(page)
+            }
+            await pager.reload()
+            if !Task.isCancelled { results = pager }
+        }
+        .task(id: Refresh(mode: view, active: phase == .active)) { if phase == .active { await load() } }
+    }
+
+    private struct Refresh: Equatable {
+        let mode: Mode
+        let active: Bool
+    }
+
+    private func load() async {
+        if search != nil, let results { return await results.reload() }
+        switch view {
+        case .recent: await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
+        case .folders: await folders.reload()
+        }
+    }
+
+    @ViewBuilder private func found(_ pager: LibraryPager) -> some View {
+        if pager.rows?.isEmpty == true && pager.problem == nil {
+            if text.trimmingCharacters(in: .whitespaces).isEmpty {
+                ContentUnavailableView("No \(kind?.rawValue.lowercased() ?? "files")", systemImage: "books.vertical").listRowBackground(Color.clear)
+            } else {
+                ContentUnavailableView.search(text: text).listRowBackground(Color.clear)
+            }
+        } else {
+            ForEach(pager.rows ?? []) { entry in
+                row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
+            }
+            PagerEnd(pager: pager, reconnect: reconnect)
+        }
+    }
+
+    @ViewBuilder private var activity: some View {
+        if let problem = recent.problem {
+            ListProblem(problem: problem, reconnect: reconnect) { await load() }
+        }
+        if let value = recent.value {
+            if value.rows.isEmpty { Text("No recent files").foregroundStyle(.secondary).listRowBackground(Color.card) }
+            ForEach(value.periods()) { period in
+                Section {
+                    ForEach(period.rows) { item in
+                        if item.entries.count == 1, let entry = item.entries.first {
+                            row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), when(item)]) }
+                        } else if let first = item.entries.first {
+                            let open = openGroups.contains(item.id)
+                            Disclosure(open: open) {
+                                if open { openGroups.remove(item.id) } else { openGroups.insert(item.id) }
+                            } label: {
+                                LibraryRow(hub: hub, entry: first, title: item.groupName, detail: [place(first), when(item)])
+                            }
+                            if open {
+                                ForEach(item.entries) { entry in
+                                    row(entry) { LibraryRow(hub: hub, entry: entry, detail: [entry.kindName]).padding(.leading, 20) }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text(period.id).font(.headline).textCase(nil)
+                }
+            }
+        } else if recent.problem == nil {
+            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+        }
+    }
+
+    private var tree: some View {
+        Section {
+            ForEach(folders.rows) { item in
+                switch item {
+                case .entry(let entry, let depth):
+                    let inset = indent(depth)
+                    if entry.opensAsFolder {
+                        Disclosure(open: folders.expanded.contains(entry.id)) {
+                            Task { await folders.toggle(entry) }
+                        } label: {
+                            LibraryRow(hub: hub, entry: entry, detail: [entry.kindName]).padding(.leading, inset)
+                        }
+                    } else {
+                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [entry.kindName, entry.changed]).padding(.leading, inset) }
+                    }
+                case .empty(let folder, let depth):
+                    Text(folder.isEmpty ? "No files" : "This folder is empty").foregroundStyle(.secondary)
+                        .padding(.leading, indent(depth)).listRowBackground(Color.card)
+                case .more(let pager, _, _):
+                    PagerEnd(pager: pager, reconnect: reconnect)
+                }
+            }
+        }
+    }
+
+    private func indent(_ depth: Int) -> CGFloat { CGFloat(min(depth, 5)) * 20 }
+
+    private func place(_ entry: LibraryEntry) -> String { entry.path.joined(separator: " / ") }
+
+    private func when(_ item: LibraryRecent.Activity) -> String? {
+        guard let time = instant(item.at)?.formatted(.relative(presentation: .numeric)) else { return nil }
+        return switch item.why {
+        case "opened": "Opened " + time
+        case "shown": "Shown in chat " + time
+        default: time
+        }
+    }
+
+    @ViewBuilder private func row(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
+        if entry.contents == nil {
+            label().listRowBackground(Color.card)
+        } else if width == .regular {
+            let chosen = selection?.id == entry.id
+            Button { selection = entry } label: {
+                label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            .listRowBackground(SelectionBackground(selected: chosen))
+        } else {
+            NavigationLink(value: entry, label: label).listRowBackground(Color.card)
+        }
+    }
+}
+
+private struct Disclosure<Content: View>: View {
+    let open: Bool
+    let toggle: () -> Void
+    @ViewBuilder var label: () -> Content
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack {
+                label()
+                Spacer(minLength: 8)
+                Image(systemName: open ? "chevron.down" : "chevron.forward")
+                    .font(.footnote.bold()).foregroundStyle(.tertiary).frame(width: 16).accessibilityHidden(true)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .listRowBackground(Color.card)
+    }
+}
+
+private struct ListProblem: View {
+    let problem: String
+    let reconnect: () -> Void
+    let retry: () async -> Void
+
+    var body: some View {
+        Section {
+            if problem == HubError.expired.rawValue {
+                Text(problem)
+                Button("Sign in again", action: reconnect)
+            } else {
+                RefreshProblem(problem: problem, retry: retry)
+            }
+        }.listRowBackground(Color.card)
+    }
+}
+
+private struct PagerEnd: View {
+    let pager: LibraryPager
+    let reconnect: () -> Void
+
+    var body: some View {
+        if let problem = pager.problem {
+            ListProblem(problem: problem, reconnect: reconnect) { await pager.retry() }
+        } else {
+            LibraryPagerEnd(pager: pager)
+        }
+    }
+}
