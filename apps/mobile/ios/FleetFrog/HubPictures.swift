@@ -23,6 +23,11 @@ enum HubPictures {
         return image
     }
 
+    static func full(_ address: String, hub: Hub, longest: CGFloat) async -> UIImage? {
+        guard let data = try? await hub.picture(address) else { return nil }
+        return await shrink(data, longest: longest)
+    }
+
     private static func key(_ address: String, _ hub: Hub) -> NSString {
         (hub.origin + "\n" + hub.token + "\n" + address) as NSString
     }

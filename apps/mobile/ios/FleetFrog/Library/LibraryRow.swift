@@ -36,10 +36,20 @@ extension LibraryEntry {
 
     var changed: String? { instant(changedAt)?.formatted(.relative(presentation: .numeric)) }
 
-    fileprivate var picture: String? {
+    var picture: String? {
         if let previewUrl { return previewUrl }
-        guard let contents, let lead = contents.lead, !contents.missing, lead.size <= 2_000_000,
+        guard let lead = contents?.lead, lead.size <= 2_000_000,
               ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(lead.mediaType) else { return nil }
+        return leadAddress
+    }
+
+    var opening: String? {
+        guard let lead = contents?.lead, lead.size <= 200_000, lead.mediaType == "text/markdown" else { return nil }
+        return leadAddress
+    }
+
+    private var leadAddress: String? {
+        guard let contents, let lead = contents.lead, !contents.missing else { return nil }
         let path = lead.path.split(separator: "/").compactMap { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) }
         return "/mobile/v1/library/items/\(id)/\(contents.version)/contents/" + path.joined(separator: "/")
     }
@@ -52,13 +62,16 @@ struct LibraryRow: View {
     let detail: [String?]
     @Environment(\.dynamicTypeSize) private var size
     @Environment(OfflineLibrary.self) private var offline
+    @Environment(\.rowHeight) private var height
 
     var body: some View {
+        let compact = height == .compact
+        let lines = compact && !size.isAccessibilitySize ? 1 : 2
         HStack(spacing: 12) {
-            if !size.isAccessibilitySize { LibraryIcon(hub: hub, entry: entry) }
-            VStack(alignment: .leading, spacing: 4) {
+            if !size.isAccessibilitySize { LibraryIcon(hub: hub, entry: entry, scale: compact ? 0.72 : 1) }
+            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
                 HStack(spacing: 6) {
-                    Text(title ?? entry.name).font(.headline).foregroundStyle(Color.ink).lineLimit(2)
+                    Text(title ?? entry.name).font(height.title).foregroundStyle(Color.ink).lineLimit(lines)
                     if entry.pinned && title == nil {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Pinned")
                     }
@@ -68,11 +81,11 @@ struct LibraryRow: View {
                 }
                 let parts = detail.compactMap { $0 }.filter { !$0.isEmpty }
                 if !parts.isEmpty {
-                    Text(parts.joined(separator: "\u{A0}· ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(parts.joined(separator: "\u{A0}· ")).font(height.detail).foregroundStyle(.secondary).lineLimit(lines)
                 }
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, compact ? 0 : 3)
         .accessibilityElement(children: .combine)
     }
 }
@@ -80,16 +93,18 @@ struct LibraryRow: View {
 private struct LibraryIcon: View {
     let hub: Hub
     let entry: LibraryEntry
+    let scale: CGFloat
     @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.displayScale) private var scale
+    @Environment(\.displayScale) private var pixels
     @State private var preview: UIImage?
     @State private var chosen: UIImage?
 
-    private var longest: CGFloat { LibraryIconSize.tablet.width * scale * 1.5 }
+    private var longest: CGFloat { LibraryIconSize.tablet.width * pixels * 1.5 }
 
     var body: some View {
-        let size = width == .compact ? LibraryIconSize.phone : LibraryIconSize.tablet
-        let shape = RoundedRectangle(cornerRadius: 8)
+        let full = width == .compact ? LibraryIconSize.phone : LibraryIconSize.tablet
+        let size = CGSize(width: full.width * scale, height: full.height * scale)
+        let shape = RoundedRectangle(cornerRadius: 8 * scale)
         ZStack {
             if let preview {
                 Color.clear.overlay { Image(uiImage: preview).resizable().scaledToFill() }

@@ -52,6 +52,7 @@ private enum LibrarySheet: Identifiable {
 
 extension EnvironmentValues {
     @Entry var lowDataMode = false
+    @Entry fileprivate var libraryHub: Hub?
     @Entry fileprivate var librarySheet: Binding<LibrarySheet?> = .constant(nil)
     @Entry fileprivate var connectAgain: () -> Void = {}
 }
@@ -80,6 +81,7 @@ struct LibraryEditScope<Content: View>: View {
         content
             .environment(\.librarySheet, $sheet)
             .environment(\.connectAgain, reconnect)
+            .environment(\.libraryHub, hub)
             .environment(\.lowDataMode, network?.isConstrained ?? true)
             .sheet(item: $sheet) { sheet in
                 switch sheet {
@@ -139,13 +141,13 @@ private struct FollowsLibraryEdits: ViewModifier {
 private struct LibraryRowActions: ViewModifier {
     let entry: LibraryEntry
     @Environment(LibraryEdits.self) private var edits
+    @Environment(\.libraryHub) private var hub
 
     func body(content: Content) -> some View {
         if edits.access == .hidden {
             content
         } else {
-            content
-                .contextMenu { LibraryActions(entry: entry) }
+            menu(content)
                 .swipeActions(edge: .leading) {
                     if edits.ready && entry.archived == nil { PinButton(entry: entry).tint(Color.linkBlue) }
                 }
@@ -154,6 +156,14 @@ private struct LibraryRowActions: ViewModifier {
                         Button("Move to Trash", systemImage: "trash") { act(.trash) }.tint(.red)
                     }
                 }
+        }
+    }
+
+    @ViewBuilder private func menu(_ content: Content) -> some View {
+        if let hub, entry.contents != nil, !entry.opensAsFolder {
+            content.contextMenu { LibraryActions(entry: entry) } preview: { LibraryPeek(hub: hub, entry: entry) }
+        } else {
+            content.contextMenu { LibraryActions(entry: entry) }
         }
     }
 

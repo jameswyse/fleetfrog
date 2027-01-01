@@ -33,6 +33,7 @@ struct WorkScreen: View {
 
     @State private var cost = false
     @State private var day: String?
+    @AppStorage(RowHeight.key) private var height = RowHeight.comfortable
 
     var body: some View {
         NavigationSplitView {
@@ -74,11 +75,17 @@ struct WorkScreen: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden).background(Color.shore)
             .contentMargins(.top, 0, for: .scrollContent)
-            .listSectionSpacing(16)
+            .listSectionSpacing(work == .pulls && height == .compact ? 8 : 16)
             .navigationTitle(work.title)
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar(removing: .sidebarToggle)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if work != .usage { RowHeightButton() }
+                    AccountButton()
+                }
+            }
+            .followsRowHeight(work != .usage)
             .navigationLinkIndicatorVisibility(work != .usage || width == .regular ? .hidden : .automatic)
             .refreshable { await load() }
             .navigationSplitViewColumnWidth(360)
@@ -274,7 +281,7 @@ struct WorkScreen: View {
                 let color = Color.group(section.group?.color)
                 Section {
                     ForEach(section.rows) { project in
-                        row(project.id) { ProjectRow(project: project, color: color) }
+                        row(project.id) { ProjectRow(project: project, color: color) }.listRowInsets(height.insets)
                     }
                 } header: {
                     HStack {
@@ -293,7 +300,7 @@ struct WorkScreen: View {
             }
             ForEach(rows) { pull in
                 Section {
-                    row(pull.id) { PullRow(pull: pull) }
+                    row(pull.id) { PullRow(pull: pull) }.listRowInsets(height.insets)
                 }
             }
             if loadedQuery == pullQuery {
