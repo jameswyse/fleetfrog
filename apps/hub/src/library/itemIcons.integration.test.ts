@@ -11,7 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { bearer, connect, reply } from "../client/testMcpClient.ts";
 import { readFolder } from "./browseLibrary.ts";
-import { eraseFromLibrary } from "./eraseItems.ts";
+import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
 import { readHistory } from "./libraryHistory.ts";
 import { readTrash } from "./readTrash.ts";
 import { librarySetup } from "./testLibrary.ts";
@@ -28,6 +28,7 @@ import {
 } from "./testTree.ts";
 
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAg==";
+const otherPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAw==";
 const byName = { by: "name", descending: false } as const;
 
 const iconsIn = (folder: string) =>
@@ -115,6 +116,47 @@ test(
       yield* organize({ _tag: "Trash", id: old });
       yield* eraseFromLibrary({ item: old, version: null });
       assert.equal(yield* count, 0);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "an archived file keeps its picture when its folder is deleted for good or expires",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const pictured = (id: string) =>
+        sql`select 1 from library_items i join library_icons p
+          on i.icon='image:'||p.sha256 where i.id=${id}`.pipe(Effect.map((rows) => rows.length));
+
+      const gone = [
+        (item: string) => eraseFromLibrary({ item, version: null }),
+        () =>
+          sql`update library_items set trashed_at=trashed_at-interval '31 days'`.pipe(
+            Effect.andThen(eraseExpired),
+          ),
+      ];
+
+      for (const [index, leave] of gone.entries()) {
+        const plans = yield* newFolder(`Plans ${index}`);
+
+        const {
+          files: [file],
+        } = yield* save({ [`bed ${index}.md`]: "A" }, { into: { folder: plans } });
+
+        assert(file);
+        yield* organize(
+          { _tag: "SetIcon", id: file.id, icon: png },
+          { _tag: "SetIcon", id: plans, icon: otherPng },
+        );
+        yield* organize({ _tag: "Archive", id: file.id });
+        yield* organize({ _tag: "Trash", id: plans });
+        yield* leave(plans);
+
+        assert.equal(yield* pictured(file.id), 1);
+        assert.equal((yield* sql`select 1 from library_icons`).length, 1);
+      }
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
