@@ -211,7 +211,8 @@ test("[deterministic] empty trash confirms and purges multiple sandbox checkouts
     trashPayload(fixtures.emptyTrashB),
   ]);
 
-  await screen.getByRole("button", { name: "Empty the repos trash", exact: true }).click();
+  await app.open("/repos/trash");
+  await screen.getByRole("button", { name: "Empty Trash", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Empty the repos trash?", exact: true });
   await expect(dialog).toContainText("2 checkouts");
   await dialog.getByRole("button", { name: "Empty the repos trash", exact: true }).click();

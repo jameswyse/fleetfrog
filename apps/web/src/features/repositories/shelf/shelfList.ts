@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import { Ellipsis, type IconNode } from "lucide";
 
 import { ContextMenu } from "#/ui/ContextMenu.ts";
@@ -147,15 +148,17 @@ export function shelfList<M>(
                           .children(status.text),
                     ),
                     h.div.class(wideOnly, "truncate").children(device("cell")),
-                    h.div
-                      .class(wideOnly, "text-[0.8125rem]")
-                      .children(
+                    h.div.class(wideOnly, "text-[0.8125rem]").children(
+                      h.p
+                        .attr("title", details.join(" · "))
+                        .class("truncate")
+                        .children(details.join(" · ")),
+                      note &&
                         h.p
-                          .attr("title", details.join(" · "))
-                          .class("truncate")
-                          .children(details.join(" · ")),
-                        note && h.p.class("truncate text-ink-muted").children(note),
-                      ),
+                          .attr("title", Predicate.isString(note) ? note : undefined)
+                          .class("truncate text-ink-muted")
+                          .children(note),
+                    ),
                     h.div
                       .class(wideOnly, "text-[0.8125rem] whitespace-nowrap text-ink-muted")
                       .children(age(row, "cell")),

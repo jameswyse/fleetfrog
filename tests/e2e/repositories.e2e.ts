@@ -557,7 +557,7 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
     .getByRole("combobox", { name: "Delete using" })
     .selectOption({ label: "E2E clone machine" });
   await screen.getByRole("button", { name: "Delete 1 copy", exact: true }).click();
-  await expect(archived).toHaveCount(0);
+  await expect(screen.getByText("Nothing is archived.")).toBeVisible();
   await app.open("/repos/grid");
   const restored = screen.getByRole("row", { name: /^(shared-copy|restored-copy) / });
   await expect(restored.getByRole("button", { name: /main/ })).toHaveCount(2);
