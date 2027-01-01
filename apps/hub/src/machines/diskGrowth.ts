@@ -36,7 +36,9 @@ function foundExistingCopies(previous: DiskUse, latest: DiskUse) {
   return latest.checkouts.some(
     ({ path, changedAt }) =>
       !known.has(path) &&
-      (changedAt === null || DateTime.isLessThan(changedAt, previous.measuredAt)),
+      (changedAt === null ||
+        DateTime.isLessThan(changedAt, previous.measuredAt) ||
+        previous.largeItems?.items.some((item) => areNested(item.path, path))),
   );
 }
 
@@ -53,12 +55,12 @@ function comparedBytes(before: DiskUseGroup | undefined, after: DiskUseGroup) {
       : null;
   }
 
-  const earlier = new Map(before.parts.map(({ name, bytes }) => [name, bytes]));
+  const earlier = new Set(before.parts.map(({ name }) => name));
   const readTwice = parts.filter(({ name }) => earlier.has(name));
 
   return kind === "containers" && readTwice.length > 0
     ? {
-        before: readTwice.reduce((total, { name }) => total + (earlier.get(name) ?? 0), 0),
+        before: before.bytes,
         after: readTwice.reduce((total, { bytes }) => total + bytes, 0),
       }
     : null;
@@ -137,8 +139,7 @@ export function diskGrowth(previous: DiskUse, latest: DiskUse): DiskGrowth | nul
   }
 
   const isWorthNaming = ({ bytes }: Growth) =>
-    bytes >= Math.max(smallestWorthNaming, grown * shareOfDiskGrowth) &&
-    bytes <= grown * changedWhileMeasuring;
+    bytes >= Math.max(smallestWorthNaming, grown * shareOfDiskGrowth);
 
   const groups = groupGrowth(previous, latest);
 
@@ -153,7 +154,7 @@ export function diskGrowth(previous: DiskUse, latest: DiskUse): DiskGrowth | nul
     ({ comparable, growth }) => !comparable && growth.bytes > (largest?.bytes ?? 0),
   );
 
-  return largest === undefined || mayHaveGrownMore
+  return largest === undefined || mayHaveGrownMore || largest.bytes > grown * changedWhileMeasuring
     ? null
     : { ...largest, since: previous.measuredAt, measuredAt: latest.measuredAt };
 }

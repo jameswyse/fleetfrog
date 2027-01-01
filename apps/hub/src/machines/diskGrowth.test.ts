@@ -140,7 +140,14 @@ test("containers a Mac can only read in part are compared by the parts it read b
       { ...mac, containers: 21, containerParts: { Images: 20, "Build cache": 1 } },
       { ...later, containers: 75, containerParts: { Images: 70, Volumes: 5 } },
     ),
-    ["containers", 50, false],
+    ["containers", 49, false],
+  );
+  assert.equal(
+    growth(
+      { ...mac, containers: 70, containerParts: { Images: 20, Volumes: 50 } },
+      { ...later, containers: 70, containerParts: { Images: 70 } },
+    ),
+    null,
   );
   assert.equal(
     growth(
@@ -200,6 +207,16 @@ test("says nothing when something it can't compare may have grown more", () => {
   );
 });
 
+test("says nothing when what grew most grew by more than the disk did", () => {
+  assert.equal(
+    growth(
+      { usedGB: 400, items: [item("/home/kit/models", 10)] },
+      { usedGB: 460, containers: 40, items: [item("/home/kit/models", 100)] },
+    ),
+    null,
+  );
+});
+
 test("a repository the earlier scan missed isn't growth, but a new clone is", () => {
   const latest = (changedAt: DateTime.Utc | null) => ({
     usedGB: 440,
@@ -209,11 +226,9 @@ test("a repository the earlier scan missed isn't growth, but a new clone is", ()
 
   assert.equal(growth({ usedGB: 400 }, latest(DateTime.subtract(before, { days: 9 }))), null);
   assert.equal(growth({ usedGB: 400 }, latest(null)), null);
-  assert.deepEqual(growth({ usedGB: 400 }, latest(DateTime.add(before, { days: 2 }))), [
-    "repositories",
-    35,
-    false,
-  ]);
+  const edited = latest(DateTime.add(before, { days: 2 }));
+  assert.equal(growth({ usedGB: 400, items: [item("/home/kit/pump", 35)] }, edited), null);
+  assert.deepEqual(growth({ usedGB: 400 }, edited), ["repositories", 35, false]);
 });
 
 test("says nothing about growth that doesn't explain the disk's", () => {

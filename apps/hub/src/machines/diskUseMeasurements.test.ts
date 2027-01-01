@@ -641,7 +641,7 @@ test(
       yield* lowSince("2026-12-05T00:10:00Z");
       assert.equal(yield* waiting, 0);
       yield* lowSince("2026-12-05T04:00:00Z");
-      const stillFilling = containersOn("2026-12-05T04:03:00Z", { freeGB: 200, containersGB: 60 });
+      const stillFilling = containersOn("2026-12-05T04:03:00Z", { freeGB: 55, containersGB: 60 });
       yield* measurements.receive({
         machineId,
         requestId: yield* nextMeasuring(commands),

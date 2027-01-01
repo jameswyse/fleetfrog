@@ -16,6 +16,7 @@ import {
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { isDiskPast, nearlyFullDisk } from "@fleetfrog/protocol/domain/disk";
 import {
   CopyScan,
   DiskMeasurement,
@@ -452,7 +453,11 @@ export class DiskUseMeasurements extends Context.Service<
 
             measuredSince.set(machineId, since);
 
-            if (last === null || !isNearlyFull(last) || !wasMeasuredFor(lowSince, last)) {
+            if (
+              last === null ||
+              !isDiskPast(nearlyFullDisk.starts, last.disk) ||
+              !wasMeasuredFor(lowSince, last)
+            ) {
               yield* start(machineId, session, { automatic: false, restarts: 0 });
             }
           },
