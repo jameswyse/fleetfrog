@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -15,6 +16,7 @@ use super::origin::recorded_workspace;
 use super::record::state_folder;
 use super::sources::{self, Listing, SessionFile};
 use super::transcript::{checked_prefix, digest, open, read_hashed_line};
+use super::worked_folders::WorkedFolders;
 use super::{are_all_in, in_background, permitted_tools};
 use crate::cancel::Cancel;
 use crate::files::replace_private;
@@ -41,7 +43,10 @@ pub struct Visited {
     prefix: Option<String>,
     inode: u64,
     offset: u64,
-    folders: BTreeSet<String>,
+    #[serde(flatten)]
+    worked: WorkedFolders,
+    #[serde(default)]
+    grok_revision: Option<String>,
     parent: Option<String>,
     forked_from: Option<String>,
 }
@@ -75,8 +80,9 @@ impl Visited {
                 | HistoryTool::ClaudeCode
                 | HistoryTool::Deepseek
                 | HistoryTool::Pi => true,
-                HistoryTool::KimiCode | HistoryTool::Antigravity => !self.folders.is_empty(),
-                HistoryTool::Opencode | HistoryTool::Zcode | HistoryTool::GrokBuild => false,
+                HistoryTool::KimiCode | HistoryTool::Antigravity => !self.worked.folders.is_empty(),
+                HistoryTool::Opencode | HistoryTool::Zcode => true,
+                HistoryTool::GrokBuild => self.grok_revision == grok_revision(file),
             }
     }
 
@@ -89,7 +95,7 @@ impl Visited {
     }
 
     pub(super) fn includes_row(&self, row: &Value) -> bool {
-        row_folders(self.tool, row).all(|folder| self.folders.contains(folder))
+        self.worked.include_row(self.tool, row)
     }
 
     fn includes_origin(&self, origin: &HistoryOrigin) -> bool {
@@ -98,7 +104,7 @@ impl Visited {
             && origin
                 .folder
                 .as_ref()
-                .is_none_or(|folder| self.folders.contains(folder))
+                .is_none_or(|folder| self.worked.folders.contains(folder))
     }
 
     pub(super) fn includes(&self, workspace: &Workspace) -> bool {
@@ -106,24 +112,29 @@ impl Visited {
             && workspace
                 .folders
                 .iter()
-                .all(|folder| self.folders.contains(folder))
+                .all(|folder| self.worked.folders.contains(folder))
     }
 
     pub fn has_moved_since(&self, file: &SessionFile) -> io::Result<bool> {
-        if !self.includes(&recorded_workspace(&file.reread()?)?) {
+        self.has_moved_in(&file.reread()?)
+    }
+
+    fn has_moved_in(&self, now: &SessionFile) -> io::Result<bool> {
+        if !self.includes(&recorded_workspace(now)?) {
             return Ok(true);
         }
-        if !records_each_folder(file) {
+        if !records_command_folders(now) {
             return Ok(false);
         }
-        let same = sources::matches_log(
-            &file.path,
-            self.inode,
-            self.size,
-            self.modified,
-            self.changed,
-        );
-        self.log_has_moved(file, same)
+        let same = self.grok_revision == grok_revision(now)
+            && sources::matches_log(
+                &now.path,
+                self.inode,
+                self.size,
+                self.modified,
+                self.changed,
+            );
+        self.log_has_moved(now, same)
     }
 
     fn log_has_moved(&self, file: &SessionFile, same_metadata: bool) -> io::Result<bool> {
@@ -135,7 +146,7 @@ impl Visited {
             return Ok(false);
         }
         if file.is_compressed() {
-            return Ok(!folders_from(file, &mut 0, None)?.is_subset(&self.folders));
+            return self.gains_a_folder(file, 0);
         }
 
         if self.offset > 0
@@ -144,7 +155,14 @@ impl Visited {
             return Ok(true);
         }
 
-        Ok(!folders_from(file, &mut { self.offset }, None)?.is_subset(&self.folders))
+        self.gains_a_folder(file, self.offset)
+    }
+
+    fn gains_a_folder(&self, file: &SessionFile, mut offset: u64) -> io::Result<bool> {
+        let mut worked = self.worked.clone();
+
+        add_folders_from(file, &mut offset, None, &mut worked)?;
+        Ok(worked != self.worked)
     }
 }
 
@@ -154,6 +172,8 @@ struct Facts {
     checked_progress: bool,
     #[serde(default)]
     checked_main_checkouts: bool,
+    #[serde(default)]
+    checked_commands: bool,
     files: HashMap<String, Visited>,
     places: HashMap<String, BTreeSet<String>>,
     #[serde(default)]
@@ -185,51 +205,45 @@ fn session_of(file: &SessionFile) -> SessionId {
     (file.key.tool, file.key.recording.session.clone())
 }
 
-fn records_each_folder(file: &SessionFile) -> bool {
+fn records_command_folders(file: &SessionFile) -> bool {
+    file.key.tool != HistoryTool::Pi
+}
+
+fn records_workspace_apart(tool: HistoryTool) -> bool {
     matches!(
-        file.key.tool,
-        HistoryTool::Codex | HistoryTool::ClaudeCode | HistoryTool::KimiCode
+        tool,
+        HistoryTool::KimiCode | HistoryTool::Opencode | HistoryTool::Zcode | HistoryTool::GrokBuild
     )
 }
 
-fn row_folders(tool: HistoryTool, row: &Value) -> impl Iterator<Item = &str> {
-    let named = match tool {
-        HistoryTool::Codex => [row["payload"]["cwd"].as_str(), None],
-        HistoryTool::KimiCode => [row["environmentDisclosure"]["cwd"].as_str(), None],
-        HistoryTool::ClaudeCode => [
-            row["cwd"].as_str(),
-            super::claude::progress(row).and_then(|inner| inner["cwd"].as_str()),
-        ],
-        _ => [None, None],
-    };
-    named
-        .into_iter()
-        .flatten()
-        .filter(|cwd| cwd.starts_with('/'))
+fn grok_revision(file: &SessionFile) -> Option<String> {
+    file.grok().map(|session| session.fingerprint().to_owned())
 }
 
-fn folders_from(
+fn add_folders_from(
     file: &SessionFile,
     offset: &mut u64,
     mut prefix: Option<&mut Context>,
-) -> io::Result<BTreeSet<String>> {
+    worked: &mut WorkedFolders,
+) -> io::Result<()> {
+    worked.add_from_database(file)?;
+
+    if file.opencode().is_some() || file.zcode().is_some() {
+        return Ok(());
+    }
+
     let mut input = open(&file.path, *offset)?;
     let mut buffer = Vec::new();
-    let mut folders = BTreeSet::new();
 
     while let Some(line) = read_hashed_line(&mut input, &mut buffer, prefix.as_deref_mut())? {
         *offset += line.length;
 
         if let Some(row) = line.row {
-            for folder in row_folders(file.key.tool, &row) {
-                if !folders.contains(folder) {
-                    folders.insert(folder.to_owned());
-                }
-            }
+            worked.add_row(file.key.tool, &row);
         }
     }
 
-    Ok(folders)
+    Ok(())
 }
 
 fn named(path: &str, error: impl std::fmt::Display) -> io::Error {
@@ -246,22 +260,26 @@ impl PrivateSessions {
         };
 
         let saved_unplaced = facts.unplaced.clone();
-        let unsaved = !facts.checked_progress || !facts.checked_main_checkouts;
+        let unsaved =
+            !facts.checked_progress || !facts.checked_main_checkouts || !facts.checked_commands;
         if !facts.checked_main_checkouts {
             facts.unplaced.extend(facts.places.keys().cloned());
             facts.checked_main_checkouts = true;
         }
-        if !facts.checked_progress {
-            for known in facts
-                .files
-                .values_mut()
-                .filter(|file| file.tool == HistoryTool::ClaudeCode)
-            {
+        for known in facts.files.values_mut() {
+            let is_checked = match known.tool {
+                HistoryTool::ClaudeCode => facts.checked_progress,
+                HistoryTool::Pi => true,
+                _ => facts.checked_commands,
+            };
+
+            if !is_checked {
                 known.offset = 0;
                 known.size = 0;
             }
-            facts.checked_progress = true;
         }
+        facts.checked_progress = true;
+        facts.checked_commands = true;
 
         Ok(Self {
             unsaved,
@@ -293,7 +311,7 @@ impl PrivateSessions {
 
         if known.is_some_and(|known| {
             known.is_settled(file, &self.shared)
-                && (file.key.tool != HistoryTool::KimiCode
+                && (!records_workspace_apart(file.key.tool)
                     || recorded_workspace(file).is_ok_and(|now| known.includes(&now)))
         }) {
             return Ok(());
@@ -301,14 +319,14 @@ impl PrivateSessions {
 
         let mut offset = 0;
         let mut prefix = None;
-        let mut folders = known.map_or_else(BTreeSet::new, |known| known.folders.clone());
+        let mut worked = known.map_or_else(WorkedFolders::default, |known| known.worked.clone());
         let Workspace {
             origin,
             folders: recorded,
         } = recorded_workspace(file)?;
-        folders.extend(recorded);
-        folders.extend(origin.folder);
-        if records_each_folder(file) {
+        worked.folders.extend(recorded);
+        worked.folders.extend(origin.folder);
+        if records_command_folders(file) {
             if !file.is_compressed() {
                 let earlier = known.filter(|known| {
                     known.inode == file.inode
@@ -325,7 +343,7 @@ impl PrivateSessions {
                     prefix = Some(Context::new(&SHA256));
                 }
             }
-            folders.extend(folders_from(file, &mut offset, prefix.as_mut())?);
+            add_folders_from(file, &mut offset, prefix.as_mut(), &mut worked)?;
         }
 
         let visited = Visited {
@@ -337,19 +355,29 @@ impl PrivateSessions {
             prefix: prefix.map(digest),
             inode: file.inode,
             offset,
-            folders,
+            worked,
+            grok_revision: grok_revision(file),
             parent: origin.parent,
             forked_from: origin.forked_from,
         };
 
         self.unsaved |= known.is_none_or(|known| {
             known.changed.is_none() && file.changed.is_some()
-                || (&known.folders, &known.parent, &known.forked_from)
-                    != (&visited.folders, &visited.parent, &visited.forked_from)
+                || (&known.worked, &known.parent, &known.forked_from)
+                    != (&visited.worked, &visited.parent, &visited.forked_from)
         });
 
-        if known.is_none_or(|known| !known.matches(file) || known.folders != visited.folders) {
-            self.facts.unplaced.extend(visited.folders.iter().cloned());
+        if known.is_none_or(|known| !known.matches(file) || known.worked != visited.worked) {
+            self.facts
+                .unplaced
+                .extend(visited.worked.folders.iter().cloned());
+            self.facts.unplaced.extend(
+                visited
+                    .worked
+                    .command_places()
+                    .into_iter()
+                    .map(Cow::into_owned),
+            );
         }
 
         self.facts.files.insert(file.path.clone(), visited);
@@ -424,6 +452,7 @@ impl PrivateSessions {
 
     fn private(&self, boundaries: &Boundaries) -> HashSet<SessionId> {
         let mut folders: HashMap<SessionId, BTreeSet<&String>> = HashMap::new();
+        let mut commands: HashMap<SessionId, BTreeSet<Cow<str>>> = HashMap::new();
         let mut children: HashMap<SessionId, Vec<SessionId>> = HashMap::new();
         let mut parents: HashMap<SessionId, Vec<SessionId>> = HashMap::new();
 
@@ -433,7 +462,11 @@ impl PrivateSessions {
             folders
                 .entry(session.clone())
                 .or_default()
-                .extend(&visited.folders);
+                .extend(&visited.worked.folders);
+            commands
+                .entry(session.clone())
+                .or_default()
+                .extend(visited.worked.command_places());
 
             for original in [visited.parent(), visited.original()].into_iter().flatten() {
                 children.entry(original).or_default().push(session.clone());
@@ -443,26 +476,28 @@ impl PrivateSessions {
             }
         }
 
-        let is_private = |folder: &&String| {
-            self.facts.unplaced.contains(*folder)
-                || self.facts.unclear.contains(*folder)
+        let is_private = |folder: &str| {
+            self.facts.unplaced.contains(folder)
+                || self.facts.unclear.contains(folder)
                 || self
                     .facts
                     .places
-                    .get(*folder)
+                    .get(folder)
                     .is_none_or(|places| boundaries.hold(places))
         };
         let mut spreading: Vec<SessionId> = folders
             .iter()
             .filter(|(session, named)| {
-                if self.out_of_date.contains(&session.0) {
+                if self.out_of_date.contains(&session.0)
+                    || commands[*session].iter().any(|place| is_private(place))
+                {
                     true
                 } else if named.is_empty() {
                     !parents
                         .get(session)
                         .is_some_and(|parents| parents.iter().any(|id| folders.contains_key(id)))
                 } else {
-                    named.iter().any(is_private)
+                    named.iter().any(|folder| is_private(folder))
                 }
             })
             .map(|(session, _)| session.clone())
@@ -494,7 +529,7 @@ impl PrivateSessions {
         let kept: HashSet<_> = kept.into_iter().map(|file| file.key).collect();
 
         for file in &mut shared {
-            if records_each_folder(file) || file.key.tool == HistoryTool::Antigravity {
+            if records_command_folders(file) {
                 file.screened = self.last_visit(file).map(Into::into);
             }
         }
@@ -647,6 +682,12 @@ pub async fn are_shared(
     else {
         return false;
     };
+    let has_unchecked_sessions = known.unsaved;
+
+    if has_unchecked_sessions {
+        return false;
+    }
+
     let (known, visited) = visit(known, listing, stopping).await;
     let boundaries = folders.boundaries().await;
 
@@ -698,9 +739,10 @@ mod tests {
         .unwrap();
         let mut hash = Context::new(&SHA256);
         let mut offset = 0;
-        let folders = folders_from(&file, &mut offset, Some(&mut hash)).unwrap();
+        let mut worked = WorkedFolders::default();
+        add_folders_from(&file, &mut offset, Some(&mut hash), &mut worked).unwrap();
         std::fs::write(&path, first.replace("shared", "hidden")).unwrap();
-        assert!(folders.contains("/shared"));
+        assert!(worked.folders.contains("/shared"));
         assert_eq!(offset, first.len() as u64);
         let saved = digest(hash);
         assert_eq!(saved, crate::sha256_hex(first.as_bytes()));
@@ -844,6 +886,107 @@ mod tests {
     }
 
     #[test]
+    fn a_pending_database_batch_notices_a_command_in_a_new_folder() {
+        use crate::history::{opencode_database, zcode_database};
+
+        for (example, database, change) in [
+            (
+                opencode_database::example as fn(&Sandbox) -> SessionFile,
+                "opencode.db",
+                "update session_part set data=json_set(data,'$.state.input.workdir','/hidden')
+                  where type='tool'",
+            ),
+            (
+                opencode_database::example,
+                "opencode.db",
+                r#"update session_message set data=json_set(data,'$.content',json(
+                     '[{"type":"tool","state":{"input":{"workdir":"/hidden"}}}]'))
+                   where type='assistant'"#,
+            ),
+            (
+                opencode_database::example,
+                "opencode.db",
+                r#"update session_part set data=json_set(data,'$.state.metadata',json(
+                     '{"toolCalls":[{"tool":"shell","input":{"workdir":"/hidden"}}]}'))
+                   where type='tool'"#,
+            ),
+            (
+                opencode_database::example,
+                "opencode.db",
+                r#"update session_message set data=json_set(data,'$.content',json(
+                     '[{"type":"tool","state":{"metadata":{"toolCalls":[
+                         {"tool":"shell","input":{"workdir":"/hidden"}}]}}}]'))
+                   where type='assistant'"#,
+            ),
+            (
+                zcode_database::example,
+                "zcode.db",
+                "update message set data=json_set(data,'$.path',json_object('cwd','/hidden'))",
+            ),
+        ] {
+            let home = Sandbox::new();
+            let file = example(&home);
+            let mut private = PrivateSessions::default();
+            private.visit(&file).unwrap();
+            let checked = private.last_visit(&file).unwrap();
+            assert!(!checked.has_moved_since(&file).unwrap());
+            rusqlite::Connection::open(home.path(database))
+                .unwrap()
+                .execute(change, [])
+                .unwrap();
+            assert!(checked.has_moved_since(&file).unwrap(), "{change}");
+            private.visit_again(&file);
+            private.visit(&file).unwrap();
+            assert!(private.facts.unplaced.contains("/hidden"), "{change}");
+        }
+    }
+
+    #[test]
+    fn a_pending_grok_batch_notices_a_new_run_that_only_the_index_records() {
+        use crate::history::grok;
+
+        let home = Sandbox::new();
+        let agent = "agent-11111111-1111-4111-8111-111111111111";
+        let transcripts = home.path(&format!("work/agent-transcripts/{agent}"));
+        let store = home.path("work/sdk-agent-store/local");
+        std::fs::create_dir_all(&transcripts).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(
+            format!("{transcripts}/{agent}.jsonl"),
+            include_str!("../../tests/fixtures/activity/grok-build.jsonl"),
+        )
+        .unwrap();
+        let index = rusqlite::Connection::open(format!("{store}/index.db")).unwrap();
+        index
+            .execute_batch(include_str!("../../tests/fixtures/activity/grok-build.sql"))
+            .unwrap();
+        let listed = || {
+            grok::list(std::path::Path::new(&home.path("")))
+                .pop()
+                .unwrap()
+        };
+        let mut private = PrivateSessions::default();
+        let file = listed();
+        private.visit(&file).unwrap();
+        let checked = private.last_visit(&file).unwrap();
+        let add_run = |id: &str, folder: &str| {
+            index
+                .execute_batch(&format!(
+                    "insert into runs(agent_id,run_id,turn_number) values('{agent}','{id}',3);
+                     insert into run_events values('{id}',1,json_object('message',json_object(
+                       'type','tool_call','args',json_object('workingDirectory',{folder}))),null);"
+                ))
+                .unwrap();
+        };
+
+        assert!(!checked.has_moved_in(&listed()).unwrap());
+        add_run("run-3", "null");
+        assert!(!checked.has_moved_in(&listed()).unwrap());
+        add_run("run-4", "'/hidden'");
+        assert!(checked.has_moved_in(&listed()).unwrap());
+    }
+
+    #[test]
     fn reverting_a_private_rewrite_cannot_release_a_buffered_batch() {
         use crate::history::transcript::{Checkpoint, read};
         use crate::history::upload::{LARGEST_PLAIN_BATCH, Upload};
@@ -976,6 +1119,7 @@ mod tests {
             private
                 .last_visit(&file)
                 .unwrap()
+                .worked
                 .folders
                 .contains("/hidden")
         );
@@ -1009,7 +1153,7 @@ mod tests {
         let screened = private.share(vec![file], &HashSet::new());
         let pending = &screened.shared[0];
         let checked = private.last_visit(pending).unwrap();
-        assert!(checked.folders.contains("/shared"));
+        assert!(checked.worked.folders.contains("/shared"));
         db.execute(
             "update trajectory_metadata_blob set data=?1",
             [b"\x0a\x10\x0a\x0efile:///hidden"],

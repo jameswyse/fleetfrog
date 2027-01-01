@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::io;
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -8,6 +9,13 @@ use super::grok::{Session, records_events};
 use super::sqlite;
 use crate::sha256_hex;
 use crate::time::Utc;
+
+const COMMAND_FOLDERS: &str = "
+    select distinct coalesce(payload_json ->> '$.message.args.workingDirectory',
+                             payload_json ->> '$.message.args.working_directory')
+      from run_events
+     where run_id = ?1 and json_valid(payload_json)
+       and payload_json ->> '$.message.type' = 'tool_call'";
 
 pub(super) struct RecordedCall {
     pub id: String,
@@ -102,6 +110,27 @@ fn body(result: &Value) -> String {
         return clean(&files.join("\n"));
     }
     "[omitted]".to_owned()
+}
+
+pub(super) fn command_folders(session: &Session) -> io::Result<Vec<String>> {
+    let read = || {
+        let mut folders = Vec::new();
+
+        for path in &session.indexes {
+            let index = sqlite::open(path)?;
+
+            if !records_events(&index)? {
+                continue;
+            }
+            for run in session.runs.iter().filter_map(|run| run.id.as_deref()) {
+                folders.extend(sqlite::texts(&index, COMMAND_FOLDERS, run)?);
+            }
+        }
+
+        Ok(folders)
+    };
+
+    read().map_err(sqlite::failure)
 }
 
 impl RecordedCalls {
