@@ -100,8 +100,8 @@ actor OfflineStore {
 
     func copy(of file: LibraryFile, in id: String, _ signIn: HubSignIn) -> URL? {
         guard let folder = openItems(signIn),
-              let saved = ItemFiles.place(for: file, in: Self.files(in: folder.appending(path: Self.digest(id)))),
-              ItemFiles.matches(saved, file) else { return nil }
+              let place = ItemFiles.place(for: file, in: Self.files(in: folder.appending(path: Self.digest(id)))),
+              let saved = Self.contents(of: place.deletingLastPathComponent()).first(where: { ItemFiles.matches($0, file) }) else { return nil }
         let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         return (try? FileManager.default.copyItem(at: saved, to: copy)).map { copy }
     }

@@ -242,6 +242,24 @@ private struct Shelf {
     #expect(kept.version == 2 && kept.files[2].missing)
 }
 
+@Test func aRenamedFileTheHubLostOpensUnderItsNewName() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes", ["a.md": "One", "b.md": "Two"])
+    let saved = try #require(await shelf.store.item("notes", pond))
+    let renamed = listedFile("walks/track.md", "One")
+    let lost = LibraryFile(path: renamed.path, size: renamed.size, mediaType: renamed.mediaType, sha256: renamed.sha256, missing: true, deleted: false, url: nil)
+    let kept = LibraryItem(entry: saved.entry, version: 2, lead: lost.path, files: [lost, saved.files[1]]).keepingFiles(from: saved)
+    try await shelf.store.save(kept, pond) { [store = shelf.store] file in
+        guard let copy = await store.copy(of: file, in: "notes", pond) else { throw HubError.missing }
+        return copy
+    }
+    #expect(kept.files[0].path == "walks/track.md" && !kept.files[0].missing)
+    #expect(await shelf.text("walks/track.md", "One", in: "notes") == "One")
+    #expect(await shelf.text("b.md", "Two", in: "notes") == "Two")
+}
+
 @Test func aFileDeletedOnTheHubIsNotKept() {
     let saved = item("notes", ["a.md": "One", "b.md": "Two"])
     let deleted = LibraryFile(path: "a.md", size: 3, mediaType: "text/markdown", sha256: nil, missing: true, deleted: true, url: nil)

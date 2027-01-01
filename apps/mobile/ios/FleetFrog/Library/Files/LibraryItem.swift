@@ -47,8 +47,14 @@ struct LibraryItem: Codable, Equatable, Sendable {
     }
 
     func keepingFiles(from saved: LibraryItem) -> LibraryItem {
-        let kept = Dictionary(saved.files.filter { !$0.missing && !$0.deleted }.map { ($0.path, $0) }) { first, _ in first }
-        return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { $0.missing && !$0.deleted ? kept[$0.path] ?? $0 : $0 })
+        let held = saved.files.filter { !$0.missing && !$0.deleted }
+        return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { file in
+            guard file.missing, !file.deleted,
+                  let copy = held.first(where: { $0.sha256 == file.sha256 }) ?? held.first(where: { $0.path == file.path })
+            else { return file }
+            return LibraryFile(path: file.path, size: copy.size, mediaType: copy.mediaType, sha256: copy.sha256,
+                               missing: false, deleted: false, url: copy.url)
+        })
     }
 
     enum Opening: Equatable {
