@@ -152,6 +152,8 @@ const cancelled = ClientMessage.Closed();
 const fleetDetails =
   "linked folders, active repositories’ names and remotes, and every machine’s name, hardware and status";
 
+const skillDetails = "your skills and instruction files with their unpublished changes";
+
 type H = Html.H<typeof ClientMessage.Type>;
 
 const showsErrors = ({ stage }: Model) => stage._tag === "Editing" && stage.validate;
@@ -213,7 +215,7 @@ function projectChoices(
       scope: "all",
       chosen,
       label: "All projects",
-      shares: `Includes new projects, the whole Library, ${fleetDetails}.`,
+      shares: `Includes new projects, the whole Library, ${skillDetails}, ${fleetDetails}.`,
     }),
     scopeChoice(h, {
       scope: "selected",
@@ -344,7 +346,7 @@ function form(
             ? h.p
                 .class("text-ink-muted")
                 .children(
-                  `Can edit all projects, including new ones, and read, save and archive Library items. It can move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. It can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
+                  `Can edit all projects, including new ones, and read, save and archive Library items. It can move items or versions to the Trash. FleetFrog deletes them after 30 days. Earlier deletion needs your approval. It can also read ${skillDetails}, ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
                 )
             : projectChoices(h, { model, data, client }),
           client
