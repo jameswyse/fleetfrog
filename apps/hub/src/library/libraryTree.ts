@@ -203,13 +203,13 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   };
 
   const stateOf = (id: string) => {
-    const chain = chainFrom(id);
+    const nearest = chainFrom(id).find((item) => !isCurrentItself(item));
 
-    if (chain.some(({ trashed, released }) => trashed || released)) {
-      return "Trashed" as const;
+    if (!nearest) {
+      return "Current" as const;
     }
 
-    return chain.some(({ archive }) => archive !== null) ? ("Archived" as const) : "Current";
+    return nearest.trashed || nearest.released ? ("Trashed" as const) : ("Archived" as const);
   };
 
   const keptAbove = (id: string | null) => chainFrom(id).find(({ keepTogether }) => keepTogether);

@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { notice } from "#/ui/notice.ts";
+import { plural } from "#/ui/plural.ts";
 
 import { ChangeItem, ChangeOutcome } from "./ChangeItem.ts";
 import { RestoreItem } from "./RestoreItem.ts";
@@ -77,6 +78,7 @@ export const TrashAction = Html.component({
     view: (h, { erasing }) => {
       const { owner, action, entry } = h.props;
       const name = targetName(entry);
+      const archived = entry.folder?.archived ?? 0;
 
       if (action === "Restore") {
         return RestoreItem(h, {
@@ -106,6 +108,8 @@ export const TrashAction = Html.component({
                   (entry.folder
                     ? "This also removes files from earlier versions of websites or folders. "
                     : "This also removes the file from earlier versions of websites or folders. "),
+                archived > 0 &&
+                  `${plural(archived, "archived item")} in this folder will stay in the Archive. `,
                 "You can't undo this.",
               ),
             h.div.class("flex flex-wrap justify-end gap-2").children(
