@@ -70,6 +70,26 @@ for (const route of [
   }),
 ]) {
   test(
+    `clearing a search in ${route._tag} keeps the session search ready for typing`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play } = yield* openPage(route);
+
+        if (route === list) {
+          yield* play.click(button("Search sessions"));
+        }
+
+        yield* play.type(searchBox, "pump");
+        const clear = button("Clear the search");
+        yield* play.focus(clear);
+        yield* play.click(clear);
+        assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+        yield* play.expect(searchBox).toBeFocused();
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+
+  test(
     `the short phone list in ${route._tag} keeps the active time when sorting by a hidden start time`,
     testEffect(() =>
       Effect.gen(function* () {
@@ -88,6 +108,27 @@ for (const route of [
     ),
   );
 }
+
+test(
+  "Escape clears a session search before folding it and returning focus",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list);
+      const trigger = button("Search sessions");
+      yield* play.expect(trigger).toHaveAttribute("aria-expanded", "false");
+      yield* play.click(trigger);
+      yield* play.expect(searchBox).toBeFocused();
+      yield* play.type(searchBox, "pump");
+      yield* play.keydown(searchBox, "Escape");
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+      yield* play.expect(trigger).toHaveAttribute("aria-expanded", "true");
+      yield* play.expect(searchBox).toBeFocused();
+      yield* play.keydown(searchBox, "Escape");
+      yield* play.expect(trigger).toHaveAttribute("aria-expanded", "false");
+      yield* play.expect(trigger).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a search finds a session, opens it at the match and stays out of the address",

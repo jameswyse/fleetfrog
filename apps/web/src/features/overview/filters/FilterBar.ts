@@ -149,6 +149,7 @@ const Bar = Html.component({
   props: Schema.Struct({
     shown: Schema.Boolean,
     searchable: Schema.Boolean,
+    toolbar: Schema.Boolean,
     temporaryShortcuts: Schema.Boolean,
     oneLine: Schema.Boolean,
     grouped: Schema.Boolean,
@@ -486,6 +487,38 @@ const Bar = Html.component({
     const summary = info ? [result, ...info] : result;
     const minimum = "min-w-[min(100%,var(--filter-search-min,9rem))]";
 
+    const toggle =
+      fields.length > 0 &&
+      h.button
+        .key("filters")
+        .ref(filterButton)
+        .attrs({
+          type: "button",
+          "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
+          "aria-expanded": open ? "true" : "false",
+          title: "Filters",
+          "data-filter-part": "",
+        })
+        .on("click", Message.ToggledRow())
+        .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
+        .children(
+          Icon(h, ListFilter),
+          active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
+        );
+
+    const groups =
+      shortcuts !== undefined &&
+      h.div
+        .key("shortcuts")
+        .attr("inert", folded ? "" : undefined)
+        .class(
+          "relative min-w-0",
+          h.props.toolbar ? "flex-1 md:ms-2 max-md:absolute max-md:w-0" : "col-start-1 row-start-1",
+          folded && "invisible overflow-hidden",
+        )
+        .onMount(watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))))
+        .children(shortcutButtons(h, { field: shortcuts, temporary: h.props.temporaryShortcuts }));
+
     const lead = h.div
       .key("lead")
       .attr("data-filter-part", "")
@@ -503,20 +536,7 @@ const Bar = Html.component({
                 "grid-cols-[minmax(0,1fr)_min(100%,10.5rem)] @min-[58rem]/lead:grid-cols-[minmax(0,1fr)_14.5rem]",
             )
             .children(
-              shortcuts !== undefined &&
-                h.div
-                  .key("shortcuts")
-                  .attr("inert", folded ? "" : undefined)
-                  .class(
-                    "relative col-start-1 row-start-1 min-w-0",
-                    folded && "invisible overflow-hidden",
-                  )
-                  .onMount(
-                    watchOverflow().pipe(Mount.map((value) => Message.Folded({ folded: value }))),
-                  )
-                  .children(
-                    shortcutButtons(h, { field: shortcuts, temporary: h.props.temporaryShortcuts }),
-                  ),
+              groups,
               h.div
                 .key("input")
                 .class(
@@ -539,26 +559,7 @@ const Bar = Html.component({
         h.div
           .key("buttons")
           .class("flex items-center gap-2 max-xs:flex-wrap")
-          .children(
-            fields.length > 0 &&
-              h.button
-                .key("filters")
-                .ref(filterButton)
-                .attrs({
-                  type: "button",
-                  "aria-label": active.length > 0 ? `Filters, ${active.length} active` : "Filters",
-                  "aria-expanded": open ? "true" : "false",
-                  title: "Filters",
-                  "data-filter-part": "",
-                })
-                .on("click", Message.ToggledRow())
-                .class(toolClass(open || active.length > 0) + " min-w-9 justify-center md:px-2")
-                .children(
-                  Icon(h, ListFilter),
-                  active.length > 0 && badge(h, active.length, "absolute -end-1.5 -top-1.5"),
-                ),
-            h.slots.actions,
-          ),
+          .children(toggle, h.slots.actions),
       );
 
     const row = h.div
@@ -584,15 +585,34 @@ const Bar = Html.component({
 
     const root = h.div.attr("data-filter-bar", "");
 
-    const bar = oneLine
-      ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
-      : root
-          .class(
-            h.props.navigation
-              ? "@container/filters grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 max-md:[&_nav]:my-1"
-              : "space-y-2",
-          )
+    const expandedRow = (active.length > 0 || open || draft !== null) && row;
+
+    const layout = h.props.navigation
+      ? "@container/filters grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 max-md:[&_nav]:my-1"
+      : "space-y-2";
+
+    const bar = h.props.toolbar
+      ? root
+          .class("space-y-2")
           .children(
+            h.div
+              .class("page-toolbar flex min-w-0 flex-wrap items-center gap-2 max-[22rem]:gap-1")
+              .children(
+                h.div
+                  .attr("data-filter-part", "")
+                  .class(
+                    "group/lead @container/lead relative flex min-w-24 flex-1 items-center gap-2",
+                  )
+                  .children(toggle, h.slots.search, groups, summary),
+                h.div
+                  .class("ms-auto flex flex-wrap items-center gap-2 max-[22rem]:gap-1")
+                  .children(h.slots.actions),
+              ),
+            expandedRow,
+          )
+      : oneLine
+        ? root.class("flex items-center gap-2 max-xs:flex-wrap").children(tools, row)
+        : root.class(layout).children(
             h.props.navigation &&
               h.div
                 .key("navigation")
@@ -606,7 +626,7 @@ const Bar = Html.component({
                   "col-span-full row-start-1 min-[80rem]:col-span-1 min-[80rem]:col-start-2",
               )
               .children(lead, tools),
-            (active.length > 0 || open || draft !== null) && row,
+            expandedRow,
           );
 
     return open || draft !== null ? bar.attr(escapeRegion, "").onMount(EscapeRow({})) : bar;
@@ -620,6 +640,7 @@ export function FilterBar<M, R = never>(
     readonly shown: boolean;
     readonly status: typeof Status.Type;
     readonly filters: ReadonlyArray<PageFilter<M> | false>;
+    readonly toolbar?: boolean;
     readonly temporaryShortcuts?: boolean;
     readonly period?: PageFilter<M, DatesField>;
     readonly search: View.Content<M, R> | null;
@@ -648,6 +669,7 @@ export function FilterBar<M, R = never>(
     props: {
       shown,
       searchable: search !== null,
+      toolbar: options.toolbar ?? false,
       temporaryShortcuts: options.temporaryShortcuts ?? false,
       oneLine: search === null && actions === null,
       grouped: grouping !== undefined,

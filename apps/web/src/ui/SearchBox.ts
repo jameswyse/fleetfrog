@@ -2,7 +2,7 @@ import { Search, X } from "lucide";
 
 import { Icon } from "./Icon.ts";
 
-import type { Renderer } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export function SearchBox<M>(
@@ -17,6 +17,8 @@ export function SearchBox<M>(
     className: string;
     onSearch: (query: string) => M;
     onClear: M;
+    field?: View.Part<"input", []> | undefined;
+    clear?: View.Part<"button", []> | undefined;
     onEnter?: (pressed: { readonly shift: boolean }) => M | undefined;
     onEscape?: M | undefined;
   },
@@ -29,7 +31,7 @@ export function SearchBox<M>(
       Search,
       "pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-muted max-xs:hidden",
     ),
-    h.input
+    (options.field?.(h.input) ?? h.input)
       .ref(options.inputRef)
       .attrs({
         type: "search",
@@ -58,7 +60,7 @@ export function SearchBox<M>(
       .class(
         "peer h-full min-h-9 max-md:pe-11 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-xs:ps-2 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
       ),
-    h.button
+    (options.clear?.(h.button) ?? h.button)
       .attrs({ type: "button", "aria-label": "Clear the search" })
       .on("click", options.onClear)
       .class(

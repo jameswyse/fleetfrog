@@ -1,7 +1,7 @@
 import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -36,7 +36,12 @@ import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { LoadFailed } from "../overview/LoadFailed.ts";
 import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, DisplayOptions } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import {
+  overviewSearch,
+  focusToolbarSearch,
+  toolbarSearch,
+  type OverviewSearch,
+} from "../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
 import { editView, preview, viewDraft } from "../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -90,7 +95,6 @@ const Events = UiSchema.TaggedEnum({
 const Message = UiSchema.TaggedEnum({
   Resized: PhoneView.fields,
   Searched: { text: SearchText },
-  RequestedSearch: {},
   ClearedSearch: {},
   Filtered: { patch: SessionsPatch },
   ShowedAll: {},
@@ -247,14 +251,16 @@ export const SessionsOverview = Html.component({
     update: {
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
-      RequestedSearch: ($) =>
-        $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
-      ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
+      ClearedSearch: ($) => {
+        const cleared = $.emit(Events.Searched({ text: noText }));
+
+        return $.props.project === null ? cleared : cleared.run(focusSearch);
+      },
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
           .emit(narrowTo(noFilters))
-          .run(focusSearch),
+          .run($.props.project === null ? focusToolbarSearch : focusSearch),
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("sessions", state)),
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
@@ -276,7 +282,9 @@ export const SessionsOverview = Html.component({
         if (target && held && !held.sessions.some(({ session }) => session === target)) {
           const closed = changed.evolve({ actions: null });
 
-          return $.props.shown ? closed.run(focusSearch) : closed;
+          return $.props.shown
+            ? closed.run($.props.project === null ? focusToolbarSearch : focusSearch)
+            : closed;
         }
 
         return changed;
@@ -313,12 +321,7 @@ export const SessionsOverview = Html.component({
       },
       Retried: ($) => $.run(refreshSessions.make({}), ...reopenRefused($.queries.projects)),
     },
-    subscriptions: ({ props }) => [
-      watchPhoneView("sessions", Message.Resized),
-      props.shown &&
-        props.project === null &&
-        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-    ],
+    subscriptions: () => [watchPhoneView("sessions", Message.Resized)],
     view: (
       h,
       { phone, details, viewing, reading, opened, refused, refined, held, actions, request },
@@ -484,8 +487,19 @@ export const SessionsOverview = Html.component({
       const awaitsRows = list === null || (emptied && !searchable);
       const more = list === null || emptied ? { _tag: "End" as const } : list.more;
 
+      const searchOptions: OverviewSearch<Message> = {
+        shortcut: project === null,
+        inputRef: searchRef,
+        label: "Search sessions",
+        value: Redacted.value(text),
+        maxLength: maxSearchLength,
+        onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
+        onClear: Message.ClearedSearch(),
+      };
+
       return page.children(
         FilterBar(h, {
+          toolbar: project === null,
           key: "filters",
           shown: h.props.shown,
           status: {
@@ -496,15 +510,13 @@ export const SessionsOverview = Html.component({
           },
           filters,
           onClear: Message.Filtered({ patch: noFilters }),
-          search: overviewSearch(h, {
-            shortcut: project === null,
-            inputRef: searchRef,
-            label: "Search sessions",
-            value: Redacted.value(text),
-            maxLength: maxSearchLength,
-            onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
-            onClear: Message.ClearedSearch(),
-          }),
+          search:
+            project === null
+              ? toolbarSearch(h, {
+                  ...searchOptions,
+                  shown: h.props.shown,
+                })
+              : overviewSearch(h, searchOptions),
           actions: [
             RowHeightButtons(h, view, changeView),
             DisplayOptions(h, {

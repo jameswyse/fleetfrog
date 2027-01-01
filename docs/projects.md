@@ -21,6 +21,8 @@ You can try several icons before saving a project or applying group changes. Pre
 
 A project uses its group colour for symbols. Device illustrations, logos and uploaded pictures keep their own colours. FleetFrog sends these to T3 Code as pictures. Resetting the icon in FleetFrog leaves the existing T3 Code icon alone.
 
+On a narrow phone, **Sync to T3 Code** moves into **View options** while a search is active.
+
 On a phone, choose **View options › More details** to see machines, repo totals and costs in the project list. Your browser remembers this choice for Projects. Inside a project, tap the current section name to switch sections. Tap **Project list** to search for another project.
 
 The first services in Resources appear on the project overview. Drag a service by its handle to move it. With the keyboard, focus the handle, press Enter, use the arrow keys and press Enter again to drop it. Escape cancels the move.

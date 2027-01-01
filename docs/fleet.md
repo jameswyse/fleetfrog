@@ -6,7 +6,7 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. You can chart GPU use for the last hour, day or week if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
 
-You can search and sort the list, and organise machines into groups. The filter button beside the search opens a row of filters, such as **Connection** and **Group**.
+You can search and sort the list, and organise machines into groups. Press `/` to search Fleet, Projects or Sessions. Escape clears the search, then a second Escape closes it. On a phone, tap outside the search field to use Filters without clearing your search. Choose **Filters** to narrow the machine list by connection or group.
 
 The stats at the top of Fleet cover all paired machines, even when you search, choose a group or filter the list. Point at a bar to see the machine's name and status, or click to open it. With a keyboard, Tab to the bars, use the arrow keys to move between machines and press Enter to open one. On a touch screen, tap or slide across the bars, then tap the name to open the machine.
 

@@ -1,7 +1,7 @@
 import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { FolderSync, Plus } from "lucide";
 
@@ -38,7 +38,7 @@ import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { addButtonClass } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import { focusToolbarSearch, toolbarSearch } from "../overview/overviewSearch.ts";
 import { groupChoices, type OverviewSection } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
@@ -80,7 +80,6 @@ import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
-  ClearedSearch: {},
   Filtered: { patch: ProjectsPatch, focusView: Schema.Boolean },
   ShowedAll: {},
   Previewed: { preview: groupPreview(ProjectsView) },
@@ -101,7 +100,6 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const searchRef = Html.ref("Project search", "input");
 const projectLinkRef = Html.ref("Listed project", "a");
 
 function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
@@ -177,25 +175,14 @@ export const ProjectsOverview = Html.component({
     update: {
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
-      RequestedSearch: ($) =>
-        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
-          HtmlCommand.select(searchRef, () => Component.noop),
-        ),
-      ClearedSearch: ($) =>
-        $.run(
-          narrow($.props.route, { q: undefined }),
-          HtmlCommand.focus(searchRef, () => Component.noop),
-        ),
+      RequestedSearch: ($) => $.run(focusToolbarSearch),
       Filtered: ($, { patch, focusView }) =>
         $.run(
           narrow($.props.route, patch),
           ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
         ),
       ShowedAll: ($) =>
-        $.run(
-          narrow($.props.route, { ...noFilters, q: undefined }),
-          HtmlCommand.focus(searchRef, () => Component.noop),
-        ),
+        $.run(narrow($.props.route, { ...noFilters, q: undefined }), focusToolbarSearch),
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view, details = $.model.details }) => {
         const saved = savedView($.queries.preferences);
@@ -259,12 +246,7 @@ export const ProjectsOverview = Html.component({
           : finished;
       },
     },
-    subscriptions: ({ props }) => [
-      watchPhoneView("projects", Message.Resized),
-      props.shown &&
-        !props.route.search.tab &&
-        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-    ],
+    subscriptions: () => [watchPhoneView("projects", Message.Resized)],
     view: (h, { phone, details, viewing, dialog, actions, drag }) => {
       const { route, snapshot: source, blocked, busy } = h.props;
       const snapshot = source && previewProjects(source, viewing?.groups);
@@ -276,26 +258,22 @@ export const ProjectsOverview = Html.component({
       const showingProblems = route.search.tab === "problems";
       const totals = loadedValue(h.queries.openProblems);
 
-      const tabs = h.div
-        .class(
-          "border-b border-line max-md:[&_nav]:flex-wrap max-md:[&_a]:max-w-full max-md:[&_a]:whitespace-normal max-md:[&_a]:wrap-anywhere",
-        )
-        .children(
-          PageTabs(h, {
-            label: "Project views",
-            tabs: [
-              { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
-              {
-                label: "Problems",
-                href: AppRoute.Projects.href({ search: { tab: "problems" } }),
-                current: showingProblems,
-                total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
-              },
-            ],
-          }),
-        );
+      const tabs = h.div.class("pb-px").children(
+        PageTabs(h, {
+          label: "Project views",
+          tabs: [
+            { label: "Overview", href: AppRoute.Projects.href(), current: !showingProblems },
+            {
+              label: "Problems",
+              href: AppRoute.Projects.href({ search: { tab: "problems" } }),
+              current: showingProblems,
+              total: totals?.reduce((sum, row) => sum + row.problems, 0) ?? null,
+            },
+          ],
+        }),
+      );
 
-      const layout = "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-1 pb-16 sm:px-8";
+      const layout = "mx-auto w-full max-w-repositories flex-1 space-y-3 px-4 pt-1 pb-16 sm:px-8";
 
       if (showingProblems) {
         return h.div
@@ -310,10 +288,28 @@ export const ProjectsOverview = Html.component({
 
       const saved = savedView(h.queries.preferences);
 
+      const fleet = currentFleet(h.queries.fleet);
+      const search = route.search.q ?? "";
+
+      const canSync =
+        h.props.admin &&
+        fleet?.machines.some(
+          ({ t3CodeVersion, allowsT3Projects }) => t3CodeVersion !== null || allowsT3Projects,
+        );
+
       const dialogs =
         dialog !== null &&
         ProjectOptions(h, {
           key: "options",
+          slots: {
+            actions:
+              canSync &&
+              search !== "" &&
+              h.a
+                .attrs({ href: AppRoute.SyncToT3Code.href() })
+                .class("flex min-h-11 items-center gap-2 text-accent-text min-[27rem]:hidden")
+                .children(Icon(h, FolderSync), syncToT3Code),
+          },
           props: {
             dialog,
             view: saved,
@@ -357,10 +353,8 @@ export const ProjectsOverview = Html.component({
 
       const view = viewing?.view ?? saved;
       const simple = phone && !(viewing?.details ?? details);
-      const fleet = currentFleet(h.queries.fleet);
       const projects = describeProjects(snapshot, fleet, loadedValue(h.queries.openProblems));
       const several = projects.length > 1;
-      const search = (several && route.search.q) || "";
       const filters = (several && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
@@ -432,6 +426,7 @@ export const ProjectsOverview = Html.component({
       return h.div.class(layout, clearsAppHeader, holdsLiftedRow(drag)).children(
         tabs,
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: h.props.shown,
           status: {
@@ -451,22 +446,17 @@ export const ProjectsOverview = Html.component({
             onChange: changeFilters,
           }),
           onClear: changeFilters(noFilters),
-          search: several
-            ? overviewSearch(h, {
-                inputRef: searchRef,
-                label: "Search projects",
-                value: search,
-                onSearch: (text) => Message.Searched({ search: text }),
-                onClear: Message.ClearedSearch(),
-              })
-            : null,
+          search: toolbarSearch(h, {
+            shown: h.props.shown,
+            label: "Search projects",
+            value: search,
+            onSearch: (text) => Message.Searched({ search: text }),
+            onClear: Message.Searched({ search: "" }),
+          }),
           actions: [
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),
-            h.props.admin &&
-              fleet?.machines.some(
-                ({ t3CodeVersion, allowsT3Projects }) => t3CodeVersion !== null || allowsT3Projects,
-              ) &&
+            canSync &&
               h.a
                 .key("sync-to-t3-code")
                 .attrs({
@@ -474,7 +464,7 @@ export const ProjectsOverview = Html.component({
                   title: syncToT3Code,
                   "aria-label": syncToT3Code,
                 })
-                .class(viewButtonClass)
+                .class(viewButtonClass, search !== "" && "max-[27rem]:hidden!")
                 .children(Icon(h, FolderSync)),
             h.button
               .key("create")

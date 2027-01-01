@@ -218,6 +218,7 @@ export function overviewOptions<M, Column extends string, R, V extends OverviewV
     readonly columns: ReadonlyArray<OverviewColumn<Column>>;
     readonly offers?: (column: Column) => boolean;
     readonly hasGroups: boolean;
+    readonly actions?: View.Content<M, R>;
     readonly groups: GroupPanel<M, R>;
   },
 ) {
@@ -243,6 +244,7 @@ export function overviewOptions<M, Column extends string, R, V extends OverviewV
       }),
     ],
     grouping: [
+      options.actions,
       hasGroups &&
         h.div.class(menuRow).children(
           h.span.attr("aria-hidden", "true").children("Groups"),

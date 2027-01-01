@@ -1025,7 +1025,7 @@ test(
 );
 
 test(
-  "the last machine stays visible when a search that hid it can no longer be cleared",
+  "a search can still be cleared when only one machine remains",
   testEffect(() =>
     withFleet(({ play, dashboard: { state } }) =>
       Effect.gen(function* () {
@@ -1037,6 +1037,9 @@ test(
         );
 
         yield* TestHost.settle;
+        yield* play.expect(link("laptop")).toBeAbsent();
+        yield* play.expect(button("Search machines")).toHaveAttribute("aria-expanded", "true");
+        yield* play.click(button("Clear the search"));
         assert(play.root.query(link("laptop")));
       }),
     ),

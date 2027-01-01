@@ -1,7 +1,7 @@
 import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { Layers, Plus } from "lucide";
 
@@ -43,7 +43,7 @@ import { shownColumns } from "../overview/columnOrder.ts";
 import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { RowHeightButtons } from "../overview/LayoutButtons.ts";
 import { addButtonClass } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import { focusToolbarSearch, toolbarSearch } from "../overview/overviewSearch.ts";
 import { groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../overview/phoneDetails.ts";
@@ -87,7 +87,6 @@ const Message = UiSchema.TaggedEnum({
   Resized: PhoneView.fields,
   Searched: { search: Schema.String },
   RequestedSearch: {},
-  ClearedSearch: {},
   Filtered: { patch: FleetPatch, focusView: Schema.Boolean },
   ShowedAll: {},
   Previewed: { preview: groupPreview(FleetView) },
@@ -105,7 +104,6 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const searchRef = Html.ref("Machine search", "input");
 const machineLinkRef = Html.ref("Listed machine", "a");
 
 const focusMachine = (id: string) =>
@@ -209,25 +207,14 @@ export const FleetOverview = Html.component({
     update: {
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
-      RequestedSearch: ($) =>
-        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
-          HtmlCommand.select(searchRef, () => Component.noop),
-        ),
-      ClearedSearch: ($) =>
-        $.run(
-          narrow($.props.route, { q: undefined }),
-          HtmlCommand.focus(searchRef, () => Component.noop),
-        ),
+      RequestedSearch: ($) => $.run(focusToolbarSearch),
       Filtered: ($, { patch, focusView }) =>
         $.run(
           narrow($.props.route, patch),
           ...(focusView ? [HtmlCommand.focus(viewTrigger, () => Component.noop)] : []),
         ),
       ShowedAll: ($) =>
-        $.run(
-          narrow($.props.route, { ...noFilters, q: undefined }),
-          HtmlCommand.focus(searchRef, () => Component.noop),
-        ),
+        $.run(narrow($.props.route, { ...noFilters, q: undefined }), focusToolbarSearch),
       Previewed: ($, { preview }) => $.evolve({ viewing: preview }),
       ChangedView: ($, { view, details = $.model.details }) => {
         const saved = savedView($.queries.preferences);
@@ -272,10 +259,7 @@ export const FleetOverview = Html.component({
         $.send(ToastProvider, unfinishedMove(machine, error)).run(focusMachine(machine.id)),
       Requested: ($, { request }) => $.emit(request),
     },
-    subscriptions: ({ props }) => [
-      watchPhoneView("fleet", Message.Resized),
-      props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-    ],
+    subscriptions: () => [watchPhoneView("fleet", Message.Resized)],
     view: (h, { phone, details, viewing, dialog, actions, drag }) => {
       const { sandboxes } = h.queries;
       const source = currentSnapshot(h.queries.fleet);
@@ -400,7 +384,7 @@ export const FleetOverview = Html.component({
       const { route } = h.props;
       const machines = describeFleet(snapshot, currentAlerts(h.queries.alerts));
       const searchable = machines.length > 1 || active !== null;
-      const search = (searchable && route.search.q) || "";
+      const search = route.search.q ?? "";
       const chosen = (searchable && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
@@ -522,6 +506,7 @@ export const FleetOverview = Html.component({
           },
         }),
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: h.props.shown,
           status: {
@@ -545,15 +530,13 @@ export const FleetOverview = Html.component({
             onChange: changeFilters,
           }),
           onClear: changeFilters(noFilters),
-          search: searchable
-            ? overviewSearch(h, {
-                inputRef: searchRef,
-                label: "Search machines",
-                value: search,
-                onSearch: (text) => Message.Searched({ search: text }),
-                onClear: Message.ClearedSearch(),
-              })
-            : null,
+          search: toolbarSearch(h, {
+            shown: h.props.shown,
+            label: "Search machines",
+            value: search,
+            onSearch: (text) => Message.Searched({ search: text }),
+            onClear: Message.Searched({ search: "" }),
+          }),
           actions: [
             RowHeightButtons(h, view, changeView),
             viewButton(h, Message.OpenedDialog({ dialog: { _tag: "Display" } })),

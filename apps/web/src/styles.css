@@ -1223,6 +1223,56 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
+@media (width < 48rem) {
+  .page-toolbar:has(.toolbar-search[data-editing]) {
+    > :last-child,
+    > [data-filter-part] > button {
+      display: none;
+    }
+
+    .toolbar-search {
+      flex-basis: 100%;
+    }
+  }
+
+  .page-toolbar:has(.toolbar-search input:not(:placeholder-shown)) {
+    align-items: flex-start;
+
+    > [data-filter-part] {
+      flex-wrap: wrap;
+    }
+
+    .toolbar-search:not([data-editing]) input {
+      padding-inline-start: 0.5rem;
+    }
+
+    .toolbar-search:not([data-editing]) > div > svg {
+      display: none;
+    }
+
+    [role="status"] {
+      flex-basis: 100%;
+      max-width: 100%;
+    }
+
+    &:has(.toolbar-search[data-editing]) [role="status"] {
+      @apply not-sr-only;
+    }
+  }
+}
+
+@media (width < 24rem) {
+  .page-toolbar:has(.toolbar-search input:not(:placeholder-shown)) {
+    [role="status"] {
+      @apply not-sr-only;
+    }
+
+    [popovertarget="filter-details"] {
+      display: none;
+    }
+  }
+}
+
 @media (width < 47rem) {
   :is(.app-header, .machine-page) :is(button:not([role="switch"]), a) {
     min-height: 44px;

@@ -14,6 +14,7 @@ testOwner(
       process.platform === "darwin" ? "Meta+K" : "Control+K",
     );
     const sessions = screen.getByRole("searchbox", { name: /^Search/ });
+    await button(screen, "Search sessions").click();
     await sessions.fill("zinc");
     await sessions.press("ControlOrMeta+k");
 
