@@ -32,7 +32,7 @@ test("[deterministic] review one package cache on a phone without losing the mac
     await expect(screen.getByText("pnpm store prune")).toBeVisible();
     await expect(screen.getByText("MacBook Pro", { exact: true })).toBeVisible();
     await checkWidth();
-    await button("Back to selection").click();
+    await button("Back").click();
     await expect(box).toBeChecked();
     await button("Review 1 cache").click();
     await button("Remove unused packages").click();

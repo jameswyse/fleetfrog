@@ -261,7 +261,7 @@ export const PackageCaches = Html.component({
         "grid min-w-0 items-start gap-x-4 gap-y-1 px-4 py-3 text-sm wrap-anywhere " + grid;
 
       const footer = h.div.class(
-        "flex flex-wrap items-center justify-end gap-2 bg-fill-hover px-4 py-3 text-sm max-xs:*:max-w-full max-xs:*:wrap-anywhere",
+        "bottom-actions mt-auto flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3 text-sm max-xs:*:max-w-full max-xs:*:wrap-anywhere",
       );
 
       const heading = h.div
@@ -317,7 +317,7 @@ export const PackageCaches = Html.component({
             ? cacheAction(first)
             : "Clean up " + plural(review.length, "cache");
 
-        return h.div.class("space-y-3").children(
+        return h.div.class("flex flex-1 flex-col gap-3").children(
           h.h2
             .ref(title)
             .attrs({ tabindex: "-1" })
@@ -389,107 +389,111 @@ export const PackageCaches = Html.component({
                     ),
                 );
             }),
-            footer.children(
-              results
-                ? Button(h, { tone: "primary", onPress: Message.Done() }).children("Done")
-                : running
-                  ? h.span.attr("role", "status").children(Spinner(h), " Cleaning up…")
-                  : [
-                      Button(h, { tone: "quiet", onPress: Message.Back() })
-                        .class("-ms-3 me-auto")
-                        .children("Back to selection"),
-                      Button(h, { tone: "danger", onPress: Message.Clean() }).children(verb),
-                    ],
-            ),
+          ),
+          footer.children(
+            results
+              ? Button(h, { tone: "primary", onPress: Message.Done() }).children("Done")
+              : running
+                ? h.span.attr("role", "status").children(Spinner(h), " Cleaning up…")
+                : [
+                    Button(h, { tone: "quiet", onPress: Message.Back() })
+                      .class("-ms-3 me-auto")
+                      .children("Back"),
+                    Button(h, { tone: "danger", onPress: Message.Clean() }).children(verb),
+                  ],
           ),
         );
       }
 
       const count = available(scans, selected).length;
 
-      return panel.children(
-        heading,
-        scans.map(({ machine, name: machineName, result }) => {
-          if (result?._tag === "Measured" && result.caches.length) {
+      return h.div.class("flex flex-1 flex-col gap-3").children(
+        panel.children(
+          heading,
+          scans.map(({ machine, name: machineName, result }) => {
+            if (result?._tag === "Measured" && result.caches.length) {
+              return h.div
+                .key(machine)
+                .class("divide-y divide-line")
+                .children(
+                  result.caches.map((cache) => {
+                    const item = { machine, name: machineName, cache };
+                    const key = id(item);
+
+                    return h.label
+                      .key(key)
+                      .class(
+                        row,
+                        "max-md:grid-cols-[1fr_auto]",
+                        !cache.blocked && "cursor-pointer " + rowHighlight,
+                      )
+                      .children(
+                        h.span.class("flex items-start gap-3").children(
+                          h.input
+                            .attr("type", "checkbox")
+                            .attr("aria-label", machineName + ", " + cacheName(cache.tool))
+                            .class("mt-0.5 size-4 shrink-0 accent-accent enabled:cursor-pointer")
+                            .disabled(Boolean(cache.blocked))
+                            .checked(selected.includes(key))
+                            .on("change", () => Message.Toggle({ key })),
+                          name(item),
+                        ),
+                        size(cache),
+                        h.span
+                          .class("max-md:col-span-full max-md:ps-7 md:col-start-4")
+                          .children(
+                            h.code
+                              .class("block text-xs/5 text-ink-muted md:ps-2")
+                              .children(cache.path),
+                          ),
+                        h.span
+                          .class(
+                            "max-md:col-span-full max-md:ps-7",
+                            cache.blocked && "text-changes",
+                          )
+                          .children(cache.blocked ?? cacheAction(cache.tool)),
+                      );
+                  }),
+                  result.caches.some((cache) => cache.blocked) &&
+                    h.div.class("px-4 py-2 text-end").children(
+                      Button(h, {
+                        tone: "quiet",
+                        size: "compact",
+                        onPress: Message.Retry({ machine }),
+                      }).children("Measure " + machineName + " again"),
+                    ),
+                );
+            }
+
             return h.div
               .key(machine)
-              .class("divide-y divide-line")
+              .class("flex flex-wrap items-center gap-2 px-4 py-3 text-sm")
               .children(
-                result.caches.map((cache) => {
-                  const item = { machine, name: machineName, cache };
-                  const key = id(item);
-
-                  return h.label
-                    .key(key)
-                    .class(
-                      row,
-                      "max-md:grid-cols-[1fr_auto]",
-                      !cache.blocked && "cursor-pointer " + rowHighlight,
-                    )
-                    .children(
-                      h.span.class("flex items-start gap-3").children(
-                        h.input
-                          .attr("type", "checkbox")
-                          .attr("aria-label", machineName + ", " + cacheName(cache.tool))
-                          .class("mt-0.5 size-4 shrink-0 accent-accent enabled:cursor-pointer")
-                          .disabled(Boolean(cache.blocked))
-                          .checked(selected.includes(key))
-                          .on("change", () => Message.Toggle({ key })),
-                        name(item),
-                      ),
-                      size(cache),
-                      h.span
-                        .class("max-md:col-span-full max-md:ps-7 md:col-start-4")
-                        .children(
-                          h.code
-                            .class("block text-xs/5 text-ink-muted md:ps-2")
-                            .children(cache.path),
-                        ),
-                      h.span
-                        .class("max-md:col-span-full max-md:ps-7", cache.blocked && "text-changes")
-                        .children(cache.blocked ?? cacheAction(cache.tool)),
-                    );
-                }),
-                result.caches.some((cache) => cache.blocked) &&
-                  h.div.class("px-4 py-2 text-end").children(
-                    Button(h, {
-                      tone: "quiet",
-                      size: "compact",
-                      onPress: Message.Retry({ machine }),
-                    }).children("Measure " + machineName + " again"),
+                h.span.class("font-medium").children(machineName),
+                h.span
+                  .attr("role", "status")
+                  .children(
+                    !result
+                      ? [Spinner(h), " Measuring…"]
+                      : result._tag === "Measured"
+                        ? "No supported caches found."
+                        : scanProblem(result),
                   ),
+                result?._tag !== "Measured" &&
+                  Button(h, {
+                    tone: "quiet",
+                    size: "compact",
+                    onPress: result ? Message.Retry({ machine }) : Message.Stop({ machine }),
+                  }).children(result ? "Try again" : "Stop"),
               );
-          }
-
-          return h.div
-            .key(machine)
-            .class("flex flex-wrap items-center gap-2 px-4 py-3 text-sm")
-            .children(
-              h.span.class("font-medium").children(machineName),
-              h.span
-                .attr("role", "status")
-                .children(
-                  !result
-                    ? [Spinner(h), " Measuring…"]
-                    : result._tag === "Measured"
-                      ? "No supported caches found."
-                      : scanProblem(result),
-                ),
-              result?._tag !== "Measured" &&
-                Button(h, {
-                  tone: "quiet",
-                  size: "compact",
-                  onPress: result ? Message.Retry({ machine }) : Message.Stop({ machine }),
-                }).children(result ? "Try again" : "Stop"),
-            );
-        }),
+          }),
+        ),
         footer.children(
           h.span
             .attr("role", "status")
             .class("me-auto")
             .children(String(count) + " selected"),
-          count > 0 &&
-            Button(h, { tone: "quiet", onPress: Message.Clear() }).children("Clear selection"),
+          count > 0 && Button(h, { tone: "quiet", onPress: Message.Clear() }).children("Clear"),
           Button(h, { tone: "primary", disabled: !count, onPress: Message.Review() }).children(
             count ? "Review " + plural(count, "cache") : "Review caches",
           ),

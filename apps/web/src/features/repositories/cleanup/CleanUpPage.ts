@@ -339,7 +339,7 @@ export const CleanUpPage = Html.component({
         );
 
       const page = h.div.class(
-        "group/cleanup flex min-w-0 flex-col gap-3 px-4 pt-1 pb-6 sm:px-6 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11 max-md:[&_input[type=search]]:scroll-mb-40",
+        "group/cleanup flex min-w-0 flex-1 flex-col gap-3 px-4 pt-1 pb-6 sm:px-6 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11 max-md:[&_input[type=search]]:scroll-mb-40",
       );
 
       const heading = h.h1
@@ -699,7 +699,7 @@ export const CleanUpPage = Html.component({
         count > 0 &&
           h.div
             .class(
-              "sticky bottom-2 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:group-has-[:focus-visible:not([type=search])]/cleanup:static max-xs:contents",
+              "bottom-actions sticky bottom-2 mt-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:group-has-[:focus-visible:not([type=search])]/cleanup:static max-xs:contents",
             )
             .children(
               h.p

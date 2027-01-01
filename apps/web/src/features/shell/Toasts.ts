@@ -4,6 +4,7 @@ import { AppRoute, titles } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 
 import { failedPage } from "./lateFailureToast.ts";
@@ -61,6 +62,8 @@ export function Toasts<M>(
   toasts: Component.Headless.Parts<typeof ToastProvider>,
   { route, onReload }: { readonly route: AppRoute; readonly onReload: M },
 ) {
+  const hidden = toasts.toasts.filter(({ limited }) => limited).length;
+
   return toasts.viewport(h.div.class("toasts")).children(
     toasts.toasts.map((toast) =>
       toasts
@@ -99,5 +102,12 @@ export function Toasts<M>(
             .children(Icon(h, X)),
         ),
     ),
+    hidden > 0 &&
+      h.p
+        .key("hidden")
+        .class(
+          "self-center rounded-md border border-line bg-surface px-3 py-1 text-xs font-medium text-ink-muted shadow-md",
+        )
+        .children(plural(hidden, "older notification")),
   );
 }

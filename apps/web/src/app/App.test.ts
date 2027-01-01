@@ -2,11 +2,11 @@ import { Context, Effect, Exit, Fiber, Layer, Queue, Stream, SubscriptionRef } f
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestMediaQueries } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { IsResultShown, resultAttribute } from "#/features/actions/shownResult.ts";
+import { IsResultShown, rememberResult, resultAttribute } from "#/features/actions/shownResult.ts";
 import {
   checkout,
   featureCheckout,
@@ -28,6 +28,7 @@ import {
   CurrentLayout,
   RepositoryLayoutService,
 } from "#/features/repositories/RepositoryLayoutService.ts";
+import { smallScreen } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns, type HubState, MachineIcons } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -485,6 +486,7 @@ const batch: ActionBatch = {
 };
 
 const result = HtmlLocator.role("dialog", { name: "Fetch every repository in Homelab" });
+const anyResult = HtmlLocator.role("button", { name: "Dismiss" });
 
 const slowFetch = Effect.fnUntraced(function* (
   started: Partial<ActionBatch> = {},
@@ -586,6 +588,52 @@ test(
   ),
 );
 
+test(
+  "a result seen in a review that has since closed isn't repeated",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const seen = BatchId.make("dddddddd-0000-4000-8000-000000000000");
+      yield* rememberResult.make({ batchId: seen }).effect;
+      const { play, finish } = yield* slowFetch({}, { batches: [seen] });
+      yield* finish({ Succeeded: 2, Failed: 1 });
+      assert.equal(play.root.query(result), undefined);
+    }),
+  ),
+);
+
+test(
+  "a small screen shows two results at once and keeps every failure until it is dismissed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const batches = ["1", "2", "3", "4"].map((digit) =>
+        BatchId.make(`${digit.repeat(8)}-0000-4000-8000-000000000000`),
+      );
+
+      const { play, finish, settle } = yield* slowFetch({}, { batches });
+      const failures = Locator.attr("role", "dialog");
+      const waiting = Locator.and(failures, Locator.attr("data-limited", ""));
+      const closing = Locator.and(failures, Locator.attr("data-ending-style", ""));
+      yield* finish({ Failed: 3 });
+      yield* play.expect(failures).toHaveCount(4);
+      yield* play.expect(waiting).toBeAbsent();
+
+      yield* TestMediaQueries.set(smallScreen, true);
+      yield* play.expect(waiting).toHaveCount(2);
+      yield* play.expect(Locator.text("2 older notifications")).toExist();
+
+      yield* TestClock.adjust("1 hour");
+      yield* play.expect(failures).toHaveCount(4);
+      yield* play.click(
+        Locator.make("the newest result's Dismiss", (root) => anyResult.all(root).slice(0, 1)),
+      );
+      yield* settle;
+      yield* play.expect(closing).toHaveCount(1);
+      yield* play.expect(waiting).toHaveCount(1);
+      assert(play.root.query(Locator.text("1 older notification")));
+    }).pipe(Effect.provide(TestMediaQueries.layer)),
+  ),
+);
+
 const mini = {
   ...machine,
   id: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
@@ -635,8 +683,6 @@ const cloneToMini = failed({
 
 const panel = (shown: { readonly machine?: MachineId; readonly tab?: "about" } = {}) =>
   AppRoute.Repositories({ search: { repo: repository.key, machine: machine.id, ...shown } });
-
-const anyResult = HtmlLocator.role("button", { name: "Dismiss" });
 
 for (const { who, actions, on, reported } of [
   {
