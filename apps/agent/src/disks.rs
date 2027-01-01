@@ -368,9 +368,9 @@ impl HomeDisk {
 
     #[cfg(not(target_os = "macos"))]
     pub fn mount_points(&self) -> HashSet<PathBuf> {
-        self.mounts
-            .iter()
-            .map(|mount| PathBuf::from(&mount.point))
+        read_mounts()
+            .into_iter()
+            .map(|mount| mount.point.into())
             .collect()
     }
 

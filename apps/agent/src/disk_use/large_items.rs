@@ -178,10 +178,16 @@ struct Visit {
 }
 
 impl Visit {
-    fn is_mostly_small(&self, places: &Places) -> bool {
-        let large: u64 = self.large.iter().map(|item| item.bytes).sum();
+    fn leave_out_listed_items(&mut self) {
+        let listed: u64 = self
+            .large
+            .iter()
+            .filter(|item| item.kind == LargeItemKind::Temporary)
+            .filter(|item| Path::new(&item.path).parent() == Some(&self.path))
+            .map(|item| item.bytes)
+            .sum();
 
-        self.bytes >= places.minimum_bytes && large < self.bytes / 2
+        self.bytes = self.bytes.saturating_sub(listed);
     }
 
     fn item(&self, kind: LargeItemKind) -> Option<LargeItem> {
@@ -305,11 +311,15 @@ impl Walk {
 
                 let inside_rebuildable = open.iter().any(|outer| outer.rebuildable);
                 let Some(outer) = open.last_mut() else {
-                    if *kind == LargeItemKind::Temporary && current.is_mostly_small(places) {
-                        items.extend(current.item(*kind));
-                    } else {
-                        items.append(&mut current.large);
+                    if *kind == LargeItemKind::Temporary {
+                        current.leave_out_listed_items();
+                        items.extend(
+                            current
+                                .item(*kind)
+                                .filter(|item| item.bytes >= places.minimum_bytes),
+                        );
                     }
+                    items.append(&mut current.large);
                     break;
                 };
                 let is_large = current.bytes >= places.minimum_bytes;

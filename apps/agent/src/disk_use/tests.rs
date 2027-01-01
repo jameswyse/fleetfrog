@@ -445,7 +445,7 @@ async fn cleanup_measures_only_repositories_and_keeps_their_removal_guards() {
         HomeDisk::read(&home.path("")),
         &Cancel::new(),
         true,
-        false,
+        None,
     )
     .await
     .unwrap()
@@ -561,12 +561,15 @@ fn names_large_temporary_files() {
 }
 
 #[test]
-fn names_the_temporary_folder_when_many_small_files_fill_it() {
+fn names_the_temporary_folder_for_small_files_beside_the_large_ones() {
     let home = Sandbox::new();
 
     for service in 0..5 {
         write(&home.path(&format!("temporary/{service}/part")), LARGE / 4);
     }
+    write(&home.path("temporary/survey/map"), 4 * LARGE);
+    write(&home.path("temporary/pump/CACHEDIR.TAG"), 1);
+    write(&home.path("temporary/pump/debug"), 2 * LARGE);
 
     let temporary = PathBuf::from(home.path("temporary"));
     let found = find_large_items(&home, &[], |home| {
@@ -575,8 +578,13 @@ fn names_the_temporary_folder_when_many_small_files_fill_it() {
 
     assert_eq!(
         named(&home, &found),
-        [("temporary".into(), LargeItemKind::Temporary)]
+        [
+            ("temporary".into(), LargeItemKind::Temporary),
+            ("temporary/pump".into(), LargeItemKind::Rebuildable),
+            ("temporary/survey".into(), LargeItemKind::Temporary),
+        ]
     );
+    assert!(found.items[2].bytes < 2 * LARGE_BYTES);
 }
 
 #[test]
@@ -687,7 +695,7 @@ async fn reports_no_large_items_when_it_may_not_read_repositories() {
             HomeDisk::read(&home.path("")),
             &Cancel::new(),
             repositories_only,
-            false,
+            None,
         )
         .await
         .unwrap()

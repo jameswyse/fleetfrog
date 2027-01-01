@@ -28,12 +28,6 @@ use walk::{Stopped, Walk};
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 const LARGE_ITEMS_LIMIT: Duration = Duration::from_secs(10 * 60);
 const LARGE_ITEMS_END: Duration = Duration::from_secs(50 * 60);
-const DOCKER_STORAGE: [&str; 4] = [
-    ".local/share/docker",
-    ".docker/desktop",
-    ".colima",
-    ".orbstack",
-];
 
 pub struct MeasuredFolders {
     pub checkouts: Vec<CheckoutLocation>,
@@ -276,7 +270,7 @@ async fn measure_folders(
     disk: HomeDisk,
     stop: &Cancel,
     repositories_only: bool,
-    measures_docker: bool,
+    container_storage: Option<PathBuf>,
 ) -> Option<Result<Measured, Stopped>> {
     let end = Instant::now() + LARGE_ITEMS_END;
     let (sender, measured) = tokio::sync::oneshot::channel();
@@ -288,13 +282,9 @@ async fn measure_folders(
             priority::run_in_background();
         }
 
-        let places = (folders.may_name_folders && !repositories_only)
-            .then(|| large_items::Places::on(&disk))
-            .flatten();
+        let names_folders = folders.may_name_folders && !repositories_only;
         let (mut starts, mut claimed) = Starts::claim(folders, &disk);
-        if measures_docker {
-            claimed.extend(DOCKER_STORAGE.map(|folder| disk.home.join(folder)));
-        }
+        claimed.extend(container_storage);
         if repositories_only {
             starts.package_caches.clear();
             starts.sessions.clear();
@@ -308,7 +298,9 @@ async fn measure_folders(
                 let until = end.min(Instant::now() + LARGE_ITEMS_LIMIT);
 
                 Ok(Measured {
-                    large_items: places
+                    large_items: names_folders
+                        .then(|| large_items::Places::on(&disk))
+                        .flatten()
                         .map(|places| walk.find_large_items(&places, until))
                         .transpose()?,
                     ..measured
@@ -368,6 +360,9 @@ pub async fn measure(
     } else {
         containers::measure(&folders.home, &disk).await
     };
+    let (containers, storage) = containers
+        .map(|containers| (containers.group, containers.storage))
+        .unzip();
     let local_snapshots = if repositories_only {
         None
     } else {
@@ -376,13 +371,7 @@ pub async fn measure(
     let limit = stop.child();
     let walked = tokio::time::timeout(
         TIME_LIMIT,
-        measure_folders(
-            folders,
-            disk,
-            &limit,
-            repositories_only,
-            containers.is_some(),
-        ),
+        measure_folders(folders, disk, &limit, repositories_only, storage.flatten()),
     )
     .await;
 
