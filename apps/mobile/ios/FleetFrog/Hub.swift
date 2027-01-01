@@ -59,32 +59,69 @@ struct Hub: Codable, Identifiable, Hashable {
     }
 
     func request(_ path: String, body: [String: String]? = nil) async throws -> Data {
+        let (data, response) = try await reply(path, body: body)
+        try check(response, path: path)
+        return data
+    }
+
+    private func reply(_ path: String, body: [String: String]? = nil) async throws -> (Data, URLResponse) {
         var request = try authenticated(path)
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
-        let (data, response) = try await Self.session.data(for: request)
+        return try await Self.session.data(for: request)
+    }
+
+    func libraryItem(_ id: String) async throws -> LibraryItem {
+        guard UUID(uuidString: id) != nil else { throw HubError.missing }
+        let path = "/library/items/" + id
+        let (data, response) = try await reply(path)
+        if let http = response as? HTTPURLResponse, libraryItemRemoved(status: http.statusCode, body: data) { throw HubError.removed }
         try check(response, path: path)
-        return data
+        do { return try JSONDecoder().decode(LibraryItem.self, from: data) }
+        catch is DecodingError { throw HubError.reply }
+    }
+
+    func libraryData(_ address: String) async throws -> Data {
+        try await request(try Self.libraryPath(address))
+    }
+
+    func download(_ file: LibraryFile) async throws -> URL {
+        guard let address = file.url else { throw LibraryFileError.unavailable }
+        let path = try Self.libraryPath(address)
+        let (place, response) = try await Self.downloadSession.download(for: authenticated(path))
+        do { try check(response, path: path) } catch {
+            try? FileManager.default.removeItem(at: place)
+            throw error
+        }
+        return place
+    }
+
+    private static func libraryPath(_ address: String) throws -> String {
+        let base = "/mobile/v1"
+        guard address.hasPrefix(base + "/library/items/") else { throw HubError.reply }
+        return String(address.dropFirst(base.count))
     }
 
     private func check(_ response: URLResponse, path: String) throws {
         guard let http = response as? HTTPURLResponse else { throw HubError.connection }
-        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") && !path.contains("/machines/") { throw HubError.version }
+        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") && !path.contains("/machines/") && !path.hasPrefix("/library/") { throw HubError.version }
         if http.statusCode == 404 { throw HubError.missing }
+        if http.statusCode == 400 && path.contains("/library/") { throw HubError.cursor }
         if http.statusCode == 401 { throw HubError.expired }
         guard (200...299).contains(http.statusCode) else { throw HubError.connection }
     }
 
-    private static let session = makeSession(streaming: false)
-    private static let liveSession = makeSession(streaming: true)
+    private static let session = makeSession(limited: true)
+    private static let liveSession = makeSession(limited: false)
+    private static let downloadSession = makeSession(limited: false)
 
-    private static func makeSession(streaming: Bool) -> URLSession {
+    private static func makeSession(limited: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
-        if !streaming { config.timeoutIntervalForResource = 20 }
+        if limited { config.timeoutIntervalForResource = 20 }
         config.urlCache = nil
         return URLSession(configuration: config, delegate: DirectRequests(), delegateQueue: nil)
     }

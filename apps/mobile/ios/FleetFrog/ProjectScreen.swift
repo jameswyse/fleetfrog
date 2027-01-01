@@ -29,6 +29,7 @@ struct ProjectScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @State private var page = PageLoad<Content>()
+    @State private var recentFiles: [LibraryEntry] = []
     @State private var scrolled = false
     @State private var destination: Destination?
 
@@ -91,6 +92,16 @@ struct ProjectScreen: View {
     @ViewBuilder private func summary(_ overview: ProjectOverview) -> some View {
         let counts = overview.counts
         links(overview.links)
+        if !recentFiles.isEmpty {
+            Section {
+                ForEach(recentFiles.prefix(3)) { ProjectFileLink(hub: hub, entry: $0) }
+                if recentFiles.count > 3 {
+                    NavigationLink("See all files") { ProjectFiles(hub: hub, path: path) }
+                }
+            } header: {
+                Text("Recent files").font(.headline).textCase(nil)
+            }.listRowBackground(Color.card)
+        }
         if counts.openProblems > 0 {
             Section {
                 if let problem = overview.openProblem { ProblemLink(problem: problem, showStatus: false) }
@@ -177,7 +188,11 @@ struct ProjectScreen: View {
             let version = try await discovery.read("", as: MobileVersion.self)
             try Task.checkCancellation()
             if version.features?.contains("projectPages") == true {
-                return .overview(try await hub.read(path + "/overview", as: ProjectOverview.self))
+                async let files = version.features?.contains("library") == true
+                    ? try? hub.read(path + "/library/recent", as: LibraryPage.self).rows : []
+                let overview = try await hub.read(path + "/overview", as: ProjectOverview.self)
+                if let files = await files { recentFiles = files }
+                return .overview(overview)
             }
             return .legacy(try await hub.read(path, as: Issues.self))
         }

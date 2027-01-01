@@ -5,6 +5,8 @@ import SwiftUI
 struct FleetFrogApp: App {
     @State private var hubs: SavedHubs<Hub>?
 
+    init() { LibraryCache.clear() }
+
     var body: some Scene {
         WindowGroup {
             HubWindow(hubs: $hubs).tint(Color.linkBlue)

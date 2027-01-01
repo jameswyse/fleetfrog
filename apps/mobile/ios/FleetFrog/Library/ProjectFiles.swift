@@ -1,0 +1,58 @@
+import SwiftUI
+
+struct ProjectFileLink: View {
+    let hub: Hub
+    let entry: LibraryEntry
+
+    var body: some View {
+        NavigationLink {
+            LibraryItemScreen(hub: hub, entry: entry)
+        } label: {
+            LibraryRow(hub: hub, entry: entry, detail: [entry.kindName, entry.changed])
+        }
+    }
+}
+
+struct ProjectFiles: View {
+    let hub: Hub
+    @State private var pager: LibraryPager
+
+    init(hub: Hub, path: String) {
+        self.hub = hub
+        _pager = State(initialValue: LibraryPager { cursor in
+            try await hub.read(path + "/library/recent" + LibraryPage.query(after: cursor), as: LibraryPage.self)
+        })
+    }
+
+    var body: some View {
+        List {
+            LibraryPagerRows(pager: pager, empty: "No files") { ProjectFileLink(hub: hub, entry: $0) }
+        }
+        .projectListStyle()
+        .navigationTitle("Files")
+        .task { if pager.rows == nil { await pager.reload() } }
+        .refreshable { await pager.reload() }
+    }
+}
+
+struct LibraryPagerRows<Row: View>: View {
+    let pager: LibraryPager
+    let empty: String
+    @ViewBuilder var row: (LibraryEntry) -> Row
+
+    var body: some View {
+        if let rows = pager.rows {
+            if rows.isEmpty && pager.problem == nil { Text(empty).foregroundStyle(.secondary).listRowBackground(Color.card) }
+            ForEach(rows, content: row).listRowBackground(Color.card)
+        }
+        if let problem = pager.problem {
+            RefreshProblem(problem: problem) { pager.next == nil ? await pager.reload() : await pager.loadMore() }
+                .listRowBackground(Color.card)
+        } else if pager.rows == nil {
+            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+        } else if let next = pager.next {
+            ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                .id(next).onAppear { Task { await pager.loadMore() } }
+        }
+    }
+}

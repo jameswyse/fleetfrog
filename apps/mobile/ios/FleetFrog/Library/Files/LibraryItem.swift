@@ -1,0 +1,101 @@
+import Foundation
+
+struct LibraryEntry: Codable, Identifiable, Hashable, Sendable {
+    let id, name: String
+    let project: String?
+    let path: [String]
+    let pinned: Bool
+    let changedAt: String
+    let folder: Folder?
+    let contents: Contents?
+    let previewUrl: String?
+
+    struct Folder: Codable, Hashable, Sendable {
+        let keepTogether: Bool
+        let files: Int
+    }
+
+    struct Contents: Codable, Hashable, Sendable {
+        let version: Int
+        let kind: String
+        let size, files: Int
+        let missing: Bool
+        let savedAt: String
+        let lead: Lead?
+    }
+
+    struct Lead: Codable, Hashable, Sendable {
+        let path: String
+        let size: Int
+        let mediaType: String
+    }
+
+    var opensAsFolder: Bool { folder?.keepTogether == false }
+}
+
+struct LibraryItem: Codable, Sendable {
+    let entry: LibraryEntry
+    let version: Int?
+    let lead: String?
+    let files: [LibraryFile]
+
+    var opening: Opening {
+        let present = files.filter { !$0.deleted }
+        guard let file = present.first(where: { $0.path == lead }) ?? present.first else { return .nothing }
+        let images = present.filter { $0.viewer == .image || $0.viewer == .drawing }
+        return entry.contents?.kind == "gallery" && images.count > 1 ? .images(images) : .file(file)
+    }
+
+    enum Opening: Equatable {
+        case nothing
+        case file(LibraryFile)
+        case images([LibraryFile])
+    }
+}
+
+struct LibraryFile: Codable, Identifiable, Hashable, Sendable {
+    let path: String
+    let size: Int
+    let mediaType: String
+    let sha256: String?
+    let missing, deleted: Bool
+    let url: String?
+
+    var id: String { path }
+    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    enum Viewer: Equatable {
+        case markdown, text, image, drawing, pdf, website, video, unknown, unsupported
+    }
+
+    static let largestText = 2_000_000
+    private static let largestImage = 50_000_000
+    private static let textTypes: Set = ["application/json", "application/toml", "application/xml", "application/yaml"]
+
+    var viewer: Viewer {
+        switch mediaType {
+        case "image/svg+xml": .drawing
+        case "application/pdf": .pdf
+        case "text/html": .website
+        case "video/mp4", "video/quicktime": .video
+        case _ where mediaType.hasPrefix("image/"): size <= Self.largestImage ? .image : .unsupported
+        case _ where size > Self.largestText: .unsupported
+        case "text/markdown": .markdown
+        case _ where mediaType.hasPrefix("text/") || Self.textTypes.contains(mediaType): .text
+        case "application/octet-stream": .unknown
+        default: .unsupported
+        }
+    }
+}
+
+func readableText(_ data: Data) -> String? {
+    guard !data.contains(0), var text = String(data: data, encoding: .utf8) else { return nil }
+    if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+    return text
+}
+
+func libraryItemRemoved(status: Int, body: Data) -> Bool {
+    struct Reply: Decodable { let reason: String }
+    guard status == 404, let reply = try? JSONDecoder().decode(Reply.self, from: body) else { return false }
+    return reply.reason == "LibraryItemUnavailable"
+}
