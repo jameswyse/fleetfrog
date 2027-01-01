@@ -22,8 +22,8 @@ use crate::policy::{AgentPolicy, load_policy, policy_path, record_policy_default
 use crate::program_reports::ProgramReports;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, CoreRequest,
-    FolderOutcome, GithubCli, HistoryTool, HubCommand, MachineInfo, ReportedPermissions,
-    SystemUsage, Tier, failed,
+    FolderOutcome, HistoryTool, HubCommand, MachineInfo, ReportedPermissions, SystemUsage, Tier,
+    failed,
 };
 use crate::scanner::Scanner;
 use crate::silent_drives::{NOT_ANSWERING, Silent, ask, until_answering};
@@ -347,7 +347,13 @@ impl Session {
                 let session = session.clone();
                 let schedule = current.schedule;
 
-                async move { session.scanner.keep_github_current(&schedule).await }
+                let has_repositories = !current.discovery_roots.is_empty();
+                async move {
+                    if has_repositories {
+                        session.scanner.enable_github().await;
+                    }
+                    session.scanner.keep_github_current(&schedule).await;
+                }
             };
             let status = async move {
                 session.scanner.discovered().await;
@@ -991,15 +997,19 @@ impl Features {
         self.menu_bar.stop().await;
     }
 
-    pub fn begin(&self, client: &Arc<HubClient>, info: &MachineInfo) -> (Arc<Session>, Value) {
+    pub fn begin(&self, client: &Arc<HubClient>, info: &mut MachineInfo) -> (Arc<Session>, Value) {
         let folders = Arc::new(Mutex::new(Folders::default()));
-        let login = match &info.github_cli {
-            GithubCli::Available { login } => Some(login.clone()),
-            GithubCli::Unavailable { .. } => None,
-        };
+        let capabilities = read_capabilities(&self.menu_bar);
+        warn_if_unreadable(&capabilities);
+        if !capabilities.permissions.repositories {
+            info.hide_repositories();
+        }
         let scanner = Arc::new(Scanner::new(
             client.clone(),
-            login,
+            capabilities
+                .permissions
+                .repositories
+                .then_some(&info.github_cli),
             default_trash_directory(),
             folders.clone(),
         ));
@@ -1012,8 +1022,6 @@ impl Features {
             self.menu_bar.clone(),
         );
         let (refresh_containers, refreshes) = mpsc::channel(1);
-        let capabilities = read_capabilities(&self.menu_bar);
-        warn_if_unreadable(&capabilities);
         let session = Arc::new(Session {
             advertised: tokio::sync::Mutex::new(capabilities.clone()),
             client: client.clone(),
