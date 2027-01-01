@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LibraryItemTest {
+    @Test fun aChosenSymbolReplacesTheTypeIconWhenTheAppHasIt() {
+        fun symbol(icon: String?, folder: Boolean? = null) = LibraryEntry(entryJson(keepTogether = folder).put("icon", icon)).symbol
+        assertEquals("leaf", symbol("leaf"))
+        assertEquals("leaf", symbol("leaf", folder = false))
+        assertEquals("file-text", symbol(null))
+        assertEquals("folder", symbol(null, folder = false))
+        assertEquals("file-text", symbol("not-in-this-version"))
+    }
+
     @Test fun keptFoldersOpenTheirLeadFile() {
         val files = listOf(fileJson("a.css"), fileJson("old.html").put("deleted", true), fileJson("index.html", type = "text/html"))
         assertEquals("index.html", LibraryItem(itemJson(files, "index.html")).opening?.path)

@@ -17,6 +17,7 @@ import { shownClient, showUnseen } from "../approvals/untrustedText.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { withPicture } from "../icons/iconPictures.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { chosenIcon } from "./mobileMachineIcons.ts";
 
 import type { MobileAccount } from "./mobileSessions.ts";
 
@@ -186,6 +187,7 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
         name: machineLabel(machine),
         hostname: info.hostname,
         picture: picture(machine),
+        ...chosenIcon(machine.customIcon),
         groupId: machine.groupId,
         runningAgents: null,
         repoProblems: copies.some(({ checkout }) => checkout.unavailable) ? null : problems.length,

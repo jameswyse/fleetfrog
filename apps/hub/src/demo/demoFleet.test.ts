@@ -51,6 +51,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { wrappedForDeepSeek } from "../history/apps/testT3Prompts.ts";
 import { StoredServices } from "../hubServices.ts";
+import { MachineStore } from "../machines/machineStore.ts";
 import { disconnectDevice } from "../mobile/connectedDevices.ts";
 import { mobileFleet } from "../mobile/mobileFleet.ts";
 import { MobileRoutes } from "../mobile/mobileRoutes.ts";
@@ -68,6 +69,7 @@ import { DemoWork } from "./demoWork.ts";
 import type { Scope } from "effect";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
 
 const config = Layer.unwrap(
   FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped()).pipe(
@@ -1092,6 +1094,94 @@ describe("DemoFleet", () => {
             yield* sql`delete from approval_requests where ${sql.in("id", ids)}`;
           }),
         );
+      }),
+    ),
+  );
+
+  test(
+    "mobile machines show their chosen icon and nothing serves another picture",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url } = yield* openDashboard;
+        const { userId: owner } = yield* DemoVisitor;
+        const sql = yield* SqlClient.SqlClient;
+        const machines = yield* MachineStore;
+        const secret = randomBytes(32).toString("base64url");
+        const now = yield* DateTime.now;
+        yield* sql`insert into dashboard_sessions(token_hash,user_id,created_at,expires_at)
+          values (${mobileSessionHash(url, secret)},${owner},${DateTime.formatIso(now)},${DateTime.formatIso(DateTime.add(now, { hours: 1 }))})`;
+
+        const request = (address: string, signedIn = true) =>
+          Effect.promise((signal) =>
+            fetch(url + address, {
+              signal,
+              headers: signedIn ? { authorization: "Bearer " + secret } : {},
+            }),
+          );
+
+        const [first, second] = (yield* mobileFleet({ owner, role: "admin" })).machines;
+        assert(first && second);
+
+        const choose = Effect.fnUntraced(function* (icon: MachineIconChoice | null) {
+          yield* machines.setIcon({ machineId: first.id, icon });
+          yield* FleetFeed.use((feed) => feed.invalidate);
+          const reply = yield* request("/mobile/v1/fleet");
+          const fleet = decodeSnapshot(yield* Effect.promise(() => reply.json()));
+          const machine = fleet.machines.find(({ id }) => id === first.id);
+          assert(machine);
+
+          return machine;
+        });
+
+        const guessed = yield* choose(null);
+        assert(!("icon" in guessed) && !("iconUrl" in guessed));
+
+        const drawing = yield* choose({ _tag: "Device", name: "nas-4" });
+        assert.equal(drawing.picture, "nas-4");
+        assert(!("icon" in drawing) && !("iconUrl" in drawing));
+
+        const symbol = yield* choose({ _tag: "Symbol", name: "tree-pine" });
+        assert.match(symbol, { icon: "tree-pine", picture: guessed.picture });
+        assert(!("iconUrl" in symbol));
+
+        const logo = yield* choose({ _tag: "Logo", name: "docker" });
+        assert.equal(logo.picture, guessed.picture);
+        assert(logo.iconUrl);
+        assert.equal((yield* request(logo.iconUrl)).headers.get("content-type"), "image/png");
+
+        const data = Uint8Array.of(0xff, 0xd8, 0xff, 7);
+
+        const upload = yield* choose({
+          _tag: "Upload",
+          image: { mediaType: "image/jpeg", data },
+        });
+
+        assert(upload.iconUrl);
+        const shown = yield* request(upload.iconUrl);
+        assert.equal(shown.status, 200);
+        assert.equal(shown.headers.get("content-type"), "image/jpeg");
+        assert.equal(shown.headers.get("x-content-type-options"), "nosniff");
+        assert.match(shown.headers.get("content-security-policy") ?? "", /sandbox/u);
+        assert.deepEqual(new Uint8Array(yield* Effect.promise(() => shown.arrayBuffer())), data);
+        assert.equal((yield* request(upload.iconUrl, false)).status, 401);
+
+        const spare = "0".repeat(64);
+        const inLibrary = "1".repeat(64);
+        yield* sql`insert into machine_images(machine_id,id,media_type,data)
+          values (${second.id},${spare},'image/png',${data})`;
+        yield* sql`insert into library_icons(owner,sha256,data) values (${owner},${inLibrary},${data})`;
+        assert.equal((yield* request("/mobile/v1/library/icons/image:" + inLibrary)).status, 200);
+
+        for (const name of ["missing", spare, inLibrary, "image:" + inLibrary, "logo:missing"]) {
+          const refused = yield* request("/mobile/v1/machine-icons/" + name);
+          assert.equal(refused.status, 404, name);
+          assert.equal(yield* Effect.promise(() => refused.text()), "");
+        }
+
+        yield* choose(null);
+        assert.equal((yield* request(upload.iconUrl)).status, 404);
+        yield* sql`delete from machine_images where id=${spare}`;
+        yield* sql`delete from library_icons where sha256=${inLibrary}`;
       }),
     ),
   );
