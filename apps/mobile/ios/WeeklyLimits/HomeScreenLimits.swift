@@ -18,9 +18,33 @@ struct FreshnessText: View {
 extension LimitsBoard.Row {
     var fill: Color { reading.muted ? .secondary : .brand(tool) }
     var figure: Color { reading.muted ? .secondary : reading.tone.color ?? .ink }
-    var spoken: String {
-        reading.left == nil ? "\(name), waiting for a new reading"
-            : "\(name), \(percentage) left" + (resetsIn == "–" ? "" : ", resets in \(resetsIn)")
+}
+
+private struct SpokenLimit: ViewModifier {
+    let row: LimitsBoard.Row
+    @Environment(\.redactionReasons) private var redaction
+
+    func body(content: Content) -> some View {
+        content.accessibilityElement(children: .ignore)
+            .accessibilityLabel(redaction.contains(.privacy) ? row.name : row.spoken)
+    }
+}
+
+extension View {
+    func spoken(_ row: LimitsBoard.Row) -> some View { modifier(SpokenLimit(row: row)) }
+}
+
+struct NoLimits: View {
+    let signedOut: Bool
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        let words = signedOut ? "Open FleetFrog to see your limits" : "No limits for these providers"
+        switch family {
+        case .accessoryInline: Text(signedOut ? "Open FleetFrog" : "Choose providers")
+        case .accessoryCircular: Text("–").font(.title2).accessibilityLabel(words)
+        default: Text(words).font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -34,6 +58,7 @@ struct SmallLimit: View {
                 AgentMark(tool: row.tool, size: 17)
                 Text(row.name).font(.subheadline.weight(.semibold))
             }
+            if let limit = row.limit { Text(limit).font(.caption).foregroundStyle(.secondary).padding(.top, 2) }
             Spacer(minLength: 4)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(row.percentage).font(.largeTitle.weight(.bold).monospacedDigit()).foregroundStyle(row.figure)
@@ -44,16 +69,17 @@ struct SmallLimit: View {
             Group {
                 if case .old = freshness {
                     FreshnessText(freshness: freshness)
+                } else if row.reading.left == nil {
+                    Text(row.reading.note ?? " ")
                 } else {
-                    Text(row.reading.left == nil ? "Waiting for a new reading" : row.resetsIn == "–" ? " " : "Resets in " + row.resetsIn)
+                    Text(row.problem ?? (row.resetsIn == "–" ? " " : "Resets in " + row.resetsIn))
                 }
             }.font(.caption).foregroundStyle(.secondary)
         }
         .lineLimit(1).minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.spoken)
+        .spoken(row)
     }
 }
 
@@ -181,8 +207,7 @@ private struct LimitRows: View {
                     .foregroundStyle(.secondary)
             }
             .frame(minHeight: 20, maxHeight: 30)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(row.spoken)
+            .spoken(row)
         }
     }
 }

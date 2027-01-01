@@ -315,13 +315,8 @@ struct WorkScreen: View {
         pullQuery = next
     }
 
-    private func accountName(_ plan: Usage.Plan, _ usage: Usage) -> String {
-        let suffix = usage.plans.filter { $0.tool == plan.tool }.count > 1 ? " \(plan.account)" : ""
-        return agentName(plan.tool) + suffix
-    }
-
     private func planName(_ plan: Usage.Plan, _ usage: Usage) -> String {
-        accountName(plan, usage) + (plan.week?.name.map { " · " + $0 } ?? "")
+        usage.accountName(plan) + (plan.week?.name.map { " · " + $0 } ?? "")
     }
 
     private func selected<T: Identifiable>(_ items: [T]) -> T? where T.ID == String {
@@ -369,7 +364,7 @@ struct WorkScreen: View {
                         }
                     }.listRowBackground(Color.card)
                 }.scrollContentBackground(.hidden).background(Color.shore)
-                    .navigationTitle(accountName(plan, usage)).refreshable { await load() }
+                    .navigationTitle(usage.accountName(plan)).refreshable { await load() }
             }
         case .projects(let work):
             let visible = work.sections(matching: search).flatMap(\.rows)

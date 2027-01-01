@@ -22,9 +22,9 @@ extension PlanLimits {
                 let names = plan.name.components(separatedBy: " · ")
                 let account = names[0].split(separator: " ")
                 let provider = account.last.flatMap { Int($0) } == nil ? names[0] : account.dropLast().joined(separator: " ")
-                let window = Window(name: nil, resetsAt: plan.resetsAt.map(timestamp), minutes: Window.week, remaining: plan.left, pace: nil)
+                let window = Window(name: names.count > 1 ? names[1] : nil, resetsAt: plan.resetsAt.map(timestamp), minutes: Window.week, remaining: plan.left, pace: nil)
                 return Plan(id: plan.name, tool: EarlierSavedLimits.tools[provider] ?? provider, provider: provider,
-                            readAt: timestamp(plan.readAt), plan: nil, stale: false, windows: [window])
+                            readAt: timestamp(plan.readAt), plan: nil, stale: false, windows: [window], label: names[0])
             }
         } else {
             return nil

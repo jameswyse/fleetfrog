@@ -8,6 +8,7 @@ struct PlanLimits: Codable, Sendable {
         let plan: String?
         let stale: Bool
         let windows: [Window]
+        var label: String?
 
         var oldAfter: TimeInterval { (tool == "grok-build" ? 120 : 20) * 60 }
 
@@ -24,8 +25,12 @@ struct PlanLimits: Codable, Sendable {
         func problem(at now: Date) -> String? { isOld(at: now) ? "Old reading" : stale ? "Couldn’t check" : nil }
 
         var mainWindow: Int? {
-            let longest = { (indices: [Int]) in indices.max { (windows[$0].minutes ?? -1) < (windows[$1].minutes ?? -1) } }
-            return longest(windows.indices.filter { windows[$0].name == nil }) ?? longest(Array(windows.indices))
+            let length = { (index: Int) in windows[index].minutes ?? -1 }
+            let shared = windows.indices.filter { windows[$0].name == nil }
+            if let longest = shared.max(by: { length($0) < length($1) }) { return longest }
+            let longest = windows.indices.map(length).max()
+            return windows.indices.filter { length($0) == longest }
+                .min { (windows[$0].remaining ?? .infinity) < (windows[$1].remaining ?? .infinity) }
         }
     }
 
@@ -55,6 +60,7 @@ struct PlanLimits: Codable, Sendable {
     }
 
     func name(_ plan: Plan) -> String {
+        if let label = plan.label { return label }
         let accounts = plans.filter { $0.tool == plan.tool }
         guard accounts.count > 1, let index = accounts.firstIndex(where: { $0.id == plan.id }) else { return plan.provider }
         return "\(plan.provider) \(index + 1)"

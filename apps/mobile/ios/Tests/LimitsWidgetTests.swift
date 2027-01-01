@@ -23,6 +23,25 @@ private let limits = PlanLimits(plans: [
 
 private func names(_ board: LimitsBoard) -> [String] { board.main.map(\.name) }
 
+@Test func aPlanWithOnlyModelLimitsShowsItsLowestLongestOne() {
+    let models = PlanLimits(plans: [
+        plan("a", "antigravity", window(88, 300, name: "Gemini"), window(97, name: "Gemini"), window(0, name: "Claude and GPT")),
+        plan("b", "codex", window(40))
+    ])
+    let board = LimitsBoard(models, most: 2, at: now)
+    #expect(board.main.map(\.percentage) == ["0%", "40%"])
+    #expect(board.main.map(\.limit) == ["Week, Claude and GPT", nil])
+    #expect(board.main[0].spoken == "Antigravity, Week, Claude and GPT, 0% left, resets in 3 days")
+    #expect(board.others.map(\.id) == ["5 hours, Gemini", "Week, Gemini"])
+}
+
+@Test func everyLaterResetChangesTheWidget() {
+    let later = PlanLimits(plans: [plan("a", "codex", window(40, resetsIn: 1445), window(40, 300, resetsIn: 6000))])
+    let changes = later.changes(after: now)
+    #expect(changes.contains(minutes(1445)) && changes.contains(minutes(6000)))
+    #expect(LimitsBoard(later, most: 1, at: minutes(1445)).main[0].percentage == "–")
+}
+
 @Test func widgetsWithNoChoiceShowThePlansWithTheLeastLeft() {
     #expect(names(LimitsBoard(limits, most: 3, at: now)) == ["Grok", "Claude 2", "Claude 1"])
 }
@@ -72,12 +91,13 @@ func theTimeUntilAResetMatchesTheMacMenu(after: Double, text: String) {
     let saved = """
     {"plans":[{"name":"Grok","left":6,"readAt":\(read)},
     {"name":"Claude 2 · Sonnet","left":20,"resetsAt":\(read + 3660),"readAt":\(read)},
-    {"name":"Claude 1","left":34.5,"resetsAt":\(read + 90060),"readAt":\(read)}]}
+    {"name":"Claude 3","left":34.5,"resetsAt":\(read + 90060),"readAt":\(read)}]}
     """
     let limits = try #require(PlanLimits(saved: Data(saved.utf8)))
     let board = LimitsBoard(limits, most: 3, at: now)
     #expect(board.main.map(\.tool) == ["grok-build", "claude-code", "claude-code"])
-    #expect(names(board) == ["Grok", "Claude 2", "Claude 1"])
+    #expect(names(board) == ["Grok", "Claude 2", "Claude 3"])
+    #expect(board.main.map(\.limit) == [nil, "Week, Sonnet", nil])
     #expect(board.main.map(\.percentage) == ["6%", "20%", "34%"])
     #expect(board.main.map(\.resetsIn) == ["–", "1 hour", "1 day"])
 }

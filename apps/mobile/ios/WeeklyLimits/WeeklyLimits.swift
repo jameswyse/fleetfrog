@@ -20,7 +20,8 @@ struct LimitsTimeline: AppIntentTimelineProvider {
         let now = Date.now
         let limits = SavedLimits.read()
         let dates = limits.plans.isEmpty ? [now] : [now] + limits.changes(after: now)
-        return Timeline(entries: dates.map { entry(limits, choice, at: $0) }, policy: limits.plans.isEmpty ? .never : .atEnd)
+        return Timeline(entries: dates.map { entry(limits, choice, at: $0) },
+                        policy: limits.plans.isEmpty ? .never : .after(now.addingTimeInterval(86400)))
     }
 
     private func entry(_ limits: PlanLimits, _ choice: ChooseLimits, at date: Date) -> LimitsEntry {
@@ -55,8 +56,7 @@ struct LimitsWidgetView: View {
                 default: WideLimits(board: board)
                 }
             } else {
-                Text(entry.limits.plans.isEmpty ? "Open FleetFrog to see your limits" : "No limits for these providers")
-                    .font(.footnote).foregroundStyle(.secondary)
+                NoLimits(signedOut: entry.limits.plans.isEmpty)
             }
         }
         .containerBackground(for: .widget) { Color.pond(0xffffff, 0x1f2420) }

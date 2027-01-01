@@ -9,7 +9,7 @@ struct LimitBar: View {
     var body: some View {
         GeometryReader { frame in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.pond(0xe1e6e2, 0x363c38)).frame(height: height)
+                Capsule().fill(Color.ink.opacity(0.14)).frame(height: height)
                 if let left, left > 0 { Capsule().fill(color).frame(width: max(height, frame.size.width * min(1, left)), height: height) }
                 if let timeLeft {
                     ZStack {

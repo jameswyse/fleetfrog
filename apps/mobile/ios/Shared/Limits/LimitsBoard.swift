@@ -5,10 +5,18 @@ struct LimitsBoard {
         let id: String
         let tool: String
         let name: String
+        let limit: String?
+        let problem: String?
         let reading: LimitReading
         let resetsIn: String
 
         var percentage: String { reading.percentage ?? "–" }
+
+        var spoken: String {
+            let left = reading.left == nil ? reading.note : "\(percentage) left"
+            let resets = resetsIn == "–" || reading.left == nil ? nil : "resets in \(resetsIn)"
+            return [name, limit, left, resets, problem].compactMap { $0 }.joined(separator: ", ")
+        }
     }
 
     struct Group: Identifiable {
@@ -28,6 +36,8 @@ struct LimitsBoard {
     init(_ limits: PlanLimits, choosing ids: [String] = [], most: Int, at now: Date) {
         let row = { (plan: PlanLimits.Plan, window: Int) in
             Row(id: "\(plan.id)/\(window)", tool: plan.tool, name: limits.name(plan),
+                limit: window == plan.mainWindow && plan.windows[window].name == nil ? nil : plan.windows[window].title,
+                problem: plan.problem(at: now),
                 reading: LimitReading(plan.windows[window], of: plan, at: now),
                 resetsIn: Self.resetsIn(instant(plan.windows[window].resetsAt), at: now))
         }
@@ -90,10 +100,10 @@ extension PlanLimits {
         let end = now.addingTimeInterval(86400)
         let halfHours = (1...48).map { now.addingTimeInterval(Double($0) * 1800) }
         let resets = plans.flatMap(\.windows).compactMap { instant($0.resetsAt) }
-        let lastHours = resets.flatMap { reset in (0...6).map { reset.addingTimeInterval(Double($0) * -600) } }
+        let lastHours = resets.flatMap { reset in (1...6).map { reset.addingTimeInterval(Double($0) * -600) } }
         let ages = plans.compactMap { instant($0.readAt) }.flatMap { read in
             ([20, 30, 40, 50] + (1...24).map { $0 * 60 }).map { read.addingTimeInterval(Double($0) * 60) }
         }
-        return Set(halfHours + lastHours + ages).filter { $0 > now && $0 <= end }.sorted()
+        return Set((halfHours + lastHours + ages).filter { $0 <= end } + resets).filter { $0 > now }.sorted()
     }
 }

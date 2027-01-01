@@ -32,7 +32,7 @@ struct CircularLimit: View {
         }
         .gaugeStyle(.accessoryCircularCapacity)
         .privacySensitive()
-        .accessibilityElement(children: .combine)
+        .spoken(row)
     }
 }
 
@@ -44,10 +44,11 @@ struct RectangularLimits: View {
             ForEach(board.main) { row in
                 GridRow {
                     AgentMark(tool: row.tool, size: 14)
-                    Text(row.name).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(row.name).frame(maxWidth: .infinity, alignment: .leading).spoken(row)
                     Text(row.percentage).fontWeight(.semibold).monospacedDigit().gridColumnAlignment(.trailing).privacySensitive()
-                        .accessibilityLabel(row.reading.left == nil ? "Waiting for a new reading" : row.percentage + " left")
+                        .accessibilityHidden(true)
                     Text(row.resetsIn).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                        .accessibilityHidden(true)
                 }.font(.footnote.weight(.medium))
             }
             if case .old = board.freshness {
