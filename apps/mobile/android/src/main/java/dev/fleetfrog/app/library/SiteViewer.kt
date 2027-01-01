@@ -53,7 +53,13 @@ class SiteClient(
         return WebResourceResponse(reply.mediaType, encoding, reply.status, reply.reason, reply.headers, reply.body)
     }
 
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = !source.address.contains(request.url.toString())
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        val url = request.url.toString()
+        if (!source.address.contains(url)) return true
+        val folder = source.folderAddress(url)?.takeIf { request.isForMainFrame } ?: return false
+        view.loadUrl(folder)
+        return true
+    }
 
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
         if (request.isForMainFrame) unavailable()

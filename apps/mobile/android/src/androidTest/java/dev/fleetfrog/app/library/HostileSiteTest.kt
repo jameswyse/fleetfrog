@@ -1,6 +1,8 @@
 package dev.fleetfrog.app.library
 
+import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -89,6 +91,30 @@ class HostileSiteTest {
             assertTrue(finished.await(15, TimeUnit.SECONDS))
             assertEquals(path, missing, unavailable.get())
             onMain { view.destroy() }
+        }
+        source.close()
+    }
+
+    @Test fun folderLinksOpenAtTheFolder() {
+        val texts = mapOf("index.html" to "Home", "walk/index.html" to "<title>Walk</title>")
+        val source = SiteFiles(ItemFiles(texts.map { file(it.key, it.value, "text/html") }, folder) { file, place -> place.writeText(texts.getValue(file.path)) })
+        val finished = CountDownLatch(1)
+        val client = SiteClient(source, finished = finished::countDown)
+        val view = onMain { isolatedWebView(instrumentation.targetContext, client) }
+        val link = object : WebResourceRequest {
+            override fun getUrl() = Uri.parse(source.address.url("walk"))
+            override fun isForMainFrame() = true
+            override fun isRedirect() = false
+            override fun hasGesture() = true
+            override fun getMethod() = "GET"
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+        assertTrue(onMain { client.shouldOverrideUrlLoading(view, link) })
+        assertTrue(finished.await(15, TimeUnit.SECONDS))
+        onMain {
+            assertEquals(source.address.url("walk") + "/", view.url)
+            assertEquals("Walk", view.title)
+            view.destroy()
         }
         source.close()
     }
