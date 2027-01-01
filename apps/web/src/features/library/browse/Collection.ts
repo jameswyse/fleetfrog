@@ -710,7 +710,7 @@ export const Collection = Html.component({
           .class(frame)
           .children(
             grid
-              ? !shelf && !sortable && h.h2.class(heading).children(title)
+              ? !sortable && h.h2.class(heading).children(title)
               : entryListHeader(h, {
                   title,
                   view,
@@ -1001,7 +1001,7 @@ export const Collection = Html.component({
       }
 
       if (shelf && scope._tag === "Search") {
-        return section("Name", body, true, typedText(scope.text) === "");
+        return grid ? body : section("Name", body, true, typedText(scope.text) === "");
       }
 
       return scope._tag === "Folder"
