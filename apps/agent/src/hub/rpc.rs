@@ -237,19 +237,20 @@ pub async fn socket(
 
     request.headers_mut().insert("authorization", authorization);
 
-    let largest_message = if let Some(id) = transfer {
+    let options = if let Some(id) = transfer {
         request.headers_mut().insert(
             "x-fleetfrog-transfer",
             HeaderValue::from_str(id).map_err(|e| e.to_string())?,
         );
-        256 * 1024
+        Some(
+            tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+                .max_message_size(Some(256 * 1024))
+                .max_frame_size(Some(256 * 1024)),
+        )
     } else {
-        64 * 1024 * 1024
+        None
     };
-    let options = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
-        .max_message_size(Some(largest_message))
-        .max_frame_size(Some(largest_message));
-    let upgrade = tokio_tungstenite::client_async_with_config(request, stream, Some(options));
+    let upgrade = tokio_tungstenite::client_async_with_config(request, stream, options);
     let (socket, _) = tokio::time::timeout(OPEN_TIMEOUT, upgrade)
         .await
         .map_err(|_| "Timed out opening the connection to the hub".to_string())?

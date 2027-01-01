@@ -7,6 +7,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
+import { pieceBytes } from "./skillStorage.ts";
 import { entry, skillsFor, write } from "./testSkills.ts";
 
 import type { WantedSkills } from "@fleetfrog/protocol/skills/installedSkills";
@@ -58,16 +59,27 @@ test(
       yield* mine.client("RestoreSkills", { after: 2, version: 1 });
       assert.deepEqual(yield* Queue.take(wanted), { version: 3, checksum: first.checksum });
 
-      const file = list?.items[0]?.files[0];
+      const long = "Sharpen the blade. ".repeat(20_000);
+      yield* mine.edit("prune", write({ "notes.txt": long }));
+      yield* mine.publish();
+      const files = (yield* hub.agent.ReadSkillList({}, hub.asMachine))?.items[0]?.files;
+      const file = files?.find(({ path }) => path === "notes.txt");
       assert(file);
 
-      const read = (headers: typeof hub.asMachine) =>
-        hub.agent.ReadSkillContents({ checksum: file.checksum }, headers);
+      const read = (headers: typeof hub.asMachine, offset = 0) =>
+        hub.agent.ReadSkillContents({ checksum: file.checksum, offset }, headers);
 
-      assert.match(
-        new TextDecoder().decode((yield* read(hub.asMachine)) ?? undefined),
-        /Cut above a bud/,
-      );
+      const pieces = [];
+
+      for (let offset = 0; offset < file.size; offset += pieces.at(-1)?.byteLength ?? 0) {
+        const piece = yield* read(hub.asMachine, offset);
+        assert(piece && piece.byteLength > 0 && piece.byteLength <= pieceBytes);
+        pieces.push(piece);
+      }
+
+      assert.equal(pieces.length, Math.ceil(file.size / pieceBytes));
+      assert.equal(new TextDecoder().decode(Buffer.concat(pieces)), long);
+      assert.equal((yield* read(hub.asMachine, file.size))?.byteLength, 0);
 
       yield* hub.signIn("neighbour", "admin");
       const { machineId, token } = yield* hub.addMachine;

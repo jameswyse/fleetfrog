@@ -228,7 +228,7 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportCodingAgents", { payload: { programs: Schema.Array(CodingAgentProgram) } }),
   Rpc.make("ReadSkillList", { payload: {}, success: Schema.NullOr(SkillList) }),
   Rpc.make("ReadSkillContents", {
-    payload: { checksum: SkillFile.fields.checksum },
+    payload: { checksum: SkillFile.fields.checksum, offset: SkillFile.fields.size },
     success: Schema.NullOr(Schema.Uint8ArrayFromBase64),
   }),
   Rpc.make("ReportSkills", { payload: { report: InstalledSkills } }),

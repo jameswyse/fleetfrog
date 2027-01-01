@@ -31,18 +31,21 @@ fn invisible(c: char) -> bool {
         || matches!(c, '\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{206f}'|'\u{feff}')
 }
 
-pub fn protected(path: &str) -> bool {
+pub fn unsafe_name(part: &str) -> bool {
+    matches!(part, "" | "." | "..")
+        || git_metadata(part)
+        || part.chars().any(|c| invisible(c) || c == '\\')
+}
+
+pub(super) fn protected(path: &str) -> bool {
     path.len() > 4096
         || path.split('/').count() > 64
         || path.split('/').any(|part| {
-            matches!(part, "" | "." | "..")
-                || git_metadata(part)
+            unsafe_name(part)
+                || part.contains(':')
                 || part
                     .strip_prefix(".fleetfrog-")
                     .is_some_and(config::is_uuid)
-                || part
-                    .chars()
-                    .any(|c| invisible(c) || matches!(c, '\\' | ':'))
         })
 }
 

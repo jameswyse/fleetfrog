@@ -14,7 +14,11 @@ pub enum Folder {
 
 pub enum Found {
     Missing,
-    File { checksum: String, executable: bool },
+    File {
+        checksum: String,
+        size: u64,
+        executable: bool,
+    },
     Other,
 }
 
@@ -25,10 +29,11 @@ impl Found {
             (
                 Found::File {
                     checksum,
+                    size,
                     executable,
                 },
                 Some(file),
-            ) => *checksum == file.checksum && *executable == file.executable,
+            ) => *checksum == file.checksum && *size == file.size && *executable == file.executable,
             _ => false,
         }
     }
@@ -60,7 +65,7 @@ pub fn folder(base: &Path, relative: &Path) -> io::Result<Folder> {
     Ok(Folder::Real)
 }
 
-fn hash(path: &Path) -> io::Result<String> {
+pub fn hash(path: &Path) -> io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut context = digest::Context::new(&digest::SHA256);
     let mut buffer = vec![0; 64 * 1024];
@@ -80,9 +85,7 @@ fn hash(path: &Path) -> io::Result<String> {
     }
 }
 
-pub fn find(base: &Path, path: &str, sizes: &[u64]) -> io::Result<Found> {
-    let relative = Path::new(path);
-
+pub fn find(base: &Path, relative: &Path, sizes: &[u64]) -> io::Result<Found> {
     match folder(base, relative.parent().unwrap_or(Path::new("")))? {
         Folder::Missing => return Ok(Found::Missing),
         Folder::Blocked(_) => return Ok(Found::Other),
@@ -100,6 +103,7 @@ pub fn find(base: &Path, path: &str, sizes: &[u64]) -> io::Result<Found> {
             } else {
                 String::new()
             },
+            size: found.len(),
             executable: found.permissions().mode() & 0o100 != 0,
         },
     })
@@ -158,6 +162,10 @@ pub fn extras(base: &Path, expected: impl Fn(&str) -> bool) -> Vec<String> {
 
 pub fn prune(mut folder: PathBuf, top: &Path) {
     while folder.starts_with(top) {
+        if !std::fs::symlink_metadata(&folder).is_ok_and(|found| found.is_dir()) {
+            return;
+        }
+
         let Ok(entries) = std::fs::read_dir(&folder) else {
             return;
         };

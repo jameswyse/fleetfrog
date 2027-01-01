@@ -1416,7 +1416,7 @@ export const wireMessages = {
       },
     ],
   ),
-  ReadSkillContents: rpc([{ checksum: "c".repeat(64) }], [null, "QmUga2luZA=="]),
+  ReadSkillContents: rpc([{ checksum: "c".repeat(64), offset: 262_144 }], [null, "QmUga2luZA=="]),
   ReportSkills: rpc([
     {
       report: {

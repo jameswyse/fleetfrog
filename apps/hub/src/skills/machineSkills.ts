@@ -9,7 +9,7 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
-import { readContents, readPublished } from "./skillStorage.ts";
+import { readPiece, readPublished } from "./skillStorage.ts";
 
 const Report = JsonColumn(Schema.toType(InstalledSkills));
 const encodeReport = Schema.encodeSync(Report);
@@ -63,14 +63,11 @@ export const skillListFor = Effect.fn("Skills.listFor")(function* (machine: Mach
 export const skillContentsFor = Effect.fn("Skills.contentsFor")(function* (
   machine: MachineId,
   checksum: string,
+  offset: number,
 ) {
   const owner = yield* machineOwner(machine);
 
-  return owner
-    ? yield* readContents(owner, checksum).pipe(
-        Effect.catchTag("InvalidAction", () => Effect.succeed(null)),
-      )
-    : null;
+  return owner ? yield* readPiece(owner, checksum, offset) : null;
 });
 
 export const recordMachineSkills = Effect.fn("Skills.recordMachine")(function* (

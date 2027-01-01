@@ -1869,6 +1869,7 @@ pub enum AgentRequest {
     ReadSkillList {},
     ReadSkillContents {
         checksum: String,
+        offset: u64,
     },
     ReportSkills {
         report: crate::skills::Report,

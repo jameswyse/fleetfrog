@@ -47,8 +47,22 @@ impl Record {
         }
     }
 
+    pub fn was_installed(&self, name: &str) -> bool {
+        self.versions(name)
+            .first()
+            .is_some_and(|first| !first.files.is_empty())
+    }
+
     pub fn start(&mut self, item: &Item) -> std::io::Result<()> {
         let versions = self.items.entry(item.name.clone()).or_default();
+
+        if versions.is_empty() {
+            versions.push(Item {
+                name: item.name.clone(),
+                checksum: String::new(),
+                files: Vec::new(),
+            });
+        }
 
         if versions.last() != Some(item) {
             versions.push(item.clone());

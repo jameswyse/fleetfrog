@@ -6,7 +6,7 @@ use std::time::Duration;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::sync::{Mutex, watch};
 
-use super::disk;
+use super::disk::{self, Folder};
 use super::install::{Home, Staging, relative_folder};
 use super::record::{Record, record_path};
 use super::{
@@ -67,21 +67,27 @@ async fn read_list(client: &HubClient) -> Result<List, String> {
         .ok_or_else(|| "The hub sent a list of skills this agent can't use.".into())
 }
 
-async fn read_file(client: &HubClient, file: &SkillFile) -> Result<Vec<u8>, String> {
-    let reply = client
-        .call(AgentRequest::ReadSkillContents {
-            checksum: file.checksum.clone(),
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+async fn fetch(client: &HubClient, staging: &Staging, file: &SkillFile) -> Result<(), String> {
+    let unsaved = |error: std::io::Error| format!("Couldn't save {}: {error}", file.path);
 
-    reply
-        .as_str()
-        .and_then(|contents| STANDARD.decode(contents).ok())
-        .filter(|contents| {
-            contents.len() as u64 == file.size && crate::sha256_hex(contents) == file.checksum
-        })
-        .ok_or_else(|| format!("The hub sent the wrong contents for {}.", file.path))
+    while let Some(offset) = staging.downloaded(file).map_err(unsaved)? {
+        let reply = client
+            .call(AgentRequest::ReadSkillContents {
+                checksum: file.checksum.clone(),
+                offset,
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        let piece = reply
+            .as_str()
+            .and_then(|contents| STANDARD.decode(contents).ok())
+            .filter(|piece| !piece.is_empty() && piece.len() as u64 <= file.size - offset)
+            .ok_or_else(|| format!("The hub sent the wrong contents for {}.", file.path))?;
+
+        staging.append(file, &piece).map_err(unsaved)?;
+    }
+
+    Ok(())
 }
 
 async fn check(
@@ -133,29 +139,19 @@ async fn check(
         .map_err(|error| error.to_string())
 }
 
-type Staged = Option<Result<Staging, String>>;
-
-async fn download(client: &HubClient, list: &List) -> Result<Staged, String> {
-    let needed = needed_files(&PathBuf::from(paths::home()), list).await?;
-
-    if needed.is_empty() {
-        return Ok(None);
-    }
-
-    let staging = match Staging::open(&Home(&PathBuf::from(paths::home()))) {
+async fn download(client: &HubClient, list: &List) -> Result<Result<Staging, String>, String> {
+    let home = PathBuf::from(paths::home());
+    let needed = needed_files(&home, list).await?;
+    let staging = match Staging::open(&Home(&home), needed.values()) {
         Ok(staging) => staging,
-        Err(problem) => return Ok(Some(Err(problem))),
+        Err(problem) => return Ok(Err(problem)),
     };
 
     for file in needed.values() {
-        let contents = read_file(client, file).await?;
-
-        staging
-            .keep(&file.checksum, &contents)
-            .map_err(|error| format!("Couldn't save {}: {error}", file.path))?;
+        fetch(client, &staging, file).await?;
     }
 
-    Ok(Some(Ok(staging)))
+    Ok(Ok(staging))
 }
 
 async fn needed_files(
@@ -182,11 +178,10 @@ async fn needed_files(
 pub fn install(
     home: &std::path::Path,
     list: &List,
-    staging: Staged,
+    staging: Result<Staging, String>,
     codex_homes: &[PathBuf],
     mut record: Record,
 ) -> Report {
-    let staging = staging.unwrap_or_else(|| Err("The files changed during the update.".into()));
     let home = Home(home);
 
     for name in record.names() {
@@ -210,7 +205,7 @@ pub fn install(
             let state = home
                 .settle(&item.name, Some(item), &mut record, &staging)
                 .unwrap_or_else(|message| State::Failed { message });
-            let managed = !record.versions(&item.name).is_empty();
+            let managed = record.was_installed(&item.name);
             let unlinked = match item.name.as_str() {
                 _ if !managed => Vec::new(),
                 "AGENTS.md" => {
@@ -225,7 +220,15 @@ pub fn install(
 
             report(&home, item, state, &record, unlinked)
         })
-        .collect();
+        .collect::<Vec<_>>();
+
+    if let Ok(staging) = staging
+        && !items
+            .iter()
+            .any(|item| matches!(item.state, State::Failed { .. }))
+    {
+        staging.clear();
+    }
 
     Report {
         wanted: WantedReport {
@@ -245,10 +248,14 @@ fn report(
     unlinked: Vec<String>,
 ) -> ItemReport {
     let versions = record.versions(&item.name);
-    let extras = if versions.is_empty() || is_instruction_file(&item.name) {
+    let folder = relative_folder(&item.name);
+    let extras = if versions.is_empty()
+        || is_instruction_file(&item.name)
+        || !matches!(disk::folder(home.0, &folder), Ok(Folder::Real))
+    {
         Vec::new()
     } else {
-        disk::extras(&home.0.join(relative_folder(&item.name)), |path| {
+        disk::extras(&home.0.join(folder), |path| {
             versions
                 .iter()
                 .flat_map(|version| &version.files)

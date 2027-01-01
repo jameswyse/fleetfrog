@@ -208,8 +208,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
           Effect.provideService(SqlClient.SqlClient, sql),
           rpcStorage,
         ),
-      ReadSkillContents: ({ checksum }) =>
-        CurrentMachine.use(({ id }) => skillContentsFor(id, checksum)).pipe(
+      ReadSkillContents: ({ checksum, offset }) =>
+        CurrentMachine.use(({ id }) => skillContentsFor(id, checksum, offset)).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           rpcStorage,
         ),

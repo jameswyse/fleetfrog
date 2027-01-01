@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::ops::Add;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use super::install::{Home, Staging};
+use super::install::{Home, Staging, Stopped};
 use super::record::Record;
 use super::sync::install;
 use super::{Item, List, Report, SkillFile, State, Wanted};
@@ -58,7 +59,30 @@ impl Machine {
         Record::load(self.home.path("skills.json"))
     }
 
+    fn staged(&self, skills: &[(&str, Files)]) -> Staging {
+        let items: Vec<Item> = skills
+            .iter()
+            .map(|(name, files)| item(name, files))
+            .collect();
+        let files = || items.iter().flat_map(|item| &item.files);
+        let contents = skills.iter().flat_map(|(_, files)| files.iter());
+        let staging = Staging::open(&Home(&self.path("")), files()).unwrap();
+
+        for (file, (_, contents)) in files().zip(contents) {
+            if staging.downloaded(file).unwrap().is_some() {
+                staging.append(file, contents.as_bytes()).unwrap();
+                assert_eq!(staging.downloaded(file).unwrap(), None);
+            }
+        }
+
+        staging
+    }
+
     fn sync(&self, skills: &[(&str, Files)]) -> Report {
+        self.sync_with(skills, self.staged(skills))
+    }
+
+    fn sync_with(&self, skills: &[(&str, Files)], staging: Staging) -> Report {
         let list = List {
             wanted: Wanted {
                 version: 1,
@@ -69,26 +93,16 @@ impl Machine {
                 .map(|(name, files)| item(name, files))
                 .collect(),
         };
-        let staging = Staging::open(&Home(&self.path(""))).unwrap();
-
-        for (_, contents) in skills.iter().flat_map(|(_, files)| files.iter()) {
-            staging
-                .keep(&crate::sha256_hex(contents.as_bytes()), contents.as_bytes())
-                .unwrap();
-        }
-
         let codex: Vec<_> = [self.path(".codex"), self.path(".codex-work")]
             .into_iter()
             .filter(|home| home.is_dir())
             .collect();
 
-        install(
-            &self.path(""),
-            &list,
-            Some(Ok(staging)),
-            &codex,
-            self.record(),
-        )
+        install(&self.path(""), &list, Ok(staging), &codex, self.record())
+    }
+
+    fn nothing_staged(&self) -> Staging {
+        Staging::open(&Home(&self.path("")), std::iter::empty()).unwrap()
     }
 
     fn states(&self, skills: &[(&str, Files)]) -> BTreeMap<String, State> {
@@ -442,6 +456,405 @@ fn files_can_change_case_or_swap_places_with_a_folder() {
 }
 
 #[test]
+fn finishes_a_swap_between_a_file_and_a_folder_that_stopped_part_way() {
+    let file: Files = &[("SKILL.md", "one"), ("tools", "a file")];
+    let folder: Files = &[("SKILL.md", "two"), ("tools/saw.md", "saw")];
+
+    for (from, to) in [(file, folder), (folder, file)] {
+        let machine = Machine::new();
+        machine.sync(&[("prune", from)]);
+        machine.record().start(&item("prune", to)).unwrap();
+
+        let old = machine.path(".agents/skills/prune").join(from[1].0);
+        fs::remove_file(old).unwrap();
+        let _ = fs::remove_dir(machine.path(".agents/skills/prune/tools"));
+        machine.write(&format!(".agents/skills/prune/{}", to[1].0), to[1].1);
+
+        let leaving = Machine::new();
+        copy_folder(&machine.path(""), &leaving.path(""));
+
+        assert_eq!(machine.states(&[("prune", to)])["prune"], State::Installed);
+
+        for (path, contents) in to {
+            assert_eq!(
+                machine
+                    .read(&format!(".agents/skills/prune/{path}"))
+                    .as_deref(),
+                Some(*contents)
+            );
+        }
+
+        leaving.sync(&[]);
+        assert!(!leaving.path(".agents/skills/prune").exists());
+    }
+}
+
+#[test]
+fn a_folder_with_other_files_in_it_is_not_replaced_by_a_file() {
+    let machine = Machine::new();
+    let folder: Files = &[("SKILL.md", "one"), ("tools/saw.md", "saw")];
+    let file: Files = &[("SKILL.md", "one"), ("tools", "a file")];
+    machine.sync(&[("prune", folder)]);
+    machine.write(".agents/skills/prune/tools/mine.txt", "mine");
+
+    assert_eq!(
+        machine.states(&[("prune", file)])["prune"],
+        State::InTheWay {
+            paths: vec!["~/.agents/skills/prune/tools".into()]
+        }
+    );
+    assert_eq!(
+        machine
+            .read(".agents/skills/prune/tools/mine.txt")
+            .as_deref(),
+        Some("mine")
+    );
+
+    fs::remove_dir_all(machine.path(".agents/skills/prune/tools")).unwrap();
+    assert_eq!(
+        machine.states(&[("prune", file)])["prune"],
+        State::Installed
+    );
+}
+
+#[test]
+fn an_edit_saved_while_an_update_is_under_way_is_kept() {
+    let stopped_by = |change: (&str, &str)| {
+        let machine = Machine::new();
+        machine.sync(&[("prune", ONE)]);
+        let staging = machine.staged(&[("prune", TWO)]);
+        machine.write(&format!(".agents/skills/prune/{}", change.0), change.1);
+
+        let stopped = Home(&machine.path(""))
+            .update(&item("prune", TWO), &[item("prune", ONE)], &staging)
+            .err();
+        drop(staging);
+
+        assert_eq!(
+            machine
+                .read(&format!(".agents/skills/prune/{}", change.0))
+                .as_deref(),
+            Some(change.1)
+        );
+        (stopped, machine.states(&[("prune", TWO)]).remove("prune"))
+    };
+    let edited = |path: &str| {
+        Some(State::Edited {
+            files: vec![path.into()],
+        })
+    };
+
+    let (stopped, state) = stopped_by(("old/notes.md", "my notes"));
+    assert!(matches!(stopped, Some(Stopped::Edited(path)) if path == "old/notes.md"));
+    assert_eq!(state, edited("old/notes.md"));
+
+    let (stopped, state) = stopped_by(("scripts/cut.sh", "my edit"));
+    assert!(matches!(stopped, Some(Stopped::Edited(path)) if path == "scripts/cut.sh"));
+    assert_eq!(state, edited("scripts/cut.sh"));
+
+    let (stopped, state) = stopped_by(("new/tips.md", "mine"));
+    assert!(matches!(stopped, Some(Stopped::InTheWay(path)) if path.ends_with("new/tips.md")));
+    assert_eq!(
+        state,
+        Some(State::InTheWay {
+            paths: vec!["~/.agents/skills/prune/new/tips.md".into()]
+        })
+    );
+}
+
+#[test]
+fn an_update_changes_nothing_until_every_file_is_ready() {
+    let machine = Machine::new();
+
+    let report = machine.sync_with(&[("prune", ONE)], machine.nothing_staged());
+    assert!(matches!(report.items[0].state, State::Failed { .. }));
+    assert_eq!(report.items[0].installed, None);
+    assert!(!machine.path(".agents/skills/prune").exists());
+    assert!(!machine.path(".claude/skills/prune").is_symlink());
+
+    machine.sync(&[("prune", ONE)]);
+    let only_the_skill_file: Files = &[("SKILL.md", "two")];
+    let report = machine.sync_with(
+        &[("prune", TWO)],
+        machine.staged(&[("x", only_the_skill_file)]),
+    );
+    assert!(matches!(report.items[0].state, State::Failed { .. }));
+    assert_eq!(report.items[0].installed, None);
+
+    for (path, contents) in ONE {
+        assert_eq!(
+            machine
+                .read(&format!(".agents/skills/prune/{path}"))
+                .as_deref(),
+            Some(*contents)
+        );
+    }
+
+    assert_eq!(machine.states(&[("prune", TWO)])["prune"], State::Installed);
+}
+
+#[test]
+fn an_update_can_only_remove_files() {
+    let machine = Machine::new();
+    machine.sync(&[("prune", ONE)]);
+    let fewer: Files = &ONE[..2];
+
+    assert_eq!(
+        machine.states(&[("prune", fewer)])["prune"],
+        State::Installed
+    );
+    assert!(!machine.path(".agents/skills/prune/old").exists());
+}
+
+#[test]
+fn a_skill_comes_back_into_a_folder_that_only_holds_what_was_left_behind() {
+    let machine = Machine::new();
+    machine.sync(&[("prune", ONE)]);
+    machine.write(".agents/skills/prune/.DS_Store", "finder");
+    machine.write(".agents/skills/prune/scripts/out.log", "log");
+    machine.sync(&[]);
+    assert!(!machine.path(".agents/skills/prune/SKILL.md").exists());
+
+    let report = machine.sync(&[("prune", ONE)]);
+    assert_eq!(report.items[0].state, State::Installed);
+    assert_eq!(report.items[0].extras, ["scripts/out.log"]);
+    assert_eq!(
+        machine.read(".agents/skills/prune/SKILL.md").as_deref(),
+        Some("one")
+    );
+    assert_eq!(
+        machine
+            .read(".agents/skills/prune/scripts/out.log")
+            .as_deref(),
+        Some("log")
+    );
+}
+
+#[test]
+fn does_not_list_files_behind_a_link_that_replaced_a_skill() {
+    let machine = Machine::new();
+    machine.sync(&[("prune", ONE)]);
+    fs::create_dir(machine.path("checkout")).unwrap();
+    fs::rename(
+        machine.path(".agents/skills/prune"),
+        machine.path("checkout/prune"),
+    )
+    .unwrap();
+    machine.write("checkout/prune/private.txt", "mine");
+    symlink(
+        machine.path("checkout/prune"),
+        machine.path(".agents/skills/prune"),
+    )
+    .unwrap();
+
+    let report = machine.sync(&[("prune", ONE)]);
+    assert_eq!(
+        report.items[0].state,
+        State::InTheWay {
+            paths: vec!["~/.agents/skills/prune".into()]
+        }
+    );
+    assert!(report.items[0].extras.is_empty());
+}
+
+#[test]
+fn keeps_finished_and_partial_downloads_until_they_are_not_needed() {
+    let machine = Machine::new();
+    let home = machine.path("");
+    let wanted = item("prune", ONE);
+    let (skill, script) = (&wanted.files[0], &wanted.files[1]);
+
+    let staging = Staging::open(&Home(&home), &wanted.files).unwrap();
+    assert_eq!(staging.downloaded(script).unwrap(), Some(0));
+    staging.append(script, b"#!/b").unwrap();
+    drop(staging);
+
+    let staging = Staging::open(&Home(&home), &wanted.files).unwrap();
+    assert_eq!(staging.downloaded(script).unwrap(), Some(4));
+    staging.append(script, b"in/sh").unwrap();
+    assert_eq!(staging.downloaded(script).unwrap(), None);
+
+    assert_eq!(staging.downloaded(skill).unwrap(), Some(0));
+    staging.append(skill, b"two").unwrap();
+    assert!(staging.downloaded(skill).is_err());
+    assert_eq!(staging.downloaded(skill).unwrap(), Some(0));
+    drop(staging);
+
+    let staging = Staging::open(&Home(&home), [script]).unwrap();
+    assert_eq!(staging.downloaded(script).unwrap(), None);
+    drop(staging);
+
+    drop(machine.nothing_staged());
+    let kept = machine.path(&crate::instance::named(".agents/.fleetfrog"));
+    assert_eq!(fs::read_dir(kept).unwrap().count(), 0);
+}
+
+#[test]
+fn a_first_install_that_stops_part_way_is_finished_or_removed() {
+    let stopped = || {
+        let machine = Machine::new();
+        let scripts = machine.path(".agents/skills/prune/scripts");
+        fs::create_dir_all(&scripts).unwrap();
+        fs::set_permissions(&scripts, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let report = machine.sync(&[("prune", ONE)]);
+        fs::set_permissions(&scripts, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(report.items[0].state, State::Failed { .. }));
+        assert_eq!(report.items[0].installed, None);
+        assert_eq!(
+            machine.read(".agents/skills/prune/SKILL.md").as_deref(),
+            Some("one")
+        );
+        machine
+    };
+
+    let finished = stopped();
+    assert_eq!(
+        finished.states(&[("prune", ONE)])["prune"],
+        State::Installed
+    );
+    assert!(
+        finished
+            .path(".agents/skills/prune/scripts/cut.sh")
+            .exists()
+    );
+
+    let removed = stopped();
+    removed.sync(&[]);
+    assert!(!removed.path(".agents/skills/prune").exists());
+}
+
+#[test]
+fn a_skill_folder_swapped_for_a_link_during_an_update_is_left_alone() {
+    let machine = Machine::new();
+    machine.sync(&[("prune", ONE)]);
+    let staging = machine.staged(&[("prune", TWO)]);
+    fs::create_dir(machine.path("checkout")).unwrap();
+    fs::rename(
+        machine.path(".agents/skills/prune"),
+        machine.path("checkout/prune"),
+    )
+    .unwrap();
+    symlink(
+        machine.path("checkout/prune"),
+        machine.path(".agents/skills/prune"),
+    )
+    .unwrap();
+
+    let stopped = Home(&machine.path(""))
+        .update(&item("prune", TWO), &[item("prune", ONE)], &staging)
+        .err();
+
+    assert!(matches!(stopped, Some(Stopped::InTheWay(_))));
+
+    for (path, contents) in ONE {
+        assert_eq!(
+            machine.read(&format!("checkout/prune/{path}")).as_deref(),
+            Some(*contents)
+        );
+    }
+}
+
+#[test]
+fn a_file_that_differs_only_by_case_is_not_replaced_when_it_is_a_separate_file() {
+    let machine = Machine::new();
+    let upper: Files = &[("SKILL.md", "one"), ("Notes.md", "same")];
+    let lower: Files = &[("SKILL.md", "one"), ("notes.md", "changed")];
+    machine.sync(&[("prune", upper)]);
+
+    if machine.path(".agents/skills/prune/notes.md").exists() {
+        return;
+    }
+
+    machine.write(".agents/skills/prune/notes.md", "same");
+    assert_eq!(
+        machine.states(&[("prune", lower)])["prune"],
+        State::InTheWay {
+            paths: vec!["~/.agents/skills/prune/notes.md".into()]
+        }
+    );
+    machine.sync(&[]);
+    assert_eq!(
+        machine.read(".agents/skills/prune/notes.md").as_deref(),
+        Some("same")
+    );
+    assert!(!machine.path(".agents/skills/prune/Notes.md").exists());
+}
+
+#[test]
+fn staging_never_deletes_or_writes_through_a_link() {
+    let machine = Machine::new();
+    let home = machine.path("");
+    let staging_folder = crate::instance::named(".agents/.fleetfrog");
+    machine.write("elsewhere/prepared/notes", "mine");
+    fs::create_dir(machine.path(".agents")).unwrap();
+    symlink(machine.path("elsewhere"), machine.path(&staging_folder)).unwrap();
+
+    assert!(Staging::open(&Home(&home), std::iter::empty()).is_err());
+    assert_eq!(
+        machine.read("elsewhere/prepared/notes").as_deref(),
+        Some("mine")
+    );
+
+    fs::remove_file(machine.path(&staging_folder)).unwrap();
+    let wanted = item("prune", ONE);
+    let skill = &wanted.files[0];
+    let staging = Staging::open(&Home(&home), &wanted.files).unwrap();
+    assert_eq!(staging.downloaded(skill).unwrap(), Some(0));
+
+    let partial = machine.path(&format!("{staging_folder}/{}.part", skill.checksum));
+    fs::remove_file(&partial).unwrap();
+    symlink(machine.path("elsewhere/prepared/notes"), &partial).unwrap();
+    assert!(staging.append(skill, b"one").is_err());
+    assert!(staging.downloaded(skill).is_err());
+    assert_eq!(
+        machine.read("elsewhere/prepared/notes").as_deref(),
+        Some("mine")
+    );
+}
+
+#[test]
+fn a_file_larger_than_the_list_says_is_not_installed() {
+    let machine = Machine::new();
+    let files: Files = &[("SKILL.md", "one"), ("copy.md", "one")];
+    let staging = machine.staged(&[("prune", files)]);
+    let mut wanted = item("prune", files);
+    wanted.files[1].size = 0;
+
+    let stopped = Home(&machine.path("")).update(&wanted, &[], &staging).err();
+
+    assert!(matches!(stopped, Some(Stopped::Failed(_))));
+    assert!(!machine.path(".agents/skills/prune").exists());
+
+    machine.sync(&[("prune", &files[..1])]);
+    let again = Home(&machine.path(""))
+        .update(
+            &wanted,
+            &[item("prune", &files[..1])],
+            &machine.staged(&[("prune", files)]),
+        )
+        .err();
+
+    assert!(matches!(again, Some(Stopped::Failed(_))));
+    assert!(!machine.path(".agents/skills/prune/copy.md").exists());
+}
+
+#[test]
+fn a_skill_that_never_finished_installing_is_not_linked() {
+    let machine = Machine::new();
+    machine.sync_with(&[("prune", ONE)], machine.nothing_staged());
+    machine.write(".agents/skills/prune/SKILL.md", "mine");
+
+    let report = machine.sync(&[("prune", ONE)]);
+    assert!(!matches!(report.items[0].state, State::Installed));
+    assert!(!machine.path(".claude/skills/prune").is_symlink());
+    assert_eq!(
+        machine.read(".agents/skills/prune/SKILL.md").as_deref(),
+        Some("mine")
+    );
+}
+
+#[test]
 fn links_each_codex_home_and_says_what_codex_reads_instead() {
     let machine = Machine::new();
     fs::create_dir(machine.path(".codex")).unwrap();
@@ -495,6 +908,22 @@ fn refuses_a_list_that_reaches_outside_the_skills_folders() {
 
     assert!(list("prune", ONE).is_safe());
     assert!(list("AGENTS.md", &[("AGENTS.md", "")]).is_safe());
+    assert!(list("prune", &[("notes: a draft.md", "")]).is_safe());
+    assert!(list("prune", &[(&"a/".repeat(70).add("b"), "")]).is_safe());
+
+    let sized = |skills: usize| {
+        let mut list = list("prune", ONE);
+        list.items = (0..skills)
+            .map(|number| {
+                let mut item = item(&format!("prune-{number}"), ONE);
+                item.files[0].size = 16 * 1024 * 1024 - 100;
+                item
+            })
+            .collect();
+        list
+    };
+    assert!(sized(4).is_safe());
+    assert!(!sized(5).is_safe());
 
     for (name, path) in [
         ("../prune", "SKILL.md"),
