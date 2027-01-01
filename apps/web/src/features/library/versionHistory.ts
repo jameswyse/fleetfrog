@@ -6,6 +6,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
@@ -55,7 +56,9 @@ const openAtShownVersion = Mount.make("OpenAtShownVersion", {}, (list: HTMLOList
           }
 
           event.preventDefault();
-          (at < 0 ? (shown() ?? versions[0]) : versions[next])?.focus();
+          const entersList = at < 0 && event.key.startsWith("Arrow");
+
+          (entersList ? (shown() ?? versions[0]) : versions[next])?.focus();
         },
         { signal: listening.signal },
       );
@@ -131,6 +134,7 @@ export function versionHistory<M, R>(
             "aria-current": version === shown ? "page" : undefined,
             "data-version": "",
           })
+          .on("click", (event) => (isPlainClick(event) ? onOpenChange(false) : undefined))
           .class(
             "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 hover:bg-surface-raised focus-visible:-outline-offset-2 pointer-coarse:min-h-11",
             chosenRow,

@@ -986,6 +986,10 @@ test(
         .expect(Locator.attr("aria-current", "page").pipe(inHistory))
         .toHaveAttribute("href", address());
 
+      yield* play.click(link(/^Version 4/u));
+      yield* play.expect(versionList).toHaveCount(0);
+
+      yield* play.click(button("History"));
       yield* follow(link("Compare version 2 with version 4"));
       assert.match(address(), /\/compare\?from=2&to=4$/u);
     }).pipe(Effect.provide(TestHost.layer())),

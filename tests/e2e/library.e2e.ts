@@ -1104,10 +1104,10 @@ testOwner(
 
     assert.ok(currentVersionInList, "The selected version is visible within its list");
 
-    await browser.keyboard.press("ArrowDown");
-    await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toBeFocused();
     await browser.keyboard.press("End");
     await expect(versions.getByRole("link", { name: /^Version 1\b/u })).toBeFocused();
+    await browser.keyboard.press("ArrowUp");
+    await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toBeFocused();
     await browser.keyboard.press("Escape");
     await expect(screen.getByRole("button", { name: "History" })).toBeFocused();
 
