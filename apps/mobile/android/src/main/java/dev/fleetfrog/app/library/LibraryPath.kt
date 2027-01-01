@@ -60,25 +60,32 @@ class OpenItem(val id: String) {
     var problem by mutableStateOf<String?>(null)
         private set
     val downloaded = mutableStateMapOf<LibraryFile, File>()
+    private var offline = false
 
-    suspend fun refresh(context: Context, hub: Hub, expired: () -> Unit) {
+    private fun show(shown: LibraryItem?, from: ItemFiles?, offline: Boolean = false) {
+        files = from
+        downloaded.clear()
+        item = shown
+        this.offline = offline
+    }
+
+    suspend fun refresh(context: Context, hub: Hub, saved: SavedFiles?, expired: () -> Unit) {
         problem = null
+        if (offline && saved?.has(id) != true) show(null, null)
+        if (item == null) saved?.files(id)?.let { (copy, files) -> show(copy, files, offline = true) }
         try {
             val latest = hub.libraryItem(id)
-            if (item?.sameFiles(latest) == true) return
-            files = LibraryCache.files(context, hub, latest)
-            downloaded.clear()
-            item = latest
+            if (saved?.has(id) == true && saved.copies[id]?.sameFiles(latest) == false) saved.save(latest, null)
+            if (item?.sameFiles(latest) != true) show(latest, LibraryCache.files(context, hub, latest))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             val refused = error as? HubProblem
             if (refused?.expired == true || refused?.itemUnavailable == true) {
-                item = null
-                files = null
-                downloaded.clear()
+                show(null, null)
             }
-            problem = failure(error)
+            if (refused?.itemUnavailable == true) saved?.remove(id)
+            if (!offline) problem = failure(error)
             if (refused?.expired == true) expired()
         }
     }

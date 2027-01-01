@@ -22,12 +22,14 @@ import androidx.lifecycle.viewModelScope
 import dev.fleetfrog.app.library.LibraryCache
 import dev.fleetfrog.app.library.LibraryPictures
 import dev.fleetfrog.app.library.LibraryTab
+import dev.fleetfrog.app.library.SavedFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -86,6 +88,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private var generation = 0
     var projectView: Pair<String, ProjectNavigation>? = null
     var library: LibraryTab? = null
+    private val savedFiles = File(application.noBackupFilesDir, "library")
+    var saved by mutableStateOf<SavedFiles?>(null)
+        private set
     var hasLibrary by mutableStateOf(false)
         private set
     var pullReading by mutableStateOf<Reading?>(null)
@@ -137,10 +142,27 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     fun load() = perform {
         withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
-        hubs = withContext(Dispatchers.IO) { storage.load() }
+        val stored = withContext(Dispatchers.IO) { storage.load().also { SavedFiles.keepOnly(savedFiles, it.map(Hub::origin)) } }
+        openSaved(stored.firstOrNull())
+        hubs = stored
         restoreLibrary()
         ready = true
         refresh()
+    }
+
+    private suspend fun openSaved(hub: Hub?) {
+        saved?.close()
+        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, download = it::download) }
+            ?.also { files ->
+                files.load()
+                hub.renewed = files::renewed
+            }
+    }
+
+    private suspend fun confirmAccount(hub: Hub) {
+        val files = saved?.takeIf { !it.known } ?: return
+        val signIn = hub.request("/sign-in")
+        if (files === saved) files.confirm(signIn.getString("accountId"), requireNotNull(instant(signIn.getString("expiresAt"))))
     }
 
     private fun restoreLibrary() {
@@ -149,7 +171,9 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun findLibrary(hub: Hub) {
         val found = try {
-            "library" in hub.features()
+            val features = hub.features()
+            if ("signIn" in features) confirmAccount(hub)
+            "library" in features
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -162,7 +186,10 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     fun resetStorage() = perform {
         WeeklyLimits.save(getApplication(), emptyList())
-        withContext(Dispatchers.IO) { storage.reset() }
+        withContext(Dispatchers.IO) {
+            storage.reset()
+            SavedFiles.keepOnly(savedFiles, emptyList())
+        }
         ready = true
     }
 
@@ -230,7 +257,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         if (updated.firstOrNull() !== hubs.firstOrNull()) {
             WeeklyLimits.save(getApplication(), emptyList())
             LibraryPictures.clear()
-            withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+            saved?.close()
+            withContext(Dispatchers.IO) {
+                LibraryCache.clear(getApplication())
+                SavedFiles.keepOnly(savedFiles, updated.map(Hub::origin))
+            }
         }
     }
 
@@ -249,6 +280,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         pullReading = null
         projectView = null
         library = null
+        openSaved(updated.firstOrNull())
         hubs = updated
         restoreLibrary()
         adding = false
@@ -302,6 +334,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     pullReading = null
                     projectView = null
                     library = null
+                    saved?.let { if (error.disconnected) it.clear() else it.lock() }
                     expired = true
                     updates = FleetUpdates()
                     fleet = null

@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +53,7 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 enum class LibraryView { Recent, Folders }
 
@@ -59,9 +61,10 @@ class LibraryTab(hub: Hub, expired: () -> Unit, view: LibraryView = LibraryView.
     var view by mutableStateOf(view)
     var text by mutableStateOf<String?>(null)
     var kind by mutableStateOf<LibraryKind?>(null)
+    var savedOnly by mutableStateOf(false)
     var results by mutableStateOf<Pair<LibrarySearch, LibraryFolders>?>(null)
         private set
-    val search get() = LibrarySearch.from(text.orEmpty(), kind)
+    val search get() = if (savedOnly) null else LibrarySearch.from(text.orEmpty(), kind)
     val recent = RecentFiles()
 
     private val request: suspend (String, JSONObject?) -> JSONObject = { path, body ->
@@ -158,7 +161,7 @@ fun LibraryBrowser(hub: Hub, model: FleetModel, reading: (Boolean) -> Unit) {
                     IconButton({ tab.text = if (tab.text == null) "" else null }) {
                         if (tab.text == null) Icon(Icons.Default.Search, "Search") else Icon(Icons.Default.Close, "Close search")
                     }
-                    KindMenu(tab.kind) { tab.kind = it }
+                    KindMenu(tab)
                     HubMenu(model, ::reload)
                 })
                 if (open) TopAppBar(title = { Text(reader.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -190,16 +193,23 @@ private fun SearchField(text: String, change: (String) -> Unit) {
 }
 
 @Composable
-private fun KindMenu(chosen: LibraryKind?, choose: (LibraryKind?) -> Unit) {
+private fun KindMenu(tab: LibraryTab) {
+    val chosen = if (tab.savedOnly) "Saved offline" else tab.kind?.label
+    val offersSaved = LocalSavedFiles.current?.known == true
     var showing by remember { mutableStateOf(false) }
     Box {
-        IconButton({ showing = true }, Modifier.semantics { stateDescription = chosen?.label ?: "All types" }) {
+        IconButton({ showing = true }, Modifier.semantics { stateDescription = chosen ?: "All types" }) {
             Icon(painterResource(R.drawable.filter), "Type", tint = if (chosen == null) LocalContentColor.current else sectionColor("green"))
         }
         DropdownMenu(showing, { showing = false }) {
             (listOf(null) + LibraryKind.entries).forEach { kind ->
-                DropdownMenuItem(text = { Text(kind?.label ?: "All types") }, onClick = { showing = false; choose(kind) },
-                    leadingIcon = { if (kind == chosen) Icon(Icons.Default.Check, "Selected") })
+                DropdownMenuItem(text = { Text(kind?.label ?: "All types") }, onClick = { showing = false; tab.kind = kind; tab.savedOnly = false },
+                    leadingIcon = { if (kind?.label == chosen) Icon(Icons.Default.Check, "Selected") })
+            }
+            if (offersSaved) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("Saved offline") }, onClick = { showing = false; tab.kind = null; tab.savedOnly = true },
+                    leadingIcon = { if (tab.savedOnly) Icon(Icons.Default.Check, "Selected") })
             }
         }
     }
@@ -210,6 +220,10 @@ private fun KindMenu(chosen: LibraryKind?, choose: (LibraryKind?) -> Unit) {
 private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> Unit) {
     val scope = rememberCoroutineScope()
     val shown = tab.reader.item?.id?.takeIf { wide }
+    val saved = LocalSavedFiles.current
+    if (tab.savedOnly) return LibraryColumn(rememberLazyListState()) {
+        savedRows(hub, saved, shown, tab.text.orEmpty().trim(), tab.reader::show)
+    }
     if (tab.search != null) {
         val searching = tab.results?.first != tab.search
         if (searching) LoadingBar(Modifier.fillMaxWidth())
@@ -223,6 +237,7 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
         }
         return
     }
+    val unreachable = { rows: List<*>?, problem: String? -> rows == null && problem != null && saved != null && saved.copies.isNotEmpty() }
     val views: LazyListScope.() -> Unit = {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
@@ -234,15 +249,27 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
                 }
             }
         }
+        saved?.endsSoon?.let { ends ->
+            val day = DateTimeFormatter.ofPattern("d MMMM").format(ends.atZone(ZoneId.systemDefault()))
+            item { ListNote("Open FleetFrog while connected by $day to keep saved files available.") }
+        }
     }
     if (tab.view == LibraryView.Folders) LibraryColumn(tab.folders.scroll) {
         views()
         folderRows(hub, tab.folders, scope, shown, "No files", tab.folders::toggle, tab.reader::show) { entry, _ ->
             listOf(entry.kindName, entry.age.takeUnless { entry.opensAsFolder })
         }
+        if (unreachable(tab.folders.root.rows, tab.folders.root.problem)) {
+            item { SectionTitle("Saved offline") }
+            savedRows(hub, saved, shown, "", tab.reader::show)
+        }
     } else LibraryColumn(tab.recent.scroll) {
         views()
         recentRows(hub, tab.recent, shown, tab.reader::show, retry)
+        if (unreachable(tab.recent.rows, tab.recent.problem)) {
+            item { SectionTitle("Saved offline") }
+            savedRows(hub, saved, shown, "", tab.reader::show)
+        }
     }
 }
 
@@ -250,6 +277,19 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
 private fun LibraryColumn(scroll: LazyListState, modifier: Modifier = Modifier, rows: LazyListScope.() -> Unit) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(modifier.fillMaxSize(), scroll, PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp + bottom), content = rows)
+}
+
+@Composable
+private fun ListNote(text: String) = Box(Modifier.padding(horizontal = 14.dp)) { Note(text) }
+
+private fun LazyListScope.savedRows(hub: Hub, saved: SavedFiles?, shown: String?, words: String, open: (LibraryEntry) -> Unit) {
+    if (saved?.locked == true) return item { ListNote("Saved files are locked. Sign in again to open them.") }
+    val rows = saved?.copies?.values.orEmpty().map { it.entry }.filter { it.name.contains(words, ignoreCase = true) }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    if (rows.isEmpty()) return item { ListNote(if (words.isEmpty()) "No saved files" else "No matches") }
+    itemsIndexed(rows, key = { _, entry -> "saved/" + entry.id }) { index, entry ->
+        LibraryCard(index, rows.size) { FileRow(hub, entry, listOf(entry.place, entry.kindName), 0, shown, open) }
+    }
 }
 
 private val LibraryEntry.place get() = path.joinToString(" / ")

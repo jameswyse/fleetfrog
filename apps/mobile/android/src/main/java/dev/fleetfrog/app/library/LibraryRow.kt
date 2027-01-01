@@ -112,6 +112,9 @@ fun LibraryRow(hub: Hub, entry: LibraryEntry, details: List<String?>, modifier: 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title ?: entry.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium)
+                if (title == null && LocalSavedFiles.current?.has(entry.id) == true) Box(Modifier.semantics { contentDescription = "Saved offline" }) {
+                    ProjectGlyph("circle-arrow-down", sectionColor("green"), 15.dp)
+                }
                 if (entry.pinned && title == null) Box(Modifier.semantics { contentDescription = "Pinned" }) {
                     ProjectGlyph("pin", MaterialTheme.colorScheme.onSurfaceVariant, 14.dp)
                 }

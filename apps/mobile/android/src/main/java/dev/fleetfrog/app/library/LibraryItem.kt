@@ -103,11 +103,11 @@ class LibraryFile(json: JSONObject) {
     }
 }
 
-class LibraryItem(json: JSONObject) {
-    val entry = LibraryEntry(json.getJSONObject("entry"))
-    val version = json.number("version")?.toInt()
-    val files = json.items("files", ::LibraryFile).filter { !it.deleted }
-    private val lead = json.text("lead")
+class LibraryItem(val source: JSONObject) {
+    val entry = LibraryEntry(source.getJSONObject("entry"))
+    val version = source.number("version")?.toInt()
+    val files = source.items("files", ::LibraryFile).filter { !it.deleted }
+    private val lead = source.text("lead")
     val opening = files.firstOrNull { it.path == lead } ?: files.firstOrNull()
     val pictures = files.filter { it.viewer == Viewer.Image || it.viewer == Viewer.Drawing }
         .takeIf { entry.contents?.kind == "gallery" && it.size > 1 }.orEmpty()

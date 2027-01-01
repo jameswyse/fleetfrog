@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.fleetfrog.app.library.LibraryBrowser
+import dev.fleetfrog.app.library.LocalSavedFiles
 
 @Composable
 fun HubMenu(model: FleetModel, refresh: () -> Unit) {
@@ -80,7 +81,7 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
     val green = sectionColor("green")
     val surface = MaterialTheme.colorScheme.surfaceContainer
     BackHandler(screen != Screen.Fleet) { model.navigate(Screen.Fleet) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalSavedFiles provides model.saved) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 840.dp
         Row {
             if (rail) NavigationRail(containerColor = surface) {
@@ -109,5 +110,5 @@ fun Workspace(model: FleetModel, hub: Hub, open: (Uri) -> Unit) {
                 }
             }
         }
-    }
+    } }
 }

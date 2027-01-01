@@ -1,0 +1,176 @@
+package dev.fleetfrog.app.library
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import dev.fleetfrog.app.HubProblem
+import dev.fleetfrog.app.failure
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+private const val manifest = "item.json"
+private val warningPeriod = Duration.ofDays(7)
+
+private fun named(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+
+private fun replace(place: File, text: String) {
+    val folder = requireNotNull(place.parentFile)
+    if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) throw IOException()
+    val written = File.createTempFile("write", null, folder)
+    try {
+        written.writeText(text)
+        if (!written.renameTo(place)) throw IOException()
+    } finally {
+        written.delete()
+    }
+}
+
+private data class SavedSignIn(val key: String, val account: String, val expires: Instant) {
+    constructor(json: JSONObject) : this(json.getString("key"), json.getString("account"), Instant.parse(json.getString("expires")))
+
+    fun json() = JSONObject().put("key", key).put("account", account).put("expires", expires.toString())
+}
+
+val LocalSavedFiles = staticCompositionLocalOf<SavedFiles?> { null }
+
+class SavedFiles(
+    private val home: File,
+    private val signInKey: String,
+    private val scope: CoroutineScope,
+    private val now: () -> Instant = Instant::now,
+    private val download: suspend (LibraryFile, File) -> Unit,
+) {
+    private val signInPlace = File(home, "sign-in.json")
+    private val jobs = mutableStateMapOf<String, Job>()
+    private var signIn by mutableStateOf<SavedSignIn?>(null)
+    val problems = mutableStateMapOf<String, String>()
+    var copies by mutableStateOf<Map<String, LibraryItem>>(emptyMap())
+        private set
+
+    val known get() = signIn != null
+    val open get() = signIn?.let { it.expires > now() } ?: false
+    val locked get() = copies.isNotEmpty() && !open
+    val endsSoon get() = signIn?.expires?.takeIf { open && copies.isNotEmpty() && it < now() + warningPeriod }
+
+    fun has(id: String) = open && id in copies
+    fun saving(id: String) = id in jobs
+
+    fun files(id: String): Pair<LibraryItem, ItemFiles>? {
+        val item = copies[id]?.takeIf { open } ?: return null
+        return item to ItemFiles(item.files, directory(id), download)
+    }
+
+    suspend fun load() = withContext(Dispatchers.IO) {
+        val saved = readSignIn()?.takeIf { it.key == signInKey } ?: return@withContext
+        signIn = saved
+        readCopies()
+    }
+
+    suspend fun confirm(account: String, expires: Instant) = withContext(Dispatchers.IO) {
+        val folder = named(account)
+        home.listFiles().orEmpty().filter { it.isDirectory && it.name != folder }.forEach(File::deleteRecursively)
+        keep(SavedSignIn(signInKey, account, expires))
+        readCopies()
+    }
+
+    @Synchronized fun renewed(expires: Instant) {
+        val saved = signIn ?: return
+        if (Duration.between(saved.expires, expires).abs() > Duration.ofMinutes(1)) keep(saved.copy(expires = expires))
+    }
+
+    suspend fun lock() = withContext(Dispatchers.IO) { renewed(Instant.EPOCH) }
+
+    suspend fun clear() {
+        close()
+        withContext(Dispatchers.IO) { home.deleteRecursively() }
+        signIn = null
+        copies = emptyMap()
+        problems.clear()
+    }
+
+    suspend fun close() = jobs.values.toList().forEach { it.cancelAndJoin() }
+
+    fun save(item: LibraryItem, opened: ItemFiles?) {
+        val id = item.entry.id
+        if (!open || id in jobs) return
+        problems.remove(id)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                withContext(Dispatchers.IO) { store(item, opened) }
+                copies = copies + (id to item)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                problems[id] = failure(error)
+            } finally {
+                jobs.remove(id)
+            }
+        }
+        jobs[id] = job
+        job.start()
+    }
+
+    suspend fun remove(id: String) {
+        jobs[id]?.cancelAndJoin()
+        problems.remove(id)
+        if (!known) return
+        copies = copies - id
+        withContext(Dispatchers.IO) { directory(id).deleteRecursively() }
+    }
+
+    private suspend fun store(item: LibraryItem, opened: ItemFiles?) {
+        val files = item.files.filter { it.available }
+        if (files.isEmpty()) throw HubProblem("This file is missing from the Library.")
+        val folder = directory(item.entry.id)
+        if (!folder.isDirectory && !folder.mkdirs()) throw HubProblem("There isn't enough space on this device.")
+        if (folder.usableSpace < files.sumOf { it.size }) throw HubProblem("There isn't enough space on this device.")
+        val kept = ItemFiles(item.files, folder) { file, place ->
+            opened?.opened(file.path)?.copyTo(place, overwrite = true) ?: download(file, place)
+        }
+        files.forEach { kept.open(it.path) }
+        replace(File(folder, manifest), item.source.toString())
+        val current = files.mapNotNullTo(hashSetOf(manifest)) { it.sha256 }
+        folder.listFiles().orEmpty().filter { it.name !in current }.forEach(File::deleteRecursively)
+    }
+
+    private fun directory(id: String) = File(File(home, named(requireNotNull(signIn).account)), UUID.fromString(id).toString())
+
+    private fun readSignIn() = runCatching { SavedSignIn(JSONObject(signInPlace.readText())) }.getOrNull()
+
+    @Synchronized private fun keep(saved: SavedSignIn) {
+        replace(signInPlace, saved.json().toString())
+        signIn = saved
+    }
+
+    private fun readCopies() {
+        val folders = File(home, named(requireNotNull(signIn).account)).listFiles().orEmpty()
+        folders.filter { !File(it, manifest).isFile }.forEach(File::deleteRecursively)
+        copies = folders.mapNotNull { folder ->
+            runCatching { LibraryItem(JSONObject(File(folder, manifest).readText())) }.getOrNull()?.takeIf { it.entry.id == folder.name }
+        }.associateBy { it.entry.id }
+    }
+
+    companion object {
+        fun home(root: File, origin: String) = File(root, named(origin))
+
+        fun keepOnly(root: File, origins: List<String>) {
+            val known = origins.mapTo(HashSet(), ::named)
+            root.listFiles().orEmpty().filter { it.name !in known }.forEach(File::deleteRecursively)
+        }
+    }
+}
