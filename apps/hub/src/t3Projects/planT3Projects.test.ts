@@ -556,3 +556,32 @@ test("a change needs a new check when T3 Code's icon or main folder is different
 
   assert.equal(new Set(keys).size, 3);
 });
+
+test("keeps a change's key when only the order or labels of its folders differ", () => {
+  const names = ["orchard-web", "orchard-api", "orchard-jobs"];
+
+  const keys = (order: readonly string[], label: string, saved: MachineWithT3["projects"]) => {
+    const clones = names.map((name) => ({
+      ...testClone(`/srv/${name}`),
+      label: `${label}/${name}`,
+    }));
+
+    const { page } = planT3Projects(
+      [testProject("Orchard", order, { mainRepository: testClone("orchard-web").key })],
+      [testMachine(birch, "Birch", clones, saved)],
+    );
+
+    return page.projects.flatMap(({ machines }) =>
+      machines.flatMap(({ changes }) =>
+        changes.map((change) => [change._tag, "key" in change && change.key]),
+      ),
+    );
+  };
+
+  for (const saved of [[], [testT3Project("/srv/orchard-web")]]) {
+    const before = keys(names, "orchard", saved);
+
+    assert.equal(before.length, 1);
+    assert.deepEqual(keys(names.toReversed(), "garden", saved), before);
+  }
+});

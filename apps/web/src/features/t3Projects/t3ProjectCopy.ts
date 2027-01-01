@@ -31,7 +31,7 @@ export const machineProblems = {
 export function describeNotMade(reason: T3ChangeNotMade) {
   switch (reason._tag) {
     case "ProjectChanged":
-      return "It changed in T3 Code in the meantime.";
+      return "It's different now, so check again.";
     case "FolderUnavailable":
       return `The agent can't open ${reason.path}.`;
     case "InvalidPicture":
