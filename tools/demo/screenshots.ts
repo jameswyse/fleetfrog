@@ -50,7 +50,7 @@ const screens = {
   projects: { path: "/projects", ready: "Recipe Box", height: 560 },
   project: {
     path: "/projects",
-    link: 'main a[href^="/projects/"]',
+    link: 'main a[href^="/projects/"]:has(:text-is("Lilypad"))',
     ready: "Update the webhook guide",
   },
   library: { path: "/library", ready: "Checkout release", height: 700 },
