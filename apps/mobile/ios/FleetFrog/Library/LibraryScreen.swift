@@ -162,10 +162,10 @@ struct LibraryScreen: View {
         if let problem = recent.problem {
             ListProblem(problem: problem, reconnect: reconnect) { await load() }
         }
-        if recent.value == nil && recent.problem != nil && !offline.items.isEmpty {
+        if recent.value == nil && recent.problem != nil && !offline.shown.isEmpty {
             Section {
-                ForEach(offline.items, id: \.entry.id) { item in
-                    row(item.entry) { LibraryRow(hub: hub, entry: item.entry, detail: [place(item.entry), item.entry.kindName]) }
+                ForEach(offline.shown) { entry in
+                    row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
                 }
             } header: {
                 Text("Saved offline").font(.headline).textCase(nil)
@@ -266,17 +266,10 @@ private struct OfflineFiles<Row: View>: View {
     let reconnect: () -> Void
     @ViewBuilder let row: (LibraryEntry) -> Row
     @Environment(OfflineLibrary.self) private var offline
-    @Environment(LibraryEdits.self) private var edits
-
-    private var entries: [LibraryEntry] {
-        let saved = offline.items.map(\.entry)
-        guard let trash = edits.undoableTrash else { return saved }
-        return saved.compactMap(trash.applied)
-    }
 
     private var found: [LibraryEntry] {
         let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return entries.filter { entry in
+        return offline.shown.filter { entry in
             (term.isEmpty || entry.name.localizedStandardContains(term))
                 && (kinds == nil || kinds?.contains(entry.contents?.kind ?? "file") == true)
         }
@@ -293,7 +286,7 @@ private struct OfflineFiles<Row: View>: View {
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if !offline.ready {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
-        } else if entries.isEmpty {
+        } else if offline.shown.isEmpty {
             ContentUnavailableView("No saved files", systemImage: "arrow.down.circle", description: Text("Open a file and choose Save offline."))
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if found.isEmpty && text.isEmpty {

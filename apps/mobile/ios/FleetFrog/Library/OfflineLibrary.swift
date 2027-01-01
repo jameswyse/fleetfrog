@@ -29,11 +29,18 @@ final class OfflineLibrary {
     private(set) var timesLocked = 0
     private(set) var problem: String?
     var failure: Failure?
-    @ObservationIgnored var keepsRemoved = false
+    @ObservationIgnored var unfinishedTrash: [LibraryEdit] = []
+    private var trashed: [LibraryEdit] = []
     @ObservationIgnored private var checked: Date?
     private let files = OfflineStore.shared
 
     init(hub: Hub) { self.hub = hub }
+
+    var shown: [LibraryEntry] { trashed.reduce(items.map(\.entry)) { entries, trash in entries.compactMap(trash.applied) } }
+
+    func trashed(_ edit: LibraryEdit, undone: Bool) {
+        if undone { trashed.removeAll { $0 == edit } } else { trashed.append(edit) }
+    }
 
     func holds(_ id: String) -> Bool { items.contains { $0.entry.id == id } }
 
@@ -71,6 +78,7 @@ final class OfflineLibrary {
             await saveIcon(of: item.entry)
         }
         if Task.isCancelled { return }
+        if reachedHub { trashed.removeAll { !unfinishedTrash.contains($0) } }
         if failure == nil || straightAway { problem = failure?.localizedDescription }
         let checkAgain = !reachedHub || (straightAway && failure != nil)
         checked = checkAgain || items.isEmpty ? nil : .now
@@ -93,7 +101,8 @@ final class OfflineLibrary {
 
     private func latest(_ saved: LibraryItem) async throws -> LibraryItem {
         do { return try await hub.libraryItem(saved.entry.id).keepingFiles(from: saved) } catch HubError.removed {
-            if !keepsRemoved { await remove(saved.entry.id) }
+            let mayComeBack = unfinishedTrash.contains { $0.entry.opensAsFolder || $0.entry.id == saved.entry.id }
+            if !mayComeBack { await remove(saved.entry.id) }
             throw HubError.removed
         }
     }

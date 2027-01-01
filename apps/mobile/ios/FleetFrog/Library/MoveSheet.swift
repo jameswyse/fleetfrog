@@ -33,6 +33,7 @@ struct MoveSheet: View {
     @State private var problem: String?
     @State private var sharing: LibrarySharing?
     @State private var movedTo: LibraryEntry?
+    @State private var unanswered: LibraryEdit?
     @State private var moving = false
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.dismiss) private var dismiss
@@ -63,6 +64,7 @@ struct MoveSheet: View {
         .onDisappear { edits.forgetLost() }
         .sharingQuestion($sharing) { question in
             moving = true
+            unanswered = question.request.edit
             await finish(edits.agree(to: question))
         }
         .alert(movedTo.map { "\($0.name) is now in \($0.path.isEmpty ? "the top level" : $0.path.joined(separator: " / "))." } ?? "",
@@ -78,7 +80,7 @@ struct MoveSheet: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let problem { Label(problem, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red) }
-            if isAlreadyHere {
+            if isAlreadyHere && unanswered == nil {
                 Text(path.isEmpty ? "Already at the top level" : "Already in this folder").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 46)
             } else if canStayHere {
                 Button { Task { await move() } } label: {
@@ -96,7 +98,21 @@ struct MoveSheet: View {
         problem = nil
         moving = true
         let to = path.last
-        await finish(edits.perform(LibraryEdit(entry: entry, action: .move(to: to?.place ?? .top, name: to?.name ?? "the top level"))))
+        let action = LibraryEdit.Action.move(to: to?.place ?? .top, name: to?.name ?? "the top level")
+        if let unanswered, unanswered.action != action {
+            guard let latest = await edits.latest(entry) else {
+                problem = LibraryEdits.unreachable
+                moving = false
+                return
+            }
+            self.unanswered = nil
+            entry = latest
+            if isAlreadyHere { return dismiss() }
+        }
+        let edit = LibraryEdit(entry: entry, action: action)
+        let outcome = await edits.perform(edit)
+        if case .failed = outcome { unanswered = edit }
+        await finish(outcome)
     }
 
     private func finish(_ outcome: LibraryEdits.Outcome) async {

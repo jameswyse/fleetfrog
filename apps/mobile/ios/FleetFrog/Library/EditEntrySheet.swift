@@ -7,6 +7,7 @@ struct EditEntrySheet: View {
     @State private var otherName: String?
     @State private var otherDescription: String?
     @State private var problem: Problem?
+    @State private var unanswered: LibraryEdit?
     @State private var saving = false
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.dismiss) private var dismiss
@@ -90,16 +91,20 @@ struct EditEntrySheet: View {
     }
 
     private func save() async {
+        problem = nil
+        saving = true
+        defer { saving = false }
+        guard await settle() else { return }
         let edit = edit
         guard !edit.steps.isEmpty else { return dismiss() }
         problem = mistake
         guard problem == nil else { return }
-        saving = true
-        defer { saving = false }
         switch await edits.perform(edit) {
         case .done: dismiss()
         case .sharing(let question): problem = Problem(text: question.message)
-        case .failed(let notice): problem = Problem(text: notice.text)
+        case .failed(let notice):
+            unanswered = edit
+            problem = Problem(text: notice.text)
         case .refused(let refusal) where refusal.reason == "ChangedSince":
             guard let latest = await edits.latest(original, refusal) else {
                 problem = Problem(text: refusal.message())
@@ -108,6 +113,22 @@ struct EditEntrySheet: View {
             show(latest)
         case .refused(let refusal): problem = Problem(text: refusal.message(), place: refusal.reason == "NameTaken" ? .name : .whole)
         }
+    }
+
+    private func settle() async -> Bool {
+        guard let sent = unanswered, sent != edit else { return true }
+        guard let latest = await edits.latest(original) else {
+            problem = Problem(text: LibraryEdits.unreachable)
+            return false
+        }
+        unanswered = nil
+        let after = sent.applied(to: original)
+        if [original.name, after?.name].contains(latest.name) && [original.description, after?.description].contains(latest.description) {
+            original = latest
+            return true
+        }
+        show(latest)
+        return false
     }
 
     private func show(_ latest: LibraryEntry) {

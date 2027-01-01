@@ -193,15 +193,57 @@ private func expected(_ json: String) throws -> NSDictionary {
     var folder = coast
     folder.pinned = true
     await edits.run(edit(.pin(false), of: folder))
-    #expect(edits.trashIsUnfinished && edits.undoableTrash == edit(.trash))
+    #expect(edits.unfinishedTrash == [edit(.trash)])
     pond.replies = [.lost]
     await edits.press(try #require(edits.notice))
-    #expect(edits.trashIsUnfinished && edits.notice?.button?.label == "Try again")
+    #expect(edits.unfinishedTrash == [edit(.trash)] && edits.notice?.button?.label == "Try again")
     await edits.press(try #require(edits.notice))
-    #expect(!edits.trashIsUnfinished && edits.undoableTrash == nil)
+    #expect(edits.unfinishedTrash.isEmpty)
     await edits.run(edit(.trash))
     edits.dismiss(try #require(edits.notice))
-    #expect(!edits.trashIsUnfinished)
+    #expect(edits.unfinishedTrash.isEmpty)
+}
+
+@MainActor @Test func aTrashCutOffByClosingTheAppIsUnfinishedFromTheStart() async {
+    let pond = Pond()
+    pond.leave(LibraryRequest(edit: edit(.trash)))
+    let edits = pond.edits()
+    #expect(edits.unfinishedTrash == [edit(.trash)])
+    await edits.check()
+    #expect(edits.unfinishedTrash == [edit(.trash)] && edits.notice?.text == "Moved to Trash")
+    pond.leave(LibraryRequest(edit: edit(.trash)))
+    pond.access = .readOnly
+    let readOnly = pond.edits()
+    await readOnly.check()
+    #expect(readOnly.unfinishedTrash.isEmpty)
+}
+
+@MainActor @Test func everyFailureAfterClosingTheAppIsSaidTogether() async {
+    let pond = Pond()
+    pond.leave(LibraryRequest(edit: edit(.move(to: .folder("d2"), name: "Charts"))))
+    pond.leave(LibraryRequest(edit: edit(.archive)))
+    pond.replies = [.lost, .changed]
+    let edits = pond.edits()
+    await edits.check()
+    #expect(edits.notice?.text == "Couldn't move Coast.pdf to Charts. Check your connection and try again.")
+    pond.leave(LibraryRequest(edit: edit(.trash)))
+    pond.leave(LibraryRequest(edit: edit(.archive)))
+    pond.replies = [refusal(#"{"reason":"Strange"}"#), refusal(#"{"reason":"Strange"}"#)]
+    let reopened = pond.edits()
+    await reopened.check()
+    #expect(reopened.notice?.text == "Couldn't move Coast.pdf to the Trash. Couldn't change the Library. Couldn't archive Coast.pdf. Couldn't change the Library.")
+}
+
+@MainActor @Test func quickPinTapsAllCount() async {
+    let pond = Pond(), edits = pond.edits()
+    var pinned = coast
+    pinned.pinned = true
+    pond.held = true
+    let taps = [edit(.pin(true)), edit(.pin(false), of: pinned), edit(.pin(true))].map { tap in Task { await edits.run(tap) } }
+    while pond.sent.isEmpty { await Task.yield() }
+    pond.held = false
+    for tap in taps { await tap.value }
+    #expect(pond.sent.map(\.edit.action) == [.pin(true), .pin(false), .pin(true)])
 }
 
 @MainActor @Test func pinningAgainClearsTheEarlierFailure() async {
@@ -225,7 +267,10 @@ private func expected(_ json: String) throws -> NSDictionary {
                             folder: .init(keepTogether: false, files: 1), contents: nil, previewUrl: nil)
     let other = LibraryEntry(id: "g", name: "Maps", project: nil, path: ["Tidebook"], pinned: false, changedAt: coast.changedAt,
                              folder: nil, contents: nil, previewUrl: nil)
+    let project = LibraryEntry(id: "h", name: "Coast.pdf", project: "p1", path: coast.path, pinned: false, changedAt: coast.changedAt,
+                               folder: nil, contents: nil, previewUrl: nil)
     for action in [LibraryEdit.Action.trash, .archive] {
+        #expect(edit(action, of: maps).applied(to: project) == project)
         #expect(edit(action, of: maps).applied(to: coast) == nil)
         #expect(edit(action, of: maps).applied(to: other) == other)
     }

@@ -113,6 +113,7 @@ final class LibraryEdits {
     private(set) var notice: LibraryNotice?
     var sharing: LibrarySharing?
     private var sending: [LibraryRequest] = []
+    private var waiting: [LibraryRequest]
 
     @ObservationIgnored private let service: Service
     @ObservationIgnored private let unanswered: UnansweredEdits
@@ -124,14 +125,14 @@ final class LibraryEdits {
         self.access = access
         self.unanswered = unanswered
         self.service = service
+        waiting = unanswered.waiting()
     }
 
     var ready: Bool { access == .allowed && connected }
 
-    private var unfinished: [LibraryRequest] { sending + [sharing?.request, notice?.button?.request].compactMap(\.self) }
-    private var trash: [LibraryRequest] { unfinished.filter { $0.edit.action == .trash } }
-    var trashIsUnfinished: Bool { !trash.isEmpty }
-    var undoableTrash: LibraryEdit? { trash.first { $0.undoes != nil }?.edit }
+    var unfinishedTrash: [LibraryEdit] {
+        (waiting + sending + [sharing?.request, notice?.button?.request].compactMap(\.self)).map(\.edit).filter { $0.action == .trash }
+    }
 
     func check() async {
         do {
@@ -146,9 +147,22 @@ final class LibraryEdits {
             connected = false
             return
         }
-        if access == .allowed && !resumed {
-            resumed = true
-            for request in unanswered.waiting() { await resume(request) }
+        guard access == .allowed else {
+            waiting = []
+            return
+        }
+        guard !resumed else { return }
+        resumed = true
+        waiting = unanswered.waiting()
+        var failures: [LibraryNotice] = []
+        for request in waiting {
+            if let failure = await resume(request) { failures.append(failure) }
+            waiting.removeAll { $0.id == request.id }
+        }
+        if failures.count > 1 {
+            notice = LibraryNotice(text: failures.map(\.text).joined(separator: " "))
+        } else if let failure = failures.first {
+            notice = failure
         }
     }
 
@@ -167,7 +181,7 @@ final class LibraryEdits {
     }
 
     func perform(_ edit: LibraryEdit) async -> Outcome {
-        if sending.contains(where: { $0.edit == edit && $0.undoes == nil }) { return .done }
+        if let latest = sending.last(where: { $0.edit.entry.id == edit.entry.id }), latest.undoes == nil, latest.edit == edit { return .done }
         let repeated = lost.flatMap { $0.edit == edit && $0.undoes == nil ? $0 : nil }
         return await send(repeated ?? LibraryRequest(edit: edit))
     }
@@ -191,7 +205,7 @@ final class LibraryEdits {
                 }
                 await run(LibraryEdit(entry: latest, action: .move(to: place, name: name)))
             } catch {
-                notice = LibraryNotice(text: "Couldn't change the Library. " + Self.tryAgain, button: shown.button)
+                notice = LibraryNotice(text: Self.unreachable, button: shown.button)
             }
         case .connect, nil: break
         }
@@ -201,8 +215,8 @@ final class LibraryEdits {
         await show(agree(to: agreed), undoing: agreed.request.undoes == nil ? nil : agreed.request)
     }
 
-    func latest(_ entry: LibraryEntry, _ refusal: LibraryRefusal) async -> LibraryEntry? {
-        try? await service.latest(entry, refusal.entries?.first?.name ?? entry.name)
+    func latest(_ entry: LibraryEntry, _ refusal: LibraryRefusal? = nil) async -> LibraryEntry? {
+        try? await service.latest(entry, refusal?.entries?.first?.name ?? entry.name)
     }
 
     private func show(_ outcome: Outcome, undoing: LibraryRequest? = nil) async {
@@ -219,14 +233,16 @@ final class LibraryEdits {
         }
     }
 
-    private func resume(_ request: LibraryRequest) async {
+    private func resume(_ request: LibraryRequest) async -> LibraryNotice? {
         switch await send(request) {
-        case .done: break
-        case .sharing(let question): sharing = question
+        case .done: return nil
+        case .sharing(let question):
+            sharing = question
+            return nil
         case .failed(let failure):
-            notice = LibraryNotice(text: request.couldNot + " " + (lost == nil ? failure.text : Self.tryAgain), button: failure.button)
+            return LibraryNotice(text: request.couldNot + " " + (lost == nil ? failure.text : Self.tryAgain), button: failure.button)
         case .refused(let refusal):
-            notice = LibraryNotice(text: request.couldNot + " " + refusal.message(undoing: request.undoes != nil))
+            return LibraryNotice(text: request.couldNot + " " + refusal.message(undoing: request.undoes != nil))
         }
     }
 
@@ -267,6 +283,7 @@ final class LibraryEdits {
         }
     }
 
+    static let unreachable = "Couldn't change the Library. " + tryAgain
     private static let tryAgain = "Check your connection and try again."
 
     private func triedAgain(_ entry: LibraryEntry) -> Bool {

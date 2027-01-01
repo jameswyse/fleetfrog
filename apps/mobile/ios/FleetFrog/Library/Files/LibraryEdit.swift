@@ -55,7 +55,9 @@ struct LibraryEdit: Codable, Hashable, Sendable {
 
     private var takesAway: Bool { action == .archive || action == .trash }
 
-    private func holds(_ other: LibraryEntry) -> Bool { entry.opensAsFolder && other.path.starts(with: entry.path + [entry.name]) }
+    private func holds(_ other: LibraryEntry) -> Bool {
+        entry.opensAsFolder && other.project == entry.project && other.path.starts(with: entry.path + [entry.name])
+    }
 
     var done: String? {
         switch action {

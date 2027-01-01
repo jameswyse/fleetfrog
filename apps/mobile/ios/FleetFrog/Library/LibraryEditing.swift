@@ -15,7 +15,7 @@ extension LibraryEdits {
                     latest: { try await hub.latest($0, named: $1) },
                     changed: { request in
                         switch request.edit.action {
-                        case .trash: break
+                        case .trash: offline.trashed(request.edit, undone: request.undoes != nil)
                         case .pin where request.edit.entry.opensAsFolder: break
                         default: Task { await offline.recheck(request.edit.entry) }
                         }
@@ -84,9 +84,9 @@ struct LibraryEditScope<Content: View>: View {
             }
             .sharingQuestion(Bindable(edits).sharing) { await edits.share($0) }
             .environment(edits)
-            .onChange(of: edits.trashIsUnfinished) { _, unfinished in
-                offline.keepsRemoved = unfinished
-                if !unfinished { Task { await offline.refresh(straightAway: true) } }
+            .onChange(of: edits.unfinishedTrash, initial: true) { earlier, unfinished in
+                offline.unfinishedTrash = unfinished
+                if earlier.contains(where: { !unfinished.contains($0) }) { Task { await offline.refresh(straightAway: true) } }
             }
             .task(id: phase) {
                 guard phase == .active else { return }
