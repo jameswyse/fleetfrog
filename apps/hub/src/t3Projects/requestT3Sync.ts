@@ -218,7 +218,7 @@ function describeNotMade(notMade: NotMade) {
 
   const sentences = [
     paths.length > 0 && `${skipped(paths.length)}, because the agent couldn't open ${folders}`,
-    outdated > 0 && `${skipped(outdated)}, because T3 Code changed in the meantime`,
+    outdated > 0 && `${skipped(outdated)}, because the projects changed in the meantime`,
     needsUpdate > 0 &&
       `${skipped(needsUpdate)}. Update the FleetFrog agent to archive projects with unfinished threads`,
     unconfirmed > 0 &&

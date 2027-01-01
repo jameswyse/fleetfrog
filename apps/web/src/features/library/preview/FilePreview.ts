@@ -60,7 +60,7 @@ const Events = UiSchema.TaggedEnum({
 
 const frameClass = "flex size-full flex-col overflow-hidden border-line bg-surface text-ink ";
 
-const barButton =
+export const barButton =
   "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10";
 
 const insetClass = "rounded-xl border";
@@ -190,6 +190,7 @@ export const FilePreview = Html.component({
   }),
   message: Message,
   events: Events,
+  slots: ["status", "actions"],
   queries: {
     ticks: { query: CurrentTicks, args: ({ props }) => placeWhere(isEditable, props) },
     draft: { query: KeptDraft, args: ({ props }) => placeWhere(isText, props) },
@@ -347,6 +348,7 @@ export const FilePreview = Html.component({
                       .attrs({ dir: "ltr", title: file.path })
                       .class("min-w-8 truncate")
                       .children(file.path),
+                    h.slots.status,
                     updated
                       ? updateLabel(h, { savedBy, savedAt, leads: changedIn === file.path })
                       : (ticks?.status === "saving" || ticksSaved) &&
@@ -380,6 +382,7 @@ export const FilePreview = Html.component({
                     onOpenChange: (open) => Message.ToggledOutline({ open }),
                     triggerClass: barButton,
                   }),
+                h.slots.actions,
                 isPage &&
                   h.button
                     .key("source")

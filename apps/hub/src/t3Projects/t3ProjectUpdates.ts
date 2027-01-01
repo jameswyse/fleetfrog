@@ -192,7 +192,7 @@ function chooseUpdates(updates: readonly PlannedUpdate[], keys: ReadonlySet<stri
     };
   });
 
-  return keys.isSubsetOf(found) ? chosen : null;
+  return { chosen, outdated: [...keys.difference(found)] };
 }
 
 function leftoverProblem(id: string, { leftovers }: T3ChangeResult): T3ChangeNotMade | null {
@@ -392,12 +392,12 @@ export class T3ProjectUpdates extends Context.Service<
           return { _tag: "Unavailable", problem: machine?.problem ?? "NotInstalled" };
         }
 
-        const chosen = chooseUpdates(
+        const { chosen, outdated } = chooseUpdates(
           updates.filter((update) => update.machineId === machineId),
           new Set(keys),
         );
 
-        if (!chosen || !Arr.isReadonlyArrayNonEmpty(chosen)) {
+        if (!Arr.isReadonlyArrayNonEmpty(chosen)) {
           return { _tag: "PlanChanged" };
         }
 
@@ -458,7 +458,10 @@ export class T3ProjectUpdates extends Context.Service<
 
         return {
           _tag: "Updated",
-          notMade: outcomes.flatMap(({ notMade }) => notMade),
+          notMade: [
+            ...outcomes.flatMap(({ notMade }) => notMade),
+            ...outdated.map((key) => ({ key, reason: { _tag: "ProjectChanged" as const } })),
+          ],
           stopped: reply.stopped,
         };
       });

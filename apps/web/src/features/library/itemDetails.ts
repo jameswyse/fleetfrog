@@ -1,6 +1,4 @@
-import { Effect } from "effect";
-import { Component, Mount } from "effect/ui";
-import { Download, FileDiff, FileX, Lock } from "lucide";
+import { Download, FileX, Lock } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
@@ -8,7 +6,6 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { ProjectLabel } from "#/ui/ProjectLabel.ts";
-import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { reportedBy } from "#/ui/reportedBy.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -17,8 +14,8 @@ import { libraryFileAddress, libraryFolderAddress } from "@fleetfrog/protocol/li
 
 import { numbered } from "../sessions/eventPlace.ts";
 import { noPlaces } from "../sessions/sessionList.ts";
-import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { makerName, missingNote, versionLabel } from "./libraryLabels.ts";
+import { projectOf } from "../sessions/sessionsView.ts";
+import { makerName } from "./libraryLabels.ts";
 import { addedByHand } from "./libraryView.ts";
 
 import type { View } from "effect/ui";
@@ -48,23 +45,8 @@ const headingLink =
 const listScroller = `${unclippedBody} max-h-86 overflow-y-auto overscroll-contain`;
 const link = "text-accent-text underline-offset-2 hover:underline";
 
-const revealVersion = Mount.make("RevealLibraryVersion", {}, (row: HTMLLIElement) =>
-  Effect.sync(() => {
-    const list = row.parentElement;
-
-    if (list !== null) {
-      const top = row.offsetTop;
-      const bottom = top + row.offsetHeight;
-
-      list.scrollTop = Math.min(top, Math.max(list.scrollTop, bottom - list.clientHeight));
-    }
-
-    return Component.noop;
-  }),
-);
-
-const chosenRow =
-  "aria-[current]:bg-accent-soft aria-[current]:text-accent-text aria-[current]:outline-1 aria-[current]:-outline-offset-1 aria-[current]:outline-accent/60 in-[li:last-child]:rounded-es-[0.6875rem]";
+export const chosenRow =
+  "aria-[current]:bg-accent-soft aria-[current]:text-accent-text aria-[current]:outline-1 aria-[current]:-outline-offset-1 aria-[current]:outline-accent/60";
 
 export const downloadAddress = (item: string, version: number, path: string) =>
   `${libraryFileAddress(item, version, path)}?download`;
@@ -227,7 +209,7 @@ export function itemFiles<M>(
                   })
                   .on("click", onChoose(path))
                   .class(
-                    "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+                    "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-es-[0.6875rem] " +
                       chosenRow,
                   )
                   .children(
@@ -260,109 +242,6 @@ export function itemFiles<M>(
         ),
       )
   );
-}
-
-export function comparedVersions({ versions, shown }: Pick<LibraryItem, "versions" | "shown">) {
-  const newestFirst = versions.toSorted((left, right) => right.version - left.version);
-  const index = newestFirst.findIndex(({ version }) => version === shown.version);
-  const earlier = newestFirst[index + 1];
-  const later = newestFirst[index - 1];
-
-  if (earlier) {
-    return { from: earlier.version, to: shown.version };
-  }
-
-  return later ? { from: shown.version, to: later.version } : null;
-}
-
-export function itemVersions<M, R>(
-  h: Html.H<M>,
-  {
-    item,
-    search,
-    requestedVersion,
-    compared,
-    action,
-  }: {
-    readonly item: LibraryItem;
-    readonly search: OpenedFrom;
-    readonly requestedVersion: number | null;
-    readonly compared: ReturnType<typeof comparedVersions>;
-    readonly action: View.Input<M, R>;
-  },
-) {
-  const row = ({ version, savedAt, size, filesMissing }: ItemVersion, latest: boolean) => {
-    const saved = instant(savedAt);
-    const params = { item: item.item, version };
-
-    return h.a
-      .attrs({
-        href: latest
-          ? AppRoute.LibraryItem.href({ params: { item: item.item }, search })
-          : AppRoute.LibraryVersion.href({ params, search }),
-        "aria-current": version === item.shown.version ? "page" : undefined,
-      })
-      .class(
-        "flex min-h-10 min-w-0 flex-1 items-center gap-3 px-4 max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
-          chosenRow,
-      )
-      .children(
-        h.span
-          .class("w-9 shrink-0 font-semibold tabular-nums")
-          .children(
-            h.span.class("sr-only").children("Version "),
-            h.span.attr("aria-hidden", "true").children(versionLabel(version)),
-            h.span.class("sr-only").children(String(version)),
-          ),
-        h.span
-          .class("min-w-0 flex-1 truncate max-xs:flex-auto")
-          .children(
-            saved !== null && RelativeTime(h, { key: String(version), props: { at: saved } }),
-          ),
-        h.span
-          .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-          .children(filesMissing ? missingNote(h) : formatBytes(size)),
-      );
-  };
-
-  return h.section
-    .key("versions")
-    .attr("aria-labelledby", "library-versions")
-    .children(
-      h.div.class(`${titleHeading} justify-between pe-2`).children(
-        h.h2
-          .attr("id", "library-versions")
-          .class(heading)
-          .children(
-            "Versions",
-            h.span.class(headingCount).children(item.versions.length.toLocaleString()),
-          ),
-        h.div.class("flex items-center gap-1").children(
-          compared &&
-            h.a
-              .key("compare")
-              .attrs({
-                href: AppRoute.LibraryCompare.href({
-                  params: { item: item.item },
-                  search: { ...search, ...compared },
-                }),
-                "aria-label": "Compare versions",
-              })
-              .class(headingLink)
-              .children(Icon(h, FileDiff), "Compare"),
-          action,
-        ),
-      ),
-      h.ol.class(`relative ${listScroller}`).children(
-        item.versions.map((version, index) => {
-          const entry = h.li.key(String(version.version)).class("flex");
-
-          return (
-            version.version === requestedVersion ? entry.onMount(revealVersion()) : entry
-          ).children(row(version, index === 0));
-        }),
-      ),
-    );
 }
 
 export function privateNote<M>(h: Html.H<M>) {

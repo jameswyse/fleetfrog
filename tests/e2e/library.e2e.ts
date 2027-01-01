@@ -108,6 +108,41 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] a folder kept together says it's the latest version and opens its history",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Tide tables", {
+      "times.md": "High tide",
+      "chart.md": "Tide levels",
+    });
+    const history = screen.getByRole("button", { name: "History" });
+    const versions = screen.getByRole("list", { name: "Versions" });
+
+    await expect(screen.getByText("Latest", { exact: true })).toBeVisible();
+    await expect(versions).toBeHidden();
+    await history.click();
+    await expect(versions.getByRole("link", { name: /^Version 1\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await button(screen, "Add version").click();
+    const dialog = screen.getByRole("dialog", { name: "Add version" });
+    await expect(dialog).toBeVisible();
+    await expect(versions).toBeHidden();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(history).toBeFocused();
+
+    await button(screen, "Fill the screen").click();
+    await expect(button(screen, "Leave full screen")).toBeVisible();
+    await history.click();
+    await button(screen, "Add version").click();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(history).toBeFocused();
+  },
+);
+
+testOwner(
   "[deterministic] the Projects folder has a way back in lists and grids",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library?browse=projects`);
@@ -1107,7 +1142,10 @@ testOwner(
     }
 
     await browser.goto(`${fleet.url}/library/${item}/versions/2`);
-    const versions = screen.getByRole("region", { name: "Versions 24" });
+    const openHistory = () => screen.getByRole("button", { name: "History" }).click();
+    const versions = screen.getByRole("list", { name: "Versions" });
+    await expect(screen.getByText("Older version")).toBeVisible();
+    await openHistory();
     await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toHaveAttribute(
       "aria-current",
       "page",
@@ -1126,7 +1164,7 @@ testOwner(
     await expect(versions.getByRole("listitem").last()).toContainText("v1");
 
     const currentVersionInList = await browser.evaluate<boolean>(`(() => {
-      const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+      const list = document.querySelector('ol[aria-label="Versions"]');
       const selected = list.querySelector('[aria-current="page"]').getBoundingClientRect();
       const bounds = list.getBoundingClientRect();
       return selected.top >= bounds.top && selected.bottom <= bounds.bottom;
@@ -1134,7 +1172,16 @@ testOwner(
 
     assert.ok(currentVersionInList, "The selected version is visible within its list");
 
+    await browser.keyboard.press("End");
+    await expect(versions.getByRole("link", { name: /^Version 1\b/u })).toBeFocused();
+    await browser.keyboard.press("ArrowUp");
+    await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toBeFocused();
+    await browser.keyboard.press("Escape");
+    await expect(screen.getByRole("button", { name: "History" })).toBeFocused();
+
     await browser.goto(`${fleet.url}/library/${item}`);
+    await expect(screen.getByText("Latest", { exact: true })).toBeVisible();
+    await openHistory();
     await expect(screen.getByRole("link", { name: /^Version 24\b/u })).toHaveAttribute(
       "aria-current",
       "page",
@@ -1142,7 +1189,7 @@ testOwner(
 
     const olderRowTop = (scroll: boolean) =>
       browser.evaluate<number>(`(() => {
-        const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+        const list = document.querySelector('ol[aria-label="Versions"]');
         const row = list.querySelector('a[href$="/versions/14"]').closest("li");
         if (${scroll}) list.scrollTop = row.offsetTop;
         return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
@@ -1635,8 +1682,10 @@ testOwner(
       assert(Math.abs((await placeOf(read)) - before) <= 2);
     }
 
-    const versions = screen.getByRole("region", { name: "Versions 7" });
+    await screen.getByRole("button", { name: "History" }).click();
+    const versions = screen.getByRole("list", { name: "Versions" });
     await expect(versions.getByRole("link", { name: /^Version /u })).toHaveCount(7);
+    await browser.keyboard.press("Escape");
     await screen.getByRole("button", { name: /^Updated by you/ }).click();
     await expect(screen.getByText("Edition 392.")).toBeInViewport();
   },
@@ -2751,7 +2800,8 @@ testOwner(
     await saveVersion(browser, item, { file, text: "Use cold tank water.\n", after: 2 });
 
     await browser.goto(`${fleet.url}/library/${item}`);
-    await link(screen, "Compare versions").click();
+    await screen.getByRole("button", { name: "History" }).click();
+    await link(screen, "Compare version 2 with version 3").click();
     await expect(screen.getByRole("heading", { name: "Compare versions" })).toBeFocused();
     await expect(screen.getByText("tank", { exact: true })).toBeVisible();
 
