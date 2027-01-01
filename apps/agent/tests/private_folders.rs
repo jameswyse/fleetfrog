@@ -1003,7 +1003,15 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
     );
     world.git("stores/open.git", &["worktree", "add", "-q", bare]);
 
+    let open = world.text_path("open");
+    let in_open = LATER.replace('2', "4");
+    let set_git_mode = |mode| {
+        fs::set_permissions(format!("{open}/.git"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+
+    set_git_mode(0o000);
     for (id, folder) in [
+        (&in_open, &open),
         (&separate, topic),
         (&hidden_git, nested),
         (&in_removed, removed),
@@ -1018,7 +1026,10 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
     )
     .await;
     world.start();
-    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world
+        .until_collected(&[key("codex", PUBLIC, None), key("codex", &in_open, None)])
+        .await;
+    set_git_mode(0o755);
     world.stop().await;
 
     let mut remembered: Value = serde_json::from_slice(&fs::read(facts(&world)).unwrap()).unwrap();
