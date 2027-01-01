@@ -6,7 +6,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import { SandboxesPlaceStore } from "../sandboxes/sandboxesPlaceStore.ts";
-import { MachineGroupStore } from "./machineGroupStore.ts";
+import { earlierGroup, keepHiddenIcon, MachineGroupStore } from "./machineGroupStore.ts";
 
 import type { MachineGroups } from "@fleetfrog/protocol/dashboard/rpcs";
 
@@ -21,7 +21,7 @@ export const saveMachineGroups = Effect.gen(function* () {
   const groups = yield* MachineGroupStore;
   const placement = yield* SandboxesPlaceStore;
 
-  return ({ expected, next }: { expected: Groups; next: Groups }) =>
+  return ({ expected, next }: { expected: Groups; next: Groups }, legacyIcons = false) =>
     Effect.gen(function* () {
       yield* sql`lock table settings in row exclusive mode`;
       yield* sql`lock table machine_groups in share row exclusive mode`;
@@ -40,7 +40,7 @@ export const saveMachineGroups = Effect.gen(function* () {
       const paired = new Set<string>(machines.map(({ id }) => id));
 
       if (
-        !Equal.equals(current, expected.groups) ||
+        !Equal.equals(legacyIcons ? current.map(earlierGroup) : current, expected.groups) ||
         !Equal.equals(members, expected.members) ||
         (expected.sandboxesBefore !== undefined && expected.sandboxesBefore !== position) ||
         (expected.sandboxesBefore === undefined) !== (next.sandboxesBefore === undefined) ||
@@ -62,8 +62,14 @@ export const saveMachineGroups = Effect.gen(function* () {
       yield* sql`delete from machine_groups where not id=any(${ids}::text[])`;
       yield* sql`update machine_groups set name=' '||id`;
 
-      if (Array.isReadonlyArrayNonEmpty(next.groups)) {
-        yield* sql`insert into machine_groups ${sql.insert(next.groups)}
+      const byId = new Map(current.map((group) => [group.id, group]));
+
+      const saved = legacyIcons
+        ? next.groups.map((group) => keepHiddenIcon(group, byId.get(group.id)))
+        : next.groups;
+
+      if (Array.isReadonlyArrayNonEmpty(saved)) {
+        yield* sql`insert into machine_groups ${sql.insert(saved)}
             on conflict (id) do update set name=excluded.name,color=excluded.color,
               icon=excluded.icon,position=excluded.position`;
       }

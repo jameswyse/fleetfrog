@@ -70,10 +70,11 @@ function projectHeader(
         .children(
           h.button
             .class(
-              "relative grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
+              "group-mark relative grid size-11 shrink-0 place-items-center rounded-xl bg-fill hover:ring-1 hover:ring-accent",
             )
             .attrs({
               type: "button",
+              "data-color": group?.color ?? "none",
               title: "Edit project details",
               "aria-label": "Edit project details",
             })

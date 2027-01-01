@@ -151,7 +151,7 @@ const sessionState = Effect.fnUntraced(function* (
 const missingProblem = "Choose a problem ID from problems-list.";
 const missingSession = "Choose a session ID from sessions-list.";
 
-function describeIcon<T extends { readonly icon: string | null }>(item: T) {
+export function describeIcon<T extends { readonly icon: string | null }>(item: T) {
   return item.icon?.startsWith("data:") ? { ...item, icon: { uploaded: true } } : item;
 }
 

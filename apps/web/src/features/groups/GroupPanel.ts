@@ -1,5 +1,4 @@
-import { Effect, Record } from "effect";
-import { Component, Mount } from "effect/ui";
+import { Record } from "effect";
 import { Html } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, Plus, Undo2 } from "lucide";
 
@@ -7,7 +6,7 @@ import { Button } from "#/ui/Button.ts";
 import { Checklist } from "#/ui/Checklist.ts";
 import { GroupColorPicker } from "#/ui/GroupColorPicker.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
+import { collapseIconPicker, LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
 import { SortableRows } from "#/ui/SortableRows.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { maximumGroupNameLength } from "@fleetfrog/protocol/domain/group";
@@ -22,30 +21,6 @@ import type { GroupMember, MemberKind } from "./groupMembers.ts";
 export const groupName = Html.ref("Group name", "input");
 export const newGroup = Html.ref("New group", "button");
 export const groupRow = Html.ref("Group", "button");
-
-const collapseIconPicker = Mount.make("CollapseIconPicker", {}, (details: HTMLDetailsElement) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const close = (event: KeyboardEvent) => {
-        if (
-          event.key === "Escape" &&
-          details.open &&
-          !event.defaultPrevented &&
-          !event.isComposing
-        ) {
-          event.preventDefault();
-          details.open = false;
-          details.querySelector("summary")?.focus();
-        }
-      };
-
-      details.addEventListener("keydown", close);
-
-      return close;
-    }),
-    (close) => Effect.sync(() => details.removeEventListener("keydown", close)),
-  ).pipe(Effect.as(Component.noop)),
-);
 
 export function GroupPanel<M>(
   h: Html.H<M>,
@@ -305,7 +280,6 @@ export function GroupPanel<M>(
                             props: {
                               icon: group.icon,
                               fallback: "group",
-                              uploads: kind === "project",
                               disabled: busy,
                             },
                             onEmit: (event) =>

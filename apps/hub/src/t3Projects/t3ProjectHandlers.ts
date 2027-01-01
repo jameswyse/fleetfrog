@@ -2,9 +2,11 @@ import { Effect, Stream } from "effect";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { T3ProjectRpcs } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { requesterOf } from "../activity/auditLog.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { withPicture } from "../icons/iconPictures.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { T3ProjectUpdates } from "./t3ProjectUpdates.ts";
 
@@ -20,9 +22,14 @@ export const T3ProjectHandlers = T3ProjectRpcs.toLayer(
     const { plan, update } = yield* T3ProjectUpdates;
 
     return {
-      PlanT3Projects: () =>
+      PlanT3Projects: (_, { headers }) =>
         requireAdmin.pipe(
           Effect.flatMap(({ owner }) => plan(owner)),
+          Effect.map((result) =>
+            headers[iconHeader]
+              ? result
+              : { ...result, projects: result.projects.map(withPicture) },
+          ),
           rpcStorage,
         ),
       UpdateT3Projects: ({ changes }) =>

@@ -43,6 +43,7 @@ export interface OverviewProject {
   readonly project: Project;
   readonly name: string;
   readonly groupId: string | null;
+  readonly color: string | null;
   readonly icon: string | null;
   readonly repositoryNames: ReadonlyArray<string>;
   readonly repositories: RepositoryTotals | null;
@@ -69,6 +70,7 @@ export function describeProjects(
   fleet: Fleet | null,
   openProblems: OpenProblems | null,
 ): ReadonlyArray<OverviewProject> {
+  const colors = new Map(snapshot.directory.groups.map(({ id, color }) => [id, color]));
   const appearances = new Map(snapshot.directory.appearances.map((item) => [item.projectId, item]));
   const labels = new Map(snapshot.machines.map(({ machineId, label }) => [machineId, label]));
   const machines = new Map<string, Machine>(fleet?.machines.map((item) => [item.id, item]));
@@ -97,6 +99,7 @@ export function describeProjects(
       project,
       name: projectTitle(snapshot, project),
       groupId,
+      color: colors.get(groupId ?? "") ?? null,
       icon,
       repositoryNames: links.map(repositoryTitle),
       repositories: fleet && repositoryTotals(linked),

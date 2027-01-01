@@ -15,7 +15,7 @@ import { AutomationPatch } from "@fleetfrog/protocol/domain/automation";
 import { CleanupChange } from "@fleetfrog/protocol/domain/cleanup";
 import { IgnoredGithubOwnerChange } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { MachineGroupId, MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import {
   PriceChange,
   listedPrice,
@@ -148,7 +148,12 @@ export const SettingAction = Schema.TaggedUnion({
   },
   SetMachineRepos: { input: Schema.Struct({ machineId: MachineId, repos: Schema.Boolean }) },
   SetMenuBar: { input: Schema.Struct({ machineId: MachineId, menuBar: Schema.Boolean }) },
-  SaveMachineGroup: { input: machineInputs.SaveMachineGroup },
+  SaveMachineGroup: {
+    input: Schema.Struct({
+      ...machineInputs.SaveMachineGroup.fields,
+      group: Schema.Struct({ ...MachineGroup.fields, icon: Schema.optionalKey(DirectoryIcon) }),
+    }),
+  },
   ArrangeMachineGroups: { input: machineInputs.ArrangeMachineGroups },
   DeleteMachineGroup: { input: machineInputs.DeleteMachineGroup },
 });
@@ -256,7 +261,7 @@ const help: Record<Area, string> = {
   problem:
     "Use the problem ID as target. EditProblem changes the title (80 characters), description and workaround without reporting again. Keep an existing long title unchanged or shorten it. Omit description to keep it. Use null to clear description or workaround. For an open problem, SeparateProblem takes a merged duplicate ID. Dismissing or reopening needs your person's approval.",
   "project-groups":
-    "Use a new lowercase UUID for a new group. SaveProjectGroup replaces its full membership. SetProjectAppearance takes the project's current revision (0 if absent) and groupId (null for none). For either action omit icon to keep it, use null to clear it or give a Lucide name such as tree-pine or a 64×64 PNG data URL. Deleting a group needs approval and keeps its projects.",
+    "Use a new lowercase UUID for a new group. SaveProjectGroup replaces its full membership. SetProjectAppearance takes the project's current revision (0 if absent) and groupId (null for none). For either action omit icon to keep it, use null to clear it or give a Lucide name such as tree-pine, logo:docker, device:mac-mini or a 64×64 PNG data URL. The input schema lists all devices and logos. Deleting a group needs approval and keeps its projects.",
   "move-session":
     "Give a session ID as target and a destination project ID as project. Your person approves moving the conversation, copies and subagents.",
   scanning: "Set only the intervals to change, in seconds.",
@@ -283,9 +288,9 @@ const help: Record<Area, string> = {
   backups:
     "Every action needs approval. Use target folder to inspect the drive at /backups. For SetBackupFolder give its volume and identity, plus a schedule for the first destination. Only the host selects the path. SetBackupSchedule and encryption affect both destinations. BackUpNow and TurnOffBackups affect only the bucket. BackUpToFolder and DisableBackupFolder affect only the folder. A run request only queues work. Check for a new successful upload in finished before relying on it. Give the full schedule, retention and destination for SetBackups. Set replaceKeys for setup, a new endpoint, region or bucket, or key rotation. Never send keys. Only your person can enter or see them on the approval page. To restore, on a fresh host with compose.yaml and .env, run docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar. For encrypted files follow the encrypted restore instructions in the Backups guide.",
   machines:
-    "Use folders to change scan roots. Pairing again and changing session collection for the machine or one tool require approval. ChangeAgent requires management on the machine and approval in either direction. Pass agent.revision as revision inside input. Management and adding transfer folders require the machine itself. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything. menuBar says whether FleetFrog shows in a Mac's menu bar, and appears only while a Mac that supports it is connected. SetMenuBar needs that connection too.",
+    "SetMachineIcon accepts Device, Logo or Symbol with a name, Upload with an image or null to reset. Use folders to change scan roots. Pairing again and changing session collection for the machine or one tool require approval. ChangeAgent requires management on the machine and approval in either direction. Pass agent.revision as revision inside input. Management and adding transfer folders require the machine itself. Give target as a machine ID to edit it. Purpose leaves features unchanged. Links replace the whole list. archiveFolder is where the archive area moves copies. Changing it moves nothing, and FleetFrog stops listing copies in the old folder unless a repo folder holds them. Turning repos off hides the machine's repos and stops actions on them, without deleting anything. menuBar says whether FleetFrog shows in a Mac's menu bar, and appears only while a Mac that supports it is connected. SetMenuBar needs that connection too.",
   "machine-groups":
-    "Save a group with its complete membership. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
+    "Save a group with its complete membership. Omit icon to keep it, use null to clear it or give a Lucide name, logo:docker, device:mac-mini or a 64×64 PNG data URL. The input schema lists all devices and logos. Use a new UUID for a new group. Arrange all groups by ID. Deleting a group keeps the machines.",
 };
 
 const inputs = Struct.keys(SettingAction.cases).map((action) => {
