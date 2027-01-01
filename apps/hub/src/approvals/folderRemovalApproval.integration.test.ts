@@ -83,7 +83,18 @@ const setup = Effect.gen(function* () {
     return waiting(yield* page.show(id));
   });
 
-  return { ...client, page, ask, answer, open, where: { machineId, path: checkoutPath } };
+  const approve = Effect.fnUntraced(function* (
+    id: string,
+    revision: string,
+    result: InspectionResult,
+  ) {
+    const approving = yield* page.approve(id, revision).pipe(Effect.forkChild);
+    yield* answer(result);
+
+    return yield* Fiber.join(approving);
+  });
+
+  return { ...client, page, ask, answer, open, approve, where: { machineId, path: checkoutPath } };
 });
 
 function lostFrom(findings: ApprovalFindings | null) {
@@ -245,7 +256,7 @@ test(
   "a person sees everything only the copy has, approves it, and only that copy is deleted",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { hub, page, ask, open, finish, list } = yield* setup;
+      const { hub, page, ask, open, approve, finish, list } = yield* setup;
       const { requestId } = yield* ask(ofCopy(), { reason: "It moved to the new repo." });
 
       const checking = waiting(yield* page.show(requestId));
@@ -271,7 +282,7 @@ test(
       ]);
       assert(!JSON.stringify(shown).includes("machine-secret"));
 
-      assert.equal((yield* page.approve(requestId, shown.revision))._tag, "Running");
+      assert.equal((yield* approve(requestId, shown.revision, ofCopy()))._tag, "Running");
       assert.deepEqual(yield* finish({ _tag: "Succeeded", result: { _tag: "Deleted" } }), {
         _tag: "Delete",
         path: checkoutPath,
@@ -334,6 +345,54 @@ test(
 );
 
 test(
+  "a person sees which clones deleting a copy breaks, and must look again if another appears",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { inspect, list, ask, open, approve } = yield* setup;
+
+      const borrowed = (...items: ReadonlyArray<string>) => ({
+        borrowingClones: { items, total: items.length },
+      });
+
+      for (const { area, linkedWorktrees, until } of [
+        { area: "trash", linkedWorktrees: 1, until: "until you restore it" },
+        { area: "delete-copy", linkedWorktrees: 0, until: "for good" },
+      ]) {
+        const plain = yield* list(area, yield* inspect(ofCopy({ linkedWorktrees })));
+        assert(!JSON.stringify(plain).includes("borrowingClones"));
+
+        const warned = yield* list(
+          area,
+          yield* inspect(ofCopy({ linkedWorktrees, ...borrowed("/src/shed") })),
+        );
+
+        assert.contains(JSON.stringify(warned.current), "/src/shed");
+        assert.contains(JSON.stringify(warned.help), `break ${until}. Tell your person`);
+        assert.contains(
+          JSON.stringify(warned.help),
+          "finish any merge, rebase, cherry-pick or revert in them, then run git repack -a in every one",
+        );
+      }
+
+      const { requestId } = yield* ask(ofCopy(borrowed("/src/shed")));
+      const first = yield* open(requestId, ofCopy(borrowed("/src/shed")));
+      assert.match(first, {
+        problem: null,
+        findings: { borrowingClones: { items: ["/src/shed"], total: 1 } },
+      });
+
+      const another = ofCopy(borrowed("/src/barn", "/src/shed"));
+      const second = waiting(yield* approve(requestId, first.revision, another));
+      assert.notEqual(second.revision, first.revision);
+      assert.match(second.findings, {
+        borrowingClones: { items: ["/src/barn", "/src/shed"], total: 2 },
+      });
+      assert.equal((yield* approve(requestId, second.revision, another))._tag, "Running");
+    }),
+  ),
+);
+
+test(
   "a copy with linked worktrees, or whose agent can't name what's in it, can't be deleted for good",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -365,7 +424,7 @@ test(
   "a report waiting for approval to commit stops deletion of a replacement repo",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { ask, open, page, copy, report, reportDuringDispatch } = yield* setup;
+      const { ask, open, page, approve, copy, report, reportDuringDispatch } = yield* setup;
       const { requestId } = yield* ask(ofCopy());
       const { revision } = yield* open(requestId, ofCopy());
 
@@ -375,7 +434,7 @@ test(
           identity: { _tag: "Remote", host: "example.test", path: "replacement" },
           originUrl: "https://example.test/replacement",
         }),
-        page.approve(requestId, revision),
+        approve(requestId, revision, ofCopy()),
       );
 
       assert.match(yield* page.show(requestId), {
@@ -390,10 +449,10 @@ test(
   "a machine that stops because the copy changed deletes nothing, and the client hears so",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { ask, open, page, finish, list } = yield* setup;
+      const { ask, open, page, approve, finish, list } = yield* setup;
       const { requestId } = yield* ask(ofCopy());
       const { revision } = yield* open(requestId, ofCopy());
-      yield* page.approve(requestId, revision);
+      yield* approve(requestId, revision, ofCopy());
 
       const outcome: ActionOutcome = {
         _tag: "Skipped",

@@ -598,6 +598,48 @@ test(
 );
 
 test(
+  "permanently deleting a folder says which archived items stay",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      const counts = [0, 1, 2];
+
+      yield* Ref.set(
+        library.trashed,
+        counts.map((archived) => ({
+          item: itemId(archived + 1),
+          version: null,
+          title: `Plans ${archived}`,
+          folder: { files: 1, keepTogether: false, archived },
+        })),
+      );
+      const { context: fleetContext } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(Layer.merge(library.ownerLayer, Reactivity.layer));
+      const context = Context.merge(fleetContext, owner);
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: false }).pipe(
+        Effect.provide(router),
+        Effect.provide(context),
+      );
+
+      yield* TestHost.settle.pipe(Effect.provide(context));
+
+      const shown = (text: string) =>
+        play.root.all(Locator.inside(dialog, Locator.text(text))).length;
+
+      for (const archived of counts) {
+        yield* play.click(button(`Delete permanently Plans ${archived}`));
+        yield* play.expect(dialog).toExist();
+        assert.equal(shown("will stay in the Archive"), archived > 0 ? 1 : 0);
+        assert.equal(shown("1 archived item in this folder"), archived === 1 ? 1 : 0);
+        assert.equal(shown("2 archived items in this folder"), archived === 2 ? 1 : 0);
+        yield* play.click(Locator.inside(dialog, button("Cancel")));
+      }
+    }),
+  ),
+);
+
+test(
   "a permanent deletion closes when its item was deleted again or holds something new",
   testEffect(() =>
     Effect.gen(function* () {
@@ -673,7 +715,7 @@ test(
       const restore = button("Restore version 3 of Connector lid");
       yield* play.click(restore);
       yield* settle;
-      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
       yield* play.click(Locator.inside(dialog, button("Cancel")));
       assert.deepEqual(yield* Ref.get(library.trashed), [second]);
       yield* play.click(restore);

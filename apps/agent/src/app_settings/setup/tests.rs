@@ -565,6 +565,38 @@ fn finder_tools_reach_pairing_registration_and_reinstallation() {
     assert_eq!(request["info"]["githubCli"]["login"], "reedfrog");
 }
 
+#[test]
+fn registering_from_settings_keeps_the_login_search_path() {
+    if !isolated("registering_from_settings_keeps_the_login_search_path") {
+        return;
+    }
+    let tools = home().join("custom/bin");
+    let shell = home().join("shell");
+    fs::create_dir_all(&tools).unwrap();
+    fs::write(
+        &shell,
+        format!(
+            "#!/bin/sh\nprintf '\\0{}:/usr/bin:/bin\\0'\n",
+            tools.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o700)).unwrap();
+    unsafe { std::env::set_var("SHELL", &shell) };
+    config::save_agent_config(&AgentConfig {
+        agent_url: "wss://previous.example".into(),
+        machine_id: "11111111-1111-4111-8111-111111111111".into(),
+        token: "old".into(),
+        certificate_pem: None,
+    })
+    .unwrap();
+
+    super::super::start(true).unwrap();
+
+    let service = fs::read_to_string(service::launch_agent().unwrap().path).unwrap();
+    assert!(service.contains(tools.to_str().unwrap()), "{service}");
+}
+
 fn set_up_previous(machine: &str) -> Choices {
     use crate::transfer::access;
     config::save_agent_config(&AgentConfig {

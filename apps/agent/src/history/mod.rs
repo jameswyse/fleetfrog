@@ -8,7 +8,7 @@ mod content;
 mod deepseek;
 #[cfg(test)]
 mod event_examples;
-mod folder_places;
+pub mod folder_places;
 mod grok;
 mod grok_calls;
 mod kimi;
@@ -26,6 +26,7 @@ mod sqlite;
 mod titles;
 mod transcript;
 mod upload;
+mod worked_folders;
 mod zcode;
 mod zcode_database;
 

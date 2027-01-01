@@ -25,6 +25,7 @@ const state = {
   parent: Schema.NullOr(Schema.String),
   name: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
+  icon: Schema.NullOr(Schema.String),
   pinned: Schema.Boolean,
   keepTogether: Schema.Boolean,
   opensTo: Schema.NullOr(Schema.String),
@@ -103,6 +104,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   const filled = new Set<string>();
   const kept = new Map<string, FolderSave>();
   const versions = new Map<string, Contents>();
+  const pictures = new Map<string, Uint8Array>();
   const versionsFlipped = new Map<string, Map<number, boolean>>();
   const shownAgain = new Set<string>();
   yield* lockLibrary(owner);
@@ -128,7 +130,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   const read = Effect.fnUntraced(function* (chosen: Statement.Fragment) {
     const found = yield* sql`select i.id,i.is_folder as "isFolder",i.parent_id as parent,
         i.project_id as project,p.saved::json->>'name' as "projectName",i.name,i.description,
-        i.pinned,i.keep_together as "keepTogether",i.opens_to as "opensTo",
+        i.icon,i.pinned,i.keep_together as "keepTogether",i.opens_to as "opensTo",
         case when a.item_id is not null then json_build_object('id',a.id,'by',a.archived_by,
           'reason',a.reason,'replacement',a.replaced_by) end as archive,
         i.trashed_at is not null as trashed,i.released,i.last_folder as "lastFolder",
@@ -203,13 +205,13 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
   };
 
   const stateOf = (id: string) => {
-    const chain = chainFrom(id);
+    const nearest = chainFrom(id).find((item) => !isCurrentItself(item));
 
-    if (chain.some(({ trashed, released }) => trashed || released)) {
-      return "Trashed" as const;
+    if (!nearest) {
+      return "Current" as const;
     }
 
-    return chain.some(({ archive }) => archive !== null) ? ("Archived" as const) : "Current";
+    return nearest.trashed || nearest.released ? ("Trashed" as const) : ("Archived" as const);
   };
 
   const keptAbove = (id: string | null) => chainFrom(id).find(({ keepTogether }) => keepTogether);
@@ -243,6 +245,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
       project: null,
       projectName: null,
       description: null,
+      icon: null,
       pinned: false,
       keepTogether: false,
       opensTo: null,
@@ -415,6 +418,7 @@ export const openTree = Effect.fnUntraced(function* (owner: UserId) {
     originals,
     kept,
     versions,
+    pictures,
     load,
     find,
     need,

@@ -60,7 +60,7 @@ A page that uses `localStorage` can remember things like ticked boxes. FleetFrog
 
 ## Folders and pins
 
-**Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear while you're dragging or choosing where to upload.
+**Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear below your folders while you're dragging, and when you're choosing where to upload.
 
 Choose **Open project** from a project folder's menu to go to the project.
 
@@ -72,7 +72,7 @@ Pin files and folders to keep them at the top of the folder they're in. Choose *
 
 ## Names and descriptions
 
-Choose **Edit** in a file or folder's menu to change its name, description or location. For folders, **Edit** also has **Opens to** and **Keep together**. Changing a name or description doesn't add a version.
+Choose **Edit** in a file or folder's menu to change its name, icon, description or location. For folders, **Edit** also has **Opens to** and **Keep together**. Changing these details doesn't add a version. A project's own folder uses the project's icon.
 
 The extension is part of the name but hidden, so `Backup diagram.png` and `Backup diagram.pdf` can sit together. Two files or folders in the same folder can't share a name, capitals don't count as a difference, and names can't contain slashes.
 
@@ -127,7 +127,7 @@ Ask your agent to show an item, such as "Show me the lid that fitted". In a clie
 
 Archive a file or folder that's been replaced or turned out to be wrong, so people and agents stop finding it. Choose **Archive**, and pick its replacement if it has one. Archiving moves it out of the folder it was in and frees its name. Agents can archive and restore files and folders too.
 
-Archived files and folders are kept until you restore or delete them, and their links still work. To see them, open **Archive** at the end of **Folders**. It lists where each one came from and what replaced it, newest first. To restore one or move it to the Trash, open its menu. If its name has been taken, it gets a new name such as **Backlog 2**.
+Archived files and folders are kept until you restore or delete them, even if you delete the folder they came from, and their links still work. To see them, open **Archive** at the end of **Folders**. It lists where each one came from and what replaced it, newest first. To restore one or move it to the Trash, open its menu. If its old folder has been deleted, you may need to choose where it goes. If its name has been taken, it gets a new name such as **Backlog 2**.
 
 ## Delete a file or folder
 

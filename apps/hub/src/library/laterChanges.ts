@@ -25,6 +25,11 @@ export const laterSteps = (sql: Sql, sequence: Fragment, items: Fragment) =>
     where s.item_id in (${items}) and s.after not in ('{"pinned":true}','{"pinned":false}')
       and ${standsAfter(sql, sequence)}`;
 
+export const laterArchives = (sql: Sql, sequence: Fragment, items: Fragment) =>
+  sql`select s.item_id as id from library_change_steps s join library_changes later
+    on later.id=s.change_id
+    where s.item_id in (${items}) and s.after ? 'archive' and ${standsAfter(sql, sequence)}`;
+
 export const laterVersions = (sql: Sql, sequence: Fragment, items: Fragment) =>
   sql`select v.item_id as id from library_versions v join library_changes later
     on later.id=v.change_id

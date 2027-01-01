@@ -54,7 +54,7 @@ export class Folders extends Query.Service<Folders>()("Library/folders", {
 export class FolderPage extends Query.Service<FolderPage>()("Library/folder", {
   ...live,
   staleTime: "1 minute",
-  idleTimeToLive: "2 minutes",
+  idleTimeToLive: "30 minutes",
   args: { ...ownerFields, ...LibraryTreeRead.Folder.fields },
   success: LibraryFolderPage,
 }) {
@@ -91,7 +91,10 @@ export class Found extends Query.Service<Found>()("Library/search", {
   ...live,
   refetchInterval: () => undefined,
   args: { ...ownerFields, filter: LibraryTreeRead.Search, text: SearchText },
-  success: LibraryFound,
+  success: Schema.Struct({
+    ...LibraryFound.fields,
+    search: Schema.Struct({ filter: LibraryTreeRead.Search, text: SearchText }),
+  }),
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, filter, text }) =>
@@ -101,7 +104,7 @@ export class Found extends Query.Service<Found>()("Library/search", {
 
           return rpc("SearchLibrary", { ...filter, ...(term && { text: term }) });
         }),
-      ),
+      ).pipe(Effect.map((page) => ({ ...page, search: { filter, text } }))),
     ),
   );
 }

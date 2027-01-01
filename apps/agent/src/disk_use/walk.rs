@@ -123,10 +123,10 @@ fn count_rebuildable(
 }
 
 pub struct Walk {
-    stop: Cancel,
+    pub(super) stop: Cancel,
     started_seconds: i64,
-    claimed: HashSet<PathBuf>,
-    counted_by_device: HashMap<u64, HashSet<u64>>,
+    pub(super) claimed: HashSet<PathBuf>,
+    pub(super) counted_by_device: HashMap<u64, HashSet<u64>>,
 }
 
 impl Walk {

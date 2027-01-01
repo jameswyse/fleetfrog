@@ -784,6 +784,7 @@ const inspectionCases = [
   ...operations.map((operation) => ({ operation, remote: tag("Fetched") })),
   { operation: null, remote: tag("NoRemote") },
   { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },
+  { operation: null, remote: tag("Fetched"), borrowingClones: capped(path) },
 ];
 
 const diskUseKinds = [
@@ -831,6 +832,20 @@ const diskUse = {
       cleanup: { ...cleanup, branch: null, buildStamp: "builds" },
     },
   ],
+};
+
+const diskUseWithLargeItems = {
+  ...diskUse,
+  largeItems: {
+    completeAboveBytes: 1_000_000_000,
+    items: ["folder", "rebuildable", "temporary"].map((kind) => ({
+      path: `/fixture/${kind}`,
+      kind,
+      bytes: 2_000_000_000,
+      incomplete: kind === "folder",
+    })),
+  },
+  localSnapshots: 2,
 };
 
 const worktreeInspection = {
@@ -1244,6 +1259,7 @@ export const wireMessages = {
   ]),
   ReportDiskUse: rpc([
     { requestId, result: tag("Measured", { use: diskUse }) },
+    { requestId, result: tag("Measured", { use: diskUseWithLargeItems }) },
     { requestId, result: tag("Failed", { message }) },
   ]),
   ReportInspection: rpc([

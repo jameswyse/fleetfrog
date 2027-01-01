@@ -41,6 +41,7 @@ struct Hub: Codable, Identifiable, Hashable {
     func readLive(_ receive: @MainActor (LiveBatch) -> Void) async throws {
         let (bytes, response) = try await Self.liveSession.bytes(for: authenticated("/live"))
         defer { bytes.task.cancel() }
+        await heard(response)
         try check(response, path: "/live")
         let decoder = JSONDecoder()
         for try await line in bytes.lines {
@@ -59,32 +60,139 @@ struct Hub: Codable, Identifiable, Hashable {
     }
 
     func request(_ path: String, body: [String: String]? = nil) async throws -> Data {
-        var request = try authenticated(path)
-        if let body {
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+        try await post(path, body: body.map { try JSONEncoder().encode($0) })
+    }
+
+    func searchLibrary(_ search: LibrarySearch) async throws -> LibraryPage {
+        let data = try await post("/library/search", body: JSONEncoder().encode(search))
+        do { return try JSONDecoder().decode(LibraryPage.self, from: data) }
+        catch is DecodingError { throw HubError.reply }
+    }
+
+    func libraryFolder(_ folder: String?, after cursor: String?) async throws -> LibraryPage {
+        try await read("/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor), as: LibraryPage.self)
+    }
+
+    func changeLibrary(_ request: LibraryRequest) async -> LibraryReply {
+        guard let body = try? JSONEncoder().encode(request.body),
+              let (data, response) = try? await reply(request.path, body: body),
+              let http = response as? HTTPURLResponse else { return .lost }
+        return LibraryReply(status: http.statusCode, body: data)
+    }
+
+    func comments(on item: String, _ comment: String = "", body: Data? = nil) async -> CommentsReply {
+        guard let (data, response) = try? await reply("/library/items/" + item + "/comments" + comment, body: body),
+              let http = response as? HTTPURLResponse else { return .failed(.lost) }
+        return CommentsReply(status: http.statusCode, body: data)
+    }
+
+    func libraryAccess() async throws -> LibraryEditAccess {
+        struct Account: Decodable { let canOrganizeLibrary: Bool? }
+        let version = try await Hub(origin: origin, token: "").read("", as: MobileVersion.self)
+        guard version.features?.contains("libraryEdits") == true else { return .hidden }
+        return try await read("/sign-in", as: Account.self).canOrganizeLibrary == true ? .allowed : .readOnly
+    }
+
+    func latest(_ entry: LibraryEntry, named name: String) async throws -> LibraryEntry? {
+        guard entry.opensAsFolder else { return try await libraryItem(entry.id).entry }
+        do {
+            if let listed = try await find(entry.id, in: { try await libraryFolder(entry.parent, after: $0) }) { return listed }
+        } catch HubError.missing {}
+        guard var search = LibrarySearch(text: name, kind: nil) else { return nil }
+        return try await find(entry.id) { cursor in
+            search.after = cursor
+            return try await searchLibrary(search)
         }
-        let (data, response) = try await Self.session.data(for: request)
+    }
+
+    private func find(_ id: String, in page: (String?) async throws -> LibraryPage) async throws -> LibraryEntry? {
+        var cursor: String?
+        repeat {
+            let found = try await page(cursor)
+            if let match = found.rows.first(where: { $0.id == id }) { return match }
+            cursor = found.next
+        } while cursor != nil
+        return nil
+    }
+
+    private func post(_ path: String, body: Data?) async throws -> Data {
+        let (data, response) = try await reply(path, body: body)
         try check(response, path: path)
         return data
     }
 
+    private func reply(_ path: String, body: Data? = nil) async throws -> (Data, URLResponse) {
+        var request = try authenticated(path)
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let (data, response) = try await Self.session.data(for: request)
+        await heard(response)
+        return (data, response)
+    }
+
+    private func heard(_ response: URLResponse) async {
+        guard !token.isEmpty, let http = response as? HTTPURLResponse,
+              let reply = OfflineStore.Reply(status: http.statusCode, expires: http.value(forHTTPHeaderField: "fleetfrog-expires-at"),
+                                             signIn: http.value(forHTTPHeaderField: "fleetfrog-sign-in")) else { return }
+        await OfflineStore.shared.heard(reply, from: signIn)
+    }
+
+    func libraryVersions(of item: String, after cursor: String?) async throws -> HubPage<LibraryVersion> {
+        try await read("/library/items/" + item + "/versions" + LibraryPage.query(after: cursor), as: HubPage<LibraryVersion>.self)
+    }
+
+    func libraryItem(_ id: String, version: Int? = nil) async throws -> LibraryItem {
+        guard UUID(uuidString: id) != nil else { throw HubError.missing }
+        let path = "/library/items/" + id + (version.map { "/versions/\($0)" } ?? "")
+        let (data, response) = try await reply(path)
+        if let http = response as? HTTPURLResponse, let removed = libraryRemoval(status: http.statusCode, body: data) { throw removed }
+        try check(response, path: path)
+        do { return try JSONDecoder().decode(LibraryItem.self, from: data) }
+        catch is DecodingError { throw HubError.reply }
+    }
+
+    func picture(_ address: String) async throws -> Data {
+        try await request(try Self.path(address, within: ["/library/items/", "/library/icons/", "/machine-icons/"]))
+    }
+
+    func download(_ file: LibraryFile) async throws -> URL {
+        guard let address = file.url else { throw LibraryFileError.unavailable }
+        let path = try Self.path(address, within: ["/library/items/"])
+        let (place, response) = try await Self.downloadSession.download(for: authenticated(path))
+        await heard(response)
+        do { try check(response, path: path) } catch {
+            try? FileManager.default.removeItem(at: place)
+            throw error
+        }
+        return place
+    }
+
+    private static func path(_ address: String, within places: [String]) throws -> String {
+        let base = "/mobile/v1"
+        guard places.contains(where: { address.hasPrefix(base + $0) }) else { throw HubError.reply }
+        return String(address.dropFirst(base.count))
+    }
+
     private func check(_ response: URLResponse, path: String) throws {
         guard let http = response as? HTTPURLResponse else { throw HubError.connection }
-        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") && !path.contains("/machines/") { throw HubError.version }
+        if http.statusCode == 404 && !path.contains("/sessions/") && !path.contains("/projects/") && !path.contains("/machines/") && !path.hasPrefix("/library/") { throw HubError.version }
         if http.statusCode == 404 { throw HubError.missing }
+        if http.statusCode == 400 && path.contains("/library/") { throw HubError.cursor }
         if http.statusCode == 401 { throw HubError.expired }
         guard (200...299).contains(http.statusCode) else { throw HubError.connection }
     }
 
-    private static let session = makeSession(streaming: false)
-    private static let liveSession = makeSession(streaming: true)
+    private static let session = makeSession(limited: true)
+    private static let liveSession = makeSession(limited: false)
+    private static let downloadSession = makeSession(limited: false)
 
-    private static func makeSession(streaming: Bool) -> URLSession {
+    private static func makeSession(limited: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
-        if !streaming { config.timeoutIntervalForResource = 20 }
+        if limited { config.timeoutIntervalForResource = 20 }
         config.urlCache = nil
         return URLSession(configuration: config, delegate: DirectRequests(), delegateQueue: nil)
     }

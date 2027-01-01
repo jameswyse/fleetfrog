@@ -1,7 +1,9 @@
 //! The checkout trash, and deleting checkouts for good.
 
 use aws_lc_rs::rand::SecureRandom;
+use std::os::unix::fs::MetadataExt;
 
+use crate::checkout_disks::{ClosedFolders, Mounts};
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{
     Fetch, cache_deletion_fingerprint, checkout_contents, inspect_checkout, unsaved_files_digest,
@@ -12,6 +14,7 @@ use crate::protocol::{
     ActionOutcome, ActionResult, Head, LinkedWorktree, SkipReason, TrashedCheckout,
     TrashedWorktree, WorktreeState, failed, skipped, succeeded,
 };
+use crate::silent_drives::{NOT_ANSWERING, ask};
 use crate::store;
 use crate::time::Utc;
 
@@ -68,11 +71,29 @@ async fn remove_caches(
             vec!["The cache folders changed after approval.".to_owned()],
         );
     }
+    let mounts = match Mounts::under(folder, ClosedFolders::Skipped).await {
+        Ok(mounts) => mounts,
+        Err(problem) => return (0, vec![problem]),
+    };
+    let device = |path: &str| {
+        std::fs::symlink_metadata(path)
+            .ok()
+            .map(|found| found.dev())
+    };
+    let folder_device = device(folder);
     let mut freed = 0;
     let mut problems = Vec::new();
 
     for (index, entry) in inside.iter().enumerate() {
         let path = paths::resolve(folder, entry);
+        if (cfg!(target_os = "macos") && device(&path) != folder_device)
+            || mounts
+                .iter()
+                .any(|mount| mount != folder && paths::is_within(&path, mount))
+        {
+            problems.push(format!("{entry} is on a drive mounted inside this folder"));
+            continue;
+        }
         if std::fs::symlink_metadata(&path).is_ok_and(|file| file.is_dir()) {
             match crate::inspect::repository_paths(&path).await {
                 Ok(roots) if roots.is_empty() => {}
@@ -225,6 +246,10 @@ pub async fn delete_checkout(
         return Ok(problem);
     }
 
+    Mounts::refuse_under(&location.path)
+        .await
+        .map_err(GitError::Failed)?;
+
     let inspection = inspect_checkout(location, fetch, context.cancel).await?;
     if context.cleanup.is_some() {
         super::cleanup::check_clone(&inspection)?;
@@ -271,6 +296,9 @@ pub async fn delete_checkout(
         if !git::links_back(&worktree.path, &location.common_directory) {
             return Ok(skipped(SkipReason::ChangedSinceInspection));
         }
+        Mounts::refuse_under(&worktree.path)
+            .await
+            .map_err(GitError::Failed)?;
 
         run_git_action(
             GitAction::new(
@@ -352,20 +380,29 @@ struct CheckoutInTrash {
 }
 
 async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTrash>, GitError> {
-    let disk = store::trash_disk(trash, id).map_err(|e| GitError::Failed(e.to_string()))?;
+    let (index, item_id) = (trash.to_owned(), id.to_owned());
+    let (disk, root, item, deleting) = ask(&store::item_directory(trash, id), move || {
+        let disk = store::trash_disk(&index, &item_id).map_err(|e| e.to_string())?;
+        let root = paths::resolve_existing(&disk)
+            .map_err(|error| format!("Check the trash folder at {disk}. {error}"))?;
+        let item = store::read_trash_item(&root, &item_id);
+        let deleting = store::deletion_began(&root, &item_id)
+            || store::only_trash_metadata_remains(&root, &item_id);
+        Ok::<_, String>((disk, root, item, deleting))
+    })
+    .await
+    .map_err(|_| GitError::Failed(NOT_ANSWERING.into()))?
+    .map_err(GitError::Failed)?;
     let trash = disk.as_str();
-    let root = paths::resolve_existing(trash)
-        .map_err(|error| GitError::Failed(format!("Check the trash folder at {trash}. {error}")))?;
-    let Some(mut item) = store::read_trash_item(&root, id) else {
+    let Some(mut item) = item else {
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
-    let mut worktrees =
-        if store::deletion_began(&root, id) || store::only_trash_metadata_remains(&root, id) {
-            None
-        } else {
-            Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
-        };
+    let mut worktrees = if deleting {
+        None
+    } else {
+        Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
+    };
     if root != trash {
         let alias = format!("{}/", store::item_directory(trash, id));
         let directory = store::item_directory(&root, id);
@@ -520,6 +557,9 @@ pub async fn purge_checkout(
             "The archive check was interrupted. Restore this copy before archiving it again.",
         ));
     }
+    if let Err(problem) = Mounts::refuse_under(&store::item_directory(&trashed.root, id)).await {
+        return Ok(failed(problem));
+    }
     let checked_checkout = if let Some(worktrees) = &trashed.worktrees {
         if let Some(problem) = purge_problem(&trashed, worktrees, id).await? {
             return Ok(problem);
@@ -551,4 +591,58 @@ pub async fn purge_checkout(
         .write(&format!("Deleted {} from the trash\n", item.original_path));
 
     Ok(succeeded(ActionResult::Purged))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[tokio::test]
+    async fn deleting_caches_skips_one_on_a_drive_mounted_inside_the_folder() {
+        let home = Sandbox::new();
+        let mount = home.path("repo/share");
+        for folder in ["repo/share/build", "repo/build"] {
+            std::fs::create_dir_all(home.path(folder)).unwrap();
+            std::fs::write(home.path(&format!("{folder}/output")), "x").unwrap();
+        }
+        Mounts::pretend(&mount, true);
+
+        let caches = ["build/".to_owned(), "share/build/".to_owned()];
+        let (_, problems) = remove_caches(&home.path("repo"), &caches, None).await;
+
+        assert_eq!(
+            problems,
+            ["share/build/ is on a drive mounted inside this folder"]
+        );
+        assert!(std::fs::exists(home.path("repo/share/build/output")).unwrap());
+        assert!(!std::fs::exists(home.path("repo/build")).unwrap());
+        Mounts::pretend(&mount, false);
+    }
+
+    #[tokio::test]
+    async fn a_trash_folder_reached_through_a_link_still_protects_a_mounted_drive() {
+        let home = Sandbox::new();
+        let mount = home.path("disk/trash/repo/share");
+        std::fs::create_dir_all(home.path("disk/trash/repo/share/build")).unwrap();
+        std::fs::write(home.path("disk/trash/repo/share/build/output"), "x").unwrap();
+        std::os::unix::fs::symlink(home.path("disk/trash"), home.path("trash")).unwrap();
+        Mounts::pretend(&mount, true);
+
+        let caches = ["share/build/".to_owned()];
+        let (_, problems) = remove_caches(&home.path("trash/repo"), &caches, None).await;
+        let refused = Mounts::refuse_under(&home.path("trash/repo")).await;
+
+        assert_eq!(
+            problems,
+            ["share/build/ is on a drive mounted inside this folder"]
+        );
+        assert!(std::fs::exists(home.path("trash/repo/share/build/output")).unwrap());
+        assert!(
+            refused
+                .unwrap_err()
+                .contains(&home.path("trash/repo/share")),
+        );
+        Mounts::pretend(&mount, false);
+    }
 }

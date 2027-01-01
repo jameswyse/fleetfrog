@@ -594,6 +594,66 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] Library folders stay put while one is dragged, and one edit can ungroup and move it",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    const dialog = screen.getByRole("dialog");
+
+    for (const name of ["Cuttings", "Diagrams", "Field plans"]) {
+      await browser.goto(`${fleet.url}/library?browse=folders`);
+      await button(screen, "Add").click();
+      await button(screen, "New folder").click();
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+
+      if (name !== "Cuttings") {
+        await dialog.getByRole("switch", { name: "Keep together" }).click();
+      }
+
+      await dialog.getByRole("button", { name: "Create folder" }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    await chooseLayout(screen, "Regular");
+
+    const middleOf = async (folder: ReturnType<typeof link>) => {
+      const box = await folder.boundingBox();
+      assert(box);
+
+      return { x: box.x + 10, y: box.y + box.height / 2 };
+    };
+
+    const dragTo = async (x: number, y: number) => {
+      for (const distance of [12, 6, 0]) {
+        await browser.mouse.move(x + distance, y);
+      }
+    };
+
+    const from = await middleOf(button(screen, "Cuttings"));
+    const to = await middleOf(link(screen, "Diagrams"));
+    await browser.mouse.move(from.x, from.y);
+    await browser.mouse.down();
+    await dragTo(from.x + 20, from.y);
+    await expect(screen.getByRole("heading", { name: "Other projects" })).toBeVisible();
+    assert.deepEqual(await middleOf(link(screen, "Diagrams")), to);
+    await dragTo(to.x, to.y);
+    await browser.mouse.up();
+    await expect(button(screen, "Cuttings")).toBeHidden();
+    await expect(screen.getByRole("heading", { name: "Other projects" })).toBeHidden();
+
+    await button(screen, "Actions for Diagrams").click();
+    await screen.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await dialog.getByRole("switch", { name: "Keep together" }).click();
+    await dialog.getByRole("combobox", { name: "Location" }).selectOption({ label: "Field plans" });
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await link(screen, "Field plans").click();
+    await button(screen, "Diagrams").click();
+    await expect(button(screen, "Cuttings")).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] an ordinary Library folder can be restored from Archive and Trash",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library`);
@@ -2744,5 +2804,50 @@ testOwner(
     await expect(screen.getByText("clean", { exact: true })).toBeVisible();
     await expect(from).toBeFocused();
     assert.match(await browser.url(), /\/compare\?from=1&to=3$/u);
+  },
+);
+
+testOwner(
+  "[deterministic] going back from a file returns to the same place in a long Library folder",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library?browse=folders`);
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Tide records");
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+    await button(screen, "Actions for Tide records").click();
+    await screen.getByRole("menuitem", { name: "Open folder" }).click();
+    await expect(screen.getByRole("heading", { name: "Tide records" })).toBeVisible();
+    const folder = await browser.url();
+
+    const files = Array.from({ length: 250 }, (_, index) => {
+      const file = path.join(fleet.directory, `Tide ${String(index + 1).padStart(3, "0")}.md`);
+      writeFileSync(file, `High tide ${index + 1}`);
+
+      return file;
+    });
+
+    await button(screen, "Add").click();
+    await button(screen, "Upload files").click();
+    await dialog.getByLabel("Choose files").setInputFiles(files);
+    await dialog.getByRole("button", { name: "Upload files", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 60_000 });
+
+    for (const layout of ["Regular", "Big grid"]) {
+      await browser.goto(folder);
+      await chooseLayout(screen, layout);
+      const far = link(screen, "Tide 230");
+
+      await expect(async () => {
+        await browser.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)");
+        await expect(far).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 30_000 });
+      await far.click();
+      await expect(screen.getByRole("heading", { name: "Tide 230" })).toBeVisible();
+      await browser.back();
+      await expect(far).toBeInViewport();
+    }
   },
 );

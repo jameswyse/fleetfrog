@@ -6,7 +6,7 @@ struct ProjectRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ProjectGlyph(icon: project.icon, color: color)
+            ProjectGlyph(icon: project.icon, color: color, picture: 30)
                 .frame(width: 42, height: 42)
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 5) {
@@ -29,6 +29,7 @@ struct ProjectScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @State private var page = PageLoad<Content>()
+    @State private var recentFiles = PageLoad<[LibraryEntry]>()
     @State private var scrolled = false
     @State private var destination: Destination?
 
@@ -45,10 +46,10 @@ struct ProjectScreen: View {
     private var color: Color { .group(group?.color) }
 
     var body: some View {
-        List {
+        ListWithoutLines {
             RefreshProblem(problem: page.problem, retry: load)
             HStack(spacing: 14) {
-                ProjectGlyph(icon: project.icon, color: color)
+                ProjectGlyph(icon: project.icon, color: color, picture: 36)
                     .frame(width: 52, height: 52)
                     .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 15))
                 VStack(alignment: .leading, spacing: 3) {
@@ -85,12 +86,29 @@ struct ProjectScreen: View {
             }
         }
         .task(id: phase) { if phase == .active { await load() } }
+        .onLibraryUpdate { edit in
+            if let files = recentFiles.value { recentFiles.show(files.compactMap(edit.applied)) }
+        } reread: { _ in
+            if recentFiles.value != nil { await loadFiles() }
+        }
         .refreshable { await load() }
     }
 
     @ViewBuilder private func summary(_ overview: ProjectOverview) -> some View {
         let counts = overview.counts
         links(overview.links)
+        let files = recentFiles.value ?? []
+        if !files.isEmpty || recentFiles.problem != nil {
+            Section {
+                RefreshProblem(problem: recentFiles.problem, retry: loadFiles)
+                ForEach(files.prefix(3)) { ProjectFileLink(hub: hub, entry: $0) }
+                if files.count > 3 {
+                    NavigationLink("See all files") { ProjectFiles(hub: hub, path: path) }
+                }
+            } header: {
+                Text("Recent files").font(.headline).textCase(nil)
+            }.listRowBackground(Color.card)
+        }
         if counts.openProblems > 0 {
             Section {
                 if let problem = overview.openProblem { ProblemLink(problem: problem, showStatus: false) }
@@ -171,15 +189,22 @@ struct ProjectScreen: View {
     }
 
     private func load() async {
+        var hasLibrary = false
         await page.load {
             guard UUID(uuidString: project.id) != nil else { throw HubError.missing }
             let discovery = Hub(origin: hub.origin, token: "")
             let version = try await discovery.read("", as: MobileVersion.self)
             try Task.checkCancellation()
             if version.features?.contains("projectPages") == true {
+                hasLibrary = version.features?.contains("library") == true
                 return .overview(try await hub.read(path + "/overview", as: ProjectOverview.self))
             }
             return .legacy(try await hub.read(path, as: Issues.self))
         }
+        if hasLibrary { await loadFiles() }
+    }
+
+    private func loadFiles() async {
+        await recentFiles.load { try await hub.read(path + "/library/recent", as: LibraryPage.self).rows }
     }
 }

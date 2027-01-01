@@ -14,17 +14,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.fleetfrog.app.library.FollowedEdits
+import dev.fleetfrog.app.library.ItemReader
+import dev.fleetfrog.app.library.LibraryEntry
+import dev.fleetfrog.app.library.LibraryPage
+import dev.fleetfrog.app.library.LibraryPath
+import dev.fleetfrog.app.library.LibraryStepKind
+import dev.fleetfrog.app.library.ProjectFiles
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 import kotlinx.coroutines.CancellationException
 
-class ProjectNavigation(section: ProjectSection? = null, page: Int = 0, selected: String? = null) {
+class ProjectNavigation(section: ProjectSection? = null, page: Int = 0, selected: String? = null, val library: LibraryPath = LibraryPath()) {
     var section by mutableStateOf(section)
         private set
     var page by mutableIntStateOf(page)
         private set
     var selected by mutableStateOf(selected)
     var reading by mutableStateOf<Reading?>(null)
-    val nested get() = section != null || selected != null
+    val nested get() = library.step != null || section != null || selected != null
     val title get() = when {
+        library.step != null -> library.title
         reading != null -> reading?.session?.title
         selected == null -> section?.title
         section == ProjectSection.Repos -> "Repo"
@@ -46,6 +55,7 @@ class ProjectNavigation(section: ProjectSection? = null, page: Int = 0, selected
 
     fun back() {
         when {
+            library.step != null -> library.back()
             reading != null -> reading = null
             selected != null -> selected = null
             else -> show(null)
@@ -57,9 +67,9 @@ class ProjectNavigation(section: ProjectSection? = null, page: Int = 0, selected
 fun projectNavigation(owner: String, model: FleetModel? = null) = key(owner) {
     val retained = model?.projectView?.takeIf { it.first == owner }?.second
     val navigation = rememberSaveable(saver = listSaver<ProjectNavigation, Any>(
-        save = { listOf(it.section?.name.orEmpty(), it.page, it.selected.orEmpty()) },
+        save = { listOf(it.section?.name.orEmpty(), it.page, it.selected.orEmpty(), it.library.saved()) },
         restore = { retained ?: ProjectNavigation((it[0] as String).takeIf(String::isNotEmpty)?.let(ProjectSection::valueOf),
-            it[1] as Int, (it[2] as String).ifEmpty { null }) }
+            it[1] as Int, (it[2] as String).ifEmpty { null }, LibraryPath((it[3] as List<*>).map { value -> value as String })) }
     )) { retained ?: ProjectNavigation() }
     if (model != null && retained == null) SideEffect { model.projectView = owner to navigation }
     navigation
@@ -67,17 +77,40 @@ fun projectNavigation(owner: String, model: FleetModel? = null) = key(owner) {
 
 @Composable
 fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refresh: Int, wide: Boolean,
-                   open: (Uri) -> Unit, expired: () -> Unit, project: Project? = null, group: FleetGroup? = null) {
+                   open: (Uri) -> Unit, expired: () -> Unit, project: Project? = null, group: FleetGroup? = null, showFiles: Boolean = false) {
+    var overview by remember(root) { mutableStateOf<ProjectOverview?>(null) }
+    var files by remember(root) { mutableStateOf(emptyList<LibraryEntry>()) }
+    val overviewScroll = rememberLazyListState()
+    val library = navigation.library
+    when (library.step?.kind) {
+        null -> Unit
+        LibraryStepKind.ProjectFiles -> return Box(Modifier.widthIn(max = 680.dp)) { ProjectFiles(hub, root, library, refresh, expired) }
+        else -> return ItemReader(hub, library, refresh, expired)
+    }
     val section = navigation.section
     val page = navigation.page
     val path = root + (section?.page(page) ?: "/overview")
-    var overview by remember(root) { mutableStateOf<ProjectOverview?>(null) }
     var results by remember(root, section) { mutableStateOf<ProjectPage?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember(path) { mutableStateOf(true) }
-    val overviewScroll = rememberLazyListState()
     val pageScroll = rememberLazyListState()
+    suspend fun readFiles() {
+        if (!showFiles || section != null) return
+        try {
+            files = LibraryPage(hub.request("$root/library/recent")).rows
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (issue: Exception) {
+            if (issue is HubProblem && (issue.expired || issue.missing)) files = emptyList()
+        }
+    }
+    val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
+    val edits = remember(root) { FollowedEdits() }
+    LaunchedEffect(path, refresh, showFiles, applied.size) {
+        edits.follow(applied, { files = files.mapNotNull(it::applyTo) }) {}
+        readFiles()
+    }
     LaunchedEffect(path, refresh, retry) {
         loading = true
         error = null
@@ -128,7 +161,7 @@ fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refres
             is Problem -> ProblemDetail(selected)
             is Repo -> RepoDetail(selected, open)
             null -> when (content) {
-                is ProjectOverview -> ProjectSummary(requireNotNull(project), group, content, overviewScroll,
+                is ProjectOverview -> ProjectSummary(hub, requireNotNull(project), group, content, files, library, overviewScroll,
                     { pageScroll.requestScrollToItem(0); navigation.show(it) }, { navigation.selected = it }, open)
                 is ProjectPage -> PageRows(content, requireNotNull(section), content.number, pageScroll,
                     { if (it == page) retry++ else navigation.show(section, it) }, { navigation.select(it, content) })

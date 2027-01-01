@@ -5,6 +5,7 @@ import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { iconHeader, iconVersion } from "../../packages/protocol/src/domain/savedIcon.ts";
 import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
 
+import type { Browser } from "@e2e-dev/web";
 import type { App, Screen } from "e2e";
 
 export async function openCheckout(app: App, screen: Screen, name: string) {
@@ -31,6 +32,14 @@ export async function stateFilter(screen: Screen, name: string) {
 
 export const actionResult = (screen: Screen, action: string) =>
   screen.getByRole("dialog", { name: startingWith(action) });
+
+export const notificationGapAbove = (browser: Browser, buttons: string) =>
+  browser.evaluate<number>(`
+    document.querySelector(${JSON.stringify(buttons)}).getBoundingClientRect().top -
+      Math.max(...[...document.querySelectorAll(".toast:not([data-limited])")].map(
+        (toast) => toast.getBoundingClientRect().bottom,
+      ))
+  `);
 
 export async function actionConfirmation(screen: Screen, name: string | RegExp) {
   const confirmation = screen.getByRole("dialog", { name, exact: true });

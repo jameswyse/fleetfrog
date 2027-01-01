@@ -321,6 +321,8 @@ const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 const keptFile = (item: TestItem | undefined, wanted: LibrarySave["files"][number]) =>
   item?.files.find(({ path, sha256 }) => path === wanted.path && sha256 === wanted.sha256);
 
+export const erasedFolder = itemId(404);
+
 export const testLibraryHub = Effect.fnUntraced(function* (
   saved: ReadonlyArray<TestItem> = orchardItems,
   pageSize: number = 100,
@@ -328,6 +330,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const requests: Array<LibraryRead["Items"]> = [];
   const undoRefusal = yield* Ref.make<LibraryRefusal | null>(null);
   const undoPreviews: boolean[] = [];
+  const undone = new Set<string>();
+  const undoReplyLost = yield* Ref.make(false);
   const versionReader = yield* Ref.make<{ client: string; label: string } | null>(null);
   const interruptedMove = yield* Ref.make(false);
   const moved: string[] = [];
@@ -362,6 +366,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const trashInterrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
   const organizing = yield* Latch.make(true);
+  const laterPages = yield* Latch.make(true);
 
   const trashed = yield* Ref.make<
     ReadonlyArray<
@@ -370,6 +375,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   >([]);
 
   const archives = yield* Ref.make<ReadonlyArray<Archive>>([]);
+  const icons = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
@@ -720,9 +726,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
   const tree = LibraryTreeRpcs.toLayer({
     ...noTreeHandlers,
-    UndoInLibrary: ({ change, preview = false }) =>
+    UndoInLibrary: ({ change, undo, preview = false }) =>
       Effect.gen(function* () {
         undoPreviews.push(preview);
+
+        if (undone.has(change)) {
+          return { change, preview, results: [] };
+        }
+
+        if (undone.size > 0) {
+          return yield* new LibraryRefused({
+            reason: { _tag: "ChangedSince", entries: [{ id: undo, name: "Pump report" }] },
+          });
+        }
 
         if (yield* Ref.get(interruptedMove)) {
           return yield* new StorageUnavailable();
@@ -730,7 +746,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
         const reason = yield* Ref.get(undoRefusal);
 
-        return reason ? yield* new LibraryRefused({ reason }) : { change, preview, results: [] };
+        if (reason) {
+          return yield* new LibraryRefused({ reason });
+        }
+
+        if (!preview) {
+          undone.add(change);
+
+          if (yield* Ref.getAndSet(undoReplyLost, false)) {
+            return yield* new StorageUnavailable();
+          }
+        }
+
+        return { change, preview, results: [] };
       }),
     OrganizeLibrary: ({ change, preview = false, steps }) =>
       Effect.gen(function* () {
@@ -772,7 +800,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             continue;
           }
 
-          if (step._tag === "Describe") {
+          if (step._tag === "Describe" || step._tag === "SetIcon") {
             continue;
           }
 
@@ -850,11 +878,17 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           return yield* new StorageUnavailable();
         }
 
-        return (yield* matching({ sort: newest })).slice(0, 100).map((row) => ({
-          at: row.savedAt,
-          why: "saved" as const,
-          entries: [testEntry(row)] as const,
-        }));
+        const chosen = yield* Ref.get(icons);
+
+        return (yield* matching({ sort: newest })).slice(0, 100).map((row) => {
+          const icon = chosen.get(row.item);
+
+          return {
+            at: row.savedAt,
+            why: "saved" as const,
+            entries: [{ ...testEntry(row), ...(icon && { icon }) }] as const,
+          };
+        });
       }),
     LibraryFolder: (input) =>
       Effect.gen(function* () {
@@ -863,6 +897,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
         if (!place) {
           return { folder: null, entries: [], archived: 0, next: null };
+        }
+
+        if ("folder" in place && place.folder === erasedFolder) {
+          return yield* new LibraryItemMissing();
         }
 
         yield* answering.await;
@@ -878,6 +916,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           ...(archived && { archived }),
           ...("project" in place && { projects: [place.project] }),
         })).toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
+
+        if (after) {
+          yield* laterPages.await;
+        }
 
         const start = after ? rows.findIndex((row) => row.item === after.id) + 1 : 0;
         const page = rows.slice(start, start + pageSize);
@@ -915,7 +957,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     SearchLibrary: (input) =>
       Effect.gen(function* () {
         yield* answering.await;
-        const { after: _, sort, ...options } = input;
+        const { after, sort, ...options } = input;
 
         const by = ({ name: "title", size: "size", changed: "saved" } as const)[
           sort?.by ?? "changed"
@@ -935,14 +977,27 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         requests.push(filter);
         const rows = yield* matching(filter);
 
-        const entries = rows
-          .filter((row) => !input.pinned || row.pinned)
-          .map((row) => ({ ...testEntry(row), ...(row.match && { match: row.match }) }));
+        const found = rows.filter((row) => !input.pinned || row.pinned);
+        const start = after ? found.findIndex((row) => row.item === after.id) + 1 : 0;
+        const page = found.slice(start, start + pageSize);
+        const last = page.at(-1);
+
+        if (after) {
+          yield* laterPages.await;
+        }
+
+        const entries = page.map((row) => ({
+          ...testEntry(row),
+          ...(row.match && { match: row.match }),
+        }));
 
         return {
           entries,
           archived: (yield* matching({ ...filter, archived: true })).length,
-          next: null,
+          next:
+            last && start + pageSize < found.length
+              ? { id: last.item, rank: 0, key: order[by](last) }
+              : null,
         };
       }),
     SaveToLibrary: ({ save, into, files }) =>
@@ -987,10 +1042,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     texts,
     trashed,
     archives,
+    icons,
+    laterPages,
     listed: requests,
     folderReads,
     undoRefusal,
     undoPreviews,
+    undoReplyLost,
     versionReader,
     interruptedMove,
     moved,

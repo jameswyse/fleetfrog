@@ -18,7 +18,8 @@ const SESSIONS: &str = "
            s.time_updated, e.seq + 1,
            (select m.time_created from session_message m
              where m.session_id = s.id order by m.seq desc limit 1)
-      from session_v2 s join event_sequence e on e.aggregate_id = s.id";
+      from session_v2 s join event_sequence e on e.aggregate_id = s.id
+     where ?1 is null or s.id = ?1";
 
 const MESSAGES: &str = "
     select m.seq, m.id, m.type,
@@ -41,6 +42,19 @@ const HAS_PARTS: &str =
 const LAST_STEP: &str = "
     select max(seq) from session_message
      where session_id = ?1 and type in ('assistant', 'compaction', 'idle')";
+
+const CALLS: &str = "
+    select call.value as call
+      from session_message m,
+           json_each(case when json_valid(m.data) then m.data else '{}' end, '$.content') call
+     where m.session_id = ?1 and m.type = 'assistant' and instr(m.data, '\"workdir\"')
+       and call.type = 'object'";
+
+const CALLS_IN_PARTS: &str = "
+    select p.data as call
+      from session_message m join session_part p on p.message_id = m.id
+     where m.session_id = ?1 and p.type = 'tool' and instr(p.data, '\"workdir\"')
+       and json_valid(p.data)";
 
 const MESSAGES_BEFORE: &str =
     "select count(*) from session_message where session_id = ?1 and seq < ?2";
@@ -75,9 +89,13 @@ fn session(database: &Path, row: &Row) -> rusqlite::Result<Session> {
     })
 }
 
-fn sessions(db: &Connection, path: &Path) -> rusqlite::Result<Vec<Arc<Session>>> {
+fn sessions(
+    db: &Connection,
+    path: &Path,
+    only: Option<&str>,
+) -> rusqlite::Result<Vec<Arc<Session>>> {
     db.prepare(SESSIONS)?
-        .query_map([], |row| session(path, row).map(Arc::new))?
+        .query_map([only], |row| session(path, row).map(Arc::new))?
         .collect()
 }
 
@@ -85,7 +103,26 @@ pub(super) fn session_key(id: &str) -> String {
     hashed_key(&format!("fleetfrog:opencode:{id}"))
 }
 
+fn command_folders_in(calls: &str) -> String {
+    format!(
+        "with calls as ({calls})
+         select call ->> '$.state.input.workdir' from calls
+         union
+         select nested.value ->> '$.input.workdir'
+           from calls, json_each(calls.call, '$.state.metadata.toolCalls') nested
+          where nested.type = 'object'"
+    )
+}
+
 impl Session {
+    pub(super) fn reread(&self) -> io::Result<Arc<Self>> {
+        sqlite::open(&self.database)
+            .and_then(|db| sessions(&db, &self.database, Some(&self.id)))
+            .map_err(failure)?
+            .pop()
+            .ok_or_else(|| io::ErrorKind::NotFound.into())
+    }
+
     fn file(self: &Arc<Self>) -> Option<SessionFile> {
         let now = Utc::now().millis();
         let active_for = ACTIVE_FOR.as_millis() as i64;
@@ -107,6 +144,25 @@ impl Session {
             active: now.saturating_sub(self.changed) < active_for,
             source: Source::Opencode(self.clone()),
         })
+    }
+
+    pub(super) fn command_folders(&self) -> io::Result<Vec<String>> {
+        let read = || {
+            let db = sqlite::open(&self.database)?;
+            let mut folders = sqlite::texts(&db, &command_folders_in(CALLS), &self.id)?;
+
+            if db.query_row(HAS_PARTS, [], |row| row.get(0))? {
+                folders.extend(sqlite::texts(
+                    &db,
+                    &command_folders_in(CALLS_IN_PARTS),
+                    &self.id,
+                )?);
+            }
+
+            Ok(folders)
+        };
+
+        read().map_err(failure)
     }
 
     pub(super) fn messages_before(&self, end: u64) -> io::Result<u64> {
@@ -156,7 +212,7 @@ fn databases() -> BTreeSet<PathBuf> {
 pub(super) fn sessions_in(database: &Path) -> Listing {
     static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
 
-    let last = SESSIONS.read_or_last(database, |db| sessions(db, database));
+    let last = SESSIONS.read_or_last(database, |db| sessions(db, database, None));
 
     Listing {
         files: last

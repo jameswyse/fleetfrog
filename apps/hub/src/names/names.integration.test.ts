@@ -74,10 +74,17 @@ test(
         as: "fixed",
       });
 
+      yield* dashboard("OrganizeLibrary", {
+        change: randomUUID(),
+        steps: [{ _tag: "SetIcon", id: current.item, icon: "leaf" }],
+      });
+
       for (const text of ["lantern", "LANT", "lantren"]) {
         assert.match(yield* dashboard("FindNames", { text }), {
           sessions: [{ session: shown, title: "Fix the Lantern pagination", tool: "codex" }],
-          items: [{ item: current.item, title: "Lantern report.md", kind: "document" }],
+          items: [
+            { item: current.item, title: "Lantern report.md", kind: "document", icon: "leaf" },
+          ],
           problems: [{ problem: open, title: "The lantern test is flaky", project }],
         });
       }

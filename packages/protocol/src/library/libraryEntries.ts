@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { replyName } from "#replyName";
+
 import { Count } from "../domain/count.ts";
 import { ReportedOrigin, SessionSource } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
@@ -86,6 +88,7 @@ export const LibraryEntry = Schema.Struct({
   id: Id,
   name: Schema.String,
   description: Schema.NullOr(Schema.String),
+  icon: Schema.optionalKey(Schema.String),
   parent: Schema.NullOr(Id),
   project: Schema.NullOr(Id),
   path: Schema.Array(Schema.String),
@@ -255,6 +258,7 @@ export const LibraryHistory = Schema.Struct({
             "unarchived",
             "changed settings",
           ]),
+          setting: Schema.optionalKey(replyName(Schema.Literals(["icon"]))),
           from: Schema.optionalKey(Schema.NullOr(Schema.String)),
           to: Schema.optionalKey(Schema.NullOr(Schema.String)),
         }),

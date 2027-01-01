@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { Command, UiSchema } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { plural } from "#/ui/plural.ts";
 import { LibraryRefusal, OrganizeStep } from "@fleetfrog/protocol/library/libraryChanges";
 
 import { describeFailure, refusal } from "../libraryFailure.ts";
@@ -60,6 +61,14 @@ const patchEntry = (entry: Entry, steps: readonly OrganizeStep[]) => {
       changed.description = step.description;
     }
 
+    if (step._tag === "SetIcon") {
+      if (step.icon === null) {
+        delete changed.icon;
+      } else {
+        changed.icon = step.icon;
+      }
+    }
+
     if (step._tag === "Move") {
       changed.parent = step.to && "folder" in step.to ? step.to.folder : null;
     }
@@ -98,6 +107,7 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
   args: {
     owner: Schema.String,
     action: Change,
+    change: Schema.optionalKey(Schema.String),
     previewOnly: Schema.optionalKey(Schema.Boolean),
     accepted: Schema.optionalKey(Schema.Array(Schema.String)),
   },
@@ -162,17 +172,22 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
   },
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(OwnerClient, (api) => ({ owner, action, previewOnly, accepted = [] }) => {
+    Effect.map(OwnerClient, (api) => ({ owner, action, change, previewOnly, accepted = [] }) => {
       const undo = action._tag === "Undo";
 
       const requestChange = (preview: boolean) => {
-        const change = SecureRandom.uuidV4Unsafe();
+        const id = (preview ? undefined : change) ?? SecureRandom.uuidV4Unsafe();
 
         return api.write(owner, ({ request }) =>
           request((client) =>
             (action._tag === "Apply"
-              ? client("OrganizeLibrary", { change, preview, agreed: true, steps: action.steps })
-              : client("UndoInLibrary", { change, preview, undo: action.undo })
+              ? client("OrganizeLibrary", {
+                  change: id,
+                  preview,
+                  agreed: true,
+                  steps: action.steps,
+                })
+              : client("UndoInLibrary", { change: id, preview, undo: action.undo })
             ).pipe(
               Effect.catchTag("LibraryRefused", ({ reason }) => {
                 const step = action._tag === "Apply" ? action.steps[0] : null;
@@ -210,11 +225,16 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
           const preview = yield* requestChange(true);
 
           if ("_tag" in preview) {
-            return preview;
+            const repeated = change === undefined ? preview : yield* requestChange(false);
+
+            return "_tag" in repeated ? repeated : Outcome.Changed({ change: repeated.change });
           }
 
+          const shared = preview.results.filter((result) => result.newReaders);
+          const [only] = shared;
+
           const readers = new Map(
-            preview.results
+            shared
               .flatMap((result) => result.newReaders ?? [])
               .map((reader) => [reader.client, reader.label ?? "Unnamed client"]),
           );
@@ -223,7 +243,9 @@ export class Organize extends Command.Service<Organize>()("Library/organize", {
             return Outcome.Confirm({
               action,
               readers: [...readers.keys()],
-              message: readers.size ? [...readers.values()].join(", ") + " will gain access." : "",
+              message: only
+                ? `${[...readers.values()].join(", ")} will gain access to ${shared.length === 1 ? only.name : plural(shared.length, "item")}.`
+                : "",
             });
           }
         }

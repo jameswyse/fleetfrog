@@ -96,7 +96,7 @@ An admin's client with **All projects** and **Allow repo and machine actions** c
 
 Use Git for repo code. Send temporary files such as screenshots, recordings, test data and packaged builds to an allowed receiving folder. Keep lasting work in the repo or Library. The guide lists the folders online agents report. Folder transfers include hidden and ignored files and skip `.git`, recognised build folders and links.
 
-Call `files-send` with `machine`, `to` and an array of relative names in `files`. Set `folder` and `destination` to change the default folders. For a preview, use `files-review` with the same arguments, then `files-confirm` with the returned `id`. Check `omitted` for the count and the first 100 excluded paths and reasons. Give the owner the approval link for any replacements. Check progress with `files-status` or stop with `files-cancel`, both by `id`.
+Call `files-send` with `machine`, `to` and an array of relative names in `files`. Set `folder` and `destination` to change the default folders. For a preview, use `files-review` with the same arguments, then `files-confirm` with the returned `id`. Check `omitted` for the count and the first 100 excluded paths and reasons. Give the owner the approval link for any replacements. Check progress with `files-status` or stop with `files-cancel`, both by `id`. Revoking a client stops a transfer it started.
 
 ## Approve a request
 
@@ -211,6 +211,8 @@ A client can delete its own comments directly. Deleting anyone else's comment ne
 To link a save or comment to the agent's session, the recorded call needs to name `library-save` or `library-comment` and return the receipt. A script that prints only the receipt without showing which tool it called won't establish that link.
 
 Use `library-organize` with `preview: true` before moving or restoring files. Check which pages will gain access to the files. If a move lists new readers, ask the person before sharing. Only turn on **Keep together** for a folder you create in that call or with the person's agreement. You can't turn it on for a project's own folder.
+
+To change an item's icon, use a `library-organize` step such as `{"action":"icon","id":"FILE_ID","icon":"leaf"}`. `icon` takes the same values as project groups below, and `null` goes back to the default.
 
 If undo would move an item into another project, the whole batch stays as it is. Check `to.path` in the `InAnotherProject` reply and preview only the moves you want. Moving a folder includes its contents. Use `move` for an active item, `restore` for one in the Trash or `unarchive` for an archived item. In each step, use the entry's `id` and set `in` to `to.folder`.
 

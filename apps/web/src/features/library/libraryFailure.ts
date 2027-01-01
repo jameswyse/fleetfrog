@@ -72,6 +72,8 @@ export function refusal(reason: LibraryRefusal) {
       return "Manage this folder from Projects.";
     case "ReplacementRefused":
       return "Choose a different replacement.";
+    case "UnknownIcon":
+      return "This icon is no longer available. Choose another icon.";
     case "ValuesFull":
       break;
   }

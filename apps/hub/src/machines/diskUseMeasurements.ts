@@ -16,24 +16,27 @@ import {
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
+import { isDiskPast, nearlyFullDisk } from "@fleetfrog/protocol/domain/disk";
 import {
   CopyScan,
   DiskMeasurement,
   DiskUse,
   DiskUseResult,
 } from "@fleetfrog/protocol/domain/diskUse";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { AgentSessions, type OnlineAgent } from "../agents/agentSessions.ts";
 import { traceJob } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { DiskGrowth, diskGrowth, isNearlyFull } from "./diskGrowth.ts";
 
 import type { DiskUseState } from "@fleetfrog/protocol/domain/diskUse";
-import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const maxRestarts = 2;
 const day = 24 * 60 * 60 * 1000;
+const recentEnough = { minutes: 15 };
 
 type Attempt = Data.TaggedEnum<{
   Running: {
@@ -52,10 +55,35 @@ const Attempt = Data.taggedEnum<Attempt>();
 
 type Attempts = ReadonlyMap<MachineId, Attempt>;
 
+const wasMeasuredFor = (
+  lowSince: DateTime.Utc,
+  { measuredAt }: { readonly measuredAt: DateTime.Utc },
+) => DateTime.isGreaterThanOrEqualTo(measuredAt, DateTime.subtract(lowSince, recentEnough));
+
 const encodeDiskUse = Schema.encodeSync(JsonColumn(DiskUse));
+const encodeGrowth = Schema.encodeSync(JsonColumn(DiskGrowth));
 
 const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ measurement: JsonColumn(DiskUse) })),
+  Schema.Array(Schema.Struct({ measurement: JsonColumn(DiskUse), mayNameFolders: Schema.Boolean })),
+);
+
+const decodeKept = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      latest: JsonColumn(DiskUse),
+      previous: Schema.NullOr(JsonColumn(DiskUse)),
+    }),
+  ),
+);
+
+const decodeGrowth = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      machineId: MachineId,
+      growth: JsonColumn(DiskGrowth),
+      mayNameFolders: Schema.Boolean,
+    }),
+  ),
 );
 
 function measurementOf(attempt: Attempt | null) {
@@ -77,6 +105,13 @@ export class DiskUseMeasurements extends Context.Service<
   {
     readonly measureCopies: (machineId: MachineId) => Effect.Effect<CopyScan>;
     readonly latest: (machineId: MachineId) => Effect.Effect<DiskUse | null, StorageError>;
+    readonly growthSince: (
+      lowSince: ReadonlyMap<MachineId, DateTime.Utc>,
+    ) => Effect.Effect<ReadonlyMap<MachineId, DiskGrowth>, StorageError>;
+    readonly measureSince: (
+      machineId: MachineId,
+      lowSince: DateTime.Utc,
+    ) => Effect.Effect<void, StorageError>;
     readonly watch: (machineId: MachineId) => Stream.Stream<DiskUseState, StorageError>;
     readonly measure: (machineId: MachineId) => Effect.Effect<void>;
     readonly updateReadiness: (
@@ -99,6 +134,7 @@ export class DiskUseMeasurements extends Context.Service<
 
       const commands = yield* Semaphore.make(1);
       const nextDaily = new Map<MachineId, number>();
+      const measuredSince = new Map<MachineId, number>();
 
       const record = (machineId: MachineId, attempt: Attempt) =>
         SubscriptionRef.update(attempts, (current) => new Map(current).set(machineId, attempt));
@@ -124,10 +160,43 @@ export class DiskUseMeasurements extends Context.Service<
         });
 
       const latest = Effect.fn("DiskUseMeasurements.latest")(function* (machineId: MachineId) {
-        const [row] = yield* sql`select measurement_json as measurement from disk_use
+        const [row] = yield* sql`select measurement_json as measurement,
+            allows_repositories as "mayNameFolders"
+          from disk_use join machines on machines.id = machine_id
           where machine_id = ${machineId}`.pipe(Effect.flatMap(decodeRows));
 
-        return row?.measurement ?? null;
+        if (row === undefined) {
+          return null;
+        }
+
+        if (row.mayNameFolders) {
+          return row.measurement;
+        }
+
+        const { largeItems: _named, ...measurement } = row.measurement;
+
+        return { ...measurement, checkouts: [] };
+      });
+
+      const save = Effect.fnUntraced(function* (machineId: MachineId, use: DiskUse) {
+        const [kept] = yield* sql`select measurement_json as latest,
+          previous_measurement_json as previous from disk_use
+          where machine_id = ${machineId}`.pipe(Effect.flatMap(decodeKept));
+
+        const beforeItFilled =
+          kept && isNearlyFull(kept.latest) ? (kept.previous ?? kept.latest) : kept?.latest;
+
+        const growth = beforeItFilled && isNearlyFull(use) ? diskGrowth(beforeItFilled, use) : null;
+
+        yield* sql`insert into disk_use ${sql.insert({
+          machine_id: machineId,
+          measurement_json: encodeDiskUse(use),
+          previous_measurement_json: beforeItFilled ? encodeDiskUse(beforeItFilled) : null,
+          growth_json: growth && encodeGrowth(growth),
+        })} on conflict (machine_id) do update set
+          measurement_json = excluded.measurement_json,
+          previous_measurement_json = excluded.previous_measurement_json,
+          growth_json = excluded.growth_json`;
       });
 
       const start = Effect.fnUntraced(function* (
@@ -349,6 +418,55 @@ export class DiskUseMeasurements extends Context.Service<
             Effect.withSpan("DiskUseMeasurements.measureCopies"),
           ),
         latest,
+        growthSince: Effect.fn("DiskUseMeasurements.growthSince")(function* (lowSince) {
+          if (lowSince.size === 0) {
+            return new Map();
+          }
+
+          const rows = yield* sql`select machine_id as "machineId", growth_json as growth,
+              allows_repositories as "mayNameFolders"
+            from disk_use join machines on machines.id = machine_id
+            where growth_json is not null`.pipe(Effect.flatMap(decodeGrowth));
+
+          return new Map(
+            rows.flatMap(({ machineId, growth, mayNameFolders }) => {
+              const since = lowSince.get(machineId);
+
+              return since !== undefined &&
+                wasMeasuredFor(since, growth) &&
+                (mayNameFolders || growth.grew._tag !== "Item")
+                ? [[machineId, growth] as const]
+                : [];
+            }),
+          );
+        }),
+        measureSince: Effect.fn("DiskUseMeasurements.measureSince")(
+          function* (machineId, lowSince) {
+            const since = DateTime.toEpochMillis(lowSince);
+            const session = (yield* sessions.online).get(machineId);
+
+            if (
+              measuredSince.get(machineId) === since ||
+              !session?.capabilities.measuresDiskUse ||
+              (yield* SubscriptionRef.get(attempts)).get(machineId)?._tag === "Running"
+            ) {
+              return;
+            }
+
+            const last = yield* latest(machineId);
+
+            measuredSince.set(machineId, since);
+
+            if (
+              last === null ||
+              !isDiskPast(nearlyFullDisk.starts, last.disk) ||
+              !wasMeasuredFor(lowSince, last)
+            ) {
+              yield* start(machineId, session, { automatic: false, restarts: 0 });
+            }
+          },
+          Semaphore.withPermits(commands, 1),
+        ),
         watch: (machineId) =>
           SubscriptionRef.changes(attempts).pipe(
             Stream.map((current) => current.get(machineId) ?? null),
@@ -450,10 +568,7 @@ export class DiskUseMeasurements extends Context.Service<
           yield* DiskUseResult.match(result, {
             Failed: ({ message }) => finish(request, message),
             Measured: ({ use }) =>
-              sql`insert into disk_use ${sql.insert({
-                machine_id: machineId,
-                measurement_json: encodeDiskUse(use),
-              })} on conflict (machine_id) do update set measurement_json = excluded.measurement_json`.pipe(
+              save(machineId, use).pipe(
                 Effect.andThen(SubscriptionRef.get(attempts)),
                 Effect.filterOrFail(
                   (current) => current.get(machineId) === attempt,

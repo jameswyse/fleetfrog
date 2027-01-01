@@ -1410,6 +1410,72 @@ async fn a_link_is_the_only_route_to_a_healthy_main_checkout() {
 }
 
 #[tokio::test]
+async fn moving_a_repo_names_the_clones_that_borrow_its_history() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    let orchard = world.text_path("Projects/orchard");
+    let [shared, chained, relative, full] = ["shared", "chained", "relative", "full"]
+        .map(|name| world.text_path(&format!("Projects/{name}")));
+    world.git(
+        "Projects",
+        &["clone", "-q", "--shared", "orchard", "shared"],
+    );
+    world.git(
+        "Projects",
+        &["clone", "-q", "--shared", "shared", "chained"],
+    );
+    world.git(
+        "Projects",
+        &["clone", "-q", "--shared", "orchard", "relative"],
+    );
+    world.git("Projects", &["clone", "-q", "orchard", "full"]);
+    world.write(
+        "Projects/relative/.git/objects/info/alternates",
+        "../../../orchard/.git/objects\n",
+        0,
+    );
+    world.git(
+        "Projects/shared",
+        &["worktree", "add", "-q", "-b", "sale", "../sale"],
+    );
+    world.start();
+    world
+        .until("every clone", |s| {
+            [&orchard, &shared, &chained, &relative, &full]
+                .iter()
+                .all(|path| latest_status(s, path).is_some())
+        })
+        .await;
+
+    world.send_commands([&orchard, &full].map(|path| json!({"_tag":"Inspect", "requestId":path, "path":path, "worktree":null, "localOnly":true})).to_vec());
+    world
+        .until("both inspections", |s| s.inspections.len() == 2)
+        .await;
+
+    let inspections = world.state().inspections.clone();
+    let of = |borrows: bool| {
+        inspections
+            .iter()
+            .map(|result| &result["inspection"])
+            .find(|found| found["borrowingClones"].is_object() == borrows)
+            .unwrap_or_else(|| panic!("{inspections:?}"))
+    };
+    of(false);
+    assert_eq!(
+        of(true)["borrowingClones"],
+        json!({"items": [chained, relative, shared], "total": 3})
+    );
+    assert_eq!(of(true)["deletionProblem"], Value::Null);
+
+    let fingerprint = &of(true)["fingerprint"];
+    world.send(json!({"_tag":"RunAction","runId":"trash","request":{"_tag":"Trash","path":orchard,"fingerprint":fingerprint,"removeCaches":false}}));
+    world
+        .until("the repo in Trash", |s| !s.outcomes.is_empty())
+        .await;
+    assert_eq!(world.state().outcomes[0]["result"]["_tag"], "Trashed");
+}
+
+#[tokio::test]
 async fn a_retired_worktree_stops_blocking_inspection_when_git_unregisters_it() {
     use std::os::unix::fs::PermissionsExt;
     let mut world = World::new().await;
@@ -2598,5 +2664,43 @@ async fn a_damaged_policy_stops_reading_repositories_and_leaves_the_trash_unrepo
             discoveries(state).last() == Some(&(1, 1))
         })
         .await;
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn disk_use_names_no_folders_once_repositories_are_turned_off_while_it_measures() {
+    let mut world = World::new_in(std::path::Path::new("/var/tmp")).await;
+    world.program(
+        "docker",
+        r#"#!/bin/sh
+while [ -e "$HOME/hold" ]; do touch "$HOME/holding"; sleep 0.05; done
+exit 1
+"#,
+    );
+    world.write("hold", "", 0);
+    world.start();
+    world
+        .until("the agent reports", |state| !state.reports.is_empty())
+        .await;
+    world.send(json!({"_tag": "MeasureDiskUse", "requestId": "before-denial"}));
+    world
+        .until("the disk is being measured", |_| {
+            world.path("holding").exists()
+        })
+        .await;
+    let denied = world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    std::fs::remove_file(world.path("hold")).unwrap();
+    world
+        .until("the disk is measured", |state| !state.disk_use.is_empty())
+        .await;
+
+    let measured = world.state().disk_use[0]["use"].clone();
+    assert!(measured["groups"].is_array(), "{measured}");
+    assert!(measured["largeItems"].is_null(), "{measured}");
     world.stop().await;
 }

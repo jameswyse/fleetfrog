@@ -509,7 +509,7 @@ export const approvals = Effect.gen(function* () {
         return Approval.cases.Finished.make({
           ...approved,
           batchId,
-          outcome: problem ? { _tag: "Failed", message: problem } : null,
+          outcome: problem ? { _tag: "Failed", message: showUnseen(problem) } : null,
           done: problem ? 0 : 1,
           kept: 0,
         });
@@ -906,7 +906,7 @@ export const approvals = Effect.gen(function* () {
         const caller = yield* requireOwner;
         const pending = yield* findRequest(caller.owner, id);
 
-        if (pending?.action === "Trash") {
+        if (pending?.action === "Trash" || pending?.action === "DeleteCopy") {
           yield* caller.write;
           yield* checkFolder(pending, "confirm");
         }

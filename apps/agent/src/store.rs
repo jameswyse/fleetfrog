@@ -2,10 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::checkout_disks::Mounts;
 use crate::files::replace_private;
 use crate::git::CheckoutLocation;
 use crate::paths;
 use crate::protocol::{Placement, TrashedCheckout, Worktree};
+use crate::silent_drives::{NOT_ANSWERING, ask};
 use crate::time::Utc;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -288,6 +290,22 @@ pub fn list_trash(trash: &str) -> Result<Vec<TrashedCheckout>, String> {
 /// links. A path that is already gone counts as removed.
 pub async fn remove_tree(path: impl Into<std::path::PathBuf>) -> std::io::Result<()> {
     let path = path.into();
+    let place = path
+        .to_str()
+        .ok_or_else(|| std::io::Error::other("The folder's path isn't UTF-8."))?
+        .to_owned();
+    let found = path.clone();
+    let is_folder = ask(&place, move || {
+        std::fs::symlink_metadata(found).is_ok_and(|found| found.is_dir())
+    })
+    .await
+    .map_err(|_| std::io::Error::other(NOT_ANSWERING))?;
+
+    if is_folder {
+        Mounts::refuse_under(&place)
+            .await
+            .map_err(std::io::Error::other)?;
+    }
     tokio::task::spawn_blocking(move || {
         let result = match std::fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

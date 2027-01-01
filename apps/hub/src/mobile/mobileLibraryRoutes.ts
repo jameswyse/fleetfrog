@@ -7,6 +7,7 @@ import {
   MobileLibraryItemV1,
   MobileLibraryPageV1,
   MobileLibraryRecentV1,
+  MobileLibraryVersionsV1,
 } from "@fleetfrog/protocol/dashboard/mobileLibraryV1";
 import { isStorableText } from "@fleetfrog/protocol/domain/storableText";
 import {
@@ -14,9 +15,12 @@ import {
   LibraryEntry,
   LibraryTreeRead,
 } from "@fleetfrog/protocol/library/libraryEntries";
+import { pictureInIcon } from "@fleetfrog/protocol/library/libraryIcon";
 
+import { pictureBytes } from "../icons/iconPictures.ts";
 import { readFolder, readRecent } from "../library/browseLibrary.ts";
-import { delivery, safeFileHeaders, sendFile, sendPreview } from "../library/deliverFile.ts";
+import { delivery, sendFile, sendPreview } from "../library/deliverFile.ts";
+import { findPicture } from "../library/itemIcons.ts";
 import { ExcludeLibraryTrash, libraryReader } from "../library/libraryAccess.ts";
 import { openFromLibrary } from "../library/openEntry.ts";
 import { searchLibrary } from "../library/searchLibrary.ts";
@@ -24,14 +28,18 @@ import { isSigned, sign } from "../library/signedAddress.ts";
 import { findFile, VersionAddress } from "../library/versionFiles.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { projectAccess } from "../projects/recordAccess.ts";
+import { mobilePictureRoute, safeContent } from "./mobilePictureRoute.ts";
 import { projectPath } from "./mobileProjects.ts";
 import { mobileNotFound, readMobile } from "./mobileRead.ts";
+import { writerName } from "./writerName.ts";
+
+import type { LibraryOpened } from "@fleetfrog/protocol/library/libraryEntries";
 
 const base = "/mobile/v1/library";
 const pageSize = 50;
 const byName = { by: "name", descending: false } as const;
 const headers = { "cache-control": "no-store" };
-const invalid = HttpServerResponse.empty({ status: 400, headers });
+export const invalidRequest = HttpServerResponse.empty({ status: 400, headers });
 const unavailable = HttpServerResponse.empty({ status: 503, headers });
 
 const afterField = Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8192)));
@@ -46,18 +54,32 @@ const searchBody = HttpServerRequest.schemaBodyJson(
   }),
 );
 
-const itemPath = HttpRouter.schemaPathParams(Schema.Struct({ item: LibraryEntry.fields.id }));
+export const itemPath = HttpRouter.schemaPathParams(
+  Schema.Struct({ item: LibraryEntry.fields.id }),
+);
+
 const folderPath = HttpRouter.schemaPathParams(Schema.Struct({ folder: LibraryEntry.fields.id }));
 const versionPath = HttpRouter.schemaPathParams(VersionAddress);
+
+const versionsQuery = HttpServerRequest.schemaSearchParams(
+  Schema.Struct({ after: Schema.optionalKey(VersionAddress.fields.version) }),
+);
+
 const decodePath = Schema.decodeUnknownOption(Schema.String.check(isStorableText));
 const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(EntryCursor));
 
 const encodeRecent = HttpServerResponse.schemaJson(MobileLibraryRecentV1);
 const encodePage = HttpServerResponse.schemaJson(MobileLibraryPageV1);
 const encodeItem = HttpServerResponse.schemaJson(MobileLibraryItemV1);
+const encodeVersions = HttpServerResponse.schemaJson(MobileLibraryVersionsV1);
 
-const itemUnavailable = HttpServerResponse.schemaJson(MobileLibraryItemUnavailableV1)(
+export const itemUnavailable = HttpServerResponse.schemaJson(MobileLibraryItemUnavailableV1)(
   { reason: "LibraryItemUnavailable" },
+  { status: 404, headers },
+);
+
+export const versionUnavailable = HttpServerResponse.json(
+  { reason: "LibraryVersionUnavailable" },
   { status: 404, headers },
 );
 
@@ -97,8 +119,17 @@ function nextCursor(next: EntryCursor | null, scope: Scope) {
 
 const versionUrl = (id: string, version: number) => `${base}/items/${id}/${version}`;
 
-const row = ({ contents, ...entry }: LibraryEntry) => ({
+const describeIcon = (icon: string | undefined) => {
+  if (icon === undefined) {
+    return {};
+  }
+
+  return icon.includes(":") ? { iconUrl: `${base}/icons/${icon}` } : { icon };
+};
+
+const row = ({ contents, icon, ...entry }: LibraryEntry) => ({
   ...entry,
+  ...describeIcon(icon),
   contents: contents && { ...contents, savedAt: contents.saved.at },
   previewUrl: contents?.preview ? `${versionUrl(entry.id, contents.version)}/preview` : null,
 });
@@ -113,7 +144,7 @@ const listPage = Effect.fnUntraced(function* (
   const after = readCursor(cursor, scope);
 
   if (after === null) {
-    return invalid;
+    return invalidRequest;
   }
 
   const { entries, next } = yield* searchLibrary(
@@ -140,7 +171,7 @@ const projectRecent = Effect.gen(function* () {
   const query = yield* pageQuery.pipe(Effect.option);
 
   if (Option.isNone(path) || Option.isNone(query)) {
-    return invalid;
+    return invalidRequest;
   }
 
   const { projectId } = path.value;
@@ -153,7 +184,7 @@ const search = Effect.gen(function* () {
   const query = yield* searchBody.pipe(Effect.option);
 
   if (Option.isNone(query)) {
-    return invalid;
+    return invalidRequest;
   }
 
   const { q, kinds, projects, after } = query.value;
@@ -175,7 +206,7 @@ const folders = (root: boolean) =>
     const query = yield* pageQuery.pipe(Effect.option);
 
     if (Option.isNone(query) || (place && Option.isNone(place))) {
-      return invalid;
+      return invalidRequest;
     }
 
     const folder = place?.value.folder;
@@ -184,7 +215,7 @@ const folders = (root: boolean) =>
     const after = readCursor(query.value.after, scope);
 
     if (after === null) {
-      return invalid;
+      return invalidRequest;
     }
 
     const { entries, next } = yield* readFolder(
@@ -200,20 +231,8 @@ const folders = (root: boolean) =>
     return yield* encodePage({ rows: entries.map(row), next: nextCursor(next, scope) });
   });
 
-const item = Effect.gen(function* () {
-  const path = yield* itemPath.pipe(Effect.option);
-
-  if (Option.isNone(path)) {
-    return mobileNotFound;
-  }
-
-  const { entry, shown } = yield* openFromLibrary({ id: path.value.item }, "latest");
-
-  if (entry.folder && !entry.folder.keepTogether) {
-    return mobileNotFound;
-  }
-
-  return yield* encodeItem({
+const describeItem = ({ entry, shown }: LibraryOpened) =>
+  encodeItem({
     entry: row(entry),
     version: shown?.version ?? null,
     lead: shown?.lead ?? null,
@@ -225,6 +244,88 @@ const item = Effect.gen(function* () {
             ? null
             : `${versionUrl(entry.id, shown.version)}/contents/${file.path.split("/").map(encodeURIComponent).join("/")}`,
       })) ?? [],
+  });
+
+const describeVersion = (opened: LibraryOpened) => {
+  const {
+    entry,
+    shown,
+    versions: [version],
+  } = opened;
+
+  const contents =
+    shown && version
+      ? {
+          ...version,
+          lead: shown.files.find(({ path }) => path === shown.lead) ?? shown.files[0] ?? null,
+          excerpt: null,
+          preview: shown.preview,
+        }
+      : null;
+
+  return describeItem({ ...opened, entry: { ...entry, contents } });
+};
+
+const isPlainFolder = ({ entry }: LibraryOpened) =>
+  entry.folder !== null && !entry.folder.keepTogether;
+
+const item = Effect.gen(function* () {
+  const path = yield* itemPath.pipe(Effect.option);
+
+  if (Option.isNone(path)) {
+    return mobileNotFound;
+  }
+
+  const opened = yield* openFromLibrary({ id: path.value.item }, "shown");
+
+  return isPlainFolder(opened) ? mobileNotFound : yield* describeItem(opened);
+}).pipe(Effect.catchTag("LibraryItemMissing", () => itemUnavailable));
+
+const olderVersion = Effect.gen(function* () {
+  const path = yield* versionPath.pipe(Effect.option);
+
+  if (Option.isNone(path)) {
+    return mobileNotFound;
+  }
+
+  const { item: id, version } = path.value;
+  const opened = yield* openFromLibrary({ id, version }, "shown");
+
+  return isPlainFolder(opened) ? mobileNotFound : yield* describeVersion(opened);
+}).pipe(
+  Effect.catchTags({
+    LibraryItemMissing: () => itemUnavailable,
+    LibraryVersionMissing: () => versionUnavailable,
+  }),
+);
+
+const versions = Effect.gen(function* () {
+  const path = yield* itemPath.pipe(Effect.option);
+  const query = yield* versionsQuery.pipe(Effect.option);
+
+  if (Option.isNone(path) || Option.isNone(query)) {
+    return invalidRequest;
+  }
+
+  const opened = yield* openFromLibrary({ id: path.value.item });
+
+  if (isPlainFolder(opened)) {
+    return mobileNotFound;
+  }
+
+  const { after } = query.value;
+
+  const older = opened.versions.filter(({ version }) => after === undefined || version < after);
+  const rows = older.slice(0, pageSize);
+
+  return yield* encodeVersions({
+    rows: rows.map(({ saved, ...version }) => ({
+      ...version,
+      savedAt: saved.at,
+      note: saved.note,
+      by: writerName(saved.by),
+    })),
+    next: older.length > pageSize ? String(rows.at(-1)?.version) : null,
   });
 }).pipe(Effect.catchTag("LibraryItemMissing", () => itemUnavailable));
 
@@ -264,7 +365,17 @@ const preview = Effect.gen(function* () {
   return yield* sendPreview(reader, address.value);
 });
 
-function libraryResponse<E, R>(
+const findIcon = Effect.fnUntraced(function* (name: string) {
+  const { owner } = yield* CurrentCaller;
+  const sha256 = pictureInIcon(name);
+
+  const picture =
+    sha256 === null ? Option.fromNullOr(pictureBytes(name)) : yield* findPicture(owner, sha256);
+
+  return Option.map(picture, (data) => ({ data }));
+});
+
+export function libraryResponse<E, R>(
   response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ) {
   return readMobile(
@@ -278,14 +389,15 @@ function libraryResponse<E, R>(
   );
 }
 
-const safeContent = Effect.map(HttpServerResponse.setHeaders(safeFileHeaders));
-
 export const MobileLibraryRoutes = Layer.mergeAll(
   HttpRouter.add("GET", `${base}/recent`, libraryResponse(recent)),
   HttpRouter.add("GET", `${base}/folders`, libraryResponse(folders(true))),
   HttpRouter.add("GET", `${base}/folders/:folder`, libraryResponse(folders(false))),
   HttpRouter.add("POST", `${base}/search`, libraryResponse(search)),
   HttpRouter.add("GET", `${base}/items/:item`, libraryResponse(item)),
+  HttpRouter.add("GET", `${base}/items/:item/versions`, libraryResponse(versions)),
+  HttpRouter.add("GET", `${base}/items/:item/versions/:version`, libraryResponse(olderVersion)),
+  mobilePictureRoute(`${base}/icons`, findIcon),
   HttpRouter.add(
     "GET",
     `${base}/items/:item/:version/contents/*`,

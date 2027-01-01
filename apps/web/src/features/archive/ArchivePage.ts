@@ -559,7 +559,7 @@ export const ArchivePage = Html.component({
           Array.isArrayNonEmpty(selectedEntries) &&
             h.div
               .class(
-                "sticky bottom-2 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:[&_button]:min-h-11",
+                "bottom-actions sticky bottom-2 mt-auto flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-surface-raised p-3 text-sm shadow-lg max-md:[&_button]:min-h-11",
               )
               .children(
                 h.p

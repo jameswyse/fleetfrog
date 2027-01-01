@@ -114,7 +114,7 @@ const make = Effect.gen(function* () {
     transfer: Transfer,
     record: (state: "Started" | "Sent" | "Failed" | "Cancelled") => ReturnType<typeof audit.record>,
   ) {
-    const { review } = transfer;
+    const { review, owner, grant } = transfer;
     const { id, machine, to, total } = review;
 
     const start = {
@@ -177,7 +177,19 @@ const make = Effect.gen(function* () {
       return unexpected;
     });
 
+    const stopWithoutAccess = Effect.gen(function* () {
+      if (
+        grant !== undefined &&
+        !transfer.cancelling &&
+        !(yield* stillHasFleetAccess(sql, owner, grant, "admin"))
+      ) {
+        transfer.cancelling = true;
+        transfer.stop?.();
+      }
+    }).pipe(Effect.catch(logStorageFailure));
+
     const advance = Effect.fnUntraced(function* (command: TransferCommand) {
+      yield* stopWithoutAccess;
       const result = yield* step(command);
 
       transfer.result =

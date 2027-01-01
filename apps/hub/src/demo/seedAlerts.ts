@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { alertConditions } from "@fleetfrog/protocol/domain/alert";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { describeDay } from "../alerts/alertAnswer.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { checkoutAnswers } from "../alerts/checkoutConditions.ts";
 import { machineAnswers, machinePath } from "../alerts/machineConditions.ts";
@@ -24,7 +25,8 @@ interface EndedAlert extends AlertWording {
   readonly because: AlertEnding;
 }
 
-function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
+function endedAlerts({ machines }: Fleet, now: DateTime.Utc): ReadonlyArray<EndedAlert> {
+  const beforeItFilled = describeDay(DateTime.subtract(now, { days: 17 }));
   const server = machines.find(({ purpose }) => purpose !== null && purpose !== "development");
   const computer = machines.find(({ purpose }) => purpose === "development") ?? server;
 
@@ -70,8 +72,8 @@ function endedAlerts({ machines }: Fleet): ReadonlyArray<EndedAlert> {
       condition: "disk-nearly-full",
       subject: `${computer.id}//`,
       title: `Disk nearly full on ${machineLabel(computer)}`,
-      detail: "Root is 92% full, 38 GB free",
-      fixPath: `/repos/clean-up?machine=${computer.id}`,
+      detail: `Root is 92% full, 38 GB free. Containers grew 46 GB since ${beforeItFilled}`,
+      fixPath: machinePath(computer, "disk"),
       machineId: computer.id,
       hoursAgo: 300,
       lasted: "2 days",
@@ -97,7 +99,9 @@ export const seedAlerts = Effect.gen(function* () {
   const now = yield* DateTime.now;
   const since = DateTime.subtract(now, { hours: 7 });
 
-  for (const { hoursAgo, lasted, because, fixPath, machineId, ...alert } of endedAlerts(fleet)) {
+  const ended = endedAlerts(fleet, now);
+
+  for (const { hoursAgo, lasted, because, fixPath, machineId, ...alert } of ended) {
     const endedAt = DateTime.subtract(now, { hours: hoursAgo });
 
     yield* sql`insert into alerts ${sql.insert({
@@ -113,7 +117,12 @@ export const seedAlerts = Effect.gen(function* () {
   }
 
   const answers = [
-    ...machineAnswers(fleet, { now, hubStartedAt: since, tailscaleCurrent: true }),
+    ...machineAnswers(fleet, {
+      now,
+      hubStartedAt: since,
+      tailscaleCurrent: true,
+      diskGrowth: new Map(),
+    }),
     ...checkoutAnswers(fleet),
   ].map((answer) =>
     answer.state === "holds" ? { ...answer, since, after: Duration.zero } : answer,

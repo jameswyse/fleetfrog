@@ -1,29 +1,36 @@
 mod containers;
+mod large_items;
 mod listing;
 pub mod package_caches;
 mod places;
 mod priority;
 mod readiness;
+mod snapshots;
 mod walk;
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::cancel::Cancel;
 use crate::disks::{HomeDisk, read_disks_with};
 use crate::git::CheckoutLocation;
+use crate::history::folder_places::{Places, places_of};
+use crate::private_folders::Boundaries;
 use crate::protocol::{
-    CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, Placement,
-    Worktree,
+    CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, LargeItems,
+    Placement, Worktree,
 };
+use crate::silent_drives::ask;
 use crate::time::Utc;
 pub use places::{Place, session_places};
 pub use readiness::Readiness;
 use walk::{Stopped, Walk};
 
 const TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
+const LARGE_ITEMS_LIMIT: Duration = Duration::from_secs(10 * 60);
+const LARGE_ITEMS_END: Duration = Duration::from_secs(50 * 60);
 
 pub struct MeasuredFolders {
     pub checkouts: Vec<CheckoutLocation>,
@@ -31,6 +38,7 @@ pub struct MeasuredFolders {
     pub trash: Option<String>,
     pub home: String,
     pub sessions: Vec<Place>,
+    pub may_name_folders_except: Option<Vec<PathBuf>>,
 }
 
 struct Start<Of> {
@@ -191,6 +199,7 @@ fn modified_seconds(path: &Path) -> Option<i64> {
 struct Measured {
     groups: Vec<DiskUseGroup>,
     checkouts: Vec<CheckoutDiskUse>,
+    large_items: Option<LargeItems>,
 }
 
 async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Stopped> {
@@ -255,15 +264,18 @@ async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Sto
             measure_places(walk, DiskUseKind::Archive, &starts.archive)?,
         ],
         checkouts,
+        large_items: None,
     })
 }
 
 async fn measure_folders(
-    folders: MeasuredFolders,
+    mut folders: MeasuredFolders,
     disk: HomeDisk,
     stop: &Cancel,
     repositories_only: bool,
+    container_storage: Option<PathBuf>,
 ) -> Option<Result<Measured, Stopped>> {
+    let end = Instant::now() + LARGE_ITEMS_END;
     let (sender, measured) = tokio::sync::oneshot::channel();
     let stop = stop.clone();
 
@@ -273,18 +285,49 @@ async fn measure_folders(
             priority::run_in_background();
         }
 
-        let (mut starts, claimed) = Starts::claim(folders, &disk);
+        let may_name_folders_except = folders
+            .may_name_folders_except
+            .take()
+            .filter(|_| !repositories_only);
+        let (mut starts, mut claimed) = Starts::claim(folders, &disk);
+        claimed.extend(container_storage);
         if repositories_only {
             starts.package_caches.clear();
             starts.sessions.clear();
             starts.archive.clear();
             starts.trash.clear();
         }
-        let _ =
-            sender.send(runtime.block_on(measure_starts(starts, &mut Walk::new(stop, claimed))));
+        let mut walk = Walk::new(stop, claimed);
+        let measured = runtime
+            .block_on(measure_starts(starts, &mut walk))
+            .and_then(|measured| {
+                let until = end.min(Instant::now() + LARGE_ITEMS_LIMIT);
+
+                Ok(Measured {
+                    large_items: may_name_folders_except
+                        .and_then(|private| large_items::Places::on(&disk, private))
+                        .map(|places| walk.find_large_items(&places, until))
+                        .transpose()?,
+                    ..measured
+                })
+            });
+        let _ = sender.send(measured);
     });
 
     measured.await.ok()
+}
+
+pub async fn leave_out_worktrees_of(private: &Boundaries, large_items: &mut LargeItems) {
+    for item in std::mem::take(&mut large_items.items) {
+        let path = item.path.clone();
+        let places = ask(&item.path, move || places_of(&path)).await;
+
+        if let Ok(Ok(Places::Known(places))) = places
+            && !private.hold(&places)
+        {
+            large_items.items.push(item);
+        }
+    }
 }
 
 pub fn recheck_build_folders() -> Walk {
@@ -335,10 +378,18 @@ pub async fn measure(
     } else {
         containers::measure(&folders.home, &disk).await
     };
+    let (containers, storage) = containers
+        .map(|containers| (containers.group, containers.storage))
+        .unzip();
+    let local_snapshots = if repositories_only {
+        None
+    } else {
+        snapshots::count(&disk).await
+    };
     let limit = stop.child();
     let walked = tokio::time::timeout(
         TIME_LIMIT,
-        measure_folders(folders, disk, &limit, repositories_only),
+        measure_folders(folders, disk, &limit, repositories_only, storage.flatten()),
     )
     .await;
 
@@ -347,6 +398,7 @@ pub async fn measure(
     let Measured {
         mut groups,
         checkouts,
+        large_items,
     } = match walked {
         Ok(Some(Ok(measured))) => measured,
         Ok(Some(Err(Stopped))) => return None,
@@ -363,6 +415,8 @@ pub async fn measure(
             shares_blocks,
             groups,
             checkouts,
+            large_items,
+            local_snapshots,
         },
     })
 }

@@ -4,6 +4,9 @@ import Observation
 enum HubError: String, LocalizedError {
     case address = "Enter your hub's HTTPS address without a path."
     case missing = "This item is no longer available."
+    case removed = "This file is no longer in your Library."
+    case versionRemoved = "This version is no longer available."
+    case cursor = "This list has changed. Try again."
     case connection = "Can't reach the hub. Check the address and your network, then try again."
     case reply = "Couldn't read the hub's reply."
     case version = "This hub doesn't offer mobile access. Check the address or update the hub."
@@ -21,7 +24,10 @@ final class PageLoad<Value> {
 
     private var generation = 0
 
+    func show(_ value: Value) { self.value = value }
+
     func load(_ read: @MainActor () async throws -> Value) async {
+        let earlierProblem = problem
         problem = nil
         generation += 1
         let current = generation
@@ -34,9 +40,9 @@ final class PageLoad<Value> {
         } catch {
             guard current == generation else { return }
             if Task.isCancelled || error is CancellationError {
-                if value == nil { problem = "Loading stopped." }
+                if value == nil { problem = earlierProblem ?? "Loading stopped." }
             } else {
-                if (error as? HubError) == .expired { value = nil }
+                if let error = error as? HubError, [.expired, .removed].contains(error) { value = nil }
                 problem = error.localizedDescription
             }
         }

@@ -95,7 +95,7 @@ To change which machines you measure, go back to **Measure**. This clears the fo
 Choose **Package caches** to measure the pnpm store and Go build cache for the account running each agent. The sizes describe the folders. Shared files and disk snapshots can keep taking up space after cleanup.
 
 - **pnpm** runs `pnpm store prune`. It can remove unused packages and tools, cached downloads and registry data. Keep the store if you rely on offline installs or packages you can no longer download. After moving a project, run `pnpm install` there to register its links again. FleetFrog checks known projects, but links in untracked subfolders or outside the scan can break.
-- **Go** runs `go clean -cache`. The next build recompiles packages. Downloaded modules stay on the machine.
+- **Go** runs `go clean -cache`. The next build recompiles packages. Downloaded modules stay on the machine. If the cache folder holds a `log.txt` that Go didn't write, move it first.
 
 Finish installs and builds before cleaning up. If a cache changes or its machine reconnects, measure again. Pruning needs a v11 store and pnpm 12.x from 12.29.0 onwards.
 
@@ -120,6 +120,10 @@ When you confirm a discard, the agent checks the branch, commit and list of chan
 Finish or abort a paused Git operation before removing a worktree. If only that worktree holds a commit, you can restore it from Trash as a branch named `detached-` followed by the short commit ID.
 
 Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Grid**, then **Trash** in the toolbar or under **View options**. **Trash** in the account menu also shows what you deleted from the Library. Nothing leaves that trash until you empty it, unless you turn on **Empty the repos trash** in **Settings › Automation**. The 7, 30 or 90 days start when the hub first sees the checkout in the trash. Once that time is up, FleetFrog permanently deletes it when the machine is available, including any work that exists nowhere else. If the agent stops while emptying the trash, empty it again to finish.
+
+A clone made with `git clone --shared` or `--reference` can borrow Git history from another copy on the same machine. It breaks when that copy moves, such as to the trash or an archive, and works again if you put the copy back. Before you move a copy to the trash or delete it, FleetFrog names the clones it knows about. To keep them working, finish any merge, rebase, cherry-pick or revert in them, then run `git repack -a` in every one. Once every repack succeeds, delete their `.git/objects/info/alternates` files.
+
+FleetFrog won't permanently delete a folder while a drive or network share is mounted inside it. Unmount it, then try again.
 
 To keep a copy on the same disk but hide it, move it to the machine's **Archive folder**. To move it back, open **Grid**, then **Archive** in the toolbar or under **View options**, and choose **Unarchive** in its menu.
 

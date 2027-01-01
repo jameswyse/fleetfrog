@@ -5,31 +5,65 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.fleetfrog.app.library.LibraryFile
+import dev.fleetfrog.app.library.LibraryItem
+import dev.fleetfrog.app.library.copyUpTo
+import dev.fleetfrog.app.library.hex
+import dev.fleetfrog.app.library.libraryItemUnavailable
+import dev.fleetfrog.app.library.libraryRefusal
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.SocketTimeoutException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Instant
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class HubProblem(message: String, val expired: Boolean = false, val missing: Boolean = false) : IOException(message)
+class HubProblem(
+    message: String,
+    val expired: Boolean = false,
+    val missing: Boolean = false,
+    val cursorRefused: Boolean = false,
+    val itemUnavailable: Boolean = false,
+    val disconnected: Boolean = false,
+    val status: Int = 0,
+    val refusal: JSONObject? = null,
+) : IOException(message)
+
+private const val mobileApi = "/mobile/v1"
+private const val largestPicture = 4_000_000
+private val fileRoutes = listOf("/library/items/", "/library/icons/", "/machine-icons/").map { mobileApi + it }
 
 class Hub(val origin: String, private val token: String) {
+    @Volatile var renewed: (Instant) -> Unit = {}
+    @Volatile var ended: (disconnected: Boolean) -> Unit = {}
+    var online by mutableStateOf(true)
+        private set
+
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
-    private fun connection(path: String) = (URL("$origin/mobile/v1$path").openConnection() as HttpURLConnection).apply {
+    private fun connection(path: String) = (URL(origin + mobileApi + path).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = false
         useCaches = false
         connectTimeout = 15000
@@ -42,9 +76,19 @@ class Hub(val origin: String, private val token: String) {
         return List(names.length()) { names.getString(it) }
     }
 
-    fun liveReadings() = connection("/live").batches()
+    fun liveReadings() = connection("/live").batches().catch { error ->
+        if (error is HubProblem && error.expired) ended(error.disconnected)
+        throw error
+    }
 
-    suspend fun request(path: String, body: JSONObject? = null): JSONObject {
+    suspend fun request(path: String, body: JSONObject? = null): JSONObject = try {
+        exchange(path, body).also { online = true }
+    } catch (error: IOException) {
+        online = error is HubProblem
+        throw error
+    }
+
+    private suspend fun exchange(path: String, body: JSONObject?): JSONObject {
         val connection = connection(path)
         return connection.exchange {
             if (body != null) {
@@ -54,16 +98,65 @@ class Hub(val origin: String, private val token: String) {
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
             }
             when (connection.responseCode) {
-                200 -> connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+                200 -> connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }.also { connection.reportRenewal() }
                 204 -> JSONObject()
-                401 -> throw HubProblem("Your sign-in has ended.", expired = true)
-                404 -> throw HubProblem(if (path.startsWith("/sessions/") || path.startsWith("/projects/"))
-                    "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true)
-                else -> throw HubProblem("Check the hub address and try again.")
+                else -> throw connection.refusal(path)
             }
         }
     }
+
+    suspend fun libraryItem(id: String) = LibraryItem(request("/library/items/" + UUID.fromString(id)))
+
+    private suspend fun <T : Any> bytes(address: String, timeout: Long = Long.MAX_VALUE, read: (InputStream) -> T): T {
+        if (fileRoutes.none(address::startsWith)) throw HubProblem("Couldn't read the hub's reply.")
+        val path = address.removePrefix(mobileApi)
+        val connection = connection(path)
+        return connection.exchange(timeout) {
+            if (connection.responseCode != 200) throw connection.refusal(path)
+            connection.reportRenewal()
+            connection.inputStream.use(read)
+        }
+    }
+
+    val signInKey by lazy { hex(MessageDigest.getInstance("SHA-256").digest("$origin\n$token".toByteArray())) }
+
+    suspend fun download(file: LibraryFile, place: File) = bytes(requireNotNull(file.url)) { input ->
+        place.outputStream().use { input.copyUpTo(file.size, it) }
+        Unit
+    }
+
+    suspend fun picture(address: String): ByteArray = bytes(address, 20_000) { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(1 shl 14)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+            if (output.size() > largestPicture) throw IOException()
+        }
+        output.toByteArray()
+    }
+
+    private fun HttpURLConnection.reportRenewal() { instant(getHeaderField("FleetFrog-Expires-At"))?.let { runCatching { renewed(it) } } }
+
+    private fun HttpURLConnection.refusal(path: String): HubProblem {
+        val library = path.substringBefore('?').split('/').contains("library")
+        val answer = if (library && responseCode in 402..499) errorStream?.bufferedReader()?.use { it.readText() } else null
+        return when (responseCode) {
+            401 -> signInEnded().also { ended(it.disconnected) }
+            404 -> HubProblem(if (libraryRefusal(answer)?.getString("reason") == "LibraryVersionUnavailable") "This version is no longer available."
+                else if (library || path.startsWith("/sessions/") || path.startsWith("/projects/"))
+                "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true,
+                itemUnavailable = path.startsWith("/library/items/") && libraryItemUnavailable(answer),
+                status = 404, refusal = libraryRefusal(answer))
+            else -> HubProblem("Check the hub address and try again.", cursorRefused = responseCode == 400 && library,
+                status = responseCode, refusal = libraryRefusal(answer))
+        }
+    }
 }
+
+internal fun HttpURLConnection.signInEnded() =
+    HubProblem("Your sign-in has ended.", expired = true, disconnected = getHeaderField("FleetFrog-Sign-In") == "disconnected", status = 401)
 
 internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000, read: () -> T): T =
     withTimeoutOrNull(timeout) {
@@ -79,6 +172,8 @@ internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000
             }
         }
     } ?: throw SocketTimeoutException()
+
+internal fun urlEncoded(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
 private const val encoding = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
 

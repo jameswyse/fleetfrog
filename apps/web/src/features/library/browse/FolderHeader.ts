@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { changedMenu, ContextMenu, ContextMenuChange, OpenContextMenu } from "#/ui/ContextMenu.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PathBar } from "#/ui/PathBar.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 
 import { CopyLink } from "../CopyLink.ts";
 import { OpenItemTab, standaloneAddress } from "../OpenItemTab.ts";
@@ -112,6 +113,14 @@ export const FolderHeader = Html.component({
     return h.header.class("min-w-0 text-sm").children(
       PathBar(h, {
         name,
+        ...(entry.icon && {
+          icon: PickedIcon(h, {
+            key: "icon",
+            icon: entry.icon,
+            fallback: "group",
+            className: "size-4.5 text-accent-text",
+          }),
+        }),
         levels: h.props.ancestors,
         label: "Folder path",
         backLabel: "Back to folders",

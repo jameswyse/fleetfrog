@@ -410,10 +410,14 @@ fn start(register: bool) -> Result<(), String> {
         let result = if repair {
             runtime.block_on(service::start())
         } else {
-            runtime.block_on(service::install()).map(drop).map_err(|_| {
-                "Couldn't register FleetFrog. Check your LaunchAgents folder and try again."
-                    .to_owned()
-            })
+            let search_path = runtime.block_on(installation::login_path());
+            runtime
+                .block_on(service::install(Some(search_path)))
+                .map(drop)
+                .map_err(|_| {
+                    "Couldn't register FleetFrog. Check your LaunchAgents folder and try again."
+                        .to_owned()
+                })
         };
         return result.inspect_err(|_| LATEST.lock().unwrap().link_when_connected = false);
     }

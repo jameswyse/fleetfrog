@@ -11,6 +11,7 @@ import { backToList } from "#/ui/backToList.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
@@ -229,6 +230,7 @@ export const LibraryItemPage = Html.component({
     route: ItemRoute,
     inFolder: Schema.optionalKey(Schema.Boolean),
     entry: Schema.optionalKey(Entry),
+    icon: Schema.optionalKey(Schema.String),
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
     recent: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -417,7 +419,7 @@ export const LibraryItemPage = Html.component({
     view: (h, model) => {
       const { opened, deleted, restoring, problem, history, adding, editing } = model;
       const { position: reading } = model;
-      const { owner, route, overview } = h.props;
+      const { owner, route, overview, icon } = h.props;
       const { standalone, ...normalSearch } = route.search;
       const { project } = normalSearch;
       const search = openedFrom(project);
@@ -529,6 +531,13 @@ export const LibraryItemPage = Html.component({
                           .class(iconButton + " -ms-2")
                           .onMount(backToList())
                           .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+                        icon &&
+                          PickedIcon(h, {
+                            key: "icon",
+                            icon,
+                            fallback: "file",
+                            className: "size-6 text-accent-text",
+                          }),
                         h.div.class("max-w-full min-w-0").children(
                           h.div.class("lg:flex lg:items-center lg:gap-2.5").children(
                             h.h1
@@ -702,6 +711,7 @@ export const LibraryItemPage = Html.component({
           editable: !standalone && current && available && route._tag === "LibraryItem",
           item: item.item,
           title: item.title,
+          ...(icon && { icon }),
           kind: shown.kind,
           version: item.shown.version,
           lastVersion: item.lastVersion ?? item.shown.version,

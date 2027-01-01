@@ -18,6 +18,7 @@ import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
   archivedByAgent,
+  erasedFolder,
   itemId,
   orchardItems,
   savedFile,
@@ -55,6 +56,20 @@ const twoVersions = [
     versions: 2,
   }),
 ] as const;
+
+const numberedNotes = (...indexes: readonly number[]) =>
+  indexes.map((index) =>
+    savedItem(index, { title: `Note ${index}`, kind: "document", files: [savedFile("note.md")] }),
+  );
+
+const sortByName = (
+  { state }: Effect.Success<ReturnType<typeof openPage>>["preferences"],
+  layout: "list" | "grid",
+) =>
+  SubscriptionRef.update(state, (saved) => ({
+    ...saved,
+    library: { ...saved.library, layout, sort: { by: "title" as const, descending: false } },
+  }));
 
 const report = (text: string) => ({ text, items: twoVersions });
 
@@ -333,6 +348,7 @@ test(
       yield* TestClock.adjust("300 millis");
       yield* TestHost.settle;
       yield* play.expect(button(/^Sort by Saved/)).toBeAbsent();
+      yield* play.click(button("Show more"));
       yield* TestHost.settle;
 
       const listed = play.root
@@ -1525,6 +1541,231 @@ test(
 );
 
 test(
+  "a folder's list keeps its later pages when an earlier file is added, and its rows when a refresh fails",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const file = (index: number, title: string) =>
+        savedItem(index, { title, kind: "document", files: [savedFile("note.md")] });
+
+      const saved = [file(2, "Depth chart"), file(3, "Site plan"), file(4, "Tide table")] as const;
+
+      const { play, hub, preferences, change } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(999) } }),
+        { items: saved, pageSize: 1 },
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (kept) => ({
+        ...kept,
+        library: { ...kept.library, sort: { by: "title" as const, descending: false } },
+      }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Tide table")).toExist();
+
+      yield* change([file(1, "Calibration"), ...saved]);
+      yield* TestHost.settle;
+
+      for (const title of ["Calibration", "Depth chart", "Site plan"]) {
+        assert.equal(play.root.all(link(title)).length, 1);
+      }
+
+      yield* Ref.set(hub.interrupted, true);
+      yield* change([file(1, "Calibration"), ...saved]);
+      yield* TestHost.settle;
+      yield* play.expect(link("Site plan")).toExist();
+      yield* play
+        .expect(Locator.text("Couldn’t refresh the file list. It may be out of date."))
+        .toExist();
+
+      yield* Ref.set(hub.interrupted, false);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Couldn’t refresh the file list.")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new search never lists later results of the one before",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const titles = ["Pump one", "Pump two", "Seed one", "Seed two"];
+
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        pageSize: 1,
+        items: titles.map((title, index) =>
+          savedItem(index + 1, { title, kind: "document", files: [savedFile("note.md")] }),
+        ),
+      });
+
+      const search = (text: string) =>
+        play
+          .type(searchBox, text)
+          .pipe(Effect.andThen(TestClock.adjust("300 millis")), Effect.andThen(TestHost.settle));
+
+      yield* search("pump");
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(link(/^Pump /u)).length, 2);
+
+      yield* hub.laterPages.close;
+      yield* search("seed");
+      assert.equal(play.root.all(link(/^Seed /u)).length, 1);
+      assert.equal(play.root.all(link(/^Pump /u)).length, 0);
+      yield* hub.laterPages.open;
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+for (const layout of ["list", "grid"] as const) {
+  test(
+    `a ${layout} shows every page that was loaded as soon as you go back to it from a file`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub, preferences, follow, back, change } = yield* openPage(
+          AppRoute.Library({ search: { directory: itemId(999) } }),
+          { items: numberedNotes(1, 2, 3, 4), pageSize: 1 },
+        );
+
+        yield* sortByName(preferences, layout);
+        yield* TestHost.settle;
+        yield* play.click(button("Show more"));
+        yield* TestHost.settle;
+        yield* play.click(button("Show more"));
+        yield* TestHost.settle;
+        yield* follow(link("Note 3"));
+        yield* play.expect(heading("Note 3")).toExist();
+        yield* TestClock.adjust("10 minutes");
+
+        yield* hub.answering.close;
+        yield* back;
+
+        const shown = () => play.root.all(link(/^Note /u)).map((row) => row.attrs?.href);
+
+        const notes = (...indexes: number[]) =>
+          indexes.map((index) => AppRoute.print(latest(index)));
+
+        assert.deepEqual(shown(), notes(1, 2, 3));
+        yield* hub.answering.open;
+        yield* change(numberedNotes(0, 1, 2, 3, 4));
+        yield* TestHost.settle;
+        assert.deepEqual(shown(), notes(0, 1, 2));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
+test(
+  "a grid keeps its later files on screen while an added file reloads them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, preferences, change } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(999) } }),
+        { items: numberedNotes(2, 3, 4), pageSize: 1 },
+      );
+
+      const shown = () => play.root.all(link(/^Note /u)).map((row) => row.attrs?.href);
+      const notes = (...indexes: number[]) => indexes.map((index) => AppRoute.print(latest(index)));
+
+      yield* sortByName(preferences, "grid");
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      assert.deepEqual(shown(), notes(2, 3, 4));
+
+      yield* hub.laterPages.close;
+      yield* change(numberedNotes(1, 2, 3, 4));
+      assert.deepEqual(shown(), notes(1, 3, 4));
+      yield* hub.laterPages.open;
+      yield* TestHost.settle;
+      assert.deepEqual(shown(), notes(1, 2, 3));
+      yield* play.expect(button("Show more")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "searches that share their first result never show each other's later ones",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        pageSize: 1,
+        items: ["Pump seed", "Pump two", "Seed two"].map((title, index) =>
+          savedItem(index + 1, { title, kind: "document", files: [savedFile("note.md")] }),
+        ),
+      });
+
+      const search = (text: string) =>
+        play
+          .type(searchBox, text)
+          .pipe(Effect.andThen(TestClock.adjust("300 millis")), Effect.andThen(TestHost.settle));
+
+      yield* search("pump");
+      yield* play.expect(link("Pump seed")).toExist();
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Pump two")).toExist();
+
+      yield* hub.answering.close;
+      yield* search("seed");
+      assert.equal(play.root.all(link("Pump two")).length, 1);
+      assert.equal(play.root.all(link("Seed two")).length, 0);
+      yield* hub.laterPages.close;
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      assert.equal(play.root.all(link("Pump seed")).length, 1);
+      assert.equal(play.root.all(link("Pump two")).length, 0);
+      yield* hub.laterPages.open;
+      yield* TestHost.settle;
+      yield* play.expect(link("Seed two")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an expanded folder that couldn't refresh says its files may be out of date",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openPage(
+        AppRoute.Library({ search: { browse: "folders" } }),
+      );
+
+      const outdated = Locator.text("Couldn’t refresh the file list. It may be out of date.");
+      yield* play.click(button("Show empty projects"));
+      yield* play.click(button("Orchard"));
+      yield* TestHost.settle;
+
+      yield* Ref.set(hub.interrupted, true);
+      yield* change(orchardItems);
+      yield* play.expect(link("Pump report")).toExist();
+      assert.equal(play.root.all(outdated).length, 1);
+
+      yield* Ref.set(hub.interrupted, false);
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      yield* play.expect(outdated).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link to a deleted folder says it may have been deleted",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(AppRoute.Library({ search: { directory: erasedFolder } }));
+      yield* play.expect(Locator.text("This folder may have been deleted.")).toExist();
+      yield* play.expect(button("Try again")).toBeAbsent();
+      assert.equal(play.root.all(Locator.text("Check your connection")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the cached grid and its path stay together until the next folder arrives after a trip to Recent",
   testEffect(() =>
     Effect.gen(function* () {
@@ -2158,7 +2399,7 @@ test(
       yield* play.click(moveReport);
       yield* TestHost.settle;
       assert.equal(HtmlLocator.value(play.root.get(location)), to.folder);
-      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
       yield* play.click(button("Cancel").pipe(inDialog("Edit file")));
       assert.equal(hub.moved.length, 1);
       yield* play.click(moveReport);
@@ -2233,6 +2474,28 @@ test(
   ),
 );
 
+test(
+  "an undo that worked is confirmed by Try again after its reply is lost",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2));
+      yield* play.click(button("Edit file details"));
+      yield* play.change(location, "project/" + workshop);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+
+      yield* Ref.set(hub.undoReplyLost, true);
+      yield* play.click(button("Undo move"));
+      yield* TestHost.settle;
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.undoPreviews, [true, true, false, true, false]);
+      yield* play.expect(button("Try again")).toBeAbsent();
+      yield* play.expect(button("Dismiss")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 for (const action of ["Unarchive", "Restore"] as const) {
   test(
     "Move back checks access before " + action + " and returns the item to its old folder",
@@ -2260,7 +2523,7 @@ for (const action of ["Unarchive", "Restore"] as const) {
         yield* play.click(button("Move back"));
         yield* TestHost.settle;
         assert.equal(HtmlLocator.value(play.root.get(location)), to.folder);
-        yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+        yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
         yield* play.click(button("Cancel").pipe(inDialog(action + " Planting checklist")));
         assert.deepEqual(hub.edits, ["Move"]);
         yield* play.click(button("Move back"));
@@ -2552,11 +2815,11 @@ test(
       yield* visit(AppRoute.LibraryVersion.href({ params: target }));
       yield* play.click(button("Restore"));
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
       yield* Ref.set(hub.versionReader, { client: itemId(15), label: "Workshop team" });
       yield* play.click(button("Restore and share"));
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("Workshop team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Workshop team will gain access to ")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [target]);
       yield* play.click(button("Restore and share"));
       yield* TestHost.settle;
@@ -2897,6 +3160,65 @@ test(
       yield* play.expect(button("Archived, sorted descending")).toExist();
       yield* play.expect(link("Pump report")).toExist();
       assert.equal(play.root.all(link("Back to folders")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an icon is chosen inside the Edit dialog, and Reset icon goes back to the default",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => import("#/ui/IconPicker.ts"));
+      const { play, hub } = yield* openPage(latest(2));
+      const changeIcon = button("Change icon");
+      const back = button("Back to details");
+      const star = HtmlLocator.role("radio", { name: "star" });
+
+      const openPicker = Effect.gen(function* () {
+        yield* play.click(button("Edit file details"));
+        yield* play.click(changeIcon);
+        yield* TestHost.settle;
+        yield* play.expect(button("Save")).toBeAbsent();
+        yield* play.click(star);
+      });
+
+      yield* openPicker;
+      yield* play.click(back);
+      yield* play.submit(editFile);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.edits, ["SetIcon"]);
+
+      yield* openPicker;
+      yield* play.click(button("Reset icon"));
+      yield* play.click(back);
+      yield* play.expect(changeIcon).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "files in one list can each have their own symbol or logo",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change, visit } = yield* openPage(AppRoute.Library());
+
+      const model = (index: number) =>
+        savedItem(index, { title: `Part ${index}`, kind: "model", files: [savedFile("part.stl")] });
+
+      yield* Ref.set(
+        hub.icons,
+        new Map([
+          [itemId(1), "star"],
+          [itemId(2), "rocket"],
+          [itemId(3), "logo:docker"],
+          [itemId(4), "logo:postgresql"],
+        ]),
+      );
+      yield* change([model(1), model(2), model(3), model(4)]);
+      yield* visit("/library");
+      assert.equal(play.root.all(link(/^Part/)).length, 4);
+      yield* play.expect(Locator.attr("src", "/icons/logos/docker.svg")).toExist();
+      yield* play.expect(Locator.attr("src", "/icons/logos/postgresql.svg")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

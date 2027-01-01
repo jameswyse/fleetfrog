@@ -43,6 +43,8 @@ class Machine(json: JSONObject) {
     val name = json.getString("name")
     val groupId = json.text("groupId")
     val picture = json.text("picture")
+    val icon = json.text("icon")
+    val iconUrl = json.text("iconUrl")
     val hostname = json.getString("hostname")
     val os = json.getString("os")
     val agent = json.getString("agent")

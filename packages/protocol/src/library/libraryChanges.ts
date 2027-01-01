@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
+import { SavedIcon } from "../domain/savedIcon.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { Id } from "../projects/projectFields.ts";
 import { agentDetails } from "./libraryComments.ts";
@@ -88,6 +89,7 @@ export const OrganizeStep = Schema.TaggedUnion({
   Move: { id: Id, to: Schema.NullOr(LibraryPlace) },
   Rename: { id: Id, name: LibraryName },
   Describe: { id: Id, description: Schema.NullOr(Description) },
+  SetIcon: { id: Id, icon: SavedIcon },
   Pin: { id: Id, pinned: Schema.Boolean },
   SetFolder: {
     id: Id,
@@ -193,6 +195,7 @@ export const LibraryRefusal = Schema.TaggedUnion({
   },
   ProjectFolder: { id: Id },
   ReplacementRefused: { because: LibraryReplacementRefused.fields.because },
+  UnknownIcon: { icon: Schema.String },
   ValuesFull: { id: Id },
 });
 export type LibraryRefusal = typeof LibraryRefusal.Type;

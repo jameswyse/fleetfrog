@@ -14,8 +14,10 @@ import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { PageEntries } from "@fleetfrog/protocol/library/pageStorage";
 
 import { reportedOrigin } from "../history/reportedOrigin.ts";
+import { knownIcon } from "../icons/iconPictures.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { transaction } from "../persistence/transaction.ts";
+import { storedIcon } from "./itemIcons.ts";
 import { libraryEditor, projectsReady } from "./libraryAccess.ts";
 import { openTree, refuse } from "./libraryTree.ts";
 import { withNewReaders } from "./newReaders.ts";
@@ -103,6 +105,16 @@ const move = Effect.fnUntraced(function* (
   yield* requireApart(tree, id);
 
   return yield* tree.requireName(moved);
+});
+
+const setIcon = Effect.fnUntraced(function* (tree: LibraryTree, { id, icon }: Step<"SetIcon">) {
+  const item = yield* needNamed(tree, id);
+
+  if (icon !== null && icon !== item.icon && !knownIcon(icon)) {
+    return yield* refuse({ _tag: "UnknownIcon", icon });
+  }
+
+  return tree.change(item, { icon: storedIcon(tree, icon) });
 });
 
 const setPageValue = Effect.fnUntraced(function* (
@@ -275,6 +287,9 @@ const applyStep = Effect.fnUntraced(function* (
 
     case "Describe":
       tree.change(yield* tree.needCurrent(step.id), { description: step.description });
+      break;
+    case "SetIcon":
+      yield* setIcon(tree, step);
       break;
     case "Pin":
       tree.change(yield* tree.needCurrent(step.id), { pinned: step.pinned });

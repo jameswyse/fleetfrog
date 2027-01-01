@@ -27,7 +27,9 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { mobileFleet, readings } from "./mobileFleet.ts";
+import { MobileLibraryEditRoutes } from "./mobileLibraryEdits.ts";
 import { MobileLibraryRoutes } from "./mobileLibraryRoutes.ts";
+import { MobileMachineIconRoute } from "./mobileMachineIcons.ts";
 import { projectProblems, repositories } from "./mobileProjects.ts";
 import { readMobileJson as read } from "./mobileRead.ts";
 import { mobileSandboxes } from "./mobileSandboxes.ts";
@@ -36,7 +38,7 @@ import {
   exchangeMobileCode,
   mobileAccount,
   mobileUnauthorized,
-  requestedMobileHash,
+  requestedMobileHashes,
   signedInHeaders,
 } from "./mobileSessions.ts";
 import { mobileLimits, usagePeriod } from "./mobileUsage.ts";
@@ -105,23 +107,26 @@ const signIn = Effect.gen(function* () {
   }
 
   return yield* encodeSignIn(
-    { accountId: account.owner, expiresAt: account.expiresAt },
+    {
+      accountId: account.owner,
+      expiresAt: account.expiresAt,
+      canOrganizeLibrary: account.canOrganize,
+    },
     { headers: signedInHeaders(account.expiresAt) },
   );
 }).pipe(httpStorage);
 
 const signOut = Effect.gen(function* () {
-  const hash = yield* requestedMobileHash;
-
-  if (hash) {
-    yield* DashboardSessions.use((store) => store.end(hash));
-  }
+  const { end } = yield* DashboardSessions;
+  yield* Effect.forEach(yield* requestedMobileHashes, end, { discard: true });
 
   return HttpServerResponse.empty({ status: 204, headers });
 }).pipe(httpStorage);
 
 export const MobileRoutes = Layer.mergeAll(
+  MobileMachineIconRoute,
   MobileLibraryRoutes,
+  MobileLibraryEditRoutes,
   HttpRouter.add(
     "GET",
     "/mobile/v1",
@@ -146,6 +151,7 @@ export const MobileRoutes = Layer.mergeAll(
             "projectPages",
             "signIn",
             "library",
+            "libraryEdits",
             ...(send ? ["notifications"] : []),
           ],
         },

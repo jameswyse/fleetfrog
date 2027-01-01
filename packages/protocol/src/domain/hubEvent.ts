@@ -325,6 +325,7 @@ export const OwnerDetail = Schema.Struct({
   projectsChanged: Schema.optionalKey(Schema.Literal(true)),
   folder: Schema.optionalKey(Schema.NullOr(Schema.String)),
   pinned: Schema.optionalKey(Schema.Boolean),
+  iconChanged: Schema.optionalKey(Schema.Literal(true)),
   sessionAccess: Schema.optionalKey(Schema.Boolean),
   settingsAccess: Schema.optionalKey(Schema.Boolean),
   containersAccess: Schema.optionalKey(Schema.Boolean),

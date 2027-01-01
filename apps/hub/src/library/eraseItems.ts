@@ -11,6 +11,7 @@ import {
 import { AuditLog } from "../activity/auditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { transaction } from "../persistence/transaction.ts";
+import { dropUnusedPictures } from "./itemIcons.ts";
 import { libraryOwner } from "./libraryAccess.ts";
 import { labelOf, lockLibrary, openTree } from "./libraryTree.ts";
 import { itemsToErase, keptInTrash, listedElsewhere, versionListed } from "./readTrash.ts";
@@ -62,6 +63,15 @@ const folderBefore = (sql: SqlClient.SqlClient) =>
       )
       select id from above where keep_together limit 1),i.parent_id,i.last_folder)`;
 
+const folderOutside = (sql: SqlClient.SqlClient, erasing: readonly string[]) =>
+  sql`(
+      with recursive above as (
+        select id,parent_id,1 as step from library_items where id=i.parent_id
+        union all
+        select f.id,f.parent_id,step+1 from library_items f join above a on f.id=a.parent_id
+      )
+      select id from above where not id=any(${erasing}::uuid[]) order by step limit 1)`;
+
 const eraseItems = Effect.fnUntraced(function* (
   owner: UserId,
   chosen: readonly string[],
@@ -82,7 +92,9 @@ const eraseItems = Effect.fnUntraced(function* (
       where i.id=any(${doomed}::uuid[]) and not i.is_folder and ${listedElsewhere(sql, sql`i.id`, sql`select unnest(${doomed}::uuid[])`)}`;
   }
 
-  yield* sql`update library_items i set last_folder=${folderBefore(sql)},parent_id=null
+  yield* sql`update library_items i set last_folder=${folderBefore(sql)},
+      parent_id=case when i.is_folder or i.archived_at is not null
+        then ${folderOutside(sql, doomed)} end
     where parent_id=any(${doomed}::uuid[]) and not id=any(${doomed}::uuid[])`;
 
   yield* redirectArchives(doomed);
@@ -163,6 +175,7 @@ export const eraseFromLibrary = Effect.fn("Library.erase")(function* ({
     yield* eraseVersion(owner, found.id);
   }
 
+  yield* dropUnusedPictures(owner);
   const audit = yield* AuditLog;
   const sql = yield* SqlClient.SqlClient;
   yield* audit.recordForOwner({
@@ -207,6 +220,8 @@ const eraseExpiredOf = Effect.fnUntraced(function* (owner: UserId) {
       Effect.flatMap((left) => (left.length > 0 ? eraseVersion(owner, id) : Effect.void)),
     );
   }
+
+  yield* dropUnusedPictures(owner);
 
   const audit = yield* AuditLog;
 

@@ -128,12 +128,12 @@ fn service_environment(search_path: Option<String>) -> Vec<(&'static str, String
     environment
 }
 
-fn systemd_unit(command: &[String]) -> String {
+fn systemd_unit(command: &[String], search_path: Option<String>) -> String {
     let exec_start: Vec<String> = command
         .iter()
         .map(|argument| quote_systemd_argument(argument))
         .collect();
-    let environment: Vec<String> = service_environment(None)
+    let environment: Vec<String> = service_environment(search_path)
         .iter()
         .map(|(name, value)| {
             format!(
@@ -210,10 +210,6 @@ pub fn rotate_log() {
     if std::fs::copy(&path, format!("{path}.1")).is_ok() {
         let _ = output.set_len(0);
     }
-}
-
-fn launchd_plist(command: &[String]) -> String {
-    launchd_definition(command, None)
 }
 
 fn launchd_definition(command: &[String], search_path: Option<String>) -> String {
@@ -349,7 +345,7 @@ pub fn log_location() -> String {
 }
 
 /// Installs and starts the agent as a per-user background service. Returns where it was written.
-pub async fn install() -> Result<String, ServiceError> {
+pub async fn install(search_path: Option<String>) -> Result<String, ServiceError> {
     let command = agent_command()?;
 
     if cfg!(target_os = "macos") {
@@ -359,7 +355,7 @@ pub async fn install() -> Result<String, ServiceError> {
         })?;
         let plist = launchd_plist_path();
 
-        write_file(&plist, &launchd_plist(&command))?;
+        write_file(&plist, &launchd_definition(&command, search_path))?;
         if plist == login_plist() {
             remove_file(&manual_plist())?;
         }
@@ -371,7 +367,7 @@ pub async fn install() -> Result<String, ServiceError> {
 
     let unit = systemd_unit_path();
 
-    write_file(&unit, &systemd_unit(&command))?;
+    write_file(&unit, &systemd_unit(&command, search_path))?;
     run("systemctl", &["--user", "daemon-reload"]).await?;
     run("systemctl", &["--user", "enable", &systemd_unit_name()]).await?;
     // Picks up a changed unit when the service was already running.
@@ -462,7 +458,9 @@ mod tests {
 
     #[test]
     fn only_an_agent_inside_an_app_names_the_app_in_its_launch_agent() {
-        let plist = |program: &str| launchd_plist(&[program.into(), "agent".into(), "run".into()]);
+        let plist = |program: &str| {
+            launchd_definition(&[program.into(), "agent".into(), "run".into()], None)
+        };
 
         assert!(
             plist("/Applications/FleetFrog.app/Contents/MacOS/FleetFrog")

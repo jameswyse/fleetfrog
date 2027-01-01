@@ -4,9 +4,15 @@ Enter your hub hostname or the HTTPS address you use to open the dashboard. For 
 
 Start sign-in in the FleetFrog app. The browser opens your hub so you can sign in as usual, including through your identity provider. Check the address and account before connecting. Each hub has its own sign-in. You stay signed in for 30 days after the app last connects.
 
-The app can read machines, alerts, requests, usage, plan limits, session conversations, projects and pull requests. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
+The app can read machines, alerts, requests, usage, plan limits, session conversations, projects, pull requests and your Library. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
 
 On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
+
+To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
+
+Open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
+
+A file saved more than once also shows its version. Tap it to open an earlier one, then tap **View latest** to return. **Save offline** always keeps the latest version.
 
 If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
@@ -15,6 +21,10 @@ Drag across a machine's history to compare processor, memory and graphics readin
 Usage compares the last seven days in your device's time zone with the seven days before them. Tap a bar to see that day's totals. Tap it again to return to the week. Estimated costs are in US dollars. A ≥ marks a minimum when some prices are missing.
 
 The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
+
+Open **Library** to read saved documents, pictures, videos and websites. **Recent** lists what was last saved or opened, and **Folders** shows each project's files. Search covers names and text, and you can filter by type. Scripts and outside links don't work in saved websites.
+
+To read a file without a connection, open it and choose **Save offline**. Saved files are listed under **Offline** and open for 30 days after the app last reached your hub, then lock until you sign in again. Signing out or disconnecting the app removes them.
 
 Search across pull requests or filter by **Review** or **Blocked**. On older hubs, search covers only the current page. Keep your search open and choose **Next page** to check the next set of results. Open checks on GitHub to see which jobs failed. Open a review or the comment count to read the conversation.
 

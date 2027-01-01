@@ -11,6 +11,7 @@ const capacity = Schema.Struct({ machines: Schema.Int, total: number });
 export const MobileSignInV1 = Schema.Struct({
   accountId: Schema.String,
   expiresAt: Schema.String,
+  canOrganizeLibrary: Schema.Boolean,
 });
 
 export const MobileFleetV1 = Schema.Struct({
@@ -30,6 +31,8 @@ export const MobileFleetV1 = Schema.Struct({
       hostname: Schema.String,
       groupId: text,
       picture: Schema.String,
+      icon: Schema.optionalKey(Schema.String),
+      iconUrl: Schema.optionalKey(Schema.String),
       runningAgents: number,
       repoProblems: number,
       repositories: Schema.Array(Schema.Struct({ label: Schema.String, reason: Schema.String })),

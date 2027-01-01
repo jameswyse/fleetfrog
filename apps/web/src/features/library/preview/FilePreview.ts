@@ -151,6 +151,7 @@ const Props = Schema.Struct({
   item: Schema.String,
   title: Schema.String,
   kind: LibraryKind,
+  icon: Schema.optionalKey(Schema.String),
   version: Schema.Int,
   lastVersion: Schema.Int,
   versions: Schema.Array(Schema.Int),
@@ -287,6 +288,7 @@ export const FilePreview = Html.component({
         item,
         title,
         kind,
+        icon,
         version,
         savedBy,
         savedAt,
@@ -433,6 +435,7 @@ export const FilePreview = Html.component({
                 props: {
                   title,
                   kind,
+                  ...(icon && { icon }),
                   file,
                   showsSource,
                   files,

@@ -1,5 +1,6 @@
 import { Effect, Fiber, Predicate, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { Component } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -8,6 +9,7 @@ import { HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { rememberResult } from "../../actions/shownResult.ts";
 import { StartBatch } from "../../actions/StartBatch.ts";
 import { machine, repository } from "../../actions/testActionTargets.ts";
 import { batchId, button } from "../../cleanup/testCleanupDialog.ts";
@@ -77,6 +79,46 @@ test("only inspected worktrees can be submitted and a lost reply leaves an audit
   assert.deepEqual(closed.completed, []);
 });
 
+test("a finished review remembers that its result was shown", () => {
+  const batch = {
+    id: batchId,
+    kind: "CleanUp",
+    scope: { _tag: "All" },
+    requestedAt: machine.pairedAt,
+    finishedAt: null,
+    counts: {
+      Queued: 0,
+      Running: 1,
+      Succeeded: 0,
+      Failed: 0,
+      Skipped: 0,
+      Cancelled: 0,
+      Interrupted: 0,
+      MachineOffline: 0,
+    },
+    machineNames: ["studio"],
+    requestedBy: null,
+  } as const;
+
+  const scene = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [tree],
+  })
+    .resolve(CheckFolders, [{ _tag: "WorktreeInspected", inspection: inspected }])
+    .click(button("Delete 1 worktree"))
+    .resolve(StartBatch, batchId)
+    .resolve(focusProgress, { found: true })
+    .loaded("detail", { _tag: "Ready", value: { batch, runs: [] } });
+
+  scene.loaded("detail", {
+    _tag: "Ready",
+    value: { batch: { ...batch, finishedAt: machine.pairedAt }, runs: [] },
+  });
+  scene.resolve(rememberResult, Component.noop);
+  assert(scene.query(button("Back to list")));
+});
+
 test("the confirmation counts each action and excludes folders that must be kept", () => {
   const kept = { ...tree, id: "kept", path: "/src/kept" };
   const inspectedMain = { _tag: "Inspected", inspection: clean } as const;
@@ -104,6 +146,27 @@ test("the confirmation counts each action and excludes folders that must be kept
 
   trash.resolve(CheckFolders, [inspectedMain, failed]);
   assert(trash.query(button("Move 1 main copy to Trash")));
+});
+
+test("the review names clones that moving a main copy would break", () => {
+  const scene = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [main],
+  });
+
+  const borrowingClones = { items: ["/a", "/b", "/c", "/d", "/e", "/f"], total: 1200 };
+  const inspection = { ...clean, borrowingClones };
+  scene.resolve(CheckFolders, [{ _tag: "Inspected", inspection }]);
+
+  assert(
+    scene.query(
+      Locator.text(
+        "This breaks 1,200 other clones that borrow its Git history, until you restore it: /a, /b, /c, /d, /e and 1,195 more",
+      ),
+    ),
+  );
+  assert(scene.query(button("Move 1 main copy to Trash")));
 });
 
 test("reviewing 120 copies across three machines shows the last path and clears only measured folders", () => {

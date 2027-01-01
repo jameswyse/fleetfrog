@@ -36,6 +36,7 @@ cfg_select! {
         #[cfg(target_os = "macos")]
         mod apple_sensors;
         mod audit;
+        mod borrowed_objects;
         mod checkout_disks;
         mod client;
         mod coding_agents;

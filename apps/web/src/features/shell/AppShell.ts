@@ -1,7 +1,7 @@
 import { Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { page } from "#/app/page.ts";
@@ -43,7 +43,10 @@ const Message = UiSchema.TaggedEnum({
   AskedSessions: { text: SearchText },
   LeftSessions: {},
   RememberView: { selected: Schema.NullOr(RepositoryView) },
+  Resized: { small: Schema.Boolean },
 });
+
+export const smallScreen = "(width < 47rem) or (height < 31rem)";
 
 const isSessionsPage = (route: AppRoute) => route._tag === "Sessions" || route._tag === "Session";
 
@@ -97,6 +100,7 @@ export const AppShell = Html.component({
     pageRevision: Schema.Int,
     asked: Schema.NullOr(AskedSearch),
     pendingView: Schema.NullOr(RepositoryView),
+    small: Schema.Boolean,
   }),
   message: Message,
   props: ShellProps,
@@ -120,7 +124,15 @@ export const AppShell = Html.component({
   },
 })
   .make({
-    init: ($) => ({ pageRevision: 0, asked: null, pendingView: selectedView($.props.route) }),
+    init: ($) => ({
+      pageRevision: 0,
+      asked: null,
+      pendingView: selectedView($.props.route),
+      small: false,
+    }),
+    subscriptions: () => [
+      HtmlSubscription.onMediaQuery(smallScreen, (small) => Message.Resized({ small })),
+    ],
     onPropsChange: ({ route, account }, previous) => {
       if (
         previous.account !== "Open" &&
@@ -142,7 +154,8 @@ export const AppShell = Html.component({
     },
     update: {
       ChangedViewer: ($) =>
-        $.set({ pageRevision: $.model.pageRevision + 1, asked: null, pendingView: null }),
+        $.evolve({ pageRevision: $.model.pageRevision + 1, asked: null, pendingView: null }),
+      Resized: ($, { small }) => $.evolve({ small }),
       RememberView: ($, { selected }) => {
         const pendingView = selected ?? $.model.pendingView;
 
@@ -181,7 +194,7 @@ export const AppShell = Html.component({
       LeftSessions: ($) => $.evolve({ asked: null }),
       RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
     },
-    view: (h, { pageRevision, asked, pendingView }) => {
+    view: (h, { pageRevision, asked, pendingView, small }) => {
       const { route, account } = h.props;
       const { hub, runs, preferences } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
@@ -226,7 +239,7 @@ export const AppShell = Html.component({
       const withSidebar = besideSettingsMenu(route);
 
       return ToastProvider(h, {
-        props: { timeout: 8000, limit: Infinity },
+        props: { timeout: 8000, limit: small ? 2 : Infinity },
         view: (toasts) => {
           const body =
             remembering !== null && remembered === null

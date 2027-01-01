@@ -49,7 +49,8 @@ struct RichBlock: View {
                     }.background(Color.pond(0xe4eae7, 0x24302b), in: RoundedRectangle(cornerRadius: 12))
                 }
             case "heading":
-                Text(richText).font(.headline).accessibilityAddTraits(.isHeader).textSelection(.enabled)
+                let font: Font = block.level == 1 ? .title.bold() : block.level == 2 ? .title2.bold() : .headline
+                Text(richText).font(font).accessibilityAddTraits(.isHeader).textSelection(.enabled)
             case "quote":
                 Text(richText).foregroundStyle(.secondary).padding(.leading, 12).textSelection(.enabled)
                     .overlay(alignment: .leading) { Capsule().fill(Color.reeds).frame(width: 3) }

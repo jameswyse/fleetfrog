@@ -10,6 +10,7 @@ import { dateOnly } from "#/ui/dateFormats.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -45,7 +46,7 @@ type Message = typeof Message.Type;
 const heading = Html.ref("Library trash", "h2");
 
 function trashedRow(h: Html.H<Message>, entry: TrashedEntry, busy: boolean) {
-  const { item, version, title, kind, size, versions, trashedAt, erasedAfter } = entry;
+  const { item, version, title, kind, icon, size, versions, trashedAt, erasedAfter } = entry;
   const key = targetKey(entry);
   const deleted = instant(trashedAt);
   const name = targetName(entry);
@@ -54,7 +55,14 @@ function trashedRow(h: Html.H<Message>, entry: TrashedEntry, busy: boolean) {
     .key(key)
     .class(recoveryRow)
     .children(
-      Icon(h, kinds[kind].icon, "text-ink-muted"),
+      icon
+        ? PickedIcon(h, {
+            key: "icon-" + key,
+            icon,
+            fallback: "file",
+            className: "size-4 text-ink-muted",
+          })
+        : Icon(h, kinds[kind].icon, "text-ink-muted"),
       h.div.class(recoveryDetails).children(
         h.p.class("wrap-anywhere").children(
           h.a

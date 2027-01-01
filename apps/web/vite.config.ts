@@ -45,6 +45,7 @@ export default defineConfig({
       "/library-files": { target: hubUrl },
       "/library-pages": { target: hubUrl },
       "/library-previews": { target: hubUrl },
+      "/library-icons": { target: hubUrl },
       "/library-uploads": { target: hubUrl },
     },
   },

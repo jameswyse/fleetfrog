@@ -14,17 +14,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import dev.fleetfrog.app.library.LibraryCache
+import dev.fleetfrog.app.library.LibraryTab
+import dev.fleetfrog.app.library.SavedFiles
+import dev.fleetfrog.app.library.organise.LibraryAccess
+import dev.fleetfrog.app.library.organise.LibraryEditor
+import dev.fleetfrog.app.library.comments.CommentDrafts
+import dev.fleetfrog.app.library.comments.LibraryComments
+import dev.fleetfrog.app.library.organise.UnansweredChange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +48,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.browserClosed()
+                launch { model.keepSavedCurrent() }
                 while (true) {
                     if (!model.busy) model.refresh()
                     delay(45000)
@@ -82,6 +94,18 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private var pending: SignIn? = null
     private var generation = 0
     var projectView: Pair<String, ProjectNavigation>? = null
+    var library: LibraryTab? = null
+    private val savedFiles = File(application.noBackupFilesDir, "library")
+    var saved by mutableStateOf<SavedFiles?>(null)
+        private set
+    var editor by mutableStateOf<LibraryEditor?>(null)
+        private set
+    var comments by mutableStateOf<LibraryComments?>(null)
+        private set
+    private val commentDrafts = File(application.noBackupFilesDir, "library-comments")
+    private val unansweredChanges = File(application.noBackupFilesDir, "library-changes")
+    var hasLibrary by mutableStateOf(false)
+        private set
     var pullReading by mutableStateOf<Reading?>(null)
     var usageReading by mutableStateOf<Reading?>(null)
     var usageRequest by mutableStateOf(0)
@@ -130,18 +154,131 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     init { load() }
 
     fun load() = perform {
-        hubs = withContext(Dispatchers.IO) { storage.load() }
+        withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+        val stored = withContext(Dispatchers.IO) { storage.load().also { SavedFiles.keepOnly(savedFiles, it.map(Hub::origin)) } }
+        withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, stored.map(Hub::signInKey)) }
+        CommentDrafts.keepOnly(commentDrafts, stored.map(Hub::origin))
+        openSaved(stored.firstOrNull())
+        openEditor(stored.firstOrNull())
+        hubs = stored
+        restoreLibrary()
         ready = true
         refresh()
     }
 
+    private suspend fun openSaved(hub: Hub?) {
+        saved?.close()
+        saved = hub?.let { SavedFiles(SavedFiles.home(savedFiles, it.origin), it.signInKey, viewModelScope, details = it::libraryItem, picture = it::picture, download = it::download) }
+            ?.also { files ->
+                files.load()
+                hub.renewed = files::renewed
+                hub.ended = { disconnected ->
+                    files.lock()
+                    if (disconnected) viewModelScope.launch {
+                        if (hub === hubs.firstOrNull()) removeEditor()
+                        files.clear()
+                        val others = hubs.filter { it !== hub }
+                        CommentDrafts.keepOnly(commentDrafts, others.map(Hub::origin))
+                        withContext(Dispatchers.IO) { UnansweredChange.keepOnly(unansweredChanges, others.map(Hub::signInKey)) }
+                        HubPictures.clear()
+                        withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+                    }
+                }
+            }
+    }
+
+    private suspend fun openEditor(hub: Hub?) {
+        if (hub == null) return removeEditor()
+        closeEditor()
+        val place = "organise " + hub.origin
+        val (key, access) = preferences.getString(place, null)?.split(' ').orEmpty().let { it.getOrNull(0) to it.getOrNull(1) }
+        val request: suspend (String, JSONObject?) -> JSONObject = { path, body ->
+            try {
+                hub.request(path, body)
+            } catch (error: HubProblem) {
+                if (error.expired) reload()
+                throw error
+            }
+        }
+        val opened = LibraryEditor(UnansweredChange(unansweredChanges, hub.signInKey), saved, viewModelScope,
+            access = LibraryAccess.entries.firstOrNull { it.name == access && key == hub.signInKey } ?: LibraryAccess.Hidden,
+            accessChanged = { preferences.edit().putString(place, hub.signInKey + " " + it.name).apply() }, request)
+        opened.load()
+        val drafts = CommentDrafts(commentDrafts, hub.origin, viewModelScope)
+        drafts.load()
+        comments = LibraryComments(drafts, viewModelScope, opened::becameReadOnly, request)
+        editor = opened
+    }
+
+    private fun closeEditor() {
+        editor?.close()
+        comments?.close()
+    }
+
+    private fun removeEditor() {
+        closeEditor()
+        editor = null
+        comments = null
+    }
+
+    private suspend fun findAccess(hub: Hub, features: List<String>) {
+        val current = editor?.takeIf { hub === hubs.firstOrNull() } ?: return
+        val access = when {
+            "libraryEdits" !in features -> LibraryAccess.Hidden
+            current.confirmed -> return
+            hub.request("/sign-in").optBoolean("canOrganizeLibrary") -> LibraryAccess.Allowed
+            else -> LibraryAccess.ReadOnly
+        }
+        if (current === editor) current.found(access)
+    }
+
+    private suspend fun confirmAccount(hub: Hub) {
+        if (hub !== hubs.firstOrNull()) return
+        val files = saved?.takeIf { !it.known } ?: return
+        val signIn = hub.request("/sign-in")
+        if (files === saved) files.confirm(signIn.getString("accountId"), requireNotNull(instant(signIn.getString("expiresAt"))))
+    }
+
+    suspend fun keepSavedCurrent() {
+        while (true) {
+            snapshotFlow { fleet != null && problem == null && !expired }.first { it }
+            saved?.updateAll()
+            delay(45000)
+        }
+    }
+
+    private fun restoreLibrary() {
+        hasLibrary = hubs.firstOrNull()?.let { preferences.getBoolean("library " + it.origin, false) } ?: false
+    }
+
+    private suspend fun findLibrary(hub: Hub) {
+        val found = try {
+            val features = hub.features()
+            if ("signIn" in features) confirmAccount(hub)
+            findAccess(hub, features)
+            "library" in features
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return
+        }
+        if (hub !== hubs.firstOrNull()) return
+        hasLibrary = found
+        preferences.edit().putBoolean("library " + hub.origin, found).apply()
+    }
+
     fun resetStorage() = perform {
         WeeklyLimits.save(getApplication(), emptyList())
-        withContext(Dispatchers.IO) { storage.reset() }
+        withContext(Dispatchers.IO) {
+            storage.reset()
+            SavedFiles.keepOnly(savedFiles, emptyList())
+            UnansweredChange.keepOnly(unansweredChanges, emptyList())
+        }
+        CommentDrafts.keepOnly(commentDrafts, emptyList())
         ready = true
     }
 
-    private fun perform(action: suspend () -> Unit) {
+    private fun perform(failed: (String) -> Unit = {}, action: suspend () -> Unit) {
         if (busy) return
         busy = true
         problem = null
@@ -152,6 +289,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 throw error
             } catch (error: Exception) {
                 problem = message(error)
+                failed(message(error))
             } finally {
                 busy = false
             }
@@ -161,7 +299,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     private fun message(error: Exception) =
         (error as? HubProblem)?.message ?: "Couldn't connect. Check the hub address and your network, then try again."
 
-    fun connect(address: String, open: (Uri) -> Unit) = perform {
+    fun connect(address: String, open: (Uri) -> Unit, failed: (String) -> Unit = {}) = perform(failed) {
         val signIn = SignIn(address)
         pending = signIn
         try {
@@ -202,7 +340,18 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun save(updated: List<Hub>) {
         withContext(Dispatchers.IO) { storage.save(updated) }
-        if (updated.firstOrNull() !== hubs.firstOrNull()) WeeklyLimits.save(getApplication(), emptyList())
+        if (updated.firstOrNull() !== hubs.firstOrNull()) {
+            WeeklyLimits.save(getApplication(), emptyList())
+            HubPictures.clear()
+            closeEditor()
+            saved?.close()
+            CommentDrafts.keepOnly(commentDrafts, updated.map(Hub::origin))
+            withContext(Dispatchers.IO) {
+                UnansweredChange.keepOnly(unansweredChanges, updated.map(Hub::signInKey))
+                LibraryCache.clear(getApplication())
+                SavedFiles.keepOnly(savedFiles, updated.map(Hub::origin))
+            }
+        }
     }
 
     private suspend fun select(updated: List<Hub>) {
@@ -211,6 +360,8 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun show(updated: List<Hub>, first: Fleet?) {
+        openSaved(updated.firstOrNull())
+        openEditor(updated.firstOrNull())
         generation++
         updates = FleetUpdates()
         fleet = first
@@ -219,9 +370,11 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         usageReading = null
         pullReading = null
         projectView = null
+        library = null
         hubs = updated
+        restoreLibrary()
         adding = false
-        if (first == null) refresh()
+        if (first == null) refresh() else updated.firstOrNull()?.let { findLibrary(it) }
     }
 
     fun switch(hub: Hub) = perform { select(listOf(hub) + (hubs - hub)) }
@@ -260,6 +413,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                 expired = false
                 fleet = result
                 problem = null
+                findLibrary(hub)
             }
         } catch (error: CancellationException) {
             throw error
@@ -269,6 +423,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     usageReading = null
                     pullReading = null
                     projectView = null
+                    library = null
                     expired = true
                     updates = FleetUpdates()
                     fleet = null

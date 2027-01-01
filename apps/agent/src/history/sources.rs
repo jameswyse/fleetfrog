@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::fs::Metadata;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -52,6 +53,26 @@ impl SessionFile {
 
     pub(super) fn needs_content_check(&self) -> bool {
         self.changed.is_some_and(Change::needs_content_check)
+    }
+
+    pub(super) fn reread(&self) -> io::Result<SessionFile> {
+        let source = match &self.source {
+            Source::Opencode(session) => Source::Opencode(session.reread()?),
+            Source::Zcode(session) => Source::Zcode(session.reread()?),
+            Source::GrokBuild(_) => {
+                return list(&[self.key.tool])
+                    .files
+                    .into_iter()
+                    .find(|file| file.path == self.path)
+                    .ok_or_else(|| io::ErrorKind::NotFound.into());
+            }
+            source => source.clone(),
+        };
+
+        Ok(SessionFile {
+            source,
+            ..self.clone()
+        })
     }
 
     pub fn is_compressed(&self) -> bool {

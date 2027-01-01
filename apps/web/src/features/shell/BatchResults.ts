@@ -15,7 +15,7 @@ import {
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { describeBatch, describeBatchResult } from "../actions/actionCopy.ts";
-import { IsResultShown } from "../actions/shownResult.ts";
+import { IsResultShown, SeenResults } from "../actions/shownResult.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedRuns: { active: Schema.Array(ActionBatch) },
@@ -38,9 +38,12 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
     Effect.gen(function* () {
       const hub = yield* Hub;
       const isShown = yield* IsResultShown;
+      const seen = yield* SeenResults;
 
-      const isOnPage = ({ batch, runs }: BatchDetail) =>
-        isShown(batch.id) || (runs.length > 0 && runs.every(({ run }) => isShown(run.id)));
+      const wasShown = ({ batch, runs }: BatchDetail) =>
+        seen.has(batch.id) ||
+        isShown(batch.id) ||
+        (runs.length > 0 && runs.every(({ run }) => isShown(run.id)));
 
       return ({ batchId }) =>
         hub.runs.pipe(
@@ -60,7 +63,7 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
 
             const detail = result.value.value;
 
-            return isOnPage(detail)
+            return wasShown(detail)
               ? Message.ResultNotNeeded()
               : Message.ReadResult({
                   batch: detail.batch,
