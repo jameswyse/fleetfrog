@@ -69,6 +69,9 @@ function hasIcon(saved: T3Project["icon"], wanted: T3ProjectChange["icon"]) {
   return isDeepStrictEqual({ ...saved }, { ...shown });
 }
 
+const sortFolders = (folders: T3ProjectChange["folders"]) =>
+  folders.toSorted((a, b) => (a.path < b.path ? -1 : 1));
+
 const changeKey = (...parts: readonly unknown[]) => hash("sha256", JSON.stringify(parts));
 
 function planCombined(
@@ -93,7 +96,7 @@ function planCombined(
     return folder
       ? {
           combined: PlannedT3Change.cases.Add.make({
-            key: key({ folders, beside }),
+            key: key({ folder, added: sortFolders(added), beside }),
             chosen: beside === null,
             folders,
             beside,
@@ -110,6 +113,7 @@ function planCombined(
   }
 
   const missing = folders.filter(({ path }) => !saved.folders.has(path));
+  const missingFolders = asRequested.filter(({ path }) => !saved.folders.has(path));
 
   const change = {
     renamedFrom: saved.saved.title === name ? null : saved.saved.title,
@@ -130,6 +134,7 @@ function planCombined(
           ...change,
           key: key({
             ...change,
+            folders: sortFolders(missingFolders),
             mainFolder: saved.saved.folder.path,
             previousIcon: change.icon ? saved.saved.icon : null,
           }),
@@ -144,7 +149,7 @@ function planCombined(
       },
       title: change.renamedFrom === null ? null : name,
       icon: change.icon ? icon : null,
-      folders: asRequested.filter(({ path }) => !saved.folders.has(path)),
+      folders: missingFolders,
       restore: change.restores,
     },
   };

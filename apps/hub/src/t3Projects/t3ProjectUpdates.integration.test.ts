@@ -111,6 +111,47 @@ test(
 );
 
 test(
+  "makes the changes that still fit when another project changed since the plan was shown",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* installationWithT3();
+      const { machineId, state, t3 } = hub;
+      const [update, first, second] = changesIn(yield* hub.plan);
+      assert(second?._tag === "Archive");
+
+      state.answer = (request) => {
+        const reply = t3(request);
+
+        return reply._tag === "Projects"
+          ? {
+              ...reply,
+              projects: reply.projects.map((project) =>
+                project.title === second.title ? { ...project, title: "Renamed" } : project,
+              ),
+            }
+          : reply;
+      };
+
+      assert.deepEqual(yield* hub.update(keyOf(update), keyOf(first), keyOf(second)), [
+        {
+          machineId,
+          result: {
+            _tag: "Updated",
+            notMade: [{ key: second.key, reason: { _tag: "ProjectChanged" } }],
+            stopped: null,
+          },
+        },
+      ]);
+
+      assert.deepEqual(
+        changesIn(yield* hub.plan).map((change) => "title" in change && change.title),
+        ["Renamed"],
+      );
+    }),
+  ),
+);
+
+test(
   "names each change the machine couldn't make and why",
   liveEffect(() =>
     Effect.gen(function* () {
