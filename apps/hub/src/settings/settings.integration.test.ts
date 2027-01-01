@@ -5,6 +5,8 @@ import { assert, test } from "ubqtest";
 
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { everyActivity } from "@fleetfrog/protocol/domain/activity";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
@@ -39,6 +41,48 @@ const dashboards = Effect.gen(function* () {
   return { first, second, before, current: fleet(second), events };
 });
 
+test(
+  "a dashboard left open keeps the Fleet list when another chooses a logo",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, current } = yield* dashboards;
+
+      const group = {
+        id: MachineGroupId.make("01000000-0000-4000-8000-000000000000"),
+        name: "Lab",
+        color: null,
+        icon: "logo:git",
+      };
+
+      yield* first.SaveMachineGroup({ group, machines: [] });
+      const earlier = { ...group, icon: null };
+      assert.deepEqual((yield* current).groups, [earlier]);
+      const renamed = { ...earlier, name: "Orchard" };
+      yield* first.SaveMachineGroups({
+        expected: { groups: [earlier], members: {} },
+        next: { groups: [renamed], members: {} },
+      });
+      yield* first.SaveMachineGroup({ expected: renamed, group: earlier, machines: [] });
+      yield* first.SaveMachineGroup({ group: earlier, machines: [] });
+
+      const modern = yield* second
+        .WatchFleet(undefined, { headers: { [iconHeader]: "1" } })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(modern.groups, [group]);
+      yield* second.SaveMachineGroups(
+        { expected: { groups: [group], members: {} }, next: { groups: [earlier], members: {} } },
+        { headers: { [iconHeader]: "1" } },
+      );
+
+      const reset = yield* second
+        .WatchFleet(undefined, { headers: { [iconHeader]: "1" } })
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(reset.groups, [earlier]);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
 test(
   "two dashboards editing different intervals from the same report keep both changes",
   liveEffect(() =>

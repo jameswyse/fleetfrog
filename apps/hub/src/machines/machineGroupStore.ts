@@ -9,6 +9,16 @@ import type { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
+export function earlierGroup(group: MachineGroup) {
+  return group.icon?.includes(":") ? { ...group, icon: null } : group;
+}
+
+export function keepHiddenIcon(group: MachineGroup, current: MachineGroup | undefined) {
+  return group.icon === null && current?.icon?.includes(":")
+    ? { ...group, icon: current.icon }
+    : group;
+}
+
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineGroup));
 
 export class MachineGroupStore extends Context.Service<
@@ -18,6 +28,7 @@ export class MachineGroupStore extends Context.Service<
     readonly save: (group: {
       readonly group: MachineGroup;
       readonly expected?: MachineGroup;
+      readonly legacyIcons?: boolean;
       readonly membershipChanges?: ReadonlyArray<{
         readonly machineId: MachineId;
         readonly groupId: MachineGroupId | null;
@@ -39,10 +50,12 @@ export class MachineGroupStore extends Context.Service<
           Effect.flatMap(decodeRows),
         ),
         save: Effect.fn("MachineGroupStore.save")(
-          function* ({ group, machines, expected, membershipChanges }) {
+          function* ({ group, machines, expected, membershipChanges, legacyIcons }) {
             const { id, name } = group;
 
-            if (expected) {
+            let saved = group;
+
+            if (expected || legacyIcons) {
               yield* sql`lock table machine_groups in row exclusive mode`;
 
               const [current] =
@@ -50,7 +63,14 @@ export class MachineGroupStore extends Context.Service<
                   Effect.flatMap(decodeRows),
                 );
 
-              if (!Equal.equals(current, expected)) {
+              if (legacyIcons) {
+                saved = keepHiddenIcon(group, current);
+              }
+
+              if (
+                expected &&
+                !Equal.equals(legacyIcons && current ? earlierGroup(current) : current, expected)
+              ) {
                 return yield* new MachineGroupChanged();
               }
             }
@@ -62,7 +82,7 @@ export class MachineGroupStore extends Context.Service<
               return yield* new MachineGroupNameTaken();
             }
 
-            yield* sql`insert into machine_groups ${sql.insert(group)} on conflict (id) do update
+            yield* sql`insert into machine_groups ${sql.insert(saved)} on conflict (id) do update
             set name = excluded.name, color = excluded.color, icon = excluded.icon`;
 
             if (membershipChanges === undefined) {

@@ -1,5 +1,9 @@
-import { isDeviceName, type DeviceName } from "./devices.ts";
-import { isLogoName, type LogoName } from "./logos.ts";
+import {
+  isDeviceName,
+  isLogoName,
+  type DeviceName,
+  type LogoName,
+} from "@fleetfrog/protocol/domain/iconCatalogue";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineKind } from "@fleetfrog/protocol/domain/machine";

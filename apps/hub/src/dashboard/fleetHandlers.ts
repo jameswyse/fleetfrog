@@ -16,6 +16,7 @@ import { logProblem } from "@fleetfrog/protocol/domain/containerLogs";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { PackageCacheResult } from "@fleetfrog/protocol/domain/packageCaches";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -38,6 +39,7 @@ import { checkContainerUpdates, watchContainers } from "../machines/containers.t
 import { createRepositoryFolder } from "../machines/createRepositoryFolder.ts";
 import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
+import { earlierGroup } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PackageCacheActions } from "../machines/packageCacheActions.ts";
 import { removeMachine } from "../machines/removeMachine.ts";
@@ -133,7 +135,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   })),
                 }));
 
-            return view === "batched" ? batchFleetChanges(visible) : visible;
+            const supported = headers[iconHeader]
+              ? visible
+              : Stream.map(visible, (change) => ({
+                  ...change,
+                  groups: change.groups.map(earlierGroup),
+                }));
+
+            return view === "batched" ? batchFleetChanges(supported) : supported;
           }),
         ).pipe(streamStorage),
       WatchAlerts: () => Stream.unwrap(Effect.map(alertReader, alerts.watch)),
@@ -230,10 +239,16 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machineSettings.RenameMachine(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineIcon: (input) =>
         machineSettings.SetMachineIcon(input).pipe(commitMachineChange(), rpcStorage),
-      SaveMachineGroups: (input) =>
-        saveGroups(input).pipe(Effect.andThen(feed.invalidate), Effect.uninterruptible, rpcStorage),
-      SaveMachineGroup: (input) =>
-        machineSettings.SaveMachineGroup(input).pipe(commitMachineChange(), rpcStorage),
+      SaveMachineGroups: (input, { headers }) =>
+        saveGroups(input, !headers[iconHeader]).pipe(
+          Effect.andThen(feed.invalidate),
+          Effect.uninterruptible,
+          rpcStorage,
+        ),
+      SaveMachineGroup: (input, { headers }) =>
+        machineSettings
+          .SaveMachineGroup({ ...input, legacyIcons: !headers[iconHeader] })
+          .pipe(commitMachineChange(), rpcStorage),
       ArrangeMachineGroups: (input) =>
         machineSettings.ArrangeMachineGroups(input).pipe(commitMachineChange(), rpcStorage),
       SetMachineGroup: (input) =>

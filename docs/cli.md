@@ -157,7 +157,9 @@ With **Allow changing settings**, use `fleetfrog settings account`, `fleetfrog s
 
 Admins can use `fleetfrog settings users`, `fleetfrog settings sign-in` and `fleetfrog settings pairing` with a client that has access to all projects. For example, run `fleetfrog settings set users display-name=Ivy email=ivy@example.com set-password=true`, then open the link to set Ivy's password. To pair a new machine, give both choices explicitly, such as `fleetfrog settings set pairing purpose=null 'features={"repositories":true,"sessions":false}'`. Use `machines` with the machine ID to reconnect it or change session collection.
 
-Run `fleetfrog settings problem --target <problem-id>` to see how to edit a problem, separate a duplicate or request approval to dismiss or reopen it. Use `fleetfrog settings project-groups` for groups and icons, and `fleetfrog settings move-session --target <session-id>` to see how to request a move.
+Run `fleetfrog settings problem --target <problem-id>` to see how to edit a problem, separate a duplicate or request approval to dismiss or reopen it. Use `fleetfrog settings project-groups` for project groups and icons, and `fleetfrog settings move-session --target <session-id>` to see how to request a move.
+
+Use `fleetfrog settings machine-groups` for Fleet groups. For either kind of group or a project, set `icon` to a symbol such as `tree-pine`, a logo such as `logo:docker`, a device such as `device:mac-mini` or a 64×64 PNG data URL. Omit it to keep the current icon or use `null` to reset it. For a machine, use `SetMachineIcon` with a tagged choice such as `{"_tag":"Logo","name":"docker"}`.
 
 Admins can use `settings list` and `settings set` with `github`, `tailscale`, `sandboxes` and `backups`. The client needs **All projects** and **Allow changing settings**. Connecting, replacing or disconnecting a provider and all backup actions return a [link for approval](mcp.md#approve-a-request), even with `--yes`. Open it to enter credentials or view a backup key. Keep keys out of commands and chat. Check the outcome with `fleetfrog actions list requests`.
 

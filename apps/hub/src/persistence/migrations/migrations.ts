@@ -181,6 +181,7 @@ import { libraryTree } from "./0183_libraryTree.ts";
 import { libraryCommentApprovals } from "./0184_libraryCommentApprovals.ts";
 import { libraryCreatedColumn } from "./0185_libraryCreatedColumn.ts";
 import { fleetUptimeColumn } from "./0186_fleetUptimeColumn.ts";
+import { iconArt } from "./0187_iconArt.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -366,4 +367,5 @@ export const migrations = {
   "0184_libraryCommentApprovals": libraryCommentApprovals,
   "0185_libraryCreatedColumn": libraryCreatedColumn,
   "0186_fleetUptimeColumn": fleetUptimeColumn,
+  "0187_iconArt": iconArt,
 };

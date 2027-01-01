@@ -9,5 +9,13 @@
     "tsBuildInfoFile": "./node_modules/.cache/tsc.tsbuildinfo",
     "types": ["vite/client"]
   },
-  "include": ["src", "dashboardSize.ts", "mobileArt.ts", "pdfjsFiles.ts", "vite.config.ts"]
+  "include": [
+    "src",
+    "dashboardSize.ts",
+    "mobileArt.ts",
+    "iconPictures.ts",
+    "iconPictures.test.ts",
+    "pdfjsFiles.ts",
+    "vite.config.ts"
+  ]
 }

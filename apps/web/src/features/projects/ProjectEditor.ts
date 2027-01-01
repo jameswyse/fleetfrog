@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { UiSchema, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
+import { collapseIconPicker, LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { Select } from "#/ui/Select.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -77,7 +77,7 @@ export const ProjectEditor = Html.component({
   }),
   children: ({ model, props }) => ({
     icons: Component.child(LazyIconPicker, {
-      props: { icon: model.icon, disabled: props.blocked, fallback: "project", uploads: true },
+      props: { icon: model.icon, disabled: props.blocked, fallback: "project" },
       onEmit: {
         ChangedIcon: ({ icon }): Message => Message.ChangedIcon({ icon }),
         StartedReading: (): Message => Message.ChangedFeedback({ edit: Edit.Uploading() }),
@@ -160,37 +160,44 @@ export const ProjectEditor = Html.component({
             .on("input", ({ value }) => Message.Named({ name: value })),
         ),
         groupPicker(h, model, snapshot, blocked),
-        h.div.class("rounded-xl border border-line bg-canvas/40").children(
-          h.button
-            .attr("type", "button")
-            .disabled(blocked)
-            .attr("aria-expanded", model.picking ? "true" : "false")
-            .class(
-              "flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2",
-            )
-            .on("click", Message.ToggledIcons())
-            .children(
-              h.span
-                .class("grid size-9 place-items-center rounded-lg bg-accent-soft text-accent-text")
-                .children(
-                  PickedIcon(h, {
-                    key: "icon",
-                    icon: model.icon,
-                    fallback: "project",
-                    className: "size-5",
-                  }),
-                ),
-              "Project icon",
-              h.span
-                .class("ml-auto text-accent-text")
-                .children(model.picking ? "Done" : "Choose icon"),
-              glyph(h, model.picking ? "up" : "down"),
-            ),
-          model.picking &&
-            h.div
-              .class("max-h-[42dvh] overflow-y-auto overscroll-contain border-t border-line p-3")
-              .children(h.children.icons({ fallback: (result) => openingIconPicker(h, result) })),
-        ),
+        h.div
+          .class("rounded-xl border border-line bg-canvas/40")
+          .onMount(collapseIconPicker())
+          .children(
+            h.button
+              .attr("type", "button")
+              .disabled(blocked)
+              .attr("aria-expanded", model.picking ? "true" : "false")
+              .class(
+                "flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium max-xs:flex-wrap max-xs:gap-y-0 max-xs:py-2",
+              )
+              .on("click", Message.ToggledIcons())
+              .children(
+                h.span
+                  .attr(
+                    "data-color",
+                    snapshot.directory.groups.find((g) => g.id === model.groupId)?.color ?? "none",
+                  )
+                  .class("group-mark grid size-9 place-items-center rounded-lg bg-fill")
+                  .children(
+                    PickedIcon(h, {
+                      key: "icon",
+                      icon: model.icon,
+                      fallback: "project",
+                      className: "size-5",
+                    }),
+                  ),
+                "Project icon",
+                h.span
+                  .class("ml-auto text-accent-text")
+                  .children(model.picking ? "Done" : "Choose icon"),
+                glyph(h, model.picking ? "up" : "down"),
+              ),
+            model.picking &&
+              h.div
+                .class("border-t border-line p-3")
+                .children(h.children.icons({ fallback: (result) => openingIconPicker(h, result) })),
+          ),
         h.div.class("flex flex-wrap items-center justify-end gap-2 pt-1").children(
           page._tag === "Details" &&
             h.button
