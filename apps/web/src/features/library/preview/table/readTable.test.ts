@@ -63,6 +63,16 @@ test("a column of numbers sorts by value and other columns as words, with empty 
   assert.deepEqual(sorted(0, true), ["Inlet", "moss", "Reeds 2", "reeds 10"]);
   assert.equal(sortRows(table, null), table.rows);
 
+  const amounts = readTable('Amount\n"$2,000.00"\n$50.00\n-7\n12%\n', csv);
+
+  assert.deepEqual(amounts.numeric, [true]);
+  assert.deepEqual(sortRows(amounts, { column: 0, ascending: true }), [
+    ["-7"],
+    ["12%"],
+    ["$50.00"],
+    ["$2,000.00"],
+  ]);
+
   const ids = readTable("Id\n9007199254740993\n9007199254740992\n", csv);
 
   assert.deepEqual(sortRows(ids, { column: 0, ascending: true }), [

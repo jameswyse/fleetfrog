@@ -78,6 +78,15 @@ function recordsIn(text: string, separator: string) {
 
 const isFilled = (cell: string) => cell.trim() !== "";
 
+const writtenNumber = /^([-+]?)[$€£¥]?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%?$/u;
+
+function numberIn(cell: string) {
+  const text = cell.trim();
+  const [, sign = "", whole = "", fraction = ""] = writtenNumber.exec(text) ?? [];
+
+  return whole === "" ? Number(text) : Number(sign + whole.replaceAll(",", "") + fraction);
+}
+
 export function readTable(
   text: string,
   { separator, cut }: { readonly separator: string; readonly cut: boolean },
@@ -95,7 +104,7 @@ export function readTable(
     for (const [column, cell] of row.slice(0, width).entries()) {
       if (isFilled(cell)) {
         filled[column] = (filled[column] ?? 0) + 1;
-        numbers[column] = (numbers[column] ?? 0) + (Number.isNaN(Number(cell)) ? 0 : 1);
+        numbers[column] = (numbers[column] ?? 0) + (Number.isNaN(numberIn(cell)) ? 0 : 1);
       }
     }
   }
@@ -119,7 +128,8 @@ export function sortRows({ rows, numeric }: SavedTable, sort: TableSort | null) 
   const cellOf = (row: ReadonlyArray<string>) => row[column] ?? "";
 
   const compare = numeric[column]
-    ? (left: string, right: string) => Number(left) - Number(right) || byText.compare(left, right)
+    ? (left: string, right: string) =>
+        numberIn(left) - numberIn(right) || byText.compare(left, right)
     : byText.compare;
 
   return rows.toSorted((left, right) => {

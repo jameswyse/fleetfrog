@@ -1226,6 +1226,8 @@ test(
       yield* play.click(button("Show more rows"));
       assert.equal(rows().length, 601);
       assert.equal(play.root.all(button("Show more rows")).length, 0);
+      yield* play.click(button("Bed"));
+      assert.equal(rows().length, 500);
 
       yield* play.click(button("Show the text"));
       yield* play.expect(Locator.tag("pre")).toExist();

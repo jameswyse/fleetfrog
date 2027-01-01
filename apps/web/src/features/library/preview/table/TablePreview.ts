@@ -54,6 +54,14 @@ const nextSort = (sort: TableSort | null, column: number): TableSort | null => {
 
 const cellClass = "border-b border-line px-3 first:ps-4 last:pe-4 sm:first:ps-5 sm:last:pe-5 ";
 
+const besideTable =
+  "sticky start-0 w-fit max-w-[calc(100vw-2.5rem)] px-4 text-[0.8125rem] sm:px-5 ";
+
+const longCell = 300;
+
+const shownCell = <M>(h: Html.H<M>, cell: string) =>
+  cell.length > longCell ? h.div.attr("title", cell).class("line-clamp-6").children(cell) : cell;
+
 export const TablePreview = Html.component({
   name: "TablePreview",
   props: Schema.Struct({
@@ -103,7 +111,7 @@ export const TablePreview = Html.component({
 
         return shown === null
           ? $.model
-          : $.evolve({ shown: { ...shown, rows: sortRows(shown.table, sort) }, sort });
+          : $.evolve({ shown: { ...shown, rows: sortRows(shown.table, sort) }, sort, batches: 1 });
       },
       ShowedMore: ($) => $.evolve({ batches: $.model.batches + 1 }),
       Failed: ($, failed) => $.emit(failed),
@@ -133,7 +141,9 @@ export const TablePreview = Html.component({
         h.div
           .key("table")
           .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
+          .class("w-max min-w-full bg-surface")
           .children(
+            cutNotice(h, file.size, place, standaloneFrom, besideTable + "py-2.5"),
             headings.length === 0
               ? previewEmpty(h)
               : h.table
@@ -178,7 +188,7 @@ export const TablePreview = Html.component({
                                   cellClass +
                                   alignment(column),
                               )
-                              .children(row[column] ?? ""),
+                              .children(shownCell(h, row[column] ?? "")),
                           ),
                         ),
                       ),
@@ -186,7 +196,7 @@ export const TablePreview = Html.component({
                   ),
             h.div
               .key("end")
-              .class("space-y-4 p-4 text-[0.8125rem] empty:hidden sm:p-5")
+              .class(besideTable + "space-y-2 py-4 empty:hidden")
               .children(
                 visible.length < rows.length &&
                   h.div
@@ -209,7 +219,6 @@ export const TablePreview = Html.component({
                     .children(
                       `This table shows the first ${headings.length} of ${plural(table.columns, "column")}.`,
                     ),
-                cutNotice(h, file.size, place, standaloneFrom),
               ),
           ),
       );
