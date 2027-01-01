@@ -36,7 +36,7 @@ const storedBefore = {
 };
 
 const upgrade = upgradedTestDatabase(
-  "9000_diskGrowth",
+  "0189_diskGrowth",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
