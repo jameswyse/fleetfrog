@@ -9,6 +9,7 @@ import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin } from "#/rpc/testDashboard.ts";
 import { ClosePanel } from "#/ui/closePanel.ts";
+import { keepTabInView } from "#/ui/PageTabs.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { watchShown } from "#/ui/watchShown.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
@@ -126,6 +127,7 @@ test("toggling Summary saves the opposite of the layout that fits", () => {
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { ...session, _tag: "Open" })
+      .expectMount(keepTabInView({ current: "Grid" }))
       .mounted(narrowMark, false);
 
   const wide = grid()
@@ -152,6 +154,7 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .expectMount(keepTabInView({ current: "Grid" }))
     .mounted(rowFit, watchOverflow, false)
     .mounted(summaryFit, watchOverflow, false)
     .mounted(narrowMark, true);
@@ -192,6 +195,7 @@ test("returning from a full-screen checkout restores the previous cell on histor
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .expectMount(keepTabInView({ current: "Grid" }))
     .mounted(rowFit, watchOverflow, false)
     .mounted(summaryFit, watchOverflow, false)
     .mounted(narrowMark, true)
@@ -200,7 +204,7 @@ test("returning from a full-screen checkout restores the previous cell on histor
     .expectMount(EscapeSelection({}));
 
   assert.equal(scene.pending.length, 0);
-  scene.props({ route: grid });
+  scene.props({ route: grid }).expectMount(keepTabInView({ current: "Grid" }));
   assert.deepEqual(scene.pending[0]?.command.args, {
     selection: { repository: repository.key, machine: machine.id },
     inSummary: false,
@@ -221,6 +225,7 @@ test("closing a repository returns to the summary section it was opened from, or
     .loaded("hub", live)
     .loaded("layout", defaultRepositoryLayout)
     .loaded("session", { ...session, _tag: "Open" })
+    .expectMount(keepTabInView({ current: "Grid" }))
     .mounted(rowFit, watchOverflow, false)
     .mounted(summaryFit, watchOverflow, false)
     .mounted(narrowMark, false)
@@ -231,7 +236,11 @@ test("closing a repository returns to the summary section it was opened from, or
     });
 
   scene.keepPending(Router.PatchSearch).keepPending(ScrollToCell);
-  scene.props({ route: opened }).expectMount(EscapeSelection({})).props({ route: grid });
+  scene
+    .props({ route: opened })
+    .expectMount(EscapeSelection({}))
+    .props({ route: grid })
+    .expectMount(keepTabInView({ current: "Grid" }));
   assert.deepEqual(scene.pending.at(-1)?.command.args, {
     selection,
     inSummary: true,
@@ -241,13 +250,20 @@ test("closing a repository returns to the summary section it was opened from, or
 
   scene.props({ route: opened }).expectMount(EscapeSelection({}));
   scene.mounted(narrowMark, true);
-  scene.keepPending(FocusFullScreenPanel).props({ route: grid });
+  scene
+    .keepPending(FocusFullScreenPanel)
+    .props({ route: grid })
+    .expectMount(keepTabInView({ current: "Grid" }));
   assert.match(scene.pending.at(-1)?.command.args, { inSummary: false });
   scene.keepPending(RestoreFocus).mounted(narrowMark, false);
 
   scene.childEmit(RepositoryGrid, "grid", { _tag: "Selected", selection });
   scene.keepPending(Router.PatchSearch).keepPending(ScrollToCell);
-  scene.props({ route: opened }).expectMount(EscapeSelection({})).props({ route: grid });
+  scene
+    .props({ route: opened })
+    .expectMount(EscapeSelection({}))
+    .props({ route: grid })
+    .expectMount(keepTabInView({ current: "Grid" }));
   assert.deepEqual(scene.pending.at(-1)?.command.args, {
     selection,
     inSummary: false,
@@ -264,6 +280,7 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
       .loaded("hub", live)
       .loaded("layout", defaultRepositoryLayout)
       .loaded("session", { ...session, _tag: "Open" })
+      .expectMount(keepTabInView({ current: "Grid" }))
       .mounted(rowFit, watchOverflow, false)
       .mounted(summaryFit, watchOverflow, false)
       .mounted(narrowMark, false);
@@ -314,7 +331,8 @@ test("empty states distinguish connection loss, an updated hub, missing machines
       ...live,
       snapshot: { ...live.snapshot, fleet: { ...fleet, machines: [], repositories: [] } },
     })
-    .loaded("session", { _tag: "Open", ...session });
+    .loaded("session", { _tag: "Open", ...session })
+    .expectMount(keepTabInView({ current: "Grid" }));
   const pair = HtmlLocator.role("link", { name: "Add machine" });
   assert.equal(scene.get(pair).attrs?.href, "/fleet/pair");
   scene.loaded("session", {

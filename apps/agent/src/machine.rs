@@ -99,9 +99,17 @@ pub async fn read_github_cli() -> GithubCli {
 }
 
 pub async fn read_machine_info() -> MachineInfo {
+    machine_info(true).await
+}
+
+pub async fn machine_info(repositories: bool) -> MachineInfo {
     let pretty_name = read_pretty_name().await;
-    let system = read_system_info().await;
-    let github_cli = read_github_cli().await;
+    let system = read_system_info(repositories).await;
+    let github_cli = if repositories {
+        read_github_cli().await
+    } else {
+        repos_off()
+    };
     let mut info = MachineInfo {
         supports: None,
         hostname: hostname(),
@@ -514,7 +522,7 @@ fn developer_version(output: &[u8]) -> Option<String> {
     is_version(number).then(|| number.to_owned())
 }
 
-async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
+async fn developer_versions(folders: Vec<PathBuf>, repositories: bool) -> Versions {
     let find = async |name: &'static str| {
         let folders = folders.clone();
         let place = format!("A folder with {name}");
@@ -543,7 +551,7 @@ async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
         developer_version(&output)
     };
     let git_version = async {
-        if !may_show_repositories() {
+        if !repositories || !may_show_repositories() {
             return None;
         }
         let output = run_tool("git", &paths::home(), &["--version"]).await.ok()?;
@@ -565,8 +573,8 @@ async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
 }
 
 /// Hardware and software facts, read once per connection.
-pub async fn read_system_info() -> SystemInfo {
-    let versions = developer_versions(program_folders()).await;
+async fn read_system_info(repositories: bool) -> SystemInfo {
+    let versions = developer_versions(program_folders(), repositories).await;
     let now = Utc::now();
     // It exits with a failure on a physical machine, which reads as no hypervisor.
     let hypervisor = if is_mac() {
@@ -648,7 +656,7 @@ mod tests {
             .unwrap();
             std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let versions = developer_versions(vec![sandbox.path("").into()]).await;
+        let versions = developer_versions(vec![sandbox.path("").into()], true).await;
         assert_eq!(versions.nodejs.as_deref(), Some("24.11.0"));
         assert_eq!(versions.pnpm.as_deref(), Some("10.7.1"));
         assert_eq!(versions.docker, None);

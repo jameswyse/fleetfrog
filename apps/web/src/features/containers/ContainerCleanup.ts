@@ -311,7 +311,7 @@ export const ContainerCleanup = Html.component({
             .class(toolClass(false))
             .attrs({ type: "button", "aria-haspopup": "dialog" })
             .on("click", Message.Open())
-            .children(Icon(h, BrushCleaning), "Clean up"),
+            .children(Icon(h, BrushCleaning), h.span.class("max-md:sr-only").children("Clean up")),
         className:
           "ms-auto flex h-dvh w-full max-w-xl flex-col overflow-hidden border-s text-sm short:block short:overflow-y-auto short:overscroll-contain",
         content: (p) => [

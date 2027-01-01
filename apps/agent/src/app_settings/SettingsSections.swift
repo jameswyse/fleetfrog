@@ -70,12 +70,10 @@ struct GeneralSection: View {
     var body: some View {
         Section {
             LabeledContent {
-                if shown.live.connection == .notRunning {
-                    if shown.needsRegistration {
-                        Button("Register and start") { model.choose(.registerAndStart) }
-                    } else {
-                        Button("Start") { model.choose(.start) }
-                    }
+                if shown.needsRegistration {
+                    Button("Register and start") { model.choose(.registerAndStart) }
+                } else if shown.live.connection == .notRunning {
+                    Button("Start") { model.choose(.start) }
                 } else if let address = shown.live.dashboard, let dashboard = URL(string: address) {
                     Button("Open dashboard") { NSWorkspace.shared.open(dashboard) }
                 }
@@ -145,6 +143,14 @@ struct GeneralSection: View {
             LabeledContent("Agent log") {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: shown.log)]) }
             }
+        }
+        Section {
+            HStack {
+                Button("Change hub…") { SettingsWindow.shared.show(.change) }
+                    .disabled(shown.needsRegistration || shown.launchAgent == nil)
+                Spacer()
+                Button("Remove from this Mac…", role: .destructive) { SettingsWindow.shared.show(.remove) }
+            }.disabled(model.saving)
         }
     }
 }

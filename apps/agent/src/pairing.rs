@@ -13,7 +13,6 @@ use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable};
 use crate::core_protocol::{CoreRequest, MachineInfo, PairingFailure, Request};
 use crate::http::{OpenError, open_stream};
 use crate::hub::{hub_endpoint, post_json, post_quantum, tls};
-use crate::machine::read_machine_info;
 
 pub const LOCAL_NETWORK_HELP: &str = "On this Mac, open System Settings › Privacy & Security › Local Network and allow fleetfrog. If you're using SSH, check the Mac's screen for a permission request.";
 
@@ -259,9 +258,9 @@ pub async fn redeem(
         url,
         certificate_pem,
     }: CheckedInvite,
+    mut info: MachineInfo,
     repository_details: impl Fn(&mut MachineInfo) -> Vec<String>,
 ) -> Result<(AgentConfig, Option<HubFeatures>), PairError> {
-    let mut info = read_machine_info().await;
     let post_quantum_fingerprint = certificate_pem
         .as_ref()
         .and(invite.post_quantum_fingerprint.as_deref());

@@ -59,6 +59,7 @@ struct Shown: Decodable, Equatable {
     let version: String
     var launchAgent: LaunchAgent?
     let needsRegistration: Bool
+    let updating: Bool?
     let live: Live
     var permissions: [String: Permission]
     let unreadablePermissions: String?

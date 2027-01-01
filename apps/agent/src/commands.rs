@@ -937,6 +937,16 @@ pub fn main() -> ExitCode {
             service_command(rest, structured)
         }
         #[cfg(target_os = "macos")]
+        "switch-agent" if !json && rest.is_empty() && menu_bar::is_application() => {
+            match runtime().block_on(crate::app_settings::switch_agent()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(problem) => {
+                    println!("{problem}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
         "menu-bar" if !json && rest.len() == 1 && menu_bar::is_application() => {
             menu_bar::run(&rest[0])
         }

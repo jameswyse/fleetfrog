@@ -29,17 +29,21 @@ import { CopyButton } from "#/ui/CopyButton.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineLabel } from "#/ui/machineIcons/MachineLabel.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
+import { plural } from "#/ui/plural.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { rowHighlight } from "#/ui/rowHighlight.ts";
-import { ViewSwitch } from "#/ui/ViewSwitch.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { watchHeight } from "#/ui/watchShown.ts";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { cleanupMachineName } from "@fleetfrog/protocol/domain/containerCleanup";
 import { ResourceKind, resources, type Resource } from "@fleetfrog/protocol/domain/containers";
 import { ServiceSelection, serviceProblem } from "@fleetfrog/protocol/domain/serviceUpdate";
 
+import { FilterBar } from "../overview/filters/FilterBar.ts";
+import { switchFilter } from "../overview/filters/pageFilters.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import { toolbarSearch } from "../overview/overviewSearch.ts";
 import { fileSize } from "../repositories/folderSize.ts";
 import { ContainerCleanup } from "./ContainerCleanup.ts";
 import { ContainerControls, Control, Request, controlResult } from "./ContainerControls.ts";
@@ -60,11 +64,13 @@ import { ChangeService, ReviewService } from "./ServiceUpdate.ts";
 
 const actionResult = { subject: Schema.String, ...controlResult };
 
+const ContainerFilter = Schema.NullOr(Schema.Literals(["problems", "updates"]));
+
 const Message = UiSchema.TaggedEnum({
   Searched: { q: Schema.String },
-  Filtered: {},
-  UpdatesFiltered: {},
+  Filtered: { only: ContainerFilter },
   More: {},
+  ToolbarMeasured: { height: Schema.Finite },
   ChangingService: { selection: ServiceSelection, subject: Schema.String },
   Submitted: { request: Request, subject: Schema.String },
   ServiceFinished: actionResult,
@@ -73,7 +79,6 @@ const Message = UiSchema.TaggedEnum({
 });
 type H = Html.H<typeof Message.Type>;
 const resultRef = Html.ref("Container action result", "div");
-const inputRef = Html.ref("Container search", "input");
 const icons = { containers: Box, images: Layers, volumes: HardDrive, networks: Network };
 const link = "inline-flex min-h-8 items-center gap-1.5 text-accent-text hover:underline";
 
@@ -511,9 +516,9 @@ export const ContainersPage = Html.component({
   name: "ContainersPage",
   props: Schema.Struct({ route: AppRoute.subset(["Containers"]), admin: Schema.Boolean }),
   model: Schema.Struct({
+    toolbarHeight: Schema.Finite,
     q: Schema.String,
-    problems: Schema.Boolean,
-    updates: Schema.Boolean,
+    only: ContainerFilter,
     limit: Schema.Int,
     result: Schema.NullOr(Schema.Struct(actionResult)),
   }),
@@ -525,11 +530,11 @@ export const ContainersPage = Html.component({
   },
 })
   .make({
-    init: () => ({ q: "", problems: false, updates: false, limit: 100, result: null }),
+    init: () => ({ toolbarHeight: 0, q: "", only: null, limit: 100, result: null }),
     update: {
       Searched: ($, { q }) => $.evolve({ q, limit: 100 }),
-      Filtered: ($) => $.evolve({ problems: !$.model.problems, updates: false, limit: 100 }),
-      UpdatesFiltered: ($) => $.evolve({ updates: !$.model.updates, problems: false, limit: 100 }),
+      Filtered: ($, { only }) => $.evolve({ only, limit: 100 }),
+      ToolbarMeasured: ($, { height }) => $.evolve({ toolbarHeight: height }),
       More: ($) => $.evolve({ limit: $.model.limit + 100 }),
       ChangingService: ($, { selection, subject }) =>
         $.evolve({ result: null }).run(
@@ -557,7 +562,7 @@ export const ContainersPage = Html.component({
         $.evolve({ result: { subject, status, problem: failure } }),
       Dismissed: ($) => $.evolve({ result: null }),
     },
-    view: (h, { q, problems, updates, limit, result: outcome }) => {
+    view: (h, { toolbarHeight, q, only, limit, result: outcome }) => {
       const fleet = currentFleet(h.queries.fleet);
 
       if (!fleet || !AsyncResult.isSuccess(h.queries.inventories)) {
@@ -631,15 +636,15 @@ export const ContainersPage = Html.component({
         : undefined;
 
       const groups = groupedResources(shown, kind, q, {
-        updatesOnly: kind === "containers" && updates,
-        problemsOnly: kind === "containers" && problems,
+        updatesOnly: kind === "containers" && only === "updates",
+        problemsOnly: kind === "containers" && only === "problems",
       });
 
       const base = machine ? { machine } : {};
       const total = groups.reduce((n, g) => n + g.items.length, 0);
       const panel = Boolean(showSummary) || Boolean(item);
 
-      const filtering = (kind === "containers" && (problems || updates)) || Boolean(q.trim());
+      const filtering = (kind === "containers" && only !== null) || Boolean(q.trim());
 
       const focus = shown[0];
 
@@ -649,6 +654,7 @@ export const ContainersPage = Html.component({
           : null;
 
       const full = logs === "full";
+      const toolbarShown = !full && (!panel || toolbarHeight > 0);
 
       const logsHref = (mode: "panel" | "full", id = item) =>
         href({ search: { ...base, kind, ...(on && { on }), ...(id && { item: id }), logs: mode } });
@@ -664,66 +670,69 @@ export const ContainersPage = Html.component({
 
       let remaining = limit;
 
+      const filter = (id: "problems" | "updates") =>
+        switchFilter({
+          id,
+          on: only === id,
+          count: null,
+          onChange: (enabled) => Message.Filtered({ only: enabled ? id : null }),
+        });
+
       return h.div
-        .class("flex min-h-0 flex-1 flex-col text-sm lg:flex-row")
+        .class(
+          "flex min-h-0 flex-1 flex-col text-sm",
+          !full && "lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(21rem,1fr)] lg:grid-rows-[auto_1fr]",
+        )
+        .style({
+          "--panel-top": `calc(var(--app-header-height) + ${full ? 0 : toolbarHeight}px)`,
+        })
         .onMount(focusSelection({ item: item ?? null }))
         .children(
           h.div
             .class(
-              "min-w-0 flex-1 space-y-3 px-3 py-3 sm:px-6",
+              "col-span-full min-w-0 space-y-3 bg-canvas px-4 pt-1 pb-3 sm:px-6 lg:sticky lg:top-(--app-header-height) lg:z-10",
               full ? "hidden" : panel && "max-lg:hidden",
+            )
+            .onMount(
+              watchHeight({}).pipe(Mount.map((height) => Message.ToolbarMeasured({ height }))),
             )
             .children(
               h.h1.class("sr-only").children("Containers"),
-              h.div
-                .class(
-                  "flex flex-wrap items-center gap-1 sm:gap-2 [&_button]:scroll-mt-20 [&_a]:scroll-mt-20 [&_input]:scroll-mt-20",
-                )
-                .children(
-                  ViewSwitch(h, {
-                    label: "Docker resources",
-                    views: ResourceKind.literals.map((k) => ({
-                      label: labels[k],
-                      href: href({ search: { ...base, kind: k } }),
-                      isShown: k === kind,
-                    })),
-                  }),
-                  h.div.class("min-w-24 flex-1").children(
-                    overviewSearch(h, {
-                      inputRef,
-                      label: "Search " + kind,
-                      value: q,
-                      shortcut: false,
-                      onSearch: (value) => Message.Searched({ q: value }),
-                      onClear: Message.Searched({ q: "" }),
-                    }),
-                  ),
+              h.div.class("pb-px text-base").children(
+                PageTabs(h, {
+                  label: "Docker resources",
+                  tabs: ResourceKind.literals.map((k) => ({
+                    label: labels[k],
+                    href: href({ search: { ...base, kind: k } }),
+                    current: k === kind,
+                  })),
+                }),
+              ),
+              FilterBar(h, {
+                key: "filters",
+                shown: toolbarShown,
+                toolbar: true,
+                status: {
+                  text: plural(total, kind.slice(0, -1)),
+                  hint: null,
+                  note: null,
+                  searching: false,
+                },
+                search: toolbarSearch(h, {
+                  shown: toolbarShown,
+                  label: "Search " + kind,
+                  value: q,
+                  onSearch: (value) => Message.Searched({ q: value }),
+                  onClear: Message.Searched({ q: "" }),
+                }),
+                filters: [
                   kind === "containers" &&
-                    (updates || shown.some((host) => host.checksUpdates)) &&
-                    h.button
-                      .class(toolClass(updates))
-                      .attrs({
-                        type: "button",
-                        "aria-pressed": updates ? "true" : "false",
-                        "aria-label": "Updates only",
-                        title: "Updates only",
-                      })
-                      .on("click", Message.UpdatesFiltered())
-                      .children(
-                        Icon(h, CircleArrowUp),
-                        h.span.class("max-sm:text-xs").children("Updates"),
-                      ),
-                  kind === "containers" &&
-                    h.button
-                      .class(toolClass(problems))
-                      .attrs({
-                        type: "button",
-                        "aria-pressed": problems ? "true" : "false",
-                        "aria-label": "Problems only",
-                        title: "Problems only",
-                      })
-                      .on("click", Message.Filtered())
-                      .children(Icon(h, TriangleAlert), problems && "Problems only"),
+                    (only === "updates" || shown.some((host) => host.checksUpdates)) &&
+                    filter("updates"),
+                  kind === "containers" && filter("problems"),
+                ],
+                onClear: Message.Filtered({ only: null }),
+                actions: [
                   h.props.admin &&
                     ContainerCleanup(h, {
                       key: machine ?? "all",
@@ -750,8 +759,19 @@ export const ContainersPage = Html.component({
                       "aria-label": "Summary",
                       title: "Summary",
                     })
-                    .children(Icon(h, ClipboardList), "Summary"),
-                ),
+                    .children(
+                      Icon(h, ClipboardList),
+                      h.span.class("max-md:sr-only").children("Summary"),
+                    ),
+                ],
+              }),
+            ),
+          h.div
+            .class(
+              "min-h-0 min-w-0 flex-1 space-y-3 px-4 pb-3 sm:px-6 lg:[&_:is(a,button,summary)]:scroll-mt-(--panel-top)",
+              full ? "hidden" : panel && "max-lg:hidden",
+            )
+            .children(
               machine &&
                 h.a
                   .attr("href", href({ search: { kind } }))
@@ -976,10 +996,10 @@ export const ContainersPage = Html.component({
             ),
           h.aside
             .class(
-              "min-w-0 max-lg:min-h-[calc(100dvh-var(--app-header-height))] border-line bg-surface lg:sticky lg:top-(--app-header-height) lg:h-[calc(100dvh-var(--app-header-height))] lg:w-1/3 lg:min-w-84 lg:overflow-auto lg:border-s",
+              "min-w-0 max-lg:min-h-[calc(100dvh-var(--app-header-height))] border-line bg-surface lg:sticky lg:top-(--panel-top) lg:h-[calc(100dvh-var(--panel-top))] lg:overflow-auto lg:border-s",
               !panel && "max-lg:hidden",
-              viewing && "flex h-[calc(100dvh-var(--app-header-height))] flex-col",
-              full && "lg:!w-full lg:!border-s-0",
+              viewing && "flex flex-col max-lg:h-[calc(100dvh-var(--app-header-height))]",
+              full && "lg:!border-s-0",
             )
             .children(
               h.div

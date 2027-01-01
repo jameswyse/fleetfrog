@@ -1,6 +1,6 @@
 import { Predicate, Schema, Stream } from "effect";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, Check } from "lucide";
 
 import { AppRoute, CopyAge, CopySort, CopyState } from "#/app/routes.ts";
@@ -21,7 +21,7 @@ import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
 import { usesSharedArchive } from "../../archive/SharedArchive.ts";
 import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
-import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { focusToolbarSearch, toolbarSearch } from "../../overview/overviewSearch.ts";
 import { fileSize } from "../folderSize.ts";
 import { repositoryViews } from "../repositoryViews.ts";
 import { listedCopies, workingCopies } from "./copies.ts";
@@ -65,8 +65,6 @@ const Message = UiSchema.TaggedEnum({
     completed: Schema.Array(Completed),
   },
   Searched: { query: Schema.String },
-  FocusedSearch: {},
-  Cleared: {},
   ChoseMachine: { machine: Schema.NullOr(MachineId) },
   Filtered: { show: Schema.NullOr(CopyState) },
   ChangedAge: { age: Schema.NullOr(CopyAge) },
@@ -88,7 +86,6 @@ const pending = (machineId: MachineId): Scan => ({
 
 const headingRef = Html.ref("Clean up step", "h1");
 export const focusStep = HtmlCommand.focus(headingRef, () => Component.noop);
-const searchRef = Html.ref("Folder search", "input");
 
 const states = {
   finished: "Finished",
@@ -144,10 +141,6 @@ export const CleanUpPage = Html.component({
             Stream.map(() => Message.Tick()),
           ),
         ),
-      model.scans.length > 0 &&
-        !model.caches &&
-        !model.review &&
-        HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
       Archiving: ($, { open }) => $.evolve({ archiving: open }),
@@ -221,10 +214,9 @@ export const CleanUpPage = Html.component({
         const focus =
           repo && !folder
             ? HtmlCommand.focus(repoRef.at(repo), () => Component.noop)
-            : HtmlCommand.focus(
-                folder ? folderRef(folder.machineId, folder.path) : searchRef,
-                () => Component.noop,
-              );
+            : folder
+              ? HtmlCommand.focus(folderRef(folder.machineId, folder.path), () => Component.noop)
+              : focusToolbarSearch;
 
         return $.evolve({ ids: [] }).run(focus);
       },
@@ -252,16 +244,6 @@ export const CleanUpPage = Html.component({
           Router.patchSearch(AppRoute, $.props.route, {
             q: query || undefined,
           }).pipe(Command.asNoop),
-        ),
-      FocusedSearch: ($) =>
-        $.run(
-          HtmlCommand.focus(searchRef, () => Component.noop),
-          HtmlCommand.select(searchRef, () => Component.noop),
-        ),
-      Cleared: ($) =>
-        $.evolve({ open: null }).run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined }).pipe(Command.asNoop),
-          HtmlCommand.focus(searchRef, () => Component.noop),
         ),
       ChoseMachine: ($, { machine }) =>
         $.evolve({ open: null }).run(
@@ -357,7 +339,7 @@ export const CleanUpPage = Html.component({
         );
 
       const page = h.div.class(
-        "group/cleanup flex min-w-0 flex-col gap-3 px-4 pt-3 pb-6 sm:px-6 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11 max-md:[&_input[type=search]]:scroll-mb-40",
+        "group/cleanup flex min-w-0 flex-col gap-3 px-4 pt-1 pb-6 sm:px-6 max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11 max-md:[&_input[type=search]]:scroll-mb-40",
       );
 
       const heading = h.h1
@@ -366,10 +348,7 @@ export const CleanUpPage = Html.component({
         .class("sr-only scroll-mt-24")
         .children("Clean up · ", names[step - 1], " ", stepCount(step));
 
-      const navigation = repositoryViews(h, "clean-up", { admin: true }).class(
-        "max-md:w-full max-md:[&_a]:min-h-[44px] max-md:[&_a]:min-w-[44px] max-md:[&_a]:flex-auto max-md:[&_a]:justify-center max-md:[&_a]:px-0.5",
-        "max-xs:grid max-xs:grid-cols-2 max-xs:text-center max-xs:wrap-anywhere max-xs:[&_a]:whitespace-normal",
-      );
+      const navigation = repositoryViews(h, "clean-up", { admin: true });
 
       if (!scans.length) {
         return page.children(
@@ -586,6 +565,7 @@ export const CleanUpPage = Html.component({
           modes,
         ),
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: true,
           status: {
@@ -594,13 +574,12 @@ export const CleanUpPage = Html.component({
             note: null,
             searching: false,
           },
-          search: overviewSearch(h, {
-            inputRef: searchRef,
+          search: toolbarSearch(h, {
+            shown: true,
             label: "Search repos and folders",
             value: search.q ?? "",
-            shortcut: true,
             onSearch: (query) => Message.Searched({ query }),
-            onClear: Message.Cleared(),
+            onClear: Message.Searched({ query: "" }),
           }),
           filters: [
             scans.length > 1 &&

@@ -5,6 +5,7 @@ import {
   Box,
   CalendarDays,
   CircleAlert,
+  CircleArrowUp,
   CircleCheck,
   FilePen,
   Folder,
@@ -46,12 +47,14 @@ export const FieldId = Schema.Literals([
   "person",
   "author",
   "pinned",
+  "problems",
   "project",
   "provider",
   "repository",
   "saved",
   "state",
   "type",
+  "updates",
 ]);
 export type FieldId = typeof FieldId.Type;
 
@@ -73,6 +76,8 @@ export const fieldNames = {
   author: { label: "Saved by", icon: Users },
   pinned: { label: "Pinned", icon: Pin },
   person: { label: "Person", icon: Users },
+  problems: { label: "Problems only", icon: TriangleAlert },
+  updates: { label: "Updates only", icon: CircleArrowUp },
   project: { label: "Project", icon: FolderKanban },
   provider: { label: "Provider", icon: Bot },
   repository: { label: "Repository", icon: FolderGit2 },

@@ -31,7 +31,7 @@ test("[deterministic] phone Clean up keeps the step and review visible at 200% t
     await screen.getByRole("button", { name: "Measure 1 machine" }).click();
     await checkStep("Choose Step 2 of 3");
     await screen.getByRole("button", { name: /Select .* finished worktrees/ }).click();
-    await screen.getByRole("searchbox", { name: "Search repos and folders" }).click();
+    await screen.getByRole("button", { name: "Search repos and folders" }).click();
     const review = screen.getByRole("button", { name: /Review .* folders/ });
     await expect(review).toBeInViewport({ ratio: 1 });
     await review.click();
@@ -108,6 +108,7 @@ test("[deterministic] clean up worktrees created after the daily disk measuremen
   await repo.click();
   await expect(repo).toContainText("2 selected");
   const search = screen.getByRole("searchbox", { name: "Search repos and folders" });
+  await screen.getByRole("button", { name: "Search repos and folders" }).click();
   await search.fill("later-edits");
   await expect(screen.getByText("1 hidden by filters")).toBeVisible();
   await expect(screen.getByText(tree, { exact: true })).toBeHidden();
