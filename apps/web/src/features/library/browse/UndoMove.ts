@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -32,12 +33,16 @@ const Message = UiSchema.TaggedEnum({
 
 const Events = UiSchema.TaggedEnum({ Closed: {} });
 
-const checkUndo = ({ owner, undo }: { owner: string; undo: string }) =>
+const checkUndo = (
+  { owner, undo }: { owner: string; undo: string },
+  submitted: string | null = null,
+) =>
   Command.map(
     Organize.make({
       owner,
       action: Change.Undo({ undo }),
       previewOnly: true,
+      ...(submitted !== null && { change: submitted }),
     }),
     (result) => Message.Finished({ result }),
   );
@@ -53,6 +58,7 @@ export const UndoMove = Html.component({
   }),
   model: Schema.Struct({
     result: Schema.NullOr(Outcome),
+    submitted: Schema.NullOr(Schema.String),
     selected: Schema.NullOr(Schema.String),
     operation: Schema.NullOr(Operation),
     unavailable: Schema.Boolean,
@@ -83,22 +89,31 @@ export const UndoMove = Html.component({
 })
   .make({
     init: ($) =>
-      $.set({ result: null, selected: null, operation: null, unavailable: false, moved: [] }).run(
-        checkUndo($.props),
-      ),
+      $.set({
+        result: null,
+        submitted: null,
+        selected: null,
+        operation: null,
+        unavailable: false,
+        moved: [],
+      }).run(checkUndo($.props)),
     update: {
-      Retry: ($) => $.run(checkUndo($.props)),
-      Undo: ($) =>
-        $.run(
+      Retry: ($) => $.run(checkUndo($.props, $.model.submitted)),
+      Undo: ($) => {
+        const submitted = $.model.submitted ?? SecureRandom.uuidV4Unsafe();
+
+        return $.evolve({ submitted }).run(
           Command.map(
             Organize.make({
               owner: $.props.owner,
               action: Change.Undo({ undo: $.props.undo }),
+              change: submitted,
               accepted: $.model.result?._tag === "Confirm" ? $.model.result.readers : [],
             }),
             (result) => Message.Finished({ result }),
           ),
-        ),
+        );
+      },
       Finished: ($, { result }) =>
         result._tag === "Changed" ? $.emit(Events.Closed()) : $.evolve({ result }),
       Picked: ($, { id }) => $.evolve({ selected: id, operation: null, unavailable: false }),

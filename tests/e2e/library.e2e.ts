@@ -2764,3 +2764,48 @@ testOwner(
     assert.match(await browser.url(), /\/compare\?from=1&to=3$/u);
   },
 );
+
+testOwner(
+  "[deterministic] going back from a file returns to the same place in a long Library folder",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/library?browse=folders`);
+    await button(screen, "Add").click();
+    await button(screen, "New folder").click();
+    const dialog = screen.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Tide records");
+    await dialog.getByRole("button", { name: "Create folder" }).click();
+    await expect(dialog).toBeHidden();
+    await button(screen, "Actions for Tide records").click();
+    await screen.getByRole("menuitem", { name: "Open folder" }).click();
+    await expect(screen.getByRole("heading", { name: "Tide records" })).toBeVisible();
+    const folder = await browser.url();
+
+    const files = Array.from({ length: 250 }, (_, index) => {
+      const file = path.join(fleet.directory, `Tide ${String(index + 1).padStart(3, "0")}.md`);
+      writeFileSync(file, `High tide ${index + 1}`);
+
+      return file;
+    });
+
+    await button(screen, "Add").click();
+    await button(screen, "Upload files").click();
+    await dialog.getByLabel("Choose files").setInputFiles(files);
+    await dialog.getByRole("button", { name: "Upload files", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 60_000 });
+
+    for (const layout of ["Regular", "Big grid"]) {
+      await browser.goto(folder);
+      await chooseLayout(screen, layout);
+      const far = link(screen, "Tide 230");
+
+      await expect(async () => {
+        await browser.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)");
+        await expect(far).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 30_000 });
+      await far.click();
+      await expect(screen.getByRole("heading", { name: "Tide 230" })).toBeVisible();
+      await browser.back();
+      await expect(far).toBeInViewport();
+    }
+  },
+);

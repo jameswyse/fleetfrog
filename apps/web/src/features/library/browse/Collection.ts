@@ -43,10 +43,10 @@ import { SearchText, Today } from "../../sessions/sessionQueries.ts";
 import { dayOf } from "../../sessions/sessionsView.ts";
 import { describeFailure } from "../libraryFailure.ts";
 import { ReadTrash, typedText } from "../libraryQueries.ts";
-import { OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
+import { LoadedLater, OpenLibraryList, RecentOrder } from "../OpenLibraryList.ts";
 import { builtInEntry, builtInFolder } from "./builtInFolders.ts";
 import { dragSource } from "./drag.ts";
-import { Request, projectFolder, type Entry } from "./entry.ts";
+import { Entry, Request, projectFolder } from "./entry.ts";
 import { entryListHeader } from "./entryListHeader.ts";
 import { entryMenu, openProject } from "./entryMenu.ts";
 import { entryRow, sorts, treeRowSpacing } from "./entryRow.ts";
@@ -76,6 +76,8 @@ const Props = Schema.Struct({
   depth: Schema.Int,
   dragging: Schema.Boolean,
   expanded: Schema.Array(Schema.String),
+  outdatedAbove: Schema.optionalKey(Schema.Boolean),
+  page: Schema.optionalKey(Schema.Int),
 });
 type Props = typeof Props.Type;
 
@@ -132,6 +134,14 @@ const listsShelves = ({ project, scope, base, after, depth }: Props) => {
 const sameCursor = (a: EntryCursor, b: EntryCursor) =>
   a.id === b.id && a.rank === b.rank && a.key === b.key;
 
+const listKey = ({ scope, base, view }: Props) =>
+  JSON.stringify([base ?? scope, folderSort(view), view.layout]);
+
+const pagesBefore = (
+  props: Props,
+  list: { readonly laterPages: Readonly<Record<string, number>> } | undefined,
+) => list?.laterPages[listKey(props)] ?? 0;
+
 type GridPage<E> = {
   readonly args: { readonly after?: EntryCursor };
   readonly result: AsyncResult.AsyncResult<typeof LibraryFolderPage.Type, E>;
@@ -174,15 +184,15 @@ function restoreGridPages<E extends { readonly _tag: string }>(
   first: typeof LibraryFolderPage.Type | null,
   pages: readonly GridPage<E>[],
 ) {
-  if (!wanted) {
-    return null;
+  const { next, loading, cursors, entries } = gridListing(first, pages);
+
+  if (!wanted || loading) {
+    return {};
   }
 
-  const grid = gridListing(first, pages);
-
-  return grid.next && !grid.loading && grid.cursors.length < wanted
-    ? [...grid.cursors, grid.next]
-    : null;
+  return next && cursors.length < wanted
+    ? { gridCursors: [...cursors, next] }
+    : { laterEntries: entries };
 }
 
 const feedback = notice("library-folder");
@@ -200,7 +210,8 @@ export const Collection = Html.component({
     menu: Schema.NullOr(OpenContextMenu),
     more: Schema.Boolean,
     gridCursors: Schema.Array(EntryCursor),
-    gridPageCount: Schema.Int,
+    gridPageCount: Schema.NullOr(Schema.Int),
+    laterEntries: Schema.Array(Entry),
     opening: Schema.Array(Schema.String),
     previous: Schema.NullOr(LibraryFolderPage),
   }),
@@ -281,8 +292,16 @@ export const Collection = Html.component({
     found: {
       query: Found,
       args: ({ props: { owner, scope, after } }) =>
-        scope._tag === "Search"
-          ? { owner, text: scope.text, filter: { ...scope.filter, ...(after && { after }) } }
+        scope._tag === "Search" && !after
+          ? { owner, text: scope.text, filter: scope.filter }
+          : undefined,
+    },
+    foundLater: {
+      query: Found,
+      dropPrevious: true,
+      args: ({ props: { owner, scope, after } }) =>
+        scope._tag === "Search" && after
+          ? { owner, text: scope.text, filter: { ...scope.filter, after } }
           : undefined,
     },
   },
@@ -291,7 +310,8 @@ export const Collection = Html.component({
     menu: null,
     more: false,
     gridCursors: [],
-    gridPageCount: 0,
+    gridPageCount: null,
+    laterEntries: [],
     opening: [],
     previous: null,
   }),
@@ -324,20 +344,23 @@ export const Collection = Html.component({
       );
     },
     Ordered: ($, { ids }) => $.send(OpenLibraryList, RecentOrder({ ids })),
-    Loaded: ($, { page }) => {
-      const gridCursors = restoreGridPages($.model.gridPageCount, page, $.queries.gridPages);
-
-      return $.evolve({ previous: page, ...(gridCursors && { gridCursors }) });
-    },
-    GridUpdated: ($) => {
-      const gridCursors = restoreGridPages(
-        $.model.gridPageCount,
-        loadedValue($.queries.folder),
-        $.queries.gridPages,
-      );
-
-      return gridCursors ? $.evolve({ gridCursors }) : $;
-    },
+    Loaded: ($, { page }) =>
+      $.evolve({
+        previous: page,
+        ...restoreGridPages(
+          $.model.gridPageCount ?? pagesBefore($.props, $.reads.list),
+          page,
+          $.queries.gridPages,
+        ),
+      }),
+    GridUpdated: ($) =>
+      $.evolve(
+        restoreGridPages(
+          $.model.gridPageCount ?? pagesBefore($.props, $.reads.list),
+          loadedValue($.queries.folder),
+          $.queries.gridPages,
+        ),
+      ),
     Ready: ($, { id, problem }) => {
       if (!$.model.opening.includes(id)) {
         return $;
@@ -355,11 +378,27 @@ export const Collection = Html.component({
     Cleared: ($) => $.emit(Events.Cleared()),
     Toggled: ($, { id }) => $.emit(Events.Toggled({ id })),
     Menu: ($, { change }) => $.evolve({ menu: changedMenu(change) }),
-    More: ($) => $.evolve({ more: true }),
-    MoreGrid: ($, { cursors }) => $.evolve({ gridCursors: cursors, gridPageCount: cursors.length }),
+    More: ($) => {
+      const pages = ($.props.page ?? 0) + 1;
+      const shown = $.evolve({ more: true });
+
+      return $.props.scope._tag === "Search" || pages <= pagesBefore($.props, $.reads.list)
+        ? shown
+        : shown.send(OpenLibraryList, LoadedLater({ list: listKey($.props), pages }));
+    },
+    MoreGrid: ($, { cursors }) => {
+      const shown = $.evolve({ gridCursors: cursors, gridPageCount: cursors.length });
+
+      return cursors.length
+        ? shown.send(
+            OpenLibraryList,
+            LoadedLater({ list: listKey($.props), pages: cursors.length }),
+          )
+        : shown.evolve({ laterEntries: [] });
+    },
     Retry: ($) => $.run(retryTree.make({})),
   },
-  view: (h, { menu, more, opening, previous }) => {
+  view: (h, { menu, more, opening, previous, laterEntries, gridPageCount }) => {
     const { expanded } = h.props;
 
     function nested(key: string, props: Props): Content {
@@ -399,7 +438,8 @@ export const Collection = Html.component({
     const places = loadedPlaces(h.queries.projects) ?? noPlaces;
     const machines = loadedValue(h.queries.machineIcons) ?? [];
     const day = loadedValue(h.queries.day);
-    const found = requested._tag === "Search" ? loadedValue(h.queries.found) : null;
+    const foundResult = after ? h.queries.foundLater : h.queries.found;
+    const found = requested._tag === "Search" ? loadedValue(foundResult) : null;
     const scope = found ? requested : (base ?? requested);
     const recent = scope._tag === "Recent" ? loadedValue(h.queries.recent) : null;
 
@@ -410,6 +450,18 @@ export const Collection = Html.component({
 
     const roots = scope._tag === "Root" ? loadedValue(h.queries.roots) : null;
     const fullName = Boolean(h.props.fullName) || Boolean(folder?.folder?.folder?.keepTogether);
+
+    const pages = gridListing(currentPage, h.queries.gridPages);
+
+    const results = [
+      h.queries.recent,
+      h.queries.folder,
+      foundResult,
+      h.queries.roots,
+      ...pages.results,
+    ];
+
+    const outdatedAbove = Boolean(h.props.outdatedAbove);
 
     const childProps = {
       owner: h.props.owner,
@@ -422,17 +474,8 @@ export const Collection = Html.component({
       canDownload: h.props.canDownload,
       expanded,
       ...(shelf && { shelf }),
+      outdatedAbove: outdatedAbove || isOutdated(results),
     };
-
-    const pages = gridListing(currentPage, h.queries.gridPages);
-
-    const results = [
-      h.queries.recent,
-      h.queries.folder,
-      h.queries.found,
-      h.queries.roots,
-      ...pages.results,
-    ];
 
     const error = failureOf(...results.map((result) => keepLoaded<unknown, ClientError>(result)));
 
@@ -463,10 +506,14 @@ export const Collection = Html.component({
       return depth || after ? h.div : PanelLoading(h, "Loading the Library…");
     }
 
-    const entries: Entry[] = recent?.flatMap((row) => row.entries) ?? [
-      ...(folder?.entries ?? found?.entries ?? []),
-      ...pages.entries,
-    ];
+    const pagesShown = gridPageCount ?? pagesBefore(h.props, h.reads.list);
+    const reloadingPages = pages.next !== null && pages.cursors.length < pagesShown;
+    const reloaded = [...(folder?.entries ?? found?.entries ?? []), ...pages.entries];
+    const reloadedIds = new Set(reloaded.map(({ id }) => id));
+
+    const kept = reloadingPages ? laterEntries.filter(({ id }) => !reloadedIds.has(id)) : [];
+
+    const entries: Entry[] = recent?.flatMap((row) => row.entries) ?? [...reloaded, ...kept];
 
     const projects: Entry[] = [];
     const empty: Entry[] = [];
@@ -743,18 +790,23 @@ export const Collection = Html.component({
 
       const continuation =
         next &&
+        kept.length === 0 &&
         (() => {
           if (pages.loading) {
             return PanelLoading(h, "Loading folders…");
           }
 
-          if (more && !pagedGrid) {
+          const shownBefore =
+            scope._tag !== "Search" && (h.props.page ?? 0) < pagesBefore(h.props, h.reads.list);
+
+          if ((more || shownBefore) && !pagedGrid) {
             return nested(
               JSON.stringify(["next", view.sort, scope._tag === "Search" ? next : scope]),
               {
                 ...childProps,
-                scope,
+                scope: found ? Scope.Search(found.search) : scope,
                 after: next,
+                page: (h.props.page ?? 0) + 1,
               },
             );
           }
@@ -918,9 +970,10 @@ export const Collection = Html.component({
 
       const pinned = scope._tag === "Search" && scope.filter.pinned;
 
-      const byPin = pages.entries.length
-        ? entries.toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
-        : entries;
+      const byPin =
+        pagedGrid && pagesShown
+          ? entries.toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
+          : entries;
 
       const split =
         grid &&
@@ -1039,7 +1092,7 @@ export const Collection = Html.component({
       onChange: (change) => Message.Menu({ change }),
       view: (area) =>
         h.div
-          .attr("aria-busy", h.queries.found.waiting ? "true" : "false")
+          .attr("aria-busy", foundResult.waiting ? "true" : "false")
           .onMount(keepRowFocus())
           .children(
             h.div
@@ -1062,11 +1115,10 @@ export const Collection = Html.component({
                   .class("space-y-3")
                   .children(render(area)),
               ),
-            !depth &&
-              !after &&
+            !outdatedAbove &&
               isOutdated(results) &&
               RefreshNotice(h, {
-                subject: "these files",
+                subject: "the file list",
                 results,
                 onRetry: Message.Retry(),
               }),

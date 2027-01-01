@@ -11,6 +11,7 @@ export const ListedLibrary = Schema.Struct({
   overview: AppRoute.subset(["Library"]),
   text: SearchText,
   recent: Schema.optionalKey(Schema.Array(Schema.String)),
+  laterPages: Schema.Record(Schema.String, Schema.Int),
 });
 type ListedLibrary = typeof ListedLibrary.Type;
 
@@ -18,11 +19,16 @@ const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText, directory: Schema.optionalKey(Schema.String) },
   Moved: {},
   RecentOrder: { ids: Schema.Array(Schema.String) },
+  LoadedLater: { list: Schema.String, pages: Schema.Int },
 });
 
-export const { Searched, RecentOrder } = Message;
+export const { Searched, RecentOrder, LoadedLater } = Message;
 
-const unsearched: ListedLibrary = { overview: AppRoute.Library(), text: noText };
+const unsearched: ListedLibrary = {
+  overview: AppRoute.Library(),
+  text: noText,
+  laterPages: {},
+};
 
 function keepsSearch(next: ListedLibrary["overview"], previous: ListedLibrary["overview"]) {
   const shelf = shelfOf(previous.search);
@@ -38,6 +44,7 @@ const listedAt = (route: AppRoute, listed: ListedLibrary): ListedLibrary =>
     ? {
         text: keepsSearch(route, listed.overview) ? listed.text : noText,
         overview: route,
+        laterPages: listed.laterPages,
       }
     : listed;
 
@@ -46,7 +53,7 @@ export const OpenLibraryList = Component.define({
   props: Schema.Struct({ route: AppRoute }),
   model: ListedLibrary,
   message: Message,
-  shares: { value: ({ model }) => model, receives: ["Searched", "RecentOrder"] },
+  shares: { value: ({ model }) => model, receives: ["Searched", "RecentOrder", "LoadedLater"] },
 }).make({
   init: ({ props }) => listedAt(props.route, unsearched),
   onPropsChange: () => Message.Moved(),
@@ -55,6 +62,8 @@ export const OpenLibraryList = Component.define({
       $.props.route._tag === "Library" && Object.keys($.props.route.search).length === 0
         ? $.evolve({ recent: ids })
         : $,
+    LoadedLater: ($, { list, pages }) =>
+      $.evolve({ laterPages: (lists) => ({ ...lists, [list]: pages }) }),
     Searched: ($, { text, directory }) =>
       $.evolve({
         text,
