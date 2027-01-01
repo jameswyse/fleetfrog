@@ -7,6 +7,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 import { ProjectReceipt } from "@fleetfrog/protocol/projects";
 
 import { Message, Snapshot, ProjectWrite } from "./directoryModel.ts";
@@ -29,12 +30,14 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
 
       const updates = hub
         .watch((client) =>
-          client.WatchProjects({}, { headers: { "x-fleetfrog-owner": owner } }).pipe(
-            Stream.catchTags({
-              ProjectsUnavailable: () => Stream.succeed(null),
-              Denied: (denied) => Stream.succeed(denied),
-            }),
-          ),
+          client
+            .WatchProjects({}, { headers: { [iconHeader]: "1", "x-fleetfrog-owner": owner } })
+            .pipe(
+              Stream.catchTags({
+                ProjectsUnavailable: () => Stream.succeed(null),
+                Denied: (denied) => Stream.succeed(denied),
+              }),
+            ),
         )
         .pipe(
           Stream.mapEffect((update) => {

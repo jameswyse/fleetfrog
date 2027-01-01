@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-pub use window::{close_for_good, is_open, open};
+pub use window::{check_location, close_for_good, is_open, open};
 
 use crate::client::views::agent_name;
 use crate::local_settings::Change;
@@ -408,7 +408,7 @@ mod tests {
             .args(["-import-objc-header", &format!("{FOLDER}/bridge.h")])
             .args(["-o", &program])
             .args(["CheckMessages", "SettingsFiles", "SettingsModel"].map(source))
-            .args(["SettingsSections", "SettingsWindow"].map(source))
+            .args(["AppLocation", "SettingsSections", "SettingsWindow"].map(source))
             .output()
             .unwrap();
 

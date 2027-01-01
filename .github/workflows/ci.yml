@@ -121,8 +121,16 @@ jobs:
     continue-on-error: true
     outputs:
       status: ${{ steps.agent.outputs.status }}
+      release: ${{ steps.release.outputs.cache-hit }}
+      release-key: ${{ steps.release.outputs.cache-primary-key }}
     steps:
       - *checkout
+      - id: release
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          lookup-only: true
+          path: macos-release-passed
+          key: macos-release-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'apps/agent/**', 'apps/hub/package.json') }}
       - id: restore
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with: &macos-tests
@@ -155,6 +163,34 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with: *macos-tests
       - run: pnpm test:unit --filter=@fleetfrog/agent
+
+  macos-release:
+    name: Mac release build
+    needs: macos-cache
+    if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.outputs.release != 'true' }}
+    runs-on: macos-15
+    steps:
+      - *checkout
+      - *install
+      - working-directory: apps/agent
+        env:
+          FLEETFROG_RELEASE: "1"
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          bin=target/aarch64-apple-darwin/release/fleetfrog
+          test "$("$bin" --version)" = "$(jq -r .version ../hub/package.json)"
+          "$bin" write-unsigned-app "$RUNNER_TEMP/FleetFrog.app"
+          test -x "$RUNNER_TEMP/FleetFrog.app/Contents/MacOS/FleetFrog"
+          xcrun otool -l "$bin" | grep -E 'minos 11\.0$'
+          libraries=$(xcrun dyld_info -linked_dylibs "$bin")
+          grep -E 'weak.*libswift_Concurrency' <<< "$libraries"
+          grep -E 'weak.*libswiftObservation' <<< "$libraries"
+          touch ../../macos-release-passed
+      - if: needs.macos-cache.outputs.release-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: macos-release-passed
+          key: ${{ needs.macos-cache.outputs.release-key }}
 
   e2e:
     name: Deterministic e2e (${{ matrix.width }}, ${{ matrix.shard }}/3)

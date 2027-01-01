@@ -30,6 +30,7 @@
     "alchemy": "2.0.0-beta.88",
     "aws4fetch": "1.0.20",
     "effect": "catalog:",
+    "lucide": "1.94.0",
     "openid-client": "catalog:"
   },
   "devDependencies": {

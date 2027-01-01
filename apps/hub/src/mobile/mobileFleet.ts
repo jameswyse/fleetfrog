@@ -15,6 +15,7 @@ import { Alerts } from "../alerts/alerts.ts";
 import { canSeeApproval } from "../approvals/approvalRequests.ts";
 import { shownClient, showUnseen } from "../approvals/untrustedText.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { withPicture } from "../icons/iconPictures.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 
 import type { MobileAccount } from "./mobileSessions.ts";
@@ -148,7 +149,7 @@ export const mobileFleet = Effect.fn("Mobile.fleet")(function* ({ owner, role }:
     order by r.requested_at desc`.pipe(Effect.flatMap(decodeRequests));
 
   return {
-    groups: fleet.groups,
+    groups: fleet.groups.map(withPicture),
     stats: fleetStats(
       fleet.machines.map(({ info, usage, includeInFleetStats }) => ({
         system: info.system,

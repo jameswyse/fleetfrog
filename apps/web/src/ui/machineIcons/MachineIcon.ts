@@ -3,7 +3,7 @@ import { Box, Server, type IconNode } from "lucide";
 
 import { groupSymbols } from "../groupSymbols.ts";
 import { HostIcon, Icon } from "../Icon.ts";
-import { devices } from "./devices.ts";
+import { deviceGlyphs } from "./devices.ts";
 import { shownIcon, type ShownIcon } from "./shownIcon.ts";
 
 import type { View } from "effect/ui";
@@ -49,7 +49,7 @@ export function MachineGlyph<M>(
 
   switch (icon._tag) {
     case "Device":
-      return Icon(h, devices[icon.name].glyph, className);
+      return Icon(h, deviceGlyphs[icon.name], className);
     case "Symbol":
       return LucideSymbol(h, { key, name: icon.name, className });
     case "Logo":

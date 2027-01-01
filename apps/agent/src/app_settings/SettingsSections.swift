@@ -104,7 +104,7 @@ struct GeneralSection: View {
                 Toggle(isOn: Binding(get: { agent.startAtLogin }, set: { model.choose(.startAtLogin($0)) })) {
                     Text("Start at login")
                     if !agent.startAtLogin {
-                        Text("FleetFrog keeps running now. After you next log in or restart, this Mac will appear offline until you open FleetFrog.")
+                        Text("After you next log in or restart, this Mac will appear offline until you open FleetFrog.")
                     }
                 }
                 if agent.blocked {
