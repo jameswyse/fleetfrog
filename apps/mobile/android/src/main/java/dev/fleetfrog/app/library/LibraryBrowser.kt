@@ -57,7 +57,8 @@ import java.time.format.DateTimeFormatter
 
 enum class LibraryView { Recent, Folders }
 
-class LibraryTab(hub: Hub, expired: () -> Unit, view: LibraryView = LibraryView.Recent, val reader: LibraryPath = LibraryPath()) {
+class LibraryTab(private val hub: Hub, expired: () -> Unit, view: LibraryView = LibraryView.Recent, val reader: LibraryPath = LibraryPath()) {
+    fun belongsTo(other: Hub) = hub.signInKey == other.signInKey
     var view by mutableStateOf(view)
     var text by mutableStateOf<String?>(null)
     var kind by mutableStateOf<LibraryKind?>(null)
@@ -103,7 +104,7 @@ class LibraryTab(hub: Hub, expired: () -> Unit, view: LibraryView = LibraryView.
 
 @Composable
 private fun libraryTab(hub: Hub, model: FleetModel) = key(hub.signInKey) {
-    val retained = model.library
+    val retained = model.library?.takeIf { it.belongsTo(hub) }
     val tab = rememberSaveable(saver = listSaver<LibraryTab, Any>(
         save = { listOf(it.view.name, it.reader.saved()) },
         restore = { saved ->
@@ -237,7 +238,7 @@ private fun LibraryList(hub: Hub, tab: LibraryTab, wide: Boolean, retry: () -> U
         }
         return
     }
-    val unreachable = { rows: List<*>?, problem: String? -> rows == null && problem != null && saved != null && saved.copies.isNotEmpty() }
+    val unreachable = { rows: List<*>?, problem: String? -> rows == null && problem != null && saved != null && (saved.locked || saved.copies.isNotEmpty()) }
     val views: LazyListScope.() -> Unit = {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {

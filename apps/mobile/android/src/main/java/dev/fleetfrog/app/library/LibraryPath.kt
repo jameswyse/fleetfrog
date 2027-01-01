@@ -75,8 +75,8 @@ class OpenItem(val id: String) {
         if (item == null) saved?.files(id)?.let { (copy, files) -> show(copy, files, offline = true) }
         try {
             val latest = hub.libraryItem(id)
-            if (saved?.has(id) == true && saved.copies[id]?.sameFiles(latest) == false) saved.save(latest, null)
-            if (item?.sameFiles(latest) != true) show(latest, LibraryCache.files(context, hub, latest))
+            saved?.update(latest)
+            if (item?.sameFiles(latest) != true) show(latest, LibraryCache.files(context, hub, saved, latest))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -85,7 +85,7 @@ class OpenItem(val id: String) {
                 show(null, null)
             }
             if (refused?.itemUnavailable == true) saved?.remove(id)
-            if (!offline) problem = failure(error)
+            if (item == null || saved?.has(id) != true) problem = failure(error)
             if (refused?.expired == true) expired()
         }
     }

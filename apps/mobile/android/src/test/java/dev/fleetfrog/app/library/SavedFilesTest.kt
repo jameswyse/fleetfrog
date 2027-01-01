@@ -60,6 +60,7 @@ class SavedFilesTest {
 
     @Test fun onlyTheSameAccountUnlocksFilesAfterSigningInAgain() = runBlocking {
         saved().apply { load(); confirm("ari", month) }.run { keep(item("note.txt")); lock(); assertTrue(locked) }
+        assertTrue(saved().apply { load() }.locked)
         val again = saved("new key").apply { load() }
         assertFalse(again.known)
         assertFalse(again.has(sampleId))
@@ -81,6 +82,47 @@ class SavedFilesTest {
         saved.keep(item("more.txt"))
         assertEquals(setOf("item.json", "more.txt"), stored())
         assertNull(saved.problems[sampleId])
+    }
+
+    @Test fun anEndedSignInStaysLockedWhenALateReplyArrives() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(item("note.txt"))
+        saved.lock()
+        saved.renewed(month)
+        assertFalse(saved.has(sampleId))
+        assertFalse(saved().apply { load() }.has(sampleId))
+        saved.confirm("ari", month)
+        assertTrue(saved.has(sampleId))
+    }
+
+    @Test fun anUpdateNeverDropsAFileTheHubLost() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(item("a.txt", "b.txt"))
+        val lost = fileJson("b.txt").put("missing", true).put("url", org.json.JSONObject.NULL)
+        saved.update(LibraryItem(itemJson(listOf(fileJson("a.txt"), lost), "a.txt")))
+        saved.finish()
+        assertTrue("b.txt" in stored())
+        assertEquals("b.txt", requireNotNull(saved.files(sampleId)).second.open("b.txt").readText())
+        saved.update(item("a.txt"))
+        saved.finish()
+        assertEquals(setOf("item.json", "a.txt"), stored())
+    }
+
+    @Test fun anEarlierSignInCannotTouchTheNewOnesFiles() = runBlocking {
+        val earlier = saved("old key").apply { load(); confirm("ari", month) }
+        earlier.keep(item("note.txt"))
+        earlier.close()
+        saved().apply { load(); confirm("ari", month) }
+        earlier.lock()
+        earlier.clear()
+        assertTrue(saved().apply { load() }.has(sampleId))
+    }
+
+    @Test fun nothingIsSavedAfterSigningOut() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.close()
+        saved.keep(item("note.txt"))
+        assertEquals(emptySet<String>(), stored())
     }
 
     @Test fun damagedDownloadsAreNeverSaved() = runBlocking {

@@ -156,6 +156,14 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
             ?.also { files ->
                 files.load()
                 hub.renewed = files::renewed
+                hub.ended = { disconnected ->
+                    files.lock()
+                    if (disconnected) viewModelScope.launch {
+                        files.clear()
+                        LibraryPictures.clear()
+                        withContext(Dispatchers.IO) { LibraryCache.clear(getApplication()) }
+                    }
+                }
             }
     }
 
@@ -271,6 +279,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun show(updated: List<Hub>, first: Fleet?) {
+        openSaved(updated.firstOrNull())
         generation++
         updates = FleetUpdates()
         fleet = first
@@ -280,7 +289,6 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
         pullReading = null
         projectView = null
         library = null
-        openSaved(updated.firstOrNull())
         hubs = updated
         restoreLibrary()
         adding = false
@@ -334,7 +342,6 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
                     pullReading = null
                     projectView = null
                     library = null
-                    saved?.let { if (error.disconnected) it.clear() else it.lock() }
                     expired = true
                     updates = FleetUpdates()
                     fleet = null

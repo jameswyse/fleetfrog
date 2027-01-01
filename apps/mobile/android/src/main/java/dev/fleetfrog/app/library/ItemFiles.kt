@@ -84,6 +84,8 @@ object LibraryCache {
     fun shared(context: Context, place: File) =
         place.copyTo(File(File(File(root(context), "shared"), requireNotNull(place.parentFile).name), place.name), overwrite = true)
 
-    fun files(context: Context, hub: Hub, item: LibraryItem) =
-        ItemFiles(item.files, File(File(root(context), hub.signInKey), item.entry.id), hub::download)
+    fun files(context: Context, hub: Hub, saved: SavedFiles?, item: LibraryItem) =
+        ItemFiles(item.files, File(File(root(context), hub.signInKey), item.entry.id)) { file, place ->
+            saved?.stored(item.entry.id, file)?.copyTo(place, overwrite = true) ?: hub.download(file, place)
+        }
 }

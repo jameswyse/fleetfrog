@@ -24,6 +24,7 @@ import java.time.Instant
 import java.util.UUID
 
 private const val manifest = "item.json"
+private const val noSpace = "There isn't enough space on this device."
 private val warningPeriod = Duration.ofDays(7)
 
 private fun named(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
@@ -57,6 +58,8 @@ class SavedFiles(
 ) {
     private val signInPlace = File(home, "sign-in.json")
     private val jobs = mutableStateMapOf<String, Job>()
+    @Volatile private var closed = false
+    private var held by mutableStateOf(false)
     private var signIn by mutableStateOf<SavedSignIn?>(null)
     val problems = mutableStateMapOf<String, String>()
     var copies by mutableStateOf<Map<String, LibraryItem>>(emptyMap())
@@ -64,7 +67,7 @@ class SavedFiles(
 
     val known get() = signIn != null
     val open get() = signIn?.let { it.expires > now() } ?: false
-    val locked get() = copies.isNotEmpty() && !open
+    val locked get() = held && !open
     val endsSoon get() = signIn?.expires?.takeIf { open && copies.isNotEmpty() && it < now() + warningPeriod }
 
     fun has(id: String) = open && id in copies
@@ -76,43 +79,69 @@ class SavedFiles(
     }
 
     suspend fun load() = withContext(Dispatchers.IO) {
-        val saved = readSignIn()?.takeIf { it.key == signInKey } ?: return@withContext
-        signIn = saved
-        readCopies()
+        signIn = readSignIn()?.takeIf { it.key == signInKey }
+        if (signIn != null) readCopies()
+        else held = home.walk().maxDepth(3).any { it.name == manifest }
     }
 
     suspend fun confirm(account: String, expires: Instant) = withContext(Dispatchers.IO) {
+        if (closed) return@withContext
         val folder = named(account)
         home.listFiles().orEmpty().filter { it.isDirectory && it.name != folder }.forEach(File::deleteRecursively)
         keep(SavedSignIn(signInKey, account, expires))
         readCopies()
     }
 
+    fun stored(id: String, file: LibraryFile): File? {
+        val kept = copies[id]?.takeIf { open }?.files?.firstOrNull { it.sha256 == file.sha256 } ?: return null
+        return File(File(directory(id), requireNotNull(kept.sha256)), kept.name).takeIf(File::isFile)
+    }
+
     @Synchronized fun renewed(expires: Instant) {
-        val saved = signIn ?: return
+        val saved = signIn?.takeIf { !closed } ?: return
         if (Duration.between(saved.expires, expires).abs() > Duration.ofMinutes(1)) keep(saved.copy(expires = expires))
     }
 
-    suspend fun lock() = withContext(Dispatchers.IO) { renewed(Instant.EPOCH) }
-
-    suspend fun clear() {
-        close()
-        withContext(Dispatchers.IO) { home.deleteRecursively() }
+    @Synchronized fun lock() {
+        held = held || copies.isNotEmpty()
         signIn = null
         copies = emptyMap()
+        if (!closed) signInPlace.delete()
+        jobs.values.toList().forEach { it.cancel() }
+    }
+
+    suspend fun clear() {
+        if (closed) return
+        close()
+        withContext(Dispatchers.IO) {
+            lock()
+            home.deleteRecursively()
+        }
+        held = false
         problems.clear()
     }
 
-    suspend fun close() = jobs.values.toList().forEach { it.cancelAndJoin() }
+    suspend fun close() {
+        closed = true
+        jobs.values.toList().forEach { it.cancelAndJoin() }
+    }
+
+    fun update(latest: LibraryItem) {
+        val kept = copies[latest.entry.id]?.takeIf { open && !it.sameFiles(latest) } ?: return
+        val lost = latest.files.filter { !it.available }.mapTo(HashSet()) { it.path }
+        if (kept.files.none { it.available && it.path in lost }) save(latest, null)
+    }
 
     fun save(item: LibraryItem, opened: ItemFiles?) {
         val id = item.entry.id
-        if (!open || id in jobs) return
+        if (closed || !open || id in jobs) return
+        val folder = directory(id)
         problems.remove(id)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withContext(Dispatchers.IO) { store(item, opened) }
+                withContext(Dispatchers.IO) { store(item, opened, folder) }
                 copies = copies + (id to item)
+                held = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -130,20 +159,25 @@ class SavedFiles(
         problems.remove(id)
         if (!known) return
         copies = copies - id
+        held = copies.isNotEmpty()
         withContext(Dispatchers.IO) { directory(id).deleteRecursively() }
     }
 
-    private suspend fun store(item: LibraryItem, opened: ItemFiles?) {
+    private suspend fun store(item: LibraryItem, opened: ItemFiles?, folder: File) {
         val files = item.files.filter { it.available }
         if (files.isEmpty()) throw HubProblem("This file is missing from the Library.")
-        val folder = directory(item.entry.id)
-        if (!folder.isDirectory && !folder.mkdirs()) throw HubProblem("There isn't enough space on this device.")
-        if (folder.usableSpace < files.sumOf { it.size }) throw HubProblem("There isn't enough space on this device.")
+        if (!folder.isDirectory) folder.mkdirs()
+        fun fits() = folder.usableSpace >= files.filter { !File(File(folder, requireNotNull(it.sha256)), it.name).isFile }.sumOf { it.size }
+        if (!folder.isDirectory || !fits()) throw HubProblem(noSpace)
         val kept = ItemFiles(item.files, folder) { file, place ->
             opened?.opened(file.path)?.copyTo(place, overwrite = true) ?: download(file, place)
         }
-        files.forEach { kept.open(it.path) }
-        replace(File(folder, manifest), item.source.toString())
+        try {
+            files.forEach { kept.open(it.path) }
+            replace(File(folder, manifest), item.source.toString())
+        } catch (error: IOException) {
+            throw if (error is HubProblem || fits()) error else HubProblem(noSpace)
+        }
         val current = files.mapNotNullTo(hashSetOf(manifest)) { it.sha256 }
         folder.listFiles().orEmpty().filter { it.name !in current }.forEach(File::deleteRecursively)
     }
@@ -163,6 +197,7 @@ class SavedFiles(
         copies = folders.mapNotNull { folder ->
             runCatching { LibraryItem(JSONObject(File(folder, manifest).readText())) }.getOrNull()?.takeIf { it.entry.id == folder.name }
         }.associateBy { it.entry.id }
+        held = copies.isNotEmpty()
     }
 
     companion object {

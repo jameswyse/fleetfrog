@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -47,6 +48,7 @@ private const val mobileApi = "/mobile/v1"
 
 class Hub(val origin: String, private val token: String) {
     @Volatile var renewed: (Instant) -> Unit = {}
+    @Volatile var ended: (disconnected: Boolean) -> Unit = {}
 
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
@@ -63,7 +65,10 @@ class Hub(val origin: String, private val token: String) {
         return List(names.length()) { names.getString(it) }
     }
 
-    fun liveReadings() = connection("/live").batches()
+    fun liveReadings() = connection("/live").batches().catch { error ->
+        if (error is HubProblem && error.expired) ended(error.disconnected)
+        throw error
+    }
 
     suspend fun request(path: String, body: JSONObject? = null): JSONObject {
         val connection = connection(path)
@@ -107,7 +112,7 @@ class Hub(val origin: String, private val token: String) {
     private fun HttpURLConnection.refusal(path: String): HubProblem {
         val library = path.substringBefore('?').split('/').contains("library")
         return when (responseCode) {
-            401 -> HubProblem("Your sign-in has ended.", expired = true, disconnected = getHeaderField("FleetFrog-Sign-In") == "disconnected")
+            401 -> signInEnded().also { ended(it.disconnected) }
             404 -> HubProblem(if (library || path.startsWith("/sessions/") || path.startsWith("/projects/"))
                 "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true,
                 itemUnavailable = path.startsWith("/library/items/") &&
@@ -116,6 +121,9 @@ class Hub(val origin: String, private val token: String) {
         }
     }
 }
+
+internal fun HttpURLConnection.signInEnded() =
+    HubProblem("Your sign-in has ended.", expired = true, disconnected = getHeaderField("FleetFrog-Sign-In") == "disconnected")
 
 internal suspend fun <T : Any> HttpURLConnection.exchange(timeout: Long = 20_000, read: () -> T): T =
     withTimeoutOrNull(timeout) {

@@ -3,6 +3,7 @@ package dev.fleetfrog.app.library
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
@@ -35,11 +36,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 internal const val largestAutomaticDownload = 20_000_000
 
 private suspend fun Context.send(place: File, mediaType: String, action: String) {
-    val shared = if (place.startsWith(cacheDir)) place else withContext(Dispatchers.IO) { LibraryCache.shared(this@send, place) }
+    val shared = try {
+        if (place.startsWith(cacheDir)) place else withContext(Dispatchers.IO) { LibraryCache.shared(this@send, place) }
+    } catch (_: IOException) {
+        return Toast.makeText(this, "Couldn't share this file. Check the available storage.", Toast.LENGTH_LONG).show()
+    }
     val address = FileProvider.getUriForFile(this, "$packageName.library", shared)
     val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     intent.clipData = ClipData.newRawUri(null, address)
