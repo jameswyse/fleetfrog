@@ -5,6 +5,9 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.catch
@@ -17,6 +20,7 @@ import dev.fleetfrog.app.library.LibraryItem
 import dev.fleetfrog.app.library.copyUpTo
 import dev.fleetfrog.app.library.hex
 import dev.fleetfrog.app.library.libraryItemUnavailable
+import dev.fleetfrog.app.library.libraryRefusal
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -43,6 +47,8 @@ class HubProblem(
     val cursorRefused: Boolean = false,
     val itemUnavailable: Boolean = false,
     val disconnected: Boolean = false,
+    val status: Int = 0,
+    val refusal: JSONObject? = null,
 ) : IOException(message)
 
 private const val mobileApi = "/mobile/v1"
@@ -52,6 +58,8 @@ private val fileRoutes = listOf("/library/items/", "/library/icons/", "/machine-
 class Hub(val origin: String, private val token: String) {
     @Volatile var renewed: (Instant) -> Unit = {}
     @Volatile var ended: (disconnected: Boolean) -> Unit = {}
+    var online by mutableStateOf(true)
+        private set
 
     fun saved() = JSONObject().put("origin", origin).put("token", token)
 
@@ -73,7 +81,14 @@ class Hub(val origin: String, private val token: String) {
         throw error
     }
 
-    suspend fun request(path: String, body: JSONObject? = null): JSONObject {
+    suspend fun request(path: String, body: JSONObject? = null): JSONObject = try {
+        exchange(path, body).also { online = true }
+    } catch (error: IOException) {
+        online = error is HubProblem
+        throw error
+    }
+
+    private suspend fun exchange(path: String, body: JSONObject?): JSONObject {
         val connection = connection(path)
         return connection.exchange {
             if (body != null) {
@@ -126,13 +141,15 @@ class Hub(val origin: String, private val token: String) {
 
     private fun HttpURLConnection.refusal(path: String): HubProblem {
         val library = path.substringBefore('?').split('/').contains("library")
+        val answer = if (library && responseCode in 402..499) errorStream?.bufferedReader()?.use { it.readText() } else null
         return when (responseCode) {
             401 -> signInEnded().also { ended(it.disconnected) }
             404 -> HubProblem(if (library || path.startsWith("/sessions/") || path.startsWith("/projects/"))
                 "This item is no longer available." else "Check the hub address or update the hub for mobile access.", missing = true,
-                itemUnavailable = path.startsWith("/library/items/") &&
-                    libraryItemUnavailable(errorStream?.bufferedReader()?.use { it.readText() }))
-            else -> HubProblem("Check the hub address and try again.", cursorRefused = responseCode == 400 && library)
+                itemUnavailable = path.startsWith("/library/items/") && libraryItemUnavailable(answer),
+                status = 404, refusal = libraryRefusal(answer))
+            else -> HubProblem("Check the hub address and try again.", cursorRefused = responseCode == 400 && library,
+                status = responseCode, refusal = libraryRefusal(answer))
         }
     }
 }

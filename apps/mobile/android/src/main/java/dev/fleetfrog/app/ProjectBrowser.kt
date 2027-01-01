@@ -14,12 +14,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.fleetfrog.app.library.FollowedEdits
 import dev.fleetfrog.app.library.ItemReader
 import dev.fleetfrog.app.library.LibraryEntry
 import dev.fleetfrog.app.library.LibraryPage
 import dev.fleetfrog.app.library.LibraryPath
 import dev.fleetfrog.app.library.LibraryStepKind
 import dev.fleetfrog.app.library.ProjectFiles
+import dev.fleetfrog.app.library.organise.LocalOrganiser
 import kotlinx.coroutines.CancellationException
 
 class ProjectNavigation(section: ProjectSection? = null, page: Int = 0, selected: String? = null, val library: LibraryPath = LibraryPath()) {
@@ -93,8 +95,8 @@ fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refres
     var retry by remember { mutableIntStateOf(0) }
     var loading by remember(path) { mutableStateOf(true) }
     val pageScroll = rememberLazyListState()
-    LaunchedEffect(path, refresh, showFiles) {
-        if (!showFiles || section != null) return@LaunchedEffect
+    suspend fun readFiles() {
+        if (!showFiles || section != null) return
         try {
             files = LibraryPage(hub.request("$root/library/recent")).rows
         } catch (cancel: CancellationException) {
@@ -102,6 +104,12 @@ fun ProjectBrowser(hub: Hub, root: String, navigation: ProjectNavigation, refres
         } catch (issue: Exception) {
             if (issue is HubProblem && (issue.expired || issue.missing)) files = emptyList()
         }
+    }
+    val applied = LocalOrganiser.current?.editor?.applied.orEmpty()
+    val edits = remember(root) { FollowedEdits() }
+    LaunchedEffect(path, refresh, showFiles, applied.size) {
+        edits.follow(applied, { files = files.mapNotNull(it::applyTo) }) {}
+        readFiles()
     }
     LaunchedEffect(path, refresh, retry) {
         loading = true

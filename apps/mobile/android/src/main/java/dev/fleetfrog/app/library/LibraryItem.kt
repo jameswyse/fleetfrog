@@ -30,9 +30,12 @@ class LibraryContents(json: JSONObject) {
 
 private val photoTypes = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
 
-class LibraryEntry(json: JSONObject) {
+class LibraryEntry(private val json: JSONObject) {
     val id = UUID.fromString(json.getString("id")).toString()
     val name = json.getString("name")
+    val description = json.text("description")
+    val parent = json.text("parent")
+    val archived = !json.isNull("archived")
     val project = json.text("project")
     val path = json.getJSONArray("path").let { names -> List(names.length()) { names.getString(it) } }
     val pinned = json.getBoolean("pinned")
@@ -41,6 +44,9 @@ class LibraryEntry(json: JSONObject) {
     val contents = json.optJSONObject("contents")?.let(::LibraryContents)
     private val preview = json.text("previewUrl")
     val opensAsFolder = folder != null && !folder.keepTogether
+    val isProjectFolder = folder != null && parent == null && project != null
+
+    fun with(change: JSONObject.() -> Unit) = LibraryEntry(JSONObject(json.toString()).apply(change))
 
     val kindName = if (folder != null && opensAsFolder) {
         if (folder.files == 1) "1 file" else "${folder.files} files"
@@ -132,7 +138,7 @@ class LibraryItem(val source: JSONObject) {
         return LibraryItem(JSONObject(source.toString()).put("files", JSONArray(merged)))
     }
 
-    fun sameFiles(other: LibraryItem) = entry.name == other.entry.name && version == other.version && lead == other.lead &&
+    fun sameFiles(other: LibraryItem) = version == other.version && lead == other.lead &&
         files.map { listOf(it.path, it.sha256, it.url, it.missing) } == other.files.map { listOf(it.path, it.sha256, it.url, it.missing) }
 }
 
@@ -142,5 +148,6 @@ fun readableText(bytes: ByteArray): String? {
     return text?.removePrefix("\uFEFF")
 }
 
-fun libraryItemUnavailable(body: String?) =
-    runCatching { JSONObject(body.orEmpty()).text("reason") }.getOrNull() == "LibraryItemUnavailable"
+fun libraryRefusal(body: String?) = runCatching { JSONObject(body.orEmpty()).also { it.getString("reason") } }.getOrNull()
+
+fun libraryItemUnavailable(body: String?) = libraryRefusal(body)?.getString("reason") == "LibraryItemUnavailable"

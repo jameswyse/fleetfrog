@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import dev.fleetfrog.app.HubProblem
 import dev.fleetfrog.app.failure
 import dev.fleetfrog.app.items
+import dev.fleetfrog.app.library.organise.LibraryChange
 import dev.fleetfrog.app.text
 import dev.fleetfrog.app.urlEncoded
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,19 @@ class LibraryPage(val rows: List<LibraryEntry>, val next: String?) {
 
     companion object {
         fun query(cursor: String?) = cursor?.let { "?after=" + urlEncoded(it) }.orEmpty()
+    }
+}
+
+class FollowedEdits {
+    private var patched = 0
+    private var reread = 0
+
+    suspend fun follow(applied: List<LibraryChange>, patch: (LibraryChange) -> Unit, readAgain: suspend () -> Unit) {
+        if (reread == applied.size) return
+        applied.drop(patched).forEach(patch)
+        patched = applied.size
+        readAgain()
+        reread = patched
     }
 }
 
@@ -35,6 +49,7 @@ class LibraryPager(private val read: suspend (String?) -> LibraryPage) {
     private var generation = 0
     private var refreshed: Int? = null
     private var failed: String? = null
+    private val edits = FollowedEdits()
 
     suspend fun reload() = load(null)
 
@@ -50,6 +65,40 @@ class LibraryPager(private val read: suspend (String?) -> LibraryPage) {
     }
 
     suspend fun retry() = load(failed)
+
+    fun edit(change: (LibraryEntry) -> LibraryEntry?) { rows = rows?.mapNotNull(change) }
+
+    suspend fun follow(applied: List<LibraryChange>) = edits.follow(applied, { edit(it::applyTo) }, ::reread)
+
+    suspend fun reread() {
+        val wanted = rows?.size ?: return
+        val current = ++generation
+        loading = true
+        try {
+            val latest = LinkedHashMap<String, LibraryEntry>()
+            var cursor: String? = null
+            do {
+                val page = read(cursor)
+                page.rows.forEach { latest.putIfAbsent(it.id, it) }
+                cursor = page.next
+            } while (cursor != null && latest.size < wanted)
+            if (generation != current) return
+            rows = latest.values.toList()
+            next = cursor
+            problem = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (generation != current) return
+            if ((error as? HubProblem)?.expired == true) {
+                rows = null
+                next = null
+                problem = failure(error)
+            }
+        } finally {
+            if (generation == current) loading = false
+        }
+    }
 
     private suspend fun load(cursor: String?) {
         val current = ++generation

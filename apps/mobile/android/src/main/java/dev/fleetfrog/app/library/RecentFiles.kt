@@ -15,11 +15,13 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-class LibraryActivity(json: JSONObject) {
-    val at: Instant = requireNotNull(instant(json.getString("at")))
-    val why: String = json.getString("why")
-    val entries = json.items("entries", ::LibraryEntry)
-    val id = "$why/$at/${entries.firstOrNull()?.id}"
+class LibraryActivity private constructor(val at: Instant, val why: String, val entries: List<LibraryEntry>, val id: String) {
+    private constructor(at: Instant, why: String, entries: List<LibraryEntry>) : this(at, why, entries, "$why/$at/${entries.firstOrNull()?.id}")
+    constructor(json: JSONObject) : this(requireNotNull(instant(json.getString("at"))), json.getString("why"), json.items("entries", ::LibraryEntry))
+
+    fun edit(change: (LibraryEntry) -> LibraryEntry?) =
+        entries.mapNotNull(change).takeIf { it.isNotEmpty() }?.let { LibraryActivity(at, why, it, id) }
+
     val groupName = "${entries.size} " + if (entries.all { it.contents?.kind == "image" }) "images" else "files"
 }
 
@@ -43,6 +45,7 @@ class RecentFiles {
         private set
     var expanded by mutableStateOf(emptySet<String>())
         private set
+    private var generation = 0
     val scroll = LazyListState()
     val newest get() = rows?.firstNotNullOfOrNull { row -> row.entries.firstOrNull { it.contents != null } }
 
@@ -50,13 +53,18 @@ class RecentFiles {
         expanded = if (group.id in expanded) expanded - group.id else expanded + group.id
     }
 
+    fun edit(change: (LibraryEntry) -> LibraryEntry?) { rows = rows?.mapNotNull { it.edit(change) } }
+
     suspend fun reload(read: suspend () -> JSONObject) {
+        val current = ++generation
         problem = null
         try {
-            rows = read().items("rows", ::LibraryActivity).filter { it.entries.isNotEmpty() }
+            val latest = read().items("rows", ::LibraryActivity).filter { it.entries.isNotEmpty() }
+            if (generation == current) rows = latest
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (generation != current) return
             if ((error as? HubProblem)?.expired == true) rows = null
             problem = failure(error)
         }
