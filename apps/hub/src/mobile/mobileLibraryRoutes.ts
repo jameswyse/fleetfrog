@@ -14,9 +14,18 @@ import {
   LibraryEntry,
   LibraryTreeRead,
 } from "@fleetfrog/protocol/library/libraryEntries";
+import { pictureInIcon } from "@fleetfrog/protocol/library/libraryIcon";
 
+import { pictureBytes } from "../icons/iconPictures.ts";
 import { readFolder, readRecent } from "../library/browseLibrary.ts";
-import { delivery, safeFileHeaders, sendFile, sendPreview } from "../library/deliverFile.ts";
+import {
+  delivery,
+  safeFileHeaders,
+  sendFile,
+  sendPicture,
+  sendPreview,
+} from "../library/deliverFile.ts";
+import { findPicture } from "../library/itemIcons.ts";
 import { ExcludeLibraryTrash, libraryReader } from "../library/libraryAccess.ts";
 import { openFromLibrary } from "../library/openEntry.ts";
 import { searchLibrary } from "../library/searchLibrary.ts";
@@ -97,8 +106,17 @@ function nextCursor(next: EntryCursor | null, scope: Scope) {
 
 const versionUrl = (id: string, version: number) => `${base}/items/${id}/${version}`;
 
-const row = ({ contents, ...entry }: LibraryEntry) => ({
+const describeIcon = (icon: string | undefined) => {
+  if (icon === undefined) {
+    return {};
+  }
+
+  return icon.includes(":") ? { iconUrl: `${base}/icons/${icon}` } : { icon };
+};
+
+const row = ({ contents, icon, ...entry }: LibraryEntry) => ({
   ...entry,
+  ...describeIcon(icon),
   contents: contents && { ...contents, savedAt: contents.saved.at },
   previewUrl: contents?.preview ? `${versionUrl(entry.id, contents.version)}/preview` : null,
 });
@@ -264,6 +282,17 @@ const preview = Effect.gen(function* () {
   return yield* sendPreview(reader, address.value);
 });
 
+const icon = Effect.gen(function* () {
+  const { icon: name = "" } = yield* HttpRouter.params;
+  const { owner } = yield* CurrentCaller;
+  const sha256 = pictureInIcon(name);
+
+  const picture =
+    sha256 === null ? Option.fromNullOr(pictureBytes(name)) : yield* findPicture(owner, sha256);
+
+  return Option.isSome(picture) ? yield* sendPicture(picture.value) : mobileNotFound;
+});
+
 function libraryResponse<E, R>(
   response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ) {
@@ -286,6 +315,7 @@ export const MobileLibraryRoutes = Layer.mergeAll(
   HttpRouter.add("GET", `${base}/folders/:folder`, libraryResponse(folders(false))),
   HttpRouter.add("POST", `${base}/search`, libraryResponse(search)),
   HttpRouter.add("GET", `${base}/items/:item`, libraryResponse(item)),
+  HttpRouter.add("GET", `${base}/icons/:icon`, libraryResponse(icon).pipe(safeContent)),
   HttpRouter.add(
     "GET",
     `${base}/items/:item/:version/contents/*`,

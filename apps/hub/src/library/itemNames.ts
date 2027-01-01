@@ -20,7 +20,8 @@ const selectItems = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`with ${openLibrary(sql, { owner, projects: "all" })}
-    select i.id as item,i.title,i.project,v.kind from items i ${latestVersion(sql)}
+    select i.id as item,i.title,i.project,v.kind,shown.icon
+    from items i join library_items shown on shown.id=i.id ${latestVersion(sql)}
     where ${isWhole(sql)} and not i.in_trash and ${chosen}
     order by ${order} limit ${mostNamesRead}`.pipe(Effect.flatMap(decodeItems));
 });

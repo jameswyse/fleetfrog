@@ -32,6 +32,8 @@ const row = Schema.Struct({
       savedAt: EntryContents.fields.saved.fields.at,
     }),
   ),
+  icon: LibraryEntry.fields.icon,
+  iconUrl: Schema.optionalKey(Schema.String),
   previewUrl: Schema.NullOr(Schema.String),
 });
 

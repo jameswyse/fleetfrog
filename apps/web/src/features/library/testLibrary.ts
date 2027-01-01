@@ -373,6 +373,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   >([]);
 
   const archives = yield* Ref.make<ReadonlyArray<Archive>>([]);
+  const icons = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
@@ -775,7 +776,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             continue;
           }
 
-          if (step._tag === "Describe") {
+          if (step._tag === "Describe" || step._tag === "SetIcon") {
             continue;
           }
 
@@ -853,11 +854,17 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           return yield* new StorageUnavailable();
         }
 
-        return (yield* matching({ sort: newest })).slice(0, 100).map((row) => ({
-          at: row.savedAt,
-          why: "saved" as const,
-          entries: [testEntry(row)] as const,
-        }));
+        const chosen = yield* Ref.get(icons);
+
+        return (yield* matching({ sort: newest })).slice(0, 100).map((row) => {
+          const icon = chosen.get(row.item);
+
+          return {
+            at: row.savedAt,
+            why: "saved" as const,
+            entries: [{ ...testEntry(row), ...(icon && { icon }) }] as const,
+          };
+        });
       }),
     LibraryFolder: (input) =>
       Effect.gen(function* () {
@@ -1007,6 +1014,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     texts,
     trashed,
     archives,
+    icons,
     laterPages,
     listed: requests,
     folderReads,

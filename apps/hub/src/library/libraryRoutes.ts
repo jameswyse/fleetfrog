@@ -7,6 +7,7 @@ import { FilePath, mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles"
 import {
   LibraryFileUnexpected,
   libraryFilesPath,
+  libraryIconsPath,
   libraryPreviewsPath,
   LibrarySaveProgress,
   libraryUploadsPath,
@@ -25,11 +26,13 @@ import {
   privately,
   safeFileHeaders,
   sendFile,
+  sendPicture,
   sendPreview,
   servedType,
 } from "./deliverFile.ts";
 import { findFolderFiles } from "./folderZip.ts";
 import { requireLibrary } from "./installedLibrary.ts";
+import { findPicture } from "./itemIcons.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { downloadRoute, openDownload } from "./libraryDownloads.ts";
 import { receiveFile, uploadOffset } from "./libraryUploads.ts";
@@ -237,6 +240,20 @@ const servePreview = requestedVersion.pipe(
   transaction,
 );
 
+const serveIcon = Effect.gen(function* () {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest;
+  const { sha256 = "" } = yield* HttpRouter.params;
+  const caller = yield* authenticate(headers);
+
+  if (caller._tag !== "Owner") {
+    return notFound;
+  }
+
+  const picture = yield* findPicture(caller.owner, sha256);
+
+  return Option.isSome(picture) ? yield* sendPicture(picture.value) : notFound;
+});
+
 const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
   response.pipe(
     Effect.catchTags({
@@ -347,6 +364,7 @@ export const LibraryRoutes = Layer.mergeAll(
     { redactedParams: ["signature"] },
   ),
   HttpRouter.add("GET", `${libraryPreviewsPath}/:item/:version`, answerReader(servePreview)),
+  HttpRouter.add("GET", `${libraryIconsPath}/:sha256`, answerReader(serveIcon)),
   ...(["GET", "PUT"] as const).map((method) =>
     HttpRouter.add(
       method,

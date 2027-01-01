@@ -212,6 +212,8 @@ To link a save or comment to the agent's session, the recorded call needs to nam
 
 Use `library-organize` with `preview: true` before moving or restoring files. Check which pages will gain access to the files. If a move lists new readers, ask the person before sharing. Only turn on **Keep together** for a folder you create in that call or with the person's agreement. You can't turn it on for a project's own folder.
 
+To change an item's icon, use a `library-organize` step such as `{"action":"icon","id":"FILE_ID","icon":"leaf"}`. `icon` takes the same values as project groups below, and `null` goes back to the default.
+
 If undo would move an item into another project, the whole batch stays as it is. Check `to.path` in the `InAnotherProject` reply and preview only the moves you want. Moving a folder includes its contents. Use `move` for an active item, `restore` for one in the Trash or `unarchive` for an archived item. In each step, use the entry's `id` and set `in` to `to.folder`.
 
 Use `problems-update` only for something the next agent would act on. Skip progress logs. If you hit the problem again, use `problems-report`. Both `projects-show` and `problems-list` include the latest update. Pass the problem ID as `problem` to `problems-list` to read every update, including the `updateId` and `version` needed to edit or delete one.
