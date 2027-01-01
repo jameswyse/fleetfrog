@@ -370,7 +370,7 @@ test(
         assert.contains(JSON.stringify(warned.help), `break ${until}. Tell your person`);
         assert.contains(
           JSON.stringify(warned.help),
-          "finish any merge or rebase in them, then run git repack -a in every one",
+          "finish any merge, rebase, cherry-pick or revert in them, then run git repack -a in every one",
         );
       }
 

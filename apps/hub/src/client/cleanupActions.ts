@@ -362,7 +362,7 @@ const scanDisagrees =
 
 const clonesHelp = ({ borrowingClones }: Inspection, until: string) =>
   borrowingClones
-    ? ` The borrowingClones get Git history from this copy, and break ${until}. Tell your person about them first. To keep them working, finish any merge or rebase in them, then run git repack -a in every one, without -d, which can lose commits. Once every repack succeeds, delete their .git/objects/info/alternates files.`
+    ? ` The borrowingClones get Git history from this copy, and break ${until}. Tell your person about them first. To keep them working, finish any merge, rebase, cherry-pick or revert in them, then run git repack -a in every one, without -d, which can lose commits. Once every repack succeeds, delete their .git/objects/info/alternates files.`
     : "";
 
 function trashPage(
