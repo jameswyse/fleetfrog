@@ -94,7 +94,10 @@ struct GeneralSection: View {
                             Text(shown.live.status).font(.headline)
                         }
                         if shown.needsRegistration && shown.live.connection == .notRunning {
-                            Text("Register this copy to replace the one that can't start.").foregroundStyle(.secondary)
+                            Text(shown.launchAgent == nil
+                                ? "Register this copy to start FleetFrog again."
+                                : "Register this copy to replace the one that can't start.")
+                                .foregroundStyle(.secondary)
                         } else {
                             Text(shown.live.hub).foregroundStyle(.secondary)
                         }

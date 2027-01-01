@@ -510,3 +510,30 @@ fn a_failed_exclusion_on_retry_leaves_sessions_off() {
     );
     assert!(!service::is_installed());
 }
+
+#[test]
+fn finder_tools_reach_pairing_registration_and_reinstallation() {
+    if !isolated("finder_tools_reach_pairing_registration_and_reinstallation") {
+        return;
+    }
+    let bin = home().join(".orbstack/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let gh = bin.join("gh");
+    fs::rename(home().join("gh"), &gh).unwrap();
+    fs::write(&gh, "#!/bin/sh\necho reedfrog\n").unwrap();
+    let (result, request, _) = crate::runtime().block_on(connect(Choices {
+        repositories: true,
+        ..Choices::default()
+    }));
+    result.unwrap();
+    let path = service::launch_agent().unwrap().path;
+    let first = fs::read_to_string(&path).unwrap();
+    message(Some("complete"));
+    fs::rename(&path, home().join("removed.plist")).unwrap();
+    assert!(!needed());
+    assert!(super::super::needs_registration());
+    super::super::start(true).unwrap();
+    assert!(first.contains(bin.to_str().unwrap()));
+    assert_eq!(first, fs::read_to_string(path).unwrap());
+    assert_eq!(request["info"]["githubCli"]["login"], "reedfrog");
+}

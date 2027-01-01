@@ -337,7 +337,10 @@ pub fn start_if_manual() {
 }
 
 fn needs_registration() -> bool {
-    service::launch_agent().is_some_and(|agent| !window::can_start(agent.path))
+    match service::launch_agent() {
+        Some(agent) => !window::can_start(agent.path),
+        None => matches!(crate::config::load_agent_config(), Ok(Some(_))),
+    }
 }
 
 fn start(register: bool) -> Result<(), String> {
@@ -398,9 +401,12 @@ mod tests {
         }
 
         let home = Sandbox::new();
-        let paths = std::env::var_os("PATH").unwrap();
+        let search = crate::installed_programs::app_path(
+            Some(std::ffi::OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin")),
+            std::path::Path::new(&home.path("")),
+        );
         let search = std::iter::once(std::path::PathBuf::from(home.path("")))
-            .chain(std::env::split_paths(&paths));
+            .chain(std::env::split_paths(&search));
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &name])
             .env(VARIABLE, &name)
