@@ -53,7 +53,7 @@ const Message = UiSchema.TaggedEnum({
   Focused: {},
   Blurred: {},
   Closed: {},
-  Cleared: {},
+  FocusField: {},
   Pressed: {},
   Released: {},
 });
@@ -78,7 +78,7 @@ const SearchControl = Html.component({
     Blurred: ($) => ($.model === "pressed" ? "leaving" : "idle"),
     Released: ($) => ($.model === "leaving" ? "idle" : "editing"),
     Closed: ($) => $.set("idle").run(HtmlCommand.focus(triggerRef, () => Component.noop)),
-    Cleared: ($) => $.set("editing").run(focus),
+    FocusField: ($) => $.set("editing").run(focus),
   },
   subscriptions: ({ props, model }) => [
     props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.Opened() }]),
@@ -101,10 +101,10 @@ const SearchControl = Html.component({
       root: p.part("div", (b) =>
         b
           .attrs({ tabindex: "-1", "data-editing": editing ? "" : undefined })
-          .on("focus", Message.Opened()),
+          .on("focus", Message.FocusField()),
       ),
       trigger: p.part("button", (b) => b.ref(triggerRef).on("click", Message.Opened())),
-      clear: p.part("button", (b) => b.on("click", Message.Cleared())),
+      clear: p.part("button", (b) => b.on("click", Message.FocusField())),
       field: p.part("input", (b) =>
         b
           .ref(fieldRef)
@@ -117,7 +117,7 @@ const SearchControl = Html.component({
                 return undefined;
               }
 
-              return p.props.filled ? Message.Cleared() : Message.Closed();
+              return p.props.filled ? Message.FocusField() : Message.Closed();
             },
             { preventDefault: true },
           ),

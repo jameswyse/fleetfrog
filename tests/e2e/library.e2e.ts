@@ -85,6 +85,29 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] typing from a folder preview keeps the first character when the listing opens",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Tides", {
+      "times.md": "High tide",
+      "chart.md": "Tide levels",
+    });
+    const search = screen.getByRole("searchbox", { name: "Search this folder" });
+    await button(screen, "Search this folder").click();
+    await expect(search).toBeFocused();
+    await browser.keyboard.press("t");
+    await expect(browser).toHaveURL(/\/library\?directory=/);
+    await expect(search).toBeFocused();
+    await browser.keyboard.press("i");
+    await expect(search).toHaveValue("ti");
+    await search.press("Tab");
+    await browser.keyboard.press("/");
+    await expect(search).toBeFocused();
+    await browser.keyboard.press("c");
+    await expect(search).toHaveValue("c");
+  },
+);
+
+testOwner(
   "[deterministic] the Projects folder has a way back in lists and grids",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library?browse=projects`);
