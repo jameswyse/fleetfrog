@@ -131,7 +131,7 @@ fun WebsiteView(files: ItemFiles, file: LibraryFile, reread: () -> Unit) {
                         loading = false
                         if (problem == null) page = visited
                     },
-                    unavailable = { problem = source.failure?.let(::failure) ?: "This file is missing from the Library." },
+                    unavailable = { problem = source.failure?.let(::failure) ?: "This page isn't in the saved site." },
                     stopped = { problem = "The website stopped." })
                 isolatedWebView(context, client).also {
                     view = it

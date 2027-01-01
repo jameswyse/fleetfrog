@@ -113,7 +113,7 @@ fun MarkdownFile(blocks: List<MessageBlock>, document: LibraryFile, listed: List
                 if (pictures.isEmpty()) return@items RichBlock(block)
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     pictures.forEach { picture ->
-                        val file = picture.href?.let { linkedFile(it, document.path, listed) }?.takeIf { it.viewer == Viewer.Image }
+                        val file = picture.href?.let { linkedFile(it, document.path, listed) }?.takeIf { it.viewer == Viewer.Image && it.size <= largestAutomaticDownload }
                         if (file != null) FilePicture(files, file, picture.text)
                         else if (picture.text.isNotEmpty()) PictureLabel(picture.text)
                     }

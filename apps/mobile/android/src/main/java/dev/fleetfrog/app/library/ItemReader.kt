@@ -34,7 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private const val largestAutomaticDownload = 20_000_000
+internal const val largestAutomaticDownload = 20_000_000
 
 private fun Context.send(place: File, mediaType: String, action: String) {
     val address = FileProvider.getUriForFile(this, "$packageName.library", place)
