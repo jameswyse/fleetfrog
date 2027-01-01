@@ -64,8 +64,7 @@ struct MoveSheet: View {
         .onDisappear { edits.forgetLost() }
         .sharingQuestion($sharing) { question in
             moving = true
-            unanswered = question.request.edit
-            await finish(edits.agree(to: question))
+            await finish(question.request.edit, edits.agree(to: question))
         }
         .alert(movedTo.map { "\($0.name) is now in \($0.path.isEmpty ? "the top level" : $0.path.joined(separator: " / "))." } ?? "",
                isPresented: Binding(get: { movedTo != nil }, set: { if !$0 { movedTo = nil } }), presenting: movedTo) { latest in
@@ -115,17 +114,18 @@ struct MoveSheet: View {
             if isAlreadyHere { return dismiss() }
         }
         let edit = LibraryEdit(entry: entry, action: action)
-        let outcome = await edits.perform(edit)
-        if case .failed = outcome { unanswered = edit }
-        await finish(outcome)
+        await finish(edit, edits.perform(edit))
     }
 
-    private func finish(_ outcome: LibraryEdits.Outcome) async {
+    private func finish(_ edit: LibraryEdit, _ outcome: LibraryEdits.Outcome) async {
         defer { moving = false }
+        unanswered = nil
         switch outcome {
         case .done: dismiss()
         case .sharing(let question): sharing = question
-        case .failed(let notice): problem = notice.text
+        case .failed(let notice):
+            unanswered = edit
+            problem = notice.text
         case .refused(let refusal) where refusal.reason == "ChangedSince":
             guard let latest = await edits.latest(entry, refusal) else {
                 problem = refusal.message()

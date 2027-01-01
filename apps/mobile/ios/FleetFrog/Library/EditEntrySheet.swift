@@ -99,7 +99,9 @@ struct EditEntrySheet: View {
         guard !edit.steps.isEmpty else { return dismiss() }
         problem = mistake
         guard problem == nil else { return }
-        switch await edits.perform(edit) {
+        let outcome = await edits.perform(edit)
+        unanswered = nil
+        switch outcome {
         case .done: dismiss()
         case .sharing(let question): problem = Problem(text: question.message)
         case .failed(let notice):

@@ -51,6 +51,7 @@ final class OfflineLibrary {
         if case .open = earlier, [.locked, .unknown].contains(access) {
             LibraryCache.clear()
             timesLocked += 1
+            failure = nil
         }
         items = await files.items(hub.signIn)
         ready = true
@@ -115,7 +116,9 @@ final class OfflineLibrary {
     }
 
     func save(_ item: LibraryItem) async {
+        let locks = timesLocked
         do { try await store(item, updating: false) } catch {
+            guard timesLocked == locks else { return }
             failure = Failure(name: item.entry.name, problem: error.localizedDescription)
             return
         }
