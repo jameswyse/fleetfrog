@@ -1,7 +1,7 @@
 import { Effect, Equal, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 import { TriangleAlert } from "lucide";
 
@@ -35,7 +35,7 @@ import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
 import { toolClass, DisplayOptions } from "../../overview/overviewMenus.ts";
-import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { focusToolbarSearch, toolbarSearch } from "../../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
 import { preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
@@ -76,12 +76,9 @@ export class LiveLocalWork extends Query.StreamService<LiveLocalWork>()("web/Liv
 }
 
 const layoutChange = notice("repository-layout");
-const searchRef = Html.ref("Local work search", "input");
 
 const Message = UiSchema.TaggedEnum({
   Searched: { query: Schema.String },
-  Cleared: {},
-  FocusedSearch: {},
   Filtered: { filter: Schema.NullOr(WorkFilter) },
   ChoseMachine: { machine: Schema.NullOr(MachineId) },
   ChoseProject: { project: Schema.NullOr(Schema.String) },
@@ -203,7 +200,6 @@ export const LocalWorkPage = Html.component({
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
         Router.unsettled,
-      HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
       Searched: ($, { query }) =>
@@ -212,18 +208,6 @@ export const LocalWorkPage = Html.component({
             q: query || undefined,
             page: undefined,
           }).pipe(Command.asNoop),
-        ),
-      Cleared: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined, page: undefined }).pipe(
-            Command.asNoop,
-          ),
-          HtmlCommand.focus(searchRef, () => Component.noop),
-        ),
-      FocusedSearch: ($) =>
-        $.run(
-          HtmlCommand.focus(searchRef, () => Component.noop),
-          HtmlCommand.select(searchRef, () => Component.noop),
         ),
       Filtered: ($, { filter }) =>
         $.run(
@@ -281,7 +265,7 @@ export const LocalWorkPage = Html.component({
         $.evolve({ menu: null })
           .send(ToastProvider, layoutChange.cleared)
           .run(
-            HtmlCommand.focus(searchRef, () => Component.noop),
+            focusToolbarSearch,
             EditGrid.make({ edit }).pipe(
               Command.match({
                 onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
@@ -336,31 +320,29 @@ export const LocalWorkPage = Html.component({
         AppRoute.LocalWork.href({ search: { ...search, page: number } });
 
       const content = h.div.class(
-        "flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6",
+        "flex min-w-0 flex-col gap-3 px-4 pt-1 pb-4 sm:px-6",
         viewing?.preview && "max-md:pb-24",
       );
 
       return content.children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
+        repositoryViews(h, "local-work", { admin: isAdmin(session) }),
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "local-work", { admin: isAdmin(session) }).class(
-            "max-md:[&_a]:min-h-11 max-md:[&_a]:min-w-11",
-          ),
           status: {
             text: page ? plural(count, "item") : null,
             hint: null,
             note: null,
             searching: work.waiting,
           },
-          search: overviewSearch(h, {
-            inputRef: searchRef,
+          search: toolbarSearch(h, {
+            shown: true,
             label: "Search local work",
             value: search.q ?? "",
-            shortcut: true,
             onSearch: (query) => Message.Searched({ query }),
-            onClear: Message.Cleared(),
+            onClear: Message.Searched({ query: "" }),
           }),
           filters: [
             singleFilter({

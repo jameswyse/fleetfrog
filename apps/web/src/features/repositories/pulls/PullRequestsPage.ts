@@ -1,7 +1,7 @@
 import { DateTime, Effect, Equal, Schema, Stream, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -30,7 +30,7 @@ import { FilterBar } from "../../overview/filters/FilterBar.ts";
 import { singleFilter } from "../../overview/filters/pageFilters.ts";
 import { RowHeightButtons } from "../../overview/LayoutButtons.ts";
 import { DisplayOptions, menuRow, sortControl, toolClass } from "../../overview/overviewMenus.ts";
-import { overviewSearch } from "../../overview/overviewSearch.ts";
+import { toolbarSearch } from "../../overview/overviewSearch.ts";
 import { PhoneView, rememberDetails, watchPhoneView } from "../../overview/phoneDetails.ts";
 import { editView, preview, viewDraft } from "../../overview/ViewDialog.ts";
 import { viewCopy } from "../../preferences/preferenceCopy.ts";
@@ -102,7 +102,6 @@ const rememberDismissals = Command.make(
 
 const access = Html.ref("Actions access", "p");
 const queue = Html.ref("Pull request filter", "a");
-const searchRef = Html.ref("Pull request search", "input");
 
 const Message = UiSchema.TaggedEnum({
   Setup: { owner: Schema.String },
@@ -110,8 +109,6 @@ const Message = UiSchema.TaggedEnum({
   Linking: { pending: Schema.Boolean },
   Read: { identified: Schema.Boolean, restored: Schema.Array(Schema.String) },
   Searched: { query: Schema.String },
-  Cleared: {},
-  FocusedSearch: {},
   ChoseGroup: { group: Schema.NullOr(RepositoryGroupId) },
   ChoseMachine: { machine: Schema.NullOr(MachineId) },
   ChoseProject: { project: Schema.NullOr(Schema.String) },
@@ -223,7 +220,6 @@ export const PullRequestsPage = Html.component({
       (queries.work.waiting ||
         (props.route.search.project !== undefined && queries.projects.waiting)) &&
         Router.unsettled,
-      HtmlSubscription.shortcuts([{ key: "/", message: Message.FocusedSearch() }]),
     ],
     update: {
       Setup: ($, { owner }) => $.run(HtmlCommand.focus(access.at(owner), () => Component.noop)),
@@ -297,18 +293,6 @@ export const PullRequestsPage = Html.component({
             q: query || undefined,
             page: undefined,
           }).pipe(Command.asNoop),
-        ),
-      Cleared: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, { q: undefined, page: undefined }).pipe(
-            Command.asNoop,
-          ),
-          HtmlCommand.focus(searchRef, () => Component.noop),
-        ),
-      FocusedSearch: ($) =>
-        $.run(
-          HtmlCommand.focus(searchRef, () => Component.noop),
-          HtmlCommand.select(searchRef, () => Component.noop),
         ),
       ChoseGroup: ($, { group }) =>
         $.run(
@@ -446,25 +430,25 @@ export const PullRequestsPage = Html.component({
             page.stale > 0 && h.span.children("Old readings for " + plural(page.stale, "repo")),
           );
 
-      return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
+      return h.div.class("flex min-w-0 flex-col gap-3 px-4 pt-1 pb-4 sm:px-6").children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Repos"),
+        repositoryViews(h, "pull-requests", { admin: isAdmin(session) }),
         FilterBar(h, {
+          toolbar: true,
           key: "filters",
           shown: true,
-          navigation: repositoryViews(h, "pull-requests", { admin: isAdmin(session) }),
           status: {
             text: page ? plural(count, "pull request") : null,
             hint: null,
             note: null,
             searching: work.waiting,
           },
-          search: overviewSearch(h, {
-            inputRef: searchRef,
+          search: toolbarSearch(h, {
+            shown: true,
             label: "Search pull requests",
             value: search.q ?? "",
-            shortcut: true,
             onSearch: (query) => Message.Searched({ query }),
-            onClear: Message.Cleared(),
+            onClear: Message.Searched({ query: "" }),
           }),
           filters: [
             (groups.length > 0 || missingGroup) &&
@@ -504,11 +488,14 @@ export const PullRequestsPage = Html.component({
               }),
           ],
           onClear: Message.ClearedFilters(),
-          actions: [
+          grouping: [
             page?.identified &&
               h.a
                 .ref(queue)
-                .class(toolClass(Boolean(search.all)))
+                .class(
+                  toolClass(Boolean(search.all)),
+                  Boolean(search.q) && "max-md:basis-[calc(100%-3.25rem)] max-md:justify-center",
+                )
                 .attr(
                   "href",
                   AppRoute.PullRequests.href({
@@ -519,6 +506,8 @@ export const PullRequestsPage = Html.component({
                   }),
                 )
                 .children(search.all ? "Just yours" : `All open (${page.total})`),
+          ],
+          actions: [
             RowHeightButtons(h, view, changeView),
             DisplayOptions(h, {
               draft: viewing,

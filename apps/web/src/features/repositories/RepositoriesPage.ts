@@ -341,42 +341,46 @@ export const RepositoriesPage = Html.component({
 
       if (state.snapshot.fleet.machines.length === 0) {
         return h.div(
-          h.div(
-            heading,
-            repositoryViews(h, "grid", { admin: isAdmin(session) }),
-            EmptyState(
-              h,
-              "No machines yet",
-              isAdmin(session)
-                ? [
-                    h.div
-                      .class("mt-5")
-                      .children(
-                        h.a
-                          .attr("href", AppRoute.Pair.href({}))
-                          .class(
-                            "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
-                          )
-                          .children("Add machine"),
-                      ),
-                  ]
-                : ["Ask an admin to add a machine to Fleet."],
+          h.div
+            .class("px-4 pt-1 sm:px-6")
+            .children(
+              heading,
+              repositoryViews(h, "grid", { admin: isAdmin(session) }),
+              EmptyState(
+                h,
+                "No machines yet",
+                isAdmin(session)
+                  ? [
+                      h.div
+                        .class("mt-5")
+                        .children(
+                          h.a
+                            .attr("href", AppRoute.Pair.href({}))
+                            .class(
+                              "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                            )
+                            .children("Add machine"),
+                        ),
+                    ]
+                  : ["Ask an admin to add a machine to Fleet."],
+              ),
             ),
-          ),
         );
       }
 
       if (raw.machines.length === 0) {
         return h.div(
-          h.div(
-            heading,
-            repositoryViews(h, "grid", { admin: isAdmin(session) }),
-            EmptyState(
-              h,
-              "No machine has repositories turned on",
-              howToTurnOn(h, state.snapshot.fleet.machines, isAdmin(session)),
+          h.div
+            .class("px-4 pt-1 sm:px-6")
+            .children(
+              heading,
+              repositoryViews(h, "grid", { admin: isAdmin(session) }),
+              EmptyState(
+                h,
+                "No machine has repositories turned on",
+                howToTurnOn(h, state.snapshot.fleet.machines, isAdmin(session)),
+              ),
             ),
-          ),
         );
       }
 
@@ -443,7 +447,10 @@ export const RepositoriesPage = Html.component({
         .attr("data-fills-viewport", "")
         .style({ "--grid-width": String(gridWidth) + "rem" })
         .class(
-          "relative flex min-h-0 flex-1 flex-col lg:flex-row",
+          "relative min-h-0 flex-1",
+          machinePage
+            ? "flex flex-col"
+            : "grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)]",
           summaryOpen === null && !selection && "lg:opacity-0",
           tallRows && "lg:[--compact-row:3.375rem]",
         )
@@ -461,58 +468,59 @@ export const RepositoriesPage = Html.component({
               ),
             ),
           !machinePage &&
-            h.div
-              .class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6")
-              .children(
-                heading,
-                RepositoryToolbar(h, {
-                  key: "toolbar",
-                  props: {
-                    ...props,
-                    columns,
-                    ...(owner && { sessions: Boolean(search.sessions) }),
-                    admin: isAdmin(session),
-                    archived: isAdmin(session)
-                      ? archivedCheckouts(fleet).length + (fleet.sharedArchiveCount ?? 0)
-                      : 0,
-                    ...(!narrow && !selection && { summaryOpen: summaryOpen !== false }),
-                    covered: narrow && (selection !== null || summary),
-                  },
-                  onEmit: {
-                    Previewed: Message.Previewed,
-                    Applied: Message.Applied,
-                    Searched: Message.Searched,
-                    Filtered: Message.Filtered,
-                    ToggledSummary: () => Message.ToggledSummary(),
-                  },
-                }),
-                RepositoryGrid(h, {
-                  key: "grid",
-                  props: {
-                    ...props,
-                    columns: preview?.columns ?? columns,
-                    layout: preview
-                      ? {
-                          ...displayed,
-                          sort: preview.sort,
-                          groupByOwner: preview.groupByOwner,
-                          groups: preview.groups ?? displayed.groups,
-                        }
-                      : displayed,
-                    selection,
-                    admin: isAdmin(session),
-                    ...(sessions && { sessionOwner: owner }),
-                  },
-                  onEmit: {
-                    Selected: (event) =>
-                      Message.Opened({
-                        selection: gridSelection(fleet, event.selection),
-                        summarySection: null,
-                      }),
-                    ResetFilters: Message.ResetFilters,
-                  },
-                }),
-              ),
+            h.div.class("col-span-full min-w-0 space-y-3 px-4 pt-1 pb-3 sm:px-6").children(
+              heading,
+              repositoryViews(h, "grid", { admin: isAdmin(session) }),
+              RepositoryToolbar(h, {
+                key: "toolbar",
+                props: {
+                  ...props,
+                  columns,
+                  ...(owner && { sessions: Boolean(search.sessions) }),
+                  archived: isAdmin(session)
+                    ? archivedCheckouts(fleet).length + (fleet.sharedArchiveCount ?? 0)
+                    : 0,
+                  ...(!narrow && !selection && { summaryOpen: summaryOpen !== false }),
+                  covered: narrow && (selection !== null || summary),
+                },
+                onEmit: {
+                  Previewed: Message.Previewed,
+                  Applied: Message.Applied,
+                  Searched: Message.Searched,
+                  Filtered: Message.Filtered,
+                  ToggledSummary: () => Message.ToggledSummary(),
+                },
+              }),
+            ),
+          !machinePage &&
+            h.div.class("flex min-h-0 min-w-0 flex-col px-4 pb-4 sm:px-6").children(
+              RepositoryGrid(h, {
+                key: "grid",
+                props: {
+                  ...props,
+                  columns: preview?.columns ?? columns,
+                  layout: preview
+                    ? {
+                        ...displayed,
+                        sort: preview.sort,
+                        groupByOwner: preview.groupByOwner,
+                        groups: preview.groups ?? displayed.groups,
+                      }
+                    : displayed,
+                  selection,
+                  admin: isAdmin(session),
+                  ...(sessions && { sessionOwner: owner }),
+                },
+                onEmit: {
+                  Selected: (event) =>
+                    Message.Opened({
+                      selection: gridSelection(fleet, event.selection),
+                      summarySection: null,
+                    }),
+                  ResetFilters: Message.ResetFilters,
+                },
+              }),
+            ),
           (selection || summary || (!narrow && summaryOpen !== false)) &&
             RepositoryPanel(h, {
               key: "panel",
