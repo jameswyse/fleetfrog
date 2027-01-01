@@ -16,6 +16,8 @@ import {
   type GLTFParser,
 } from "three/addons/loaders/GLTFLoader.js";
 
+import { largestUnpacked, ModelTooLarge } from "./modelLimits.ts";
+
 export type ReadBeside = (url: string) => Promise<ArrayBuffer>;
 
 const SavedScene = Schema.Struct({
@@ -26,6 +28,17 @@ const SavedScene = Schema.Struct({
         buffer: Schema.Int,
         byteOffset: Schema.optional(Schema.Int),
         byteLength: Schema.optional(Schema.Int),
+      }),
+    ),
+  ),
+  accessors: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        bufferView: Schema.optional(Schema.Int),
+        sparse: Schema.optional(Schema.Unknown),
+        count: Schema.optional(Schema.Int),
+        type: Schema.optional(Schema.String),
+        componentType: Schema.optional(Schema.Int),
       }),
     ),
   ),
@@ -43,6 +56,25 @@ const SavedScene = Schema.Struct({
   ),
 });
 
+const itemSizes = new Map([
+  ["SCALAR", 1],
+  ["VEC2", 2],
+  ["VEC3", 3],
+  ["VEC4", 4],
+  ["MAT2", 4],
+  ["MAT3", 9],
+]);
+
+const largestItem = 16;
+
+const byteSizes = new Map([
+  [5120, 1],
+  [5121, 1],
+  [5122, 2],
+  [5123, 2],
+]);
+
+const largestNumber = 4;
 const nowhere = "data:,";
 const withoutRequests = new LoadingManager().setURLModifier(() => nowhere);
 const embedded = /^data:[^,]*;base64,/iu;
@@ -65,8 +97,26 @@ const savedFiles =
     const {
       buffers = [],
       bufferViews = [],
+      accessors = [],
       materials = [],
     } = Schema.decodeUnknownSync(SavedScene)(parser.json);
+
+    const copied = bufferViews.map(({ byteLength = 0 }) => byteLength);
+
+    const filled = accessors
+      .filter(({ bufferView, sparse }) => bufferView === undefined || sparse !== undefined)
+      .map(
+        ({ count = 0, type = "", componentType = 0 }) =>
+          count *
+          (itemSizes.get(type) ?? largestItem) *
+          (byteSizes.get(componentType) ?? largestNumber),
+      );
+
+    const unpacked = [...copied, ...filled].reduce((total, bytes) => total + Math.max(0, bytes), 0);
+
+    if (unpacked > largestUnpacked) {
+      throw new ModelTooLarge();
+    }
 
     const read = new Map<string, Promise<ArrayBuffer>>();
 
@@ -118,19 +168,14 @@ export async function readGltf(bytes: ArrayBuffer, readBeside: ReadBeside) {
 
   const model = new Group().add(scene);
   const uncolored = new MeshStandardMaterial({ name: Loader.DEFAULT_MATERIAL_NAME });
-  const lights: Object3D[] = [];
 
   model.traverse((part) => {
     if (part instanceof Light) {
-      lights.push(part);
+      part.intensity = 0;
     } else if (isMesh(part) && !hasColorFromFile(part)) {
       part.material = uncolored;
     }
   });
-
-  for (const light of lights) {
-    light.removeFromParent();
-  }
 
   return model;
 }

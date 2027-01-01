@@ -14,7 +14,8 @@ type FileVersions = typeof FileVersions.Type;
 
 type SavedFile = LibraryItem["shown"]["files"][number];
 
-const loadsOtherFiles = ({ mediaType }: SavedFile) => mediaType === "text/html";
+const loadsOtherFiles = ({ mediaType }: SavedFile) =>
+  mediaType === "text/html" || mediaType === "model/gltf+json";
 
 export function followFiles(
   previous: FileVersions,

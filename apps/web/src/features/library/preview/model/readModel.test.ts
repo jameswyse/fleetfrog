@@ -2,7 +2,8 @@ import { Box3, Loader, Vector3 } from "three";
 import { zipSync } from "three/addons/libs/fflate.module.js";
 import { assert, test } from "ubqtest";
 
-import { ModelTooLarge, readModel as readSaved, type ModelFormat } from "./readModel.ts";
+import { ModelTooLarge } from "./modelLimits.ts";
+import { readModel as readSaved, type ModelFormat } from "./readModel.ts";
 
 import type { ReadBeside } from "./readGltf.ts";
 
@@ -104,6 +105,11 @@ type SavedMaterial = {
   };
 };
 
+type SavedClaim = {
+  readonly accessors?: ReadonlyArray<{ componentType: number; count: number; type: string }>;
+  readonly bufferViews?: ReadonlyArray<{ buffer: number; byteLength: number }>;
+};
+
 const scene = (buffer: SavedBuffer, material: SavedMaterial = {}) =>
   JSON.stringify({
     asset: { version: "2.0" },
@@ -199,4 +205,141 @@ test("a glTF whose shapes are somewhere that isn't saved with it can't be shown"
     readModel(text(scene({ uri: "https://example.com/lid.bin" })), "gltf"),
     /Nothing is saved beside/,
   );
+});
+
+test("an OBJ with more corners than the largest STL could hold is refused before it's read", async () => {
+  await assert.rejects(
+    readModel(text(`v 0 0 0\nf${" 1".repeat(9_000_001)}\n`), "obj"),
+    ModelTooLarge,
+  );
+
+  await assert.rejects(
+    readModel(text(`v 0 0 0\n${"p 1\\\r\n\u00a01\n".repeat(4_500_001)}`), "obj"),
+    ModelTooLarge,
+  );
+});
+
+test("a glTF that claims more than the page can hold is refused before anything is set aside for it", async () => {
+  const claiming = (claim: SavedClaim) =>
+    readModel(text(JSON.stringify({ ...JSON.parse(scene({ uri: "lid.bin" })), ...claim })), "gltf");
+
+  await assert.rejects(
+    claiming({ accessors: [{ componentType: 5126, count: 100_000_000, type: "VEC3" }] }),
+    ModelTooLarge,
+  );
+
+  await assert.rejects(
+    claiming({
+      bufferViews: [
+        { buffer: 0, byteLength: 250_000_000 },
+        { buffer: 0, byteLength: 250_000_000 },
+      ],
+    }),
+    ModelTooLarge,
+  );
+});
+
+test("a glTF that shows one heavy shape more times than the page can draw is refused", async () => {
+  const indexed = 3_000_000;
+  const body = new Uint8Array(indexed + triangle.byteLength);
+  body.set(new Uint8Array(triangle.buffer), indexed);
+
+  const heavy = JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: Array.from({ length: 21 }, (_, index) => index) }],
+    nodes: Array.from({ length: 21 }, () => ({ mesh: 0 })),
+    meshes: [{ primitives: [{ attributes: { POSITION: 1 }, indices: 0 }] }],
+    buffers: [{ byteLength: body.byteLength }],
+    bufferViews: [
+      { buffer: 0, byteLength: indexed },
+      { buffer: 0, byteOffset: indexed, byteLength: triangle.byteLength },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5121, count: indexed, type: "SCALAR" },
+      {
+        bufferView: 1,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [10, 20, 0],
+      },
+    ],
+  });
+
+  await assert.rejects(readModel(glb(heavy, body), "glb"), ModelTooLarge);
+});
+
+test("a GLB that keeps positions and normals side by side still shows", async () => {
+  const body = new Float32Array([0, 0, 0, 0, 0, 1, 10, 0, 0, 0, 0, 1, 0, 20, 0, 0, 0, 1]);
+
+  const interleaved = JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1 } }] }],
+    buffers: [{ byteLength: body.byteLength }],
+    bufferViews: [{ buffer: 0, byteLength: body.byteLength, byteStride: 24 }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [10, 20, 0],
+      },
+      { bufferView: 0, byteOffset: 12, componentType: 5126, count: 3, type: "VEC3" },
+    ],
+  });
+
+  assert.deepEqual(
+    sizeOf(await readModel(glb(interleaved, new Uint8Array(body.buffer)), "glb")),
+    [10, 0, 20],
+  );
+});
+
+test("a glTF with a skeleton, or with a light that has parts under it, is measured the right way up", async () => {
+  const weights = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]);
+  const body = new Uint8Array(triangle.byteLength + 24 + weights.byteLength);
+  body.set(new Uint8Array(triangle.buffer));
+  body.set(new Uint8Array(weights.buffer), triangle.byteLength + 24);
+
+  const rigged = JSON.stringify({
+    asset: { version: "2.0" },
+    extensionsUsed: ["KHR_lights_punctual"],
+    extensions: { KHR_lights_punctual: { lights: [{ type: "point" }] } },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { extensions: { KHR_lights_punctual: { light: 0 } }, children: [1] },
+      { children: [2, 3] },
+      { name: "bone" },
+      { mesh: 0, skin: 0 },
+    ],
+    skins: [{ joints: [2] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 } }] }],
+    buffers: [{ byteLength: body.byteLength }],
+    bufferViews: [
+      { buffer: 0, byteLength: 36 },
+      { buffer: 0, byteOffset: 36, byteLength: 24 },
+      { buffer: 0, byteOffset: 60, byteLength: 48 },
+    ],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [10, 20, 0],
+      },
+      { bufferView: 1, componentType: 5123, count: 3, type: "VEC4" },
+      { bufferView: 2, componentType: 5126, count: 3, type: "VEC4" },
+    ],
+  });
+
+  assert.deepEqual(sizeOf(await readModel(glb(rigged, body), "glb")), [10, 0, 20]);
 });

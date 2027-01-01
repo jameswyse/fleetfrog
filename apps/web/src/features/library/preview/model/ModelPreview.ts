@@ -14,7 +14,8 @@ import { previewLoading, previewNotice } from "../previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "../previewPlace.ts";
 import { optionalPicture } from "../takePicture.ts";
 import { drawModel, modelViews } from "./drawModel.ts";
-import { largestModel, ModelTooLarge, readModel } from "./readModel.ts";
+import { largestModel, ModelTooLarge } from "./modelLimits.ts";
+import { readModel } from "./readModel.ts";
 
 const View = Schema.Literals(["corner", "front", "side", "top"]);
 const Format = Schema.Literals(["stl", "3mf", "obj", "glb", "gltf"]);
