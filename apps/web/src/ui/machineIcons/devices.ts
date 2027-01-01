@@ -31,7 +31,7 @@ const largeBox: IconNode = [
   ["path", { d: "M7 15h.01M11 15h.01M15 15h.01" }],
 ];
 
-export const deviceGlyphs = {
+export const deviceGlyphs: Partial<Record<DeviceName, IconNode>> = {
   macbook: Laptop,
   laptop: Laptop,
   "mac-mini": smallBox,
@@ -59,4 +59,4 @@ export const deviceGlyphs = {
   phone: Smartphone,
   tablet: Tablet,
   printer: Printer,
-} satisfies Record<DeviceName, IconNode>;
+};

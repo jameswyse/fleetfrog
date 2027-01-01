@@ -1,8 +1,23 @@
 {
+  "device:access-point": [
+    3056,
+    "GSy+vIPTibVcLuNA5bKt41SiLODWhUuavaORH54eiEo=",
+    "xmMdJ9SHznQN9/v56ltgJlSuEWbjqHiBNAzXQCyr1oA="
+  ],
+  "device:apple-tv": [
+    1576,
+    "VyYX58YjLOwUXHVN8IGuVEHCVpZtItBrQ2R86X805v8=",
+    "C0SrMr7VyHlix50SRKMpK2Nam9S5fYD12dVcz7IGgfE="
+  ],
   "device:cabinet": [
     2247,
     "cBUzAUsacP/qXkgTQIL3y1LKWxeFFR1udqGWtf1ETis=",
     "Ixz/aIbOxoExxeiPjd9z2TR3xfEJWoky2b4WawuOBRo="
+  ],
+  "device:camera": [
+    3265,
+    "EqhyVkl0XprGPP+yYq640oT81zpU8qMoXIRavw8SOrc=",
+    "NPAHFVKBBnZu5AadNBDvHMdIS17+zDQj3LKuTSoK7B0="
   ],
   "device:cloud": [
     1935,
@@ -19,6 +34,36 @@
     "sRSG/3YkZoPhSfulfPovZoLRd9fkr9EnNqGrFz33CAc=",
     "TJjACdUd8V4rfG0xpMNN7MSddYU4zcfG2LK7nSsDYdI="
   ],
+  "device:dock": [
+    2692,
+    "3TEWCFOT6nuH8nlifHFZkKS1uG+HXE5Bhl76IK9Q3pA=",
+    "Yy+ZXpMh2ThCGaM9+yVsWJTHcqB7553vey+Gty66Zl0="
+  ],
+  "device:doorbell": [
+    2836,
+    "BioIRlM/OxPvwVYLfUzcwTS21rUe1IMjkU4WB2p3nyI=",
+    "6snf8mg8YDkYuXHKf4/EkzorWgmlejy38cpQzX+LSq0="
+  ],
+  "device:e-reader": [
+    2872,
+    "IdpDWFDS8pGl0E7FnmaNsPvYM4HwZrSszUA97h9u1FI=",
+    "B2pbQ5EYZnZD3lmwcAv3r/OXAVMwrujxNQgAoCgnZQ0="
+  ],
+  "device:external-drive": [
+    2576,
+    "9rvPyo10cgJ/jp4acCDhqpPFVBQ7Xiu01chIZqLUIfY=",
+    "EhF6XZ9UlQZ2kdkV/OVx2rNZnnPwFjjk2ZaU0uZ/agw="
+  ],
+  "device:firewall": [
+    2508,
+    "hwlHnqdOHLNrvdigZCrFRRwlzjqgC72Ao9Wf2DJOcYc=",
+    "B4fMdP+MZeqCluLSH1xeHDEC4ItfDes4nglmIaPsPV8="
+  ],
+  "device:games-console": [
+    2162,
+    "lO7Z0l/DjpumnZeRz7UXP8G65iK4kmKywba15L5WYW0=",
+    "zIShUOr4VqJJfLQX0ERm7+WBQKcA27ViXfgLRA7iS4o="
+  ],
   "device:gaming": [
     2867,
     "Xv9yNdGu2YUMWRx03/DY3aUT5RU77Z2m/ryWnHWFvak=",
@@ -34,10 +79,30 @@
     "jDyfy0YtOfsOG8s0Ikj1fsLpIMwm3xm099olZ9nfmS4=",
     "4tKwLL2LJPk79K6aSoxVGZ5PdwE4HipR9hNtO9My9+8="
   ],
+  "device:headphones": [
+    2467,
+    "YYpjqFPAj4aL+ZJ6i2fMh32t4SC3icuEtLDpKoZMPNQ=",
+    "KowRVxddHUYstHD3n5+no2Pmy4Dq9kUcUHLyXb0Tjm8="
+  ],
+  "device:home-hub": [
+    2660,
+    "nQhEl2gVkI6oekHCo71pw199DYUG+uklecr+BjW5/lg=",
+    "gfVmhPKTCr+CgLgwtuy1+YFbw09aT/Z79c8Z/ZRzSqk="
+  ],
   "device:imac": [
     3059,
     "FGr6XAHyXNhdhllJOnQStiCLHhmALNVAoeZu+pD36l4=",
     "59J3qCSW4+icYMnSmLYKdRsVpVsQL2FS3e8Osi7jClE="
+  ],
+  "device:keyboard": [
+    3916,
+    "FzKbq5tmx01TcndGkFmq//avGFkfoPru2a8z7K+bd5E=",
+    "EMPQIuQnWBBn9taqAYb3mgkUE90Efno7ws//cd0xRkQ="
+  ],
+  "device:kvm": [
+    2656,
+    "GRCidD9zxxr300X258HTWfjmn4JA3yCVcytnnydtJ9U=",
+    "cf38vM4pHMqErKVIxz2w3d23af9W/zd89w+PbtAoi8w="
   ],
   "device:laptop": [
     1360,
@@ -64,10 +129,30 @@
     "ZAeAQuJCR1vy2Qh7zcA/i3FvKeXi5VI2Ti3RXi16+DE=",
     "QVDQNm1o/GNsYr9HozOFfTNE5sVf7MlhUPOaA2cUhLI="
   ],
+  "device:microphone": [
+    2509,
+    "8p8A05XHOShp12zlRMZyQu82PPIP2dWeyZMRlYskfmg=",
+    "+QYliPeZhjTtpHO88CSrXWd+bCGB/26ipRTO0QwIbTg="
+  ],
   "device:mini-pc": [
     2153,
     "0Id+xdUT+aLq9Z4fBlqOpB0rsECygkBM0pPdmcuUSBY=",
     "xZNToDaAY4lIw40TyGVQ1LKdy9gEn8FDzfny60c2dok="
+  ],
+  "device:modem": [
+    2284,
+    "IiY0mUda67E6n/rsXJi1Mnr+wtlyCVcdwsT6vr9c1rQ=",
+    "+v/vdOEs6aWoyzahPWihnOiGfPCindretT7bzs5LbZM="
+  ],
+  "device:monitor": [
+    2116,
+    "qDf9MCJ+wyN6zpvsegNs/7q3EN5p6tJScrewR4bDGCg=",
+    "xG48+87oFsi+5MzpmJRrs1/2chNY6AIdiLHE6qYltg4="
+  ],
+  "device:mouse": [
+    2197,
+    "dncRKMS2Bt74kv/vvR01eSShmugE6EWJjyQz8yUC3AU=",
+    "OQ1/4fp45k/dPJuYlmaSsGu1iLYbXO0maXZ8pJU8+58="
   ],
   "device:nas-2": [
     2168,
@@ -79,6 +164,16 @@
     "XW+yvvrBUXQxVBbCm45eKbLH1Ri2ZP/yrC+IUxRZmrA=",
     "ypyzD6DODAV1ACkfounZu5rPA3Ti2GPdqg00cFlfrfE="
   ],
+  "device:nas-8": [
+    2349,
+    "TdrQ1jFbgYPAyzQzcGjYv2kWri7+1PyrNCxBdWNLJjQ=",
+    "7IkatbPdwiN9F6Z2rXQFFyG+0NYdNtLPUL85ctZ2N4s="
+  ],
+  "device:office-printer": [
+    3710,
+    "PEjZ7UoTMBVNVpBFq6NTDHN9oR4zmyKHk9Hs1dHja3A=",
+    "yXoMdYlbLvcfESoGNGI/H/37xGiSQAG9GWrJPvg+0r0="
+  ],
   "device:phone": [
     1967,
     "5SK46B9QAj4vUs5RG94zDHyq9SP4yCKKLtev9JhmJl4=",
@@ -88,6 +183,11 @@
     1491,
     "qXDGjrGLIx6BQFM5KfUp0sGh2iJ0gvSPXmcM3Zys/t0=",
     "8C+FAQO6XFhLHsAmmVxrFfKazaQHgeLVvOMSzlCuDkI="
+  ],
+  "device:projector": [
+    3438,
+    "ejbtXA0Wum0QF+3NrZaQ566i6U4ifk+1xV1Zq9C+nFc=",
+    "TA7AsQNr2cZta7hPRTzVqGuJtmEZiMA8D7GYogtY55s="
   ],
   "device:router": [
     1456,
@@ -114,6 +214,31 @@
     "sE9a1NjDUM7ZY6KwHcmPgn4ZOy0E6XAjPdGalunzAvQ=",
     "5LvPQWPtAkqCc6xn4RapuMsWqRBiueyqwUnoIBwdl/I="
   ],
+  "device:smart-bulb": [
+    2543,
+    "dZp9RE59CSkw87kryU4gT3Q/7XraOFWSgSttAH0ujDw=",
+    "XYdSKGZo5iUYro/YiMhSqv3ySxyS5o1+ComfJBLZwTY="
+  ],
+  "device:smart-display": [
+    4343,
+    "Eb0w8ESramb6Pol3atUnxbjtIJGfAoiU7Lv+abxqlRc=",
+    "56M4F0sc4tA8HQBrTDyArEqFMNrcqrYbhRAhpvRVRcU="
+  ],
+  "device:smart-plug": [
+    3185,
+    "nJvFzrRiXNHIIch2dQcBD3Un8nxuqwpr9AXIBy2kWY0=",
+    "YRcLvNr/uyz4C2+S/bIc9+oKdUoVjeaTivloh15rn8c="
+  ],
+  "device:smart-speaker": [
+    2925,
+    "Hl/v0g99MImyaQssNT5rtOI+oBO2sMIshVkXDf1YSQ8=",
+    "a/uiqOt9EcbjzbfOnA4hI9/nk0HKddd0Ox3iT66QrfI="
+  ],
+  "device:smartwatch": [
+    2759,
+    "zAJN4uJmuuVgGjtsgJqOR2UdOj8rRhGhwzWryv4Zd3Y=",
+    "p/8OCi27O6RvLIXpvowD4xHUa/lJ5OZ4TvPjB13hGBg="
+  ],
   "device:switch": [
     1982,
     "kGjCzSJKc7flk7MW6KvKjOmR3Dn/+q6Uzo8twHp6KSk=",
@@ -124,15 +249,35 @@
     "/ymsox7Mh8+nIsnoE5NGBEHUpDBOK6GM44Rg5CDWK/4=",
     "XKArEwQthrdAs/O60GNTZ0fEKdUMkGhjsOXgeAWOyBM="
   ],
+  "device:tv": [
+    2622,
+    "wUtSm8C7kfIkb2pOWRwCC1sgncvzwPJchgpNj0nxYqg=",
+    "5klsAp3wiukUgAIzHRrwK5szzYFIViCy9uLdUBMejSE="
+  ],
   "device:tv-box": [
     1095,
     "sDJRMeY5SjX4L23qvD3+0OTZ8YuUDwvYN7VLmRvOlHI=",
     "SzFgNGfyLT0Y8dlKgVaNM47ZnTtr80tGa+701Tj+tUw="
   ],
+  "device:ups": [
+    1843,
+    "K62wF91XiZ29tUyBQK4WSJufPOESRb4qFIvPMCLOJpU=",
+    "BzRhBWhENUY/2y3nYEJ2vq32kgule+lxolFSKa1LpeE="
+  ],
   "device:vm": [
     1223,
     "aZBhvJ7wJiEgIfM9NmC6TbHHzvitg0Rwsmwt4obDDgE=",
     "Zpk9lihtoGIrAgAXCVuODA1c1nQpbSsg8Dy112TnyNA="
+  ],
+  "device:vr-headset": [
+    3859,
+    "Ch5RsO/6sAbl58E066s1k5KQBlwdMpxcvexjSYr3ZeE=",
+    "XWdwNKZ3S41GI+5tu9KgRBrYIciYVrgjz5yDBfVy8o4="
+  ],
+  "device:webcam": [
+    3543,
+    "0S5tzwUzs/kBjGnZxG6icYI7crS3XuHvWSV9DTGbF7k=",
+    "VxZeuSj0gWxxdKOyNBQYqqybfUgCQFhgUApJERZwNWs="
   ],
   "logo:1001tracklists": [
     845,
