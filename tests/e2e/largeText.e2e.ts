@@ -719,6 +719,66 @@ test("[deterministic] list search expands in place, leaves the Problems count al
   }
 });
 
+test("[deterministic] list search keeps its query when filtering on a phone and its groups still under a held press", async ({
+  browser,
+  screen,
+}) => {
+  const hub = await startDemoHub({ signal: AbortSignal.timeout(60_000) });
+
+  try {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.goto(`${hub.url}/projects`);
+    const field = screen.getByRole("searchbox", { name: "Search projects" });
+    const filters = screen.getByRole("button", { name: "Filters", exact: true });
+    const count = screen.getByRole("status").filter({ hasText: "2 projects" });
+    const view = screen.getByRole("button", { name: "View options" });
+    const overview = screen.getByRole("link", { name: "Overview", exact: true });
+    await screen.getByRole("button", { name: "Search projects" }).click();
+    await field.fill("Lilypad");
+    await expect(count).toBeVisible();
+    await expect.poll(async () => (await count.boundingBox())?.width ?? 0).toBeGreaterThan(1);
+    await overview.focus();
+    await expect(field).toHaveValue("Lilypad");
+    await expect(view).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Result count" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Clear the search" })).toBeVisible();
+    await expect.poll(async () => (await field.boundingBox())?.width ?? 0).toBeGreaterThan(130);
+    await filters.click();
+    await screen.getByRole("button", { name: "Condition", exact: true }).click();
+    await screen.getByRole("button", { name: /^Open problems/ }).click();
+    await expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeVisible();
+    await expect(field).toHaveValue("Lilypad");
+    await expect(screen.getByRole("link", { name: "Lilypad", exact: true })).toBeVisible();
+    await expect(screen.getByRole("link", { name: "Lilypad platform", exact: true })).toBeHidden();
+
+    await browser.setViewport({ width: 1280, height: 680 });
+    await browser.goto(`${hub.url}/projects`);
+    await screen.getByRole("button", { name: "Search projects" }).click();
+    const work = screen.getByRole("button", { name: /^Work\s*2$/ });
+    await expect.poll(async () => (await field.boundingBox())?.width).toBe(320);
+    const box = await work.boundingBox();
+
+    if (!box) {
+      throw new Error("The Work shortcut is missing.");
+    }
+
+    await browser.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await browser.mouse.down();
+
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await work.boundingBox()).toEqual(box);
+    } finally {
+      await browser.mouse.up();
+    }
+
+    await expect(work).toHaveAttribute("aria-pressed", "true");
+    await expect(field).toBeHidden();
+  } finally {
+    await hub.close();
+  }
+});
+
 test("[deterministic] grouped searches show their matches and filtered toolbars settle", async ({
   browser,
   screen,

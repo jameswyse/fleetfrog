@@ -6,7 +6,7 @@ While you have Fleet or a machine's page open, CPU, memory, network speed and te
 
 Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. You can chart GPU use for the last hour, day or week if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
 
-You can search and sort the list, and organise machines into groups. Press `/` to search Fleet, Projects or Sessions. Escape clears the search, then a second Escape closes it. Choose **Filters** to narrow the machine list by connection or group.
+You can search and sort the list, and organise machines into groups. Press `/` to search Fleet, Projects or Sessions. Escape clears the search, then a second Escape closes it. On a phone, tap outside the search field to use Filters without clearing your search. Choose **Filters** to narrow the machine list by connection or group.
 
 Choose **Stats** to see how many machines are online, with a bar for each, and total CPU cores, memory and disk space. Point at a bar for its machine's name, or click it to open the machine. On a phone, turn on **Show fleet stats** in **View options**. Turn on **More details** to see the machines online too. FleetFrog remembers your choice. All the figures follow your search and filters. Each total uses the latest reports, including those from offline machines. A count such as **7 of 9** means seven of the nine machines reported that figure.
 

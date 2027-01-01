@@ -1,7 +1,7 @@
 import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -38,7 +38,7 @@ import { emptyPanel, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, DisplayOptions } from "../overview/overviewMenus.ts";
 import {
   overviewSearch,
-  searchButton,
+  focusToolbarSearch,
   toolbarSearch,
   type OverviewSearch,
 } from "../overview/overviewSearch.ts";
@@ -95,9 +95,6 @@ const Events = UiSchema.TaggedEnum({
 const Message = UiSchema.TaggedEnum({
   Resized: PhoneView.fields,
   Searched: { text: SearchText },
-  RequestedSearch: {},
-  SearchFocused: { focused: Schema.Boolean },
-  ClosedSearch: {},
   ClearedSearch: {},
   Filtered: { patch: SessionsPatch },
   ShowedAll: {},
@@ -174,7 +171,6 @@ export const SessionsOverview = Html.component({
     project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
-    searchFocused: Schema.Boolean,
     ...PhoneView.fields,
     viewing: viewDraft(SessionsView),
     reading: Schema.Boolean,
@@ -230,7 +226,6 @@ export const SessionsOverview = Html.component({
 })
   .make({
     init: () => ({
-      searchFocused: false,
       phone: false,
       details: false,
       viewing: null,
@@ -256,25 +251,12 @@ export const SessionsOverview = Html.component({
     update: {
       Resized: ($, { phone, details }) => $.evolve({ phone, details }),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
-      SearchFocused: ($, { focused }) => $.evolve({ searchFocused: focused }),
-      ClosedSearch: ($) =>
-        $.evolve({ searchFocused: false }).run(
-          HtmlCommand.focus(searchButton, () => Component.noop),
-        ),
-      RequestedSearch: ($) =>
-        $.evolve({ searchFocused: true })
-          .run(focusSearch)
-          .run(HtmlCommand.select(searchRef, () => Component.noop)),
-      ClearedSearch: ($) =>
-        $.evolve({ searchFocused: true })
-          .emit(Events.Searched({ text: noText }))
-          .run(focusSearch),
+      ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })),
       Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       ShowedAll: ($) =>
-        $.evolve({ searchFocused: true })
-          .emit(Events.Searched({ text: noText }))
+        $.emit(Events.Searched({ text: noText }))
           .emit(narrowTo(noFilters))
-          .run(focusSearch),
+          .run($.props.project === null ? focusToolbarSearch : focusSearch),
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("sessions", state)),
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
@@ -296,7 +278,9 @@ export const SessionsOverview = Html.component({
         if (target && held && !held.sessions.some(({ session }) => session === target)) {
           const closed = changed.evolve({ actions: null });
 
-          return $.props.shown ? closed.evolve({ searchFocused: true }).run(focusSearch) : closed;
+          return $.props.shown
+            ? closed.run($.props.project === null ? focusToolbarSearch : focusSearch)
+            : closed;
         }
 
         return changed;
@@ -333,27 +317,10 @@ export const SessionsOverview = Html.component({
       },
       Retried: ($) => $.run(refreshSessions.make({}), ...reopenRefused($.queries.projects)),
     },
-    subscriptions: ({ props }) => [
-      watchPhoneView("sessions", Message.Resized),
-      props.shown &&
-        props.project === null &&
-        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-    ],
+    subscriptions: () => [watchPhoneView("sessions", Message.Resized)],
     view: (
       h,
-      {
-        searchFocused,
-        phone,
-        details,
-        viewing,
-        reading,
-        opened,
-        refused,
-        refined,
-        held,
-        actions,
-        request,
-      },
+      { phone, details, viewing, reading, opened, refused, refined, held, actions, request },
     ) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
@@ -543,11 +510,7 @@ export const SessionsOverview = Html.component({
             project === null
               ? toolbarSearch(h, {
                   ...searchOptions,
-                  focused: searchFocused,
-                  onFocus: Message.SearchFocused({ focused: true }),
-                  onBlur: Message.SearchFocused({ focused: false }),
-                  onOpen: Message.RequestedSearch(),
-                  onClose: Message.ClosedSearch(),
+                  shown: h.props.shown,
                 })
               : overviewSearch(h, searchOptions),
           actions: [

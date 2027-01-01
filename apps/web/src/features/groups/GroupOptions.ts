@@ -90,6 +90,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
       columns: Schema.Array(Schema.Struct({ column, label: Schema.String })),
       offered: Schema.optionalKey(Schema.Array(column)),
     }),
+    slots: ["actions"],
     model: Schema.Struct({
       draft: Draft,
       groups: GroupDraft,
@@ -222,6 +223,7 @@ function makeGroupOptions<C extends string, I, V extends OverviewView<C>>(
       const busy = pending || reading;
 
       return overviewOptions(h, {
+        ...(kind === "project" && { actions: h.slots.actions }),
         view: h.props.view,
         ...(h.props.phoneDetails !== undefined && { phoneDetails: h.props.phoneDetails }),
         defaultView,
