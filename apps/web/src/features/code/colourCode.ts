@@ -10,10 +10,10 @@ const mostColoured = 12_000;
 const longestLine = 1000;
 const nearby = "600px";
 
-const isColoured = (code: string) =>
-  "highlights" in CSS &&
-  code.length <= mostColoured &&
-  code.split("\n").every((line) => line.length <= longestLine);
+const hasShortLines = (code: string) =>
+  "highlights" in CSS && code.split("\n").every((line) => line.length <= longestLine);
+
+const isColoured = (code: string) => code.length <= mostColoured && hasShortLines(code);
 
 const nearView = (block: Element) =>
   Effect.callback<void>((resume) => {
@@ -84,23 +84,45 @@ function addColours(block: Element, coloured: ReadonlyArray<ColouredRange>) {
   return added;
 }
 
-const colourNearView = (
-  block: Element,
-  read: (tokens: typeof CodeTokens) => ReadonlyArray<ColouredRange>,
-) =>
+const colourNearView = (block: Element, read: Effect.Effect<ReadonlyArray<ColouredRange>>) =>
   Stream.fromEffect(
     Effect.gen(function* () {
       yield* nearView(block);
-      const tokens = yield* Effect.promise(() => import("./codeTokens.ts"));
+      const coloured = yield* read;
 
       yield* Effect.acquireRelease(
-        Effect.sync(() => addColours(block, read(tokens))),
+        Effect.sync(() => addColours(block, coloured)),
         (added) => Effect.sync(() => added.forEach((remove) => remove())),
       );
 
       return yield* Effect.never;
     }).pipe(Effect.scoped, Effect.ignoreCause({ log: true })),
   );
+
+const readHere = (read: (tokens: typeof CodeTokens) => ReadonlyArray<ColouredRange>) =>
+  Effect.promise(() => import("./codeTokens.ts")).pipe(Effect.map(read));
+
+const FileColours = Schema.Array(
+  Schema.Struct({
+    from: Schema.Int,
+    to: Schema.Int,
+    colour: Schema.Literals(["comment", "string", "keyword", "number", "inserted", "deleted"]),
+  }),
+);
+
+const readInWorker = (code: string, path: string) =>
+  Effect.acquireUseRelease(
+    Effect.sync(
+      () => new Worker(new URL("./fileColoursWorker.ts", import.meta.url), { type: "module" }),
+    ),
+    (worker) =>
+      Effect.callback<unknown>((resume) => {
+        worker.addEventListener("message", ({ data }) => resume(Effect.succeed(data)));
+        worker.addEventListener("error", (cause) => resume(Effect.die(cause)));
+        worker.postMessage({ code, path }, []);
+      }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(FileColours)), Effect.timeout("5 seconds")),
+    (worker) => Effect.sync(() => worker.terminate()),
+  ).pipe(Effect.orDie);
 
 export const colourCode = Mount.make(
   "ColourCode",
@@ -109,7 +131,10 @@ export const colourCode = Mount.make(
     changes.pipe(
       Stream.switchMap(({ code, language }) =>
         isColoured(code)
-          ? colourNearView(block, ({ codeColours }) => codeColours(code, language))
+          ? colourNearView(
+              block,
+              readHere(({ codeColours }) => codeColours(code, language)),
+            )
           : Stream.empty,
       ),
       Stream.runDrain,
@@ -124,8 +149,24 @@ export const colourEdit = Mount.make(
     changes.pipe(
       Stream.switchMap(({ lines, path }) =>
         isColoured(lines.map(({ text }) => text).join("\n"))
-          ? colourNearView(block, ({ editColours }) => editColours(lines, path))
+          ? colourNearView(
+              block,
+              readHere(({ editColours }) => editColours(lines, path)),
+            )
           : Stream.empty,
+      ),
+      Stream.runDrain,
+      Effect.as(Component.noop),
+    ),
+);
+
+export const colourFile = Mount.make(
+  "ColourFile",
+  { args: { code: Schema.String, path: Schema.String, marks: Schema.String } },
+  (block: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.switchMap(({ code, path }) =>
+        hasShortLines(code) ? colourNearView(block, readInWorker(code, path)) : Stream.empty,
       ),
       Stream.runDrain,
       Effect.as(Component.noop),

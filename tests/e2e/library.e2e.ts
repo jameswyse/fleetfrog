@@ -2407,6 +2407,36 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] a saved script opens as coloured text, and a longer one stays readable while it's coloured",
+  async ({ fleet, browser, screen }) => {
+    const script = [
+      "#!/bin/sh",
+      "# Rotate the pump logs",
+      "for log in /var/log/pump/*.log; do",
+      '  mv "$log" "$log.1"',
+      "done",
+    ].join("\n");
+
+    const coloured = (name: string) =>
+      browser.evaluate<number>(`CSS.highlights.get("code-${name}")?.size ?? 0`);
+
+    await addItem({ fleet, browser, screen }, "Rotate pump logs", { "rotate-logs.sh": script });
+    await expect(screen.getByText("Rotate the pump logs", { exact: false })).toBeVisible();
+    await expect.poll(() => coloured("comment")).toBe(2);
+    await expect.poll(() => coloured("keyword")).toBeGreaterThan(0);
+
+    const long = Array.from(
+      { length: 9000 },
+      (_, index) => `export const reading${index} = "pump ${index}";`,
+    ).join("\n");
+
+    await addItem({ fleet, browser, screen }, "Pump readings module", { "readings.ts": long });
+    await expect(screen.getByText("reading0 =", { exact: false })).toBeVisible();
+    await expect.poll(() => coloured("keyword")).toBeGreaterThan(9000);
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 

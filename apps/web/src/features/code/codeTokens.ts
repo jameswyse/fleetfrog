@@ -60,6 +60,7 @@ const otherNames = new Map(
     jsx: "js",
     kotlin: "java",
     kt: "java",
+    kts: "java",
     makefile: "make",
     mk: "make",
     markdown: "md",
@@ -69,6 +70,7 @@ const otherNames = new Map(
     perl: "pl",
     python: "py",
     rust: "rs",
+    scss: "css",
     sh: "bash",
     shell: "bash",
     swift: "java",
@@ -124,6 +126,8 @@ export function codeColours(code: string, language: string | null): ReadonlyArra
 }
 
 const languageOf = (path: string) => /[^./\\]*$/.exec(path)?.[0] ?? "";
+
+export const fileColours = (code: string, path: string) => codeColours(code, languageOf(path));
 
 interface PlacedLine extends EditedLine {
   readonly from: number;

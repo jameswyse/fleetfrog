@@ -6,6 +6,7 @@ import { Html } from "effect/ui/html";
 import { withPrevious } from "#/rpc/keepLoaded.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 
+import { colourFile } from "../../code/colourCode.ts";
 import { changedMark, changedOn } from "../../markdown/followedViews.ts";
 import { changedText } from "./changedText.ts";
 import { cutNotice } from "./cutNotice.ts";
@@ -118,7 +119,13 @@ export const TextPreview = Html.component({
                   .class(
                     "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
                   )
-                  .children(...pieces, shown.text.slice(changes.at(-1)?.to ?? 0)),
+                  .children(
+                    h.code
+                      .onMount(
+                        colourFile({ code: shown.text, path: file.path, marks: String(revision) }),
+                      )
+                      .children(...pieces, shown.text.slice(changes.at(-1)?.to ?? 0)),
+                  ),
             cutNotice(h, file.size, place, standaloneFrom),
           ),
       );
