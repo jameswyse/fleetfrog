@@ -374,11 +374,16 @@ struct App {
 
 impl App {
     async fn packaged(world: &World, folder: &str) -> App {
+        Self::packaged_for(world, folder, "dev").await
+    }
+
+    async fn packaged_for(world: &World, folder: &str, instance: &str) -> App {
         let path = world.text_path(&format!("{folder}/FleetFrog.app"));
 
         assert!(
             world
                 .command(&["write-unsigned-app", &path])
+                .env("FLEETFROG_INSTANCE", instance)
                 .status()
                 .await
                 .unwrap()
@@ -671,9 +676,10 @@ async fn opening_an_app_its_agent_opened_shows_its_settings() {
 
     world.write("config/menu-bar.json", SHOWS_THE_MENU, 0);
 
-    let app = App::packaged(&world, "Applications").await;
-
-    world.start_command(app.agent(&world));
+    let app = App::packaged_for(&world, "Applications", "reopen").await;
+    let mut agent = app.agent(&world);
+    agent.env_remove("FLEETFROG_INSTANCE");
+    world.start_command(agent);
 
     let running = app.until_one_runs().await;
 
