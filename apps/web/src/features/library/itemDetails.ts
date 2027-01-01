@@ -280,11 +280,13 @@ export function itemVersions<M, R>(
   {
     item,
     search,
+    requestedVersion,
     compared,
     action,
   }: {
     readonly item: LibraryItem;
     readonly search: OpenedFrom;
+    readonly requestedVersion: number | null;
     readonly compared: ReturnType<typeof comparedVersions>;
     readonly action: View.Input<M, R>;
   },
@@ -356,7 +358,7 @@ export function itemVersions<M, R>(
           const entry = h.li.key(String(version.version)).class("flex");
 
           return (
-            version.version === item.shown.version ? entry.onMount(revealVersion()) : entry
+            version.version === requestedVersion ? entry.onMount(revealVersion()) : entry
           ).children(row(version, index === 0));
         }),
       ),

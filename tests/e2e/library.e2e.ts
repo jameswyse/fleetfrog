@@ -1067,6 +1067,35 @@ testOwner(
     })()`);
 
     assert.ok(currentVersionInList, "The selected version is visible within its list");
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await expect(screen.getByRole("link", { name: /^Version 24\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    const olderRowTop = (scroll: boolean) =>
+      browser.evaluate<number>(`(() => {
+        const list = document.querySelector('[aria-labelledby="library-versions"] ol');
+        const row = list.querySelector('a[href$="/versions/14"]').closest("li");
+        if (${scroll}) list.scrollTop = row.offsetTop;
+        return row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      })()`);
+
+    const beforeSave = await olderRowTop(true);
+
+    await saveVersion(browser, item, { file, text: `${markdown}\n\nEdition 25.`, after: 24 });
+    await expect(screen.getByRole("link", { name: /^Version 25\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    const afterSave = await olderRowTop(false);
+
+    assert.ok(
+      Math.abs(afterSave - beforeSave) <= 1,
+      `The older version moved from ${beforeSave}px to ${afterSave}px within its list`,
+    );
   },
 );
 

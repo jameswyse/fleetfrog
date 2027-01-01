@@ -794,6 +794,7 @@ export const LibraryItemPage = Html.component({
                   itemVersions(h, {
                     item,
                     search,
+                    requestedVersion: route._tag === "LibraryVersion" ? route.params.version : null,
                     compared: inTrash ? null : comparedVersions(item),
                     action:
                       current &&
