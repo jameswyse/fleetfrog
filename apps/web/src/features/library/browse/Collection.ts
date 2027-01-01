@@ -46,7 +46,7 @@ import { dragSource } from "./drag.ts";
 import { Request, projectFolder, type Entry } from "./entry.ts";
 import { entryListHeader } from "./entryListHeader.ts";
 import { entryMenu, openProject } from "./entryMenu.ts";
-import { entryRow, sorts, treeIconSize, treeRowSpacing } from "./entryRow.ts";
+import { entryRow, sorts, treeRowSpacing } from "./entryRow.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
 import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
 
@@ -519,7 +519,7 @@ export const Collection = Html.component({
         )
         .style({ "--level": String(Math.min(level, 8)) })
         .children(
-          Icon(h, icon, grid ? "size-5" : treeIconSize(view.compact)),
+          Icon(h, icon, grid || view.compact ? "size-5" : "size-6 me-1.25"),
           h.span.class("group-hover:underline").children(label),
         );
 

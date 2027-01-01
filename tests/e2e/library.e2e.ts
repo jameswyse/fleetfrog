@@ -210,6 +210,13 @@ testOwner(
 
       await expect(link(screen, title)).toBeVisible();
 
+      assert.equal(
+        await browser.evaluate(
+          `document.querySelector('[data-entry="${item}"] a > span:first-child > svg')?.getAttribute("viewBox")`,
+        ),
+        "0 0 24 24",
+      );
+
       for (const width of [1120, 920, 1680]) {
         await browser.setViewport({ width, height: 800 });
 
@@ -427,7 +434,10 @@ testOwner(
     await browser.goto(`${fleet.url}/library`);
     await expect(screen.getByRole("link", { name: /^Pump notes/ })).toBeVisible();
     await expect(screen.getByRole("link", { name: /^Pump plan/ })).toBeHidden();
+    await browser.setViewport({ width: 880, height: 800 });
+    await chooseLayout(screen, "Regular");
     await screen.getByRole("searchbox").fill("lid");
+    await expect(screen.getByText(/· Check the lid\./)).toBeVisible();
     await button(screen, "Show 1 archived item").click();
     await screen.getByRole("link", { name: /^Pump plan/ }).click();
     await link(screen, "Pump notes.md").click();
@@ -538,10 +548,14 @@ testOwner(
 
     await expect(folder).toBeVisible();
     await action("Archive");
+    await dialog.getByRole("textbox", { name: "Reason (optional)" }).fill("Orders shipped.");
     await dialog.getByRole("button", { name: "Archive item" }).click();
     await expect(folder).toBeHidden();
+    await browser.setViewport({ width: 880, height: 800 });
+    await chooseLayout(screen, "Regular");
     await link(screen, "Archive").click();
     await expect(link(screen, "Shipping notes")).toBeVisible();
+    await expect(screen.getByText("Orders shipped.")).toBeVisible();
     await action("Restore");
     await expect(link(screen, "Shipping notes")).toBeHidden();
     await link(screen, "Folders").click();
@@ -1239,12 +1253,24 @@ testOwner(
       "tall.svg": drawing('width="400" height="1800"'),
     });
 
-    for (const layout of ["Big grid", "Compact"]) {
-      await browser.goto(`${fleet.url}/library`);
+    await browser.goto(`${fleet.url}/library`);
+
+    for (const layout of ["Big grid", "Small grid", "Regular"]) {
       await chooseLayout(screen, layout);
       await expect(link(screen, "Spillway")).toBeVisible();
       assert.deepEqual(await fits(savedPictures), ["cover", "cover"]);
     }
+
+    await chooseLayout(screen, "Compact");
+    assert.deepEqual(await fits(savedPictures), []);
+    await browser.reload();
+    await expect(link(screen, "Spillway")).toBeVisible();
+    assert.deepEqual(
+      await browser.evaluate(`performance.getEntriesByType("resource")
+        .filter(({ name }) => /^\\/library-(files|previews)\\//.test(new URL(name).pathname))
+        .map(({ name }) => name)`),
+      [],
+    );
 
     await addItem({ fleet, browser, screen }, "Dam notes", {
       "notes.md": "![Plan](plan.svg)\n\n![Mark](mark.svg)",

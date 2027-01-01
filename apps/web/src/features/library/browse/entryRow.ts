@@ -4,7 +4,10 @@ import {
   FilePenLine,
   FilePlus2,
   Folder,
+  FolderKanban,
   FolderOpen,
+  Folders,
+  FolderSymlink,
   Layers,
   LoaderCircle,
   MessageSquare,
@@ -54,7 +57,27 @@ export type Activity = Pick<LibraryRecent[number], "at" | "why">;
 
 export const listRowSpacing = "gap-3 ps-3 md:gap-3.5 md:ps-6 max-xs:gap-1";
 export const treeRowSpacing = "library-tree-row gap-2.5 max-xs:gap-1";
-export const treeIconSize = (compact: boolean) => (compact ? "size-5" : "size-6");
+
+function pictureSizes(view: LibraryView, { paths, tile }: { paths: boolean; tile: boolean }) {
+  if (view.layout === "grid") {
+    if (tile) {
+      return { frame: "size-6", size: "size-6 stroke-[1.9]" };
+    }
+
+    return {
+      frame: "aspect-[5/3] w-full border-b border-line bg-canvas",
+      size: view.smallTiles ? "size-11.5 stroke-[1.65]" : "size-15 stroke-[1.65]",
+    };
+  }
+
+  if (view.compact) {
+    return { frame: "size-5", size: "size-5 stroke-[2.1]" };
+  }
+
+  return paths
+    ? { frame: "h-11.5 w-19 rounded-md", size: "size-7 stroke-[1.9]" }
+    : { frame: "size-8.5 -ms-1.25 rounded-md", size: "size-6 stroke-[1.9]" };
+}
 
 const activity = (entry: Entry, recent?: Activity) => {
   if (recent?.why === "opened") {
@@ -174,9 +197,11 @@ export function entryRow<M>(
   const grid = view.layout === "grid";
   const compact = !grid && view.compact;
   const tree = !grid && !paths;
-  const tile = grid && !paths && folder && !folder.keepTogether;
+  const directory = folder && !folder.keepTogether;
+  const tile = Boolean(grid && !paths && directory);
+  const showFolder = folder && (directory || !contents || folder.files === 0);
   const inline = tree || compact;
-  const size = grid ? (tile ? "size-6" : "size-7") : compact ? "size-5" : "size-6";
+  const { frame, size } = pictureSizes(view, { paths, tile });
   const key = session ? "session-" + entry.id : entry.id;
 
   const label =
@@ -220,6 +245,10 @@ export function entryRow<M>(
   const activityColumn = visibleColumns.find(({ column }) => column === "version");
   const hideDate = visibleColumns.find(({ column }) => column === "saved")?.hide ?? "@xl:hidden";
 
+  const recentDetail = locationColumn
+    ? (activityColumn?.show ?? locationColumn.show)
+    : "@4xl:block";
+
   const gridCaption =
     grid &&
     h.span
@@ -246,7 +275,7 @@ export function entryRow<M>(
     .children(
       (subtitle || recent) &&
         h.span
-          .class("truncate", matchedPath ? "@4xl:hidden" : (locationColumn?.hide ?? "@4xl:hidden"))
+          .class("truncate", matchedPath ? "@3xl:hidden" : (locationColumn?.hide ?? "@4xl:hidden"))
           .children(subtitle || locationLabel),
       recent &&
         activityLabel &&
@@ -259,7 +288,11 @@ export function entryRow<M>(
     h.span
       .attr("data-color", color)
       .class("group-mark inline-flex shrink-0 align-text-bottom")
-      .children(PickedIcon(h, { key: id, icon, fallback: "project", className }));
+      .children(
+        isProject && !icon
+          ? Icon(h, FolderKanban, className)
+          : PickedIcon(h, { key: id, icon, fallback: "project", className }),
+      );
 
   const machine = data?.source?.machine ?? data?.reportedOrigin?.machine ?? null;
 
@@ -307,23 +340,16 @@ export function entryRow<M>(
     created: entry.createdAt && time("created-", instant(entry.createdAt)),
   };
 
-  const filePicture =
-    contents?.lead && (!folder || folder.keepTogether)
-      ? libraryPicture(
-          h,
-          { ...contents, lead: contents.lead, filesMissing: contents.missing, item: entry.id },
-          { available: true, iconClass: size },
-        )
-      : null;
+  const ordinaryFolder = open ? FolderOpen : Folder;
 
-  const picture =
-    isProject && icon
-      ? picked("icon-" + key, size)
-      : (filePicture ?? Icon(h, open ? FolderOpen : Folder, size));
+  const folderIcon =
+    entry.id === "projects" ? Folders : folder?.opensTo ? FolderSymlink : ordinaryFolder;
 
-  const treeSize = treeIconSize(compact) + (compact ? " rounded-sm" : " rounded");
-  const rowSize = compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md";
-  const gridSize = tile ? "size-6" : "aspect-[5/3] w-full border-b border-line bg-canvas";
+  const picture = isProject
+    ? picked("icon-" + key, size)
+    : showFolder && !session
+      ? Icon(h, folderIcon, size)
+      : libraryPicture(h, entry, { compact, session: Boolean(session), size });
 
   const destination =
     !folder || entry.id === "projects" ? undefined : virtual ? "project/" + entry.id : entry.id;
@@ -394,11 +420,10 @@ export function entryRow<M>(
       h.span
         .class(
           pictureFrame,
-          "relative shrink-0 text-accent-text [&>img]:object-cover [&>img]:drop-shadow-none",
-          grid ? gridSize : tree ? treeSize : rowSize,
-          !grid && !tree && "bg-canvas border border-line max-xs:hidden",
-          tree && filePicture && "border border-line bg-canvas",
-          session && "shadow-[2px_-2px_0_var(--color-line)]",
+          "relative shrink-0 text-accent-text",
+          frame,
+          !grid && !compact && (!tree || !showFolder) && "border border-line bg-canvas",
+          session && !compact && "shadow-[2px_-2px_0_var(--color-line)]",
         )
         .children(
           picture,
@@ -425,9 +450,7 @@ export function entryRow<M>(
                   h.span
                     .class(
                       "hidden truncate text-[0.8125rem] leading-[1.375]",
-                      !matchedPath && locationColumn
-                        ? (activityColumn?.show ?? locationColumn.show)
-                        : "@4xl:block",
+                      recent ? recentDetail : "@3xl:block",
                     )
                     .children(detail),
                 (!compact || matchedPath) && listCaption,

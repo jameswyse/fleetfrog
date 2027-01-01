@@ -1307,6 +1307,10 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
+.library-file-icon {
+  color: color-mix(in srgb, var(--ink-muted) 78%, var(--ink));
+}
+
 [data-entry-list] {
   --tree-step: clamp(12px, 3.5vw, 24px);
 }

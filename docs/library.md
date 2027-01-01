@@ -32,6 +32,8 @@ Search and filters cover the whole Library from Recent and the top level of Fold
 
 In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
 
+Choose **Compact** to browse by file type without loading thumbnails. Choose **Regular** or either grid to see previews.
+
 On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch.
 
 Right-click a file or folder for its actions, or hold it on a touchscreen. Drag a file or folder to another folder to move it, and drop files onto a folder to add them.
