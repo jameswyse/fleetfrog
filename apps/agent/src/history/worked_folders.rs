@@ -52,16 +52,20 @@ fn arguments_in(text: &Value, names: &[&str]) -> Option<String> {
 }
 
 fn folders_in_script(script: &str) -> Vec<Cow<'_, str>> {
-    static FOLDER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"\bworkdir["']?\s*:\s*(?:("(?:[^"\\]|\\.)*")|'([^'\\]*)'|`([^`\\$]*)`)"#)
-            .unwrap()
+    static FOLDER_OR_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r#"(?:\bworkdir|"workdir"|'workdir')\s*[:=]\s*"#,
+            r#"(?:("(?:[^"\\\n]|\\.)*")|'([^'\\\n]*)'|`([^`\\$]*)`)"#,
+            r#"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`"#,
+        ))
+        .unwrap()
     });
 
     if !script.contains("workdir") {
         return Vec::new();
     }
 
-    FOLDER
+    FOLDER_OR_TEXT
         .captures_iter(script)
         .filter_map(|found| {
             if let Some(quoted) = found.get(1) {
@@ -156,27 +160,11 @@ fn is_usable(folder: &str) -> bool {
 }
 
 impl WorkedFolders {
-    fn places_of_command<'a>(&self, folder: &'a str) -> Vec<Cow<'a, str>> {
+    fn add_command(&mut self, folder: &str) {
         let folder = absolute(folder);
 
-        if !is_usable(&folder) {
-            return Vec::new();
-        }
-        if folder.starts_with('/') {
-            return vec![folder];
-        }
-
-        self.folders
-            .iter()
-            .map(|session| Cow::Owned(format!("{session}/{folder}")))
-            .collect()
-    }
-
-    fn add_command(&mut self, folder: &str) {
-        for place in self.places_of_command(folder) {
-            if !self.commands.contains(&*place) {
-                self.commands.insert(place.into_owned());
-            }
+        if is_usable(&folder) && !self.commands.contains(&*folder) {
+            self.commands.insert(folder.into_owned());
         }
     }
 
@@ -193,11 +181,11 @@ impl WorkedFolders {
 
     pub(super) fn include_row(&self, tool: HistoryTool, row: &Value) -> bool {
         session_folders(tool, row).all(|folder| self.folders.contains(&*folder))
-            && command_folders(tool, row).iter().all(|folder| {
-                self.places_of_command(folder)
-                    .iter()
-                    .all(|place| self.commands.contains(&**place))
-            })
+            && command_folders(tool, row)
+                .iter()
+                .map(|folder| absolute(folder))
+                .filter(|folder| is_usable(folder))
+                .all(|folder| self.commands.contains(&*folder))
     }
 
     pub(super) fn add_from_database(&mut self, file: &SessionFile) -> io::Result<()> {
@@ -218,7 +206,19 @@ impl WorkedFolders {
         Ok(())
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = &String> {
-        self.folders.iter().chain(&self.commands)
+    pub(super) fn command_places(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        let (known, relative): (Vec<_>, Vec<_>) = self
+            .commands
+            .iter()
+            .partition(|folder| folder.starts_with('/'));
+
+        known
+            .into_iter()
+            .map(|folder| Cow::Borrowed(folder.as_str()))
+            .chain(relative.into_iter().flat_map(|folder| {
+                self.folders
+                    .iter()
+                    .map(move |session| Cow::Owned(format!("{session}/{folder}")))
+            }))
     }
 }

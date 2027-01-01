@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -365,7 +366,12 @@ impl PrivateSessions {
         });
 
         if known.is_none_or(|known| !known.matches(file) || known.worked != visited.worked) {
-            self.facts.unplaced.extend(visited.worked.iter().cloned());
+            self.facts
+                .unplaced
+                .extend(visited.worked.folders.iter().cloned());
+            self.facts
+                .unplaced
+                .extend(visited.worked.command_places().map(Cow::into_owned));
         }
 
         self.facts.files.insert(file.path.clone(), visited);
@@ -440,7 +446,7 @@ impl PrivateSessions {
 
     fn private(&self, boundaries: &Boundaries) -> HashSet<SessionId> {
         let mut folders: HashMap<SessionId, BTreeSet<&String>> = HashMap::new();
-        let mut commands: HashMap<SessionId, BTreeSet<&String>> = HashMap::new();
+        let mut commands: HashMap<SessionId, BTreeSet<Cow<str>>> = HashMap::new();
         let mut children: HashMap<SessionId, Vec<SessionId>> = HashMap::new();
         let mut parents: HashMap<SessionId, Vec<SessionId>> = HashMap::new();
 
@@ -454,7 +460,7 @@ impl PrivateSessions {
             commands
                 .entry(session.clone())
                 .or_default()
-                .extend(&visited.worked.commands);
+                .extend(visited.worked.command_places());
 
             for original in [visited.parent(), visited.original()].into_iter().flatten() {
                 children.entry(original).or_default().push(session.clone());
@@ -464,20 +470,20 @@ impl PrivateSessions {
             }
         }
 
-        let is_private = |folder: &&String| {
-            self.facts.unplaced.contains(*folder)
-                || self.facts.unclear.contains(*folder)
+        let is_private = |folder: &str| {
+            self.facts.unplaced.contains(folder)
+                || self.facts.unclear.contains(folder)
                 || self
                     .facts
                     .places
-                    .get(*folder)
+                    .get(folder)
                     .is_none_or(|places| boundaries.hold(places))
         };
         let mut spreading: Vec<SessionId> = folders
             .iter()
             .filter(|(session, named)| {
                 if self.out_of_date.contains(&session.0)
-                    || commands[*session].iter().any(is_private)
+                    || commands[*session].iter().any(|place| is_private(place))
                 {
                     true
                 } else if named.is_empty() {
@@ -485,7 +491,7 @@ impl PrivateSessions {
                         .get(session)
                         .is_some_and(|parents| parents.iter().any(|id| folders.contains_key(id)))
                 } else {
-                    named.iter().any(is_private)
+                    named.iter().any(|folder| is_private(folder))
                 }
             })
             .map(|(session, _)| session.clone())
@@ -889,6 +895,21 @@ mod tests {
                 "opencode.db",
                 r#"update session_message set data=json_set(data,'$.content',json(
                      '[{"type":"tool","state":{"input":{"workdir":"/hidden"}}}]'))
+                   where type='assistant'"#,
+            ),
+            (
+                opencode_database::example,
+                "opencode.db",
+                r#"update session_part set data=json_set(data,'$.state.metadata',json(
+                     '{"toolCalls":[{"tool":"shell","input":{"workdir":"/hidden"}}]}'))
+                   where type='tool'"#,
+            ),
+            (
+                opencode_database::example,
+                "opencode.db",
+                r#"update session_message set data=json_set(data,'$.content',json(
+                     '[{"type":"tool","state":{"metadata":{"toolCalls":[
+                         {"tool":"shell","input":{"workdir":"/hidden"}}]}}}]'))
                    where type='assistant'"#,
             ),
             (

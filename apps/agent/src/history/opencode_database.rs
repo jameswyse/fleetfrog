@@ -43,15 +43,15 @@ const LAST_STEP: &str = "
     select max(seq) from session_message
      where session_id = ?1 and type in ('assistant', 'compaction', 'idle')";
 
-const COMMAND_FOLDERS: &str = "
-    select distinct call.value ->> '$.state.input.workdir'
+const CALLS: &str = "
+    select call.value as call
       from session_message m,
            json_each(case when json_valid(m.data) then m.data else '{}' end, '$.content') call
      where m.session_id = ?1 and m.type = 'assistant' and instr(m.data, '\"workdir\"')
        and call.type = 'object'";
 
-const COMMAND_FOLDERS_IN_PARTS: &str = "
-    select distinct p.data ->> '$.state.input.workdir'
+const CALLS_IN_PARTS: &str = "
+    select p.data as call
       from session_message m join session_part p on p.message_id = m.id
      where m.session_id = ?1 and p.type = 'tool' and instr(p.data, '\"workdir\"')
        and json_valid(p.data)";
@@ -103,6 +103,17 @@ pub(super) fn session_key(id: &str) -> String {
     hashed_key(&format!("fleetfrog:opencode:{id}"))
 }
 
+fn command_folders_in(calls: &str) -> String {
+    format!(
+        "with calls as ({calls})
+         select call ->> '$.state.input.workdir' from calls
+         union
+         select nested.value ->> '$.input.workdir'
+           from calls, json_each(calls.call, '$.state.metadata.toolCalls') nested
+          where nested.type = 'object'"
+    )
+}
+
 impl Session {
     pub(super) fn reread(&self) -> io::Result<Arc<Self>> {
         sqlite::open(&self.database)
@@ -138,10 +149,14 @@ impl Session {
     pub(super) fn command_folders(&self) -> io::Result<Vec<String>> {
         let read = || {
             let db = sqlite::open(&self.database)?;
-            let mut folders = sqlite::texts(&db, COMMAND_FOLDERS, &self.id)?;
+            let mut folders = sqlite::texts(&db, &command_folders_in(CALLS), &self.id)?;
 
             if db.query_row(HAS_PARTS, [], |row| row.get(0))? {
-                folders.extend(sqlite::texts(&db, COMMAND_FOLDERS_IN_PARTS, &self.id)?);
+                folders.extend(sqlite::texts(
+                    &db,
+                    &command_folders_in(CALLS_IN_PARTS),
+                    &self.id,
+                )?);
             }
 
             Ok(folders)

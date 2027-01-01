@@ -125,6 +125,7 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
     fs::create_dir_all(world.path("clients/open")).unwrap();
     symlink(&private, &linked).unwrap();
     symlink(world.path("clients/open"), &linked_work).unwrap();
+    fs::create_dir_all(world.path("moved")).unwrap();
 
     let in_work = |id: &str| json!({"id":id,"cwd":elsewhere});
     let in_folder = |folder: &str| command(&json!({"cmd":"prune","workdir":folder}));
@@ -145,6 +146,9 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
         in_script(format!(
             "await tools.exec_command({{'workdir':'{private}', cmd:`prune`}})"
         )),
+        in_script(format!(
+            "const workdir = \"{private}\"; await tools.exec_command({{cmd: \"prune\", workdir}})"
+        )),
         called(
             &json!({"type":"local_shell_call","call_id":"call-1","status":"completed",
             "action":{"type":"exec","command":["prune"],"working_directory":private}}),
@@ -159,12 +163,16 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
         .enumerate()
         .map(|(number, row)| (in_work(&numbered(number + 1)), vec![row]))
         .collect();
-    let [through_link, starter, helper, fork] = [51, 52, 53, 54].map(numbered);
+    let [through_link, beside_link, starter, helper, fork] = [51, 52, 53, 54, 55].map(numbered);
 
     private_sessions.extend([
         (
             json!({"id":through_link,"cwd":linked_work}),
             vec![in_folder("../acme")],
+        ),
+        (
+            json!({"id":beside_link,"cwd":linked_work}),
+            vec![in_folder("../linked")],
         ),
         (in_work(&starter), vec![]),
         (
@@ -178,12 +186,24 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
     ]);
 
     let shared_rows = [
-        said(&format!("Is {private} tidy? workdir: \"{private}\"")),
-        command(&json!({"cmd":format!("cd {private} && prune")})),
-        in_folder("trees"),
-        called(&json!({"type":"function_call_output","call_id":"call-1",
-            "output":json!({"workdir":private,"cwd":private}).to_string()})),
-        in_folder(&world.text_path("clients/acme-two")),
+        vec![said(&format!("Is {private} tidy? workdir: \"{private}\""))],
+        vec![command(&json!({"cmd":format!("cd {private} && prune")}))],
+        vec![
+            in_folder("trees"),
+            json!({"timestamp":"2026-12-20T00:00:03Z","type":"turn_context",
+                "payload":{"cwd":world.text_path("moved")}}),
+        ],
+        vec![in_script(format!(
+            "await tools.apply_patch(`*** Begin Patch\n+ workdir: \"{private}\"\n*** End Patch`)"
+        ))],
+        vec![in_script(format!(
+            "// don't search twice\nawait tools.exec_command({{cmd: \"rg \\\"workdir: '{private}'\\\"\"}})"
+        ))],
+        vec![called(
+            &json!({"type":"function_call_output","call_id":"call-1",
+            "output":json!({"workdir":private,"cwd":private}).to_string()}),
+        )],
+        vec![in_folder(&world.text_path("clients/acme-two"))],
     ];
     let shared: Vec<String> = (0..shared_rows.len())
         .map(|at| numbered(at + 101))
@@ -196,8 +216,8 @@ async fn a_codex_session_stays_here_once_a_command_runs_in_a_private_folder() {
             20,
         );
     }
-    for (id, row) in shared.iter().zip(shared_rows) {
-        world.write(&codex_path(id), codex(&in_work(id), &[row]), 20);
+    for (id, rows) in shared.iter().zip(shared_rows) {
+        world.write(&codex_path(id), codex(&in_work(id), &rows), 20);
     }
     collect(&world, &["codex"]);
     run(&world, &["agent", "deny", "sessions", &private]).await;
