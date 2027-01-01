@@ -177,7 +177,12 @@ fun RichBlock(block: MessageBlock) {
                 SelectionContainer {
                     Text(value, if (quote) Modifier.drawBehind { drawRect(link, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }.padding(start = 12.dp, top = 3.dp, bottom = 3.dp)
                         else if (block.kind == "heading") Modifier.semantics { heading() } else Modifier,
-                        style = if (block.kind == "heading") MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                        style = when {
+                            block.kind != "heading" -> MaterialTheme.typography.bodyLarge
+                            block.level == 1 -> MaterialTheme.typography.headlineMedium
+                            block.level == 2 -> MaterialTheme.typography.headlineSmall
+                            else -> MaterialTheme.typography.titleMedium
+                        },
                         color = if (quote) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                 }
             }

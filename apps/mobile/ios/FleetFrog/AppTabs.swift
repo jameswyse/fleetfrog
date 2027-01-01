@@ -39,13 +39,25 @@ struct AccountButton: View {
     }
 }
 
-struct AppTabs<FleetContent: View, WorkContent: View>: View {
+struct AppTabs<FleetContent: View, WorkContent: View, LibraryContent: View>: View {
+    static var library: String { "Library" }
+
+    let hasLibrary: Bool
     @Binding var selection: String
     @State private var barHeight: CGFloat = 0
     @State private var readers: Set<UUID> = []
     @State private var returns: [String: Int] = [:]
     @ViewBuilder var fleet: () -> FleetContent
     @ViewBuilder var work: (Work) -> WorkContent
+    @ViewBuilder var library: () -> LibraryContent
+
+    private var names: [String] {
+        ["Fleet", Work.usage.rawValue] + (hasLibrary ? [Self.library] : []) + [Work.projects.rawValue, Work.pulls.rawValue]
+    }
+
+    private var shown: Binding<String> {
+        Binding(get: { names.contains(selection) ? selection : "Fleet" }, set: { selection = $0 })
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -61,11 +73,17 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
                     .frame(width: 110)
                     Divider()
                 }
-                TabView(selection: $selection) {
+                TabView(selection: shown) {
                     fleet()
                         .environment(\.tabReturn, returns["Fleet", default: 0])
                         .toolbar(.hidden, for: .tabBar)
                         .tag("Fleet")
+                    if hasLibrary {
+                        library()
+                            .environment(\.tabReturn, returns[Self.library, default: 0])
+                            .toolbar(.hidden, for: .tabBar)
+                            .tag(Self.library)
+                    }
                     ForEach(Work.allCases, id: \.self) { item in
                         work(item)
                             .environment(\.tabReturn, returns[item.rawValue, default: 0])
@@ -94,8 +112,8 @@ struct AppTabs<FleetContent: View, WorkContent: View>: View {
     }
 
     private func destinations(wide: Bool) -> some View {
-        ForEach(["Fleet"] + Work.allCases.map(\.rawValue), id: \.self) { name in
-            let selected = selection == name
+        ForEach(names, id: \.self) { name in
+            let selected = shown.wrappedValue == name
             Button {
                 if selected { returns[name, default: 0] += 1 }
                 else { selection = name }

@@ -18,6 +18,7 @@ import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
   archivedByAgent,
+  erasedFolder,
   itemId,
   orchardItems,
   savedFile,
@@ -331,6 +332,7 @@ test(
       yield* TestClock.adjust("300 millis");
       yield* TestHost.settle;
       yield* play.expect(button(/^Sort by Saved/)).toBeAbsent();
+      yield* play.click(button("Show more"));
       yield* TestHost.settle;
 
       const listed = play.root
@@ -1509,6 +1511,98 @@ test(
 );
 
 test(
+  "a folder's list keeps its later pages when an earlier file is added, and its rows when a refresh fails",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const file = (index: number, title: string) =>
+        savedItem(index, { title, kind: "document", files: [savedFile("note.md")] });
+
+      const saved = [file(2, "Depth chart"), file(3, "Site plan"), file(4, "Tide table")] as const;
+
+      const { play, hub, preferences, change } = yield* openPage(
+        AppRoute.Library({ search: { directory: itemId(999) } }),
+        { items: saved, pageSize: 1 },
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (kept) => ({
+        ...kept,
+        library: { ...kept.library, sort: { by: "title" as const, descending: false } },
+      }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Tide table")).toExist();
+
+      yield* change([file(1, "Calibration"), ...saved]);
+      yield* TestHost.settle;
+
+      for (const title of ["Calibration", "Depth chart", "Site plan"]) {
+        assert.equal(play.root.all(link(title)).length, 1);
+      }
+
+      yield* Ref.set(hub.interrupted, true);
+      yield* change([file(1, "Calibration"), ...saved]);
+      yield* TestHost.settle;
+      yield* play.expect(link("Site plan")).toExist();
+      yield* play
+        .expect(Locator.text("Couldn’t refresh these files. It may be out of date."))
+        .toExist();
+
+      yield* Ref.set(hub.interrupted, false);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Couldn’t refresh these files.")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new search never lists later results of the one before",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const titles = ["Pump one", "Pump two", "Seed one", "Seed two"];
+
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        pageSize: 1,
+        items: titles.map((title, index) =>
+          savedItem(index + 1, { title, kind: "document", files: [savedFile("note.md")] }),
+        ),
+      });
+
+      const search = (text: string) =>
+        play
+          .type(searchBox, text)
+          .pipe(Effect.andThen(TestClock.adjust("300 millis")), Effect.andThen(TestHost.settle));
+
+      yield* search("pump");
+      yield* play.click(button("Show more"));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(link(/^Pump /u)).length, 2);
+
+      yield* hub.laterPages.close;
+      yield* search("seed");
+      assert.equal(play.root.all(link(/^Seed /u)).length, 1);
+      assert.equal(play.root.all(link(/^Pump /u)).length, 0);
+      yield* hub.laterPages.open;
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link to a deleted folder says it may have been deleted",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(AppRoute.Library({ search: { directory: erasedFolder } }));
+      yield* play.expect(Locator.text("This folder may have been deleted.")).toExist();
+      yield* play.expect(button("Try again")).toBeAbsent();
+      assert.equal(play.root.all(Locator.text("Check your connection")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the cached grid and its path stay together until the next folder arrives after a trip to Recent",
   testEffect(() =>
     Effect.gen(function* () {
@@ -2142,7 +2236,7 @@ test(
       yield* play.click(moveReport);
       yield* TestHost.settle;
       assert.equal(HtmlLocator.value(play.root.get(location)), to.folder);
-      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
       yield* play.click(button("Cancel").pipe(inDialog("Edit file")));
       assert.equal(hub.moved.length, 1);
       yield* play.click(moveReport);
@@ -2244,7 +2338,7 @@ for (const action of ["Unarchive", "Restore"] as const) {
         yield* play.click(button("Move back"));
         yield* TestHost.settle;
         assert.equal(HtmlLocator.value(play.root.get(location)), to.folder);
-        yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+        yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
         yield* play.click(button("Cancel").pipe(inDialog(action + " Planting checklist")));
         assert.deepEqual(hub.edits, ["Move"]);
         yield* play.click(button("Move back"));
@@ -2524,11 +2618,11 @@ test(
       yield* visit(AppRoute.LibraryVersion.href({ params: target }));
       yield* play.click(button("Restore"));
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
       yield* Ref.set(hub.versionReader, { client: itemId(15), label: "Workshop team" });
       yield* play.click(button("Restore and share"));
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("Workshop team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Workshop team will gain access to ")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [target]);
       yield* play.click(button("Restore and share"));
       yield* TestHost.settle;

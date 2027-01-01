@@ -45,10 +45,19 @@ struct LibraryPagerRows<Row: View>: View {
             if rows.isEmpty && pager.problem == nil { Text(empty).foregroundStyle(.secondary).listRowBackground(Color.card) }
             ForEach(rows, content: row).listRowBackground(Color.card)
         }
-        if let problem = pager.problem {
-            RefreshProblem(problem: problem) { await pager.retry() }
-                .listRowBackground(Color.card)
-        } else if pager.rows == nil {
+        if pager.problem != nil {
+            RefreshProblem(problem: pager.problem) { await pager.retry() }.listRowBackground(Color.card)
+        } else {
+            LibraryPagerEnd(pager: pager)
+        }
+    }
+}
+
+struct LibraryPagerEnd: View {
+    let pager: LibraryPager
+
+    var body: some View {
+        if pager.rows == nil {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
         } else if let next = pager.next {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)

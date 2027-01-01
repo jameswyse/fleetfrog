@@ -60,7 +60,7 @@ A page that uses `localStorage` can remember things like ticked boxes. FleetFrog
 
 ## Folders and pins
 
-**Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear while you're dragging or choosing where to upload.
+**Folders** works like a file system. The top level holds only folders. **Projects** has a folder for every project. A project's folder follows the project's name and can't be moved or deleted from here. It's the same folder as the project's **Library** tab. Projects with nothing in their folder are hidden. Choose **Show empty projects** to see them, and they appear below your folders while you're dragging, and when you're choosing where to upload.
 
 Choose **Open project** from a project folder's menu to go to the project.
 

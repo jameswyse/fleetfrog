@@ -567,6 +567,66 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] Library folders stay put while one is dragged, and one edit can ungroup and move it",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    const dialog = screen.getByRole("dialog");
+
+    for (const name of ["Cuttings", "Diagrams", "Field plans"]) {
+      await browser.goto(`${fleet.url}/library?browse=folders`);
+      await button(screen, "Add").click();
+      await button(screen, "New folder").click();
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+
+      if (name !== "Cuttings") {
+        await dialog.getByRole("switch", { name: "Keep together" }).click();
+      }
+
+      await dialog.getByRole("button", { name: "Create folder" }).click();
+      await expect(dialog).toBeHidden();
+    }
+
+    await chooseLayout(screen, "Regular");
+
+    const middleOf = async (folder: ReturnType<typeof link>) => {
+      const box = await folder.boundingBox();
+      assert(box);
+
+      return { x: box.x + 10, y: box.y + box.height / 2 };
+    };
+
+    const dragTo = async (x: number, y: number) => {
+      for (const distance of [12, 6, 0]) {
+        await browser.mouse.move(x + distance, y);
+      }
+    };
+
+    const from = await middleOf(button(screen, "Cuttings"));
+    const to = await middleOf(link(screen, "Diagrams"));
+    await browser.mouse.move(from.x, from.y);
+    await browser.mouse.down();
+    await dragTo(from.x + 20, from.y);
+    await expect(screen.getByRole("heading", { name: "Other projects" })).toBeVisible();
+    assert.deepEqual(await middleOf(link(screen, "Diagrams")), to);
+    await dragTo(to.x, to.y);
+    await browser.mouse.up();
+    await expect(button(screen, "Cuttings")).toBeHidden();
+    await expect(screen.getByRole("heading", { name: "Other projects" })).toBeHidden();
+
+    await button(screen, "Actions for Diagrams").click();
+    await screen.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await dialog.getByRole("switch", { name: "Keep together" }).click();
+    await dialog.getByRole("combobox", { name: "Location" }).selectOption({ label: "Field plans" });
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await link(screen, "Field plans").click();
+    await button(screen, "Diagrams").click();
+    await expect(button(screen, "Cuttings")).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] an ordinary Library folder can be restored from Archive and Trash",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/library`);

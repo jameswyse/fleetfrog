@@ -59,17 +59,27 @@ struct Hub: Codable, Identifiable, Hashable {
     }
 
     func request(_ path: String, body: [String: String]? = nil) async throws -> Data {
+        try await post(path, body: body.map { try JSONEncoder().encode($0) })
+    }
+
+    func searchLibrary(_ search: LibrarySearch) async throws -> LibraryPage {
+        let data = try await post("/library/search", body: JSONEncoder().encode(search))
+        do { return try JSONDecoder().decode(LibraryPage.self, from: data) }
+        catch is DecodingError { throw HubError.reply }
+    }
+
+    private func post(_ path: String, body: Data?) async throws -> Data {
         let (data, response) = try await reply(path, body: body)
         try check(response, path: path)
         return data
     }
 
-    private func reply(_ path: String, body: [String: String]? = nil) async throws -> (Data, URLResponse) {
+    private func reply(_ path: String, body: Data? = nil) async throws -> (Data, URLResponse) {
         var request = try authenticated(path)
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
+            request.httpBody = body
         }
         return try await Self.session.data(for: request)
     }

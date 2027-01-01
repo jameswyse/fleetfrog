@@ -5,6 +5,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Alignment
+import dev.fleetfrog.app.library.LibraryActions
 import kotlinx.coroutines.launch
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
@@ -72,7 +73,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
     var lastTimer by remember { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableStateOf(PullFilter.All) }
     var lastDiscovery by remember { mutableIntStateOf(-1) }
-    var projectPages by remember { mutableStateOf(false) }
+    var projectFeatures by remember { mutableStateOf(emptyList<String>()) }
     var detailed by remember { mutableStateOf<Boolean?>(null) }
     val query = if (screen == Screen.Pulls && detailed != false) search.trim() else ""
     val scroll = rememberLazyListState()
@@ -116,12 +117,12 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         try {
             val path = when (screen) {
                 Screen.Projects -> {
-                    projectPages = try {
-                        "projectPages" in hub.features()
+                    projectFeatures = try {
+                        hub.features()
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        projectPages
+                        projectFeatures
                     }
                     screen.path
                 }
@@ -187,14 +188,14 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
         }
         val nested = nestedReading?.session
         val shown = nested ?: item
-        val projectNav = if (shown is Project && projectPages) projectNavigation(shown.id, model) else null
+        val projectNav = if (shown is Project && "projectPages" in projectFeatures) projectNavigation(shown.id, model) else null
         val inProject = projectNav?.nested == true
         val detail = !wide && shown != null
         val paneTitle: @Composable () -> Unit = {
             if (projectNav != null) Text(projectNav.title ?: if (wide) shown?.title.orEmpty() else "Projects", maxLines = 1, overflow = TextOverflow.Ellipsis)
             else DetailHeading(shown, wide && shown is Session || scrolled)
         }
-        SideEffect { readingSession(detail && (shown is Session || projectNav?.reading != null)) }
+        SideEffect { readingSession(detail && (shown is Session || projectNav?.reading != null || projectNav?.library?.item != null)) }
         LaunchedEffect(item?.id, wide, selection) { if (wide && item != null && (selection == null || item is Project)) selection = item.id }
         fun closeDetail() {
             if (inProject) {
@@ -220,12 +221,14 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                     if (!detail && screen != Screen.Usage) IconButton({ finding = !finding; if (search.isNotEmpty()) changeSearch("", filter) }) {
                         if (finding) Icon(Icons.Default.Close, "Close search") else Icon(Icons.Default.Search, "Search")
                     }
-                    if (detail) IconButton({ refresh++ }, enabled = !loading) {
+                    if (detail && projectNav?.library?.item != null) LibraryActions(projectNav.library)
+                    else if (detail) IconButton({ refresh++ }, enabled = !loading) {
                         Icon(Icons.Default.Refresh, "Refresh")
                     } else HubMenu(model) { refresh++ }
                 })
             if (wide && shown != null) {
-                TopAppBar(navigationIcon = { if (nested != null || inProject) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = paneTitle)
+                TopAppBar(navigationIcon = { if (nested != null || inProject) IconButton({ closeDetail() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, title = paneTitle,
+                    actions = { projectNav?.let { LibraryActions(it.library) } })
             }
             }
         }) { padding ->
@@ -324,7 +327,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                     }
                     if (wide) VerticalDivider()
                     if (shown != null) key(shown.id) {
-                        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (projectNav?.library?.item == null) 16.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             when (val item = shown) {
                                 is Session -> ConversationReader(hub, requireNotNull(nestedReading), wide, refreshedDetail) { scrolled = it }
                                 is Agent -> Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
@@ -338,7 +341,7 @@ fun WorkBrowser(screen: Screen, hub: Hub, model: FleetModel, widgetRefresh: Int,
                                 }
                                 is Project -> if (projectNav == null) Problems(hub, item)
                                     else ProjectBrowser(hub, "/projects/" + item.id, projectNav, refreshedDetail, wide, open,
-                                        model::reload, item, data?.groups?.firstOrNull { it.id == item.group })
+                                        model::reload, item, data?.groups?.firstOrNull { it.id == item.group }, "library" in projectFeatures)
                                 is Pull -> PullDetail(item, open, { scrolled = it }) { model.pullReading = Reading(it) }
                                 else -> Details(item)
                             }
