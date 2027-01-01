@@ -785,7 +785,7 @@ async fn allowing_a_folder_again_sends_its_sessions_while_a_damaged_list_sends_n
 
 #[tokio::test]
 async fn a_damaged_list_keeps_the_names_of_large_folders_here() {
-    let mut world = World::with_a_dashboard_open().await;
+    let mut world = World::new_in(std::path::Path::new("/var/tmp")).await;
 
     fs::write(world.path("config/private-folders.json"), "{").unwrap();
     world.start();

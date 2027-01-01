@@ -16,10 +16,13 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::cancel::Cancel;
 use crate::disks::{HomeDisk, read_disks_with};
 use crate::git::CheckoutLocation;
+use crate::history::folder_places::places_of;
+use crate::private_folders::Boundaries;
 use crate::protocol::{
     CheckoutDiskUse, DiskUse, DiskUseGroup, DiskUseKind, DiskUsePart, DiskUseResult, LargeItems,
     Placement, Worktree,
 };
+use crate::silent_drives::ask;
 use crate::time::Utc;
 pub use places::{Place, session_places};
 pub use readiness::Readiness;
@@ -312,6 +315,19 @@ async fn measure_folders(
     });
 
     measured.await.ok()
+}
+
+pub async fn leave_out_worktrees_of(private: &Boundaries, large_items: &mut LargeItems) {
+    for item in std::mem::take(&mut large_items.items) {
+        let path = item.path.clone();
+        let places = ask(&item.path, move || places_of(&path)).await;
+
+        if let Ok(Ok(Some(places))) = places
+            && !private.hold(&places)
+        {
+            large_items.items.push(item);
+        }
+    }
 }
 
 pub fn recheck_build_folders() -> Walk {

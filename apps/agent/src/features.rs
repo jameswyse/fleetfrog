@@ -19,7 +19,7 @@ use crate::limits::{self, FailingHomes};
 use crate::log;
 use crate::menu_bar::MenuBar;
 use crate::policy::{AgentPolicy, load_policy, policy_path, record_policy_defaults};
-use crate::private_folders;
+use crate::private_folders::{self, Boundaries, PrivateFolders};
 use crate::program_reports::ProgramReports;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, CoreRequest,
@@ -179,6 +179,13 @@ pub struct Session {
     recovery: Arc<Recovery>,
     menu_bar: MenuBar,
     restart: watch::Sender<Option<PathBuf>>,
+}
+
+fn private_folders_while_sharing_names() -> Option<PrivateFolders> {
+    load_policy()
+        .is_ok_and(|policy| policy.allows(Tier::Repositories))
+        .then(|| private_folders::load().ok())
+        .flatten()
 }
 
 impl Session {
@@ -779,13 +786,9 @@ impl Session {
                     (Vec::new(), None, None)
                 };
 
-                let private_folders = if allows(Tier::Repositories) {
-                    private_folders::load().ok()
-                } else {
-                    None
-                };
-                let may_name_folders_except = match &private_folders {
-                    Some(folders) => Some(folders.boundaries().await.into_paths()),
+                let private_folders = private_folders_while_sharing_names();
+                let boundaries = match &private_folders {
+                    Some(folders) => Some(folders.boundaries().await),
                     None => None,
                 };
 
@@ -798,17 +801,23 @@ impl Session {
                         sessions: may_read_sessions
                             .then(disk_use::session_places)
                             .unwrap_or_default(),
-                        may_name_folders_except,
+                        may_name_folders_except: boundaries.as_ref().map(Boundaries::paths),
                     },
                     &stop,
                     repositories_only,
                 )
                 .await;
 
-                if let Some(DiskUseResult::Measured { r#use }) = &mut measured
-                    && private_folders::load().ok() != private_folders
-                {
-                    r#use.large_items = None;
+                if let Some(DiskUseResult::Measured { r#use }) = &mut measured {
+                    if let (Some(private), Some(large_items)) =
+                        (&boundaries, &mut r#use.large_items)
+                        && !private.is_empty()
+                    {
+                        disk_use::leave_out_worktrees_of(private, large_items).await;
+                    }
+                    if private_folders_while_sharing_names() != private_folders {
+                        r#use.large_items = None;
+                    }
                 }
 
                 measured
