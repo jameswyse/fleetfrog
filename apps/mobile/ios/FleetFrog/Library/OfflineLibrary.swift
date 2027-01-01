@@ -29,10 +29,18 @@ final class OfflineLibrary {
     private(set) var timesLocked = 0
     private(set) var problem: String?
     var failure: Failure?
+    @ObservationIgnored var unfinishedTrash: [LibraryEdit] = []
+    private var trashed: [LibraryEdit] = []
     @ObservationIgnored private var checked: Date?
     private let files = OfflineStore.shared
 
     init(hub: Hub) { self.hub = hub }
+
+    var shown: [LibraryEntry] { trashed.reduce(items.map(\.entry)) { entries, trash in entries.compactMap(trash.applied) } }
+
+    func trashed(_ edit: LibraryEdit, undone: Bool) {
+        if undone { trashed.removeAll { $0 == edit } } else { trashed.append(edit) }
+    }
 
     func holds(_ id: String) -> Bool { items.contains { $0.entry.id == id } }
 
@@ -43,6 +51,7 @@ final class OfflineLibrary {
         if case .open = earlier, [.locked, .unknown].contains(access) {
             LibraryCache.clear()
             timesLocked += 1
+            failure = nil
         }
         items = await files.items(hub.signIn)
         ready = true
@@ -54,9 +63,11 @@ final class OfflineLibrary {
         if !straightAway, let checked, checked.timeIntervalSinceNow > -900 { return }
         var failure: (any Error)?
         var reachedHub = true
+        var unconfirmed: [LibraryEntry] = []
         for saved in items {
             let item: LibraryItem
             do { item = try await latest(saved) } catch let error as HubError where [.removed, .missing, .reply].contains(error) {
+                if holds(saved.entry.id) { unconfirmed.append(saved.entry) }
                 continue
             } catch {
                 failure = error
@@ -70,6 +81,7 @@ final class OfflineLibrary {
             await saveIcon(of: item.entry)
         }
         if Task.isCancelled { return }
+        if reachedHub { trashed = trashed.stillHiding(unconfirmed, unfinished: unfinishedTrash) }
         if failure == nil || straightAway { problem = failure?.localizedDescription }
         let checkAgain = !reachedHub || (straightAway && failure != nil)
         checked = checkAgain || items.isEmpty ? nil : .now
@@ -82,9 +94,18 @@ final class OfflineLibrary {
         return await files.item(saved.entry.id, hub.signIn) ?? item
     }
 
+    func recheck(_ entry: LibraryEntry) async {
+        if entry.opensAsFolder {
+            if !items.isEmpty { await refresh(straightAway: true) }
+        } else if let saved = items.first(where: { $0.entry.id == entry.id }) {
+            _ = try? await update(saved)
+        }
+    }
+
     private func latest(_ saved: LibraryItem) async throws -> LibraryItem {
         do { return try await hub.libraryItem(saved.entry.id).keepingFiles(from: saved) } catch HubError.removed {
-            await remove(saved.entry.id)
+            let mayComeBack = unfinishedTrash.contains { $0.entry.opensAsFolder || $0.entry.id == saved.entry.id }
+            if !mayComeBack { await remove(saved.entry.id) }
             throw HubError.removed
         }
     }
@@ -95,7 +116,9 @@ final class OfflineLibrary {
     }
 
     func save(_ item: LibraryItem) async {
+        let locks = timesLocked
         do { try await store(item, updating: false) } catch {
+            guard timesLocked == locks else { return }
             failure = Failure(name: item.entry.name, problem: error.localizedDescription)
             return
         }
@@ -136,15 +159,19 @@ final class OfflineLibrary {
 struct OfflineScope<Content: View>: View {
     @State private var offline: OfflineLibrary
     @Environment(\.scenePhase) private var phase
+    private let hub: Hub
+    private let reconnect: () -> Void
     private let content: Content
 
-    init(hub: Hub, @ViewBuilder content: () -> Content) {
+    init(hub: Hub, reconnect: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         _offline = State(initialValue: OfflineLibrary(hub: hub))
+        self.hub = hub
+        self.reconnect = reconnect
         self.content = content()
     }
 
     var body: some View {
-        content
+        LibraryEditScope(hub: hub, offline: offline, reconnect: reconnect) { content }
             .id(offline.timesLocked)
             .environment(offline)
             .task(id: phase) { if phase == .active { await offline.refresh() } }

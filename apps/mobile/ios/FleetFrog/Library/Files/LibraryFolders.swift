@@ -37,13 +37,18 @@ final class LibraryFolders {
 
     func refresh() async { await load(root) { !$0.hasLaterPages } }
 
-    private func load(_ start: LibraryPager, where stale: (LibraryPager) -> Bool) async {
+    func apply(_ edit: LibraryEdit) { ([root] + folders.values).forEach { $0.apply(edit) } }
+
+    func reread() async { await load(root, reading: { await $0.reread() }) { _ in true } }
+
+    private func load(_ start: LibraryPager, reading read: (LibraryPager) async -> Void = { await $0.reload() },
+                      where stale: (LibraryPager) -> Bool) async {
         var pagers = [start]
         var seen: Set<ObjectIdentifier> = []
         while let pager = pagers.popLast() {
             guard seen.insert(ObjectIdentifier(pager)).inserted else { continue }
             if stale(pager) {
-                await pager.reload()
+                await read(pager)
                 if let problem = pager.problem, problem != HubError.missing.rawValue { return }
             }
             pagers += openFolders(in: pager).map(pager(for:))
@@ -61,13 +66,13 @@ final class LibraryFolders {
         return pager
     }
 
-    private func rows(in pager: LibraryPager, at place: String, depth: Int) -> [Row] {
+    private func rows(in pager: LibraryPager, at place: String, depth: Int, inside ancestors: Set<String> = []) -> [Row] {
         var result: [Row] = []
-        for entry in pager.rows ?? [] {
+        for entry in pager.rows ?? [] where !ancestors.contains(entry.id) {
             let id = place + "/" + entry.id
             result.append(Row(id: id, depth: depth, content: .entry(entry)))
             if entry.opensAsFolder, expanded.contains(entry.id), let inside = folders[entry.id] {
-                result += rows(in: inside, at: id, depth: depth + 1)
+                result += rows(in: inside, at: id, depth: depth + 1, inside: ancestors.union([entry.id]))
             }
         }
         if pager.rows == nil || pager.next != nil || pager.problem != nil {

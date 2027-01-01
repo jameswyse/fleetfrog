@@ -1,7 +1,16 @@
 import Foundation
 
 struct LibraryRecent: Decodable, Sendable {
-    let rows: [Activity]
+    private(set) var rows: [Activity]
+
+    func applying(_ edit: LibraryEdit) -> LibraryRecent {
+        var changed = self
+        changed.rows = rows.compactMap { row in
+            let entries = row.entries.compactMap(edit.applied)
+            return entries.isEmpty ? nil : Activity(at: row.at, why: row.why, entries: entries)
+        }
+        return changed
+    }
 
     struct Activity: Decodable, Identifiable, Hashable, Sendable {
         let at, why: String

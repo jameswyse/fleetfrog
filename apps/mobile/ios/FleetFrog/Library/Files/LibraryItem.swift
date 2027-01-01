@@ -1,15 +1,19 @@
 import Foundation
 
 struct LibraryEntry: Codable, Identifiable, Hashable, Sendable {
-    let id, name: String
+    let id: String
+    var name: String
     let project: String?
     let path: [String]
-    let pinned: Bool
+    var pinned: Bool
     let changedAt: String
     let folder: Folder?
     let contents: Contents?
     let previewUrl: String?
-    var icon, iconUrl: String?
+    var icon, iconUrl, parent, description: String?
+    var archived: Archived?
+
+    struct Archived: Codable, Hashable, Sendable {}
 
     struct Folder: Codable, Hashable, Sendable {
         let keepTogether: Bool
@@ -32,10 +36,11 @@ struct LibraryEntry: Codable, Identifiable, Hashable, Sendable {
     }
 
     var opensAsFolder: Bool { folder?.keepTogether == false }
+    var isProjectFolder: Bool { folder != nil && project != nil && path.isEmpty }
 }
 
 struct LibraryItem: Codable, Equatable, Sendable {
-    let entry: LibraryEntry
+    var entry: LibraryEntry
     let version: Int?
     let lead: String?
     let files: [LibraryFile]

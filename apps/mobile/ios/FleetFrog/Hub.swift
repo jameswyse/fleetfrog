@@ -69,6 +69,46 @@ struct Hub: Codable, Identifiable, Hashable {
         catch is DecodingError { throw HubError.reply }
     }
 
+    func libraryFolder(_ folder: String?, after cursor: String?) async throws -> LibraryPage {
+        try await read("/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor), as: LibraryPage.self)
+    }
+
+    func changeLibrary(_ request: LibraryRequest) async -> LibraryReply {
+        guard let body = try? JSONEncoder().encode(request.body),
+              let (data, response) = try? await reply(request.path, body: body),
+              let http = response as? HTTPURLResponse else { return .lost }
+        return LibraryReply(status: http.statusCode, body: data)
+    }
+
+    func libraryAccess() async throws -> LibraryEditAccess {
+        struct Account: Decodable { let canOrganizeLibrary: Bool? }
+        let version = try await Hub(origin: origin, token: "").read("", as: MobileVersion.self)
+        guard version.features?.contains("libraryEdits") == true else { return .hidden }
+        return try await read("/sign-in", as: Account.self).canOrganizeLibrary == true ? .allowed : .readOnly
+    }
+
+    func latest(_ entry: LibraryEntry, named name: String) async throws -> LibraryEntry? {
+        guard entry.opensAsFolder else { return try await libraryItem(entry.id).entry }
+        do {
+            if let listed = try await find(entry.id, in: { try await libraryFolder(entry.parent, after: $0) }) { return listed }
+        } catch HubError.missing {}
+        guard var search = LibrarySearch(text: name, kind: nil) else { return nil }
+        return try await find(entry.id) { cursor in
+            search.after = cursor
+            return try await searchLibrary(search)
+        }
+    }
+
+    private func find(_ id: String, in page: (String?) async throws -> LibraryPage) async throws -> LibraryEntry? {
+        var cursor: String?
+        repeat {
+            let found = try await page(cursor)
+            if let match = found.rows.first(where: { $0.id == id }) { return match }
+            cursor = found.next
+        } while cursor != nil
+        return nil
+    }
+
     private func post(_ path: String, body: Data?) async throws -> Data {
         let (data, response) = try await reply(path, body: body)
         try check(response, path: path)

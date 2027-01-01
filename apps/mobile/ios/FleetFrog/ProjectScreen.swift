@@ -86,6 +86,11 @@ struct ProjectScreen: View {
             }
         }
         .task(id: phase) { if phase == .active { await load() } }
+        .onLibraryUpdate { edit in
+            if let files = recentFiles.value { recentFiles.show(files.compactMap(edit.applied)) }
+        } reread: { _ in
+            if recentFiles.value != nil { await loadFiles() }
+        }
         .refreshable { await load() }
     }
 

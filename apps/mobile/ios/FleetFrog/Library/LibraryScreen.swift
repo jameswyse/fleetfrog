@@ -15,6 +15,7 @@ struct LibraryScreen: View {
     @State private var selection: LibraryEntry?
     @State private var openGroups: Set<String> = []
     @Environment(OfflineLibrary.self) private var offline
+    @Environment(LibraryEdits.self) private var edits
 
     private enum Mode: String, CaseIterable {
         case recent = "Recent", folders = "Folders", offline = "Offline"
@@ -28,12 +29,7 @@ struct LibraryScreen: View {
     init(hub: Hub, reconnect: @escaping () -> Void) {
         self.hub = hub
         self.reconnect = reconnect
-        _folders = State(initialValue: LibraryFolders { try await Self.page(of: $0, after: $1, hub: hub) })
-    }
-
-    private static func page(of folder: String?, after cursor: String?, hub: Hub) async throws -> LibraryPage {
-        let path = "/library/folders" + (folder.map { "/" + $0 } ?? "") + LibraryPage.query(after: cursor)
-        return try await hub.read(path, as: LibraryPage.self)
+        _folders = State(initialValue: LibraryFolders { try await hub.libraryFolder($0, after: $1) })
     }
 
     private var search: LibrarySearch? { view == .offline ? nil : LibrarySearch(text: text, kind: kind) }
@@ -53,7 +49,7 @@ struct LibraryScreen: View {
                     case .recent: activity
                     case .folders: tree(folders) { entry, _ in [entry.kindName, entry.opensAsFolder ? nil : entry.changed] }
                     case .offline: OfflineFiles(text: text, kinds: kind?.kinds, reconnect: reconnect) { entry in
-                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
+                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.archived == nil ? entry.kindName : "Archived"]) }
                     }
                     }
                 }
@@ -104,13 +100,23 @@ struct LibraryScreen: View {
             guard searching else { return }
             if !text.isEmpty { do { try await Task.sleep(for: .milliseconds(280)) } catch { return } }
             let found = LibraryFolders { folder, cursor in
-                if let folder { return try await Self.page(of: folder, after: cursor, hub: hub) }
+                if let folder { return try await hub.libraryFolder(folder, after: cursor) }
                 var page = search
                 page.after = cursor
                 return try await hub.searchLibrary(page)
             }
             await found.reload()
             if !Task.isCancelled { results = Results(search: search, files: found) }
+        }
+        .onLibraryUpdate { edit in
+            if let value = recent.value { recent.show(value.applying(edit)) }
+            folders.apply(edit)
+            results?.files.apply(edit)
+            selection = selection.flatMap(edit.applied)
+        } reread: { _ in
+            await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
+            if folders.root.rows != nil { await folders.reread() }
+            await results?.files.reread()
         }
         .task(id: Refresh(mode: view, active: phase == .active, listed: search == nil)) { if phase == .active { await load() } }
     }
@@ -122,6 +128,7 @@ struct LibraryScreen: View {
     }
 
     private func load(pulled: Bool = false) async {
+        defer { if !edits.connected { Task { await edits.check() } } }
         if search != nil {
             guard !searching, let files = results?.files else { return }
             return pulled ? await files.reload() : await files.refresh()
@@ -155,10 +162,10 @@ struct LibraryScreen: View {
         if let problem = recent.problem {
             ListProblem(problem: problem, reconnect: reconnect) { await load() }
         }
-        if recent.value == nil && recent.problem != nil && !offline.items.isEmpty {
+        if recent.value == nil && recent.problem != nil && !offline.shown.isEmpty {
             Section {
-                ForEach(offline.items, id: \.entry.id) { item in
-                    row(item.entry) { LibraryRow(hub: hub, entry: item.entry, detail: [place(item.entry), item.entry.kindName]) }
+                ForEach(offline.shown) { entry in
+                    row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
                 }
             } header: {
                 Text("Saved offline").font(.headline).textCase(nil)
@@ -206,6 +213,7 @@ struct LibraryScreen: View {
                         } label: {
                             LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset)
                         }
+                        .libraryActions(entry)
                     } else {
                         row(entry) { LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset) }
                     }
@@ -230,7 +238,11 @@ struct LibraryScreen: View {
         }
     }
 
-    @ViewBuilder private func row(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
+    private func row(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
+        opening(entry, label: label).libraryActions(entry)
+    }
+
+    @ViewBuilder private func opening(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
         if entry.contents == nil {
             label().listRowBackground(Color.card)
         } else if width == .regular {
@@ -257,7 +269,7 @@ private struct OfflineFiles<Row: View>: View {
 
     private var found: [LibraryEntry] {
         let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return offline.items.map(\.entry).filter { entry in
+        return offline.shown.filter { entry in
             (term.isEmpty || entry.name.localizedStandardContains(term))
                 && (kinds == nil || kinds?.contains(entry.contents?.kind ?? "file") == true)
         }
@@ -274,7 +286,7 @@ private struct OfflineFiles<Row: View>: View {
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if !offline.ready {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
-        } else if offline.items.isEmpty {
+        } else if offline.shown.isEmpty {
             ContentUnavailableView("No saved files", systemImage: "arrow.down.circle", description: Text("Open a file and choose Save offline."))
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if found.isEmpty && text.isEmpty {
