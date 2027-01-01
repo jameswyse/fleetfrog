@@ -61,12 +61,13 @@ export const EntryActions = Html.component({
     view: (h, { editing, undo, problem }) => {
       const { entry } = h.props;
 
-      return h.div.class("flex flex-wrap items-center gap-1").children(
-        Button(h, { tone: "quiet", onPress: Message.Edit() })
-          .attr("aria-label", entry.folder ? "Edit folder" : "Edit file details")
-          .children(Icon(h, PenLine), "Edit"),
+      return h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-2").children(
+        Button(h, { className: "flex-1", onPress: Message.Edit() }).children(
+          Icon(h, PenLine),
+          "Edit details",
+        ),
         Button(h, {
-          tone: "quiet",
+          className: "flex-1",
           disabled: h.isRunning(Organize),
           onPress: Message.Pin(),
         }).children(Icon(h, entry.pinned ? PinOff : Pin), entry.pinned ? "Unpin" : "Pin"),

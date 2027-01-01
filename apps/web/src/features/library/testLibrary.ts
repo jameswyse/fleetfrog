@@ -337,6 +337,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const interruptedMove = yield* Ref.make(false);
   const moved: string[] = [];
   const parents = new Map<string, string>();
+  const descriptions = new Map<string, string | null>();
   const edits: string[] = [];
   const nested = saved.find((item) => item.folder)?.folder?.split("/") ?? [];
   const nestedId = itemId(998 - nested.length);
@@ -807,7 +808,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             continue;
           }
 
-          if (step._tag === "Describe" || step._tag === "SetIcon") {
+          if (step._tag === "Describe") {
+            descriptions.set(step.id, step.description);
+            continue;
+          }
+
+          if (step._tag === "SetIcon") {
             continue;
           }
 
@@ -869,6 +875,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return {
           entry: {
             ...testEntry(row),
+            description: descriptions.get(id) ?? null,
             parent: parents.get(id) ?? (item.folder ? nestedId : itemId(999)),
           },
           shown: null,
