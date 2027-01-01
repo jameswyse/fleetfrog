@@ -603,7 +603,8 @@ testPhoneSearch(
             throw new Error("Missing paragraph or search button");
           }
 
-          const x = pinned.x + pinned.width + 12;
+          expect(pinned.x + pinned.width).toBeGreaterThanOrEqual(width - 32);
+          const x = line.x + 2;
           const y = pinned.y + pinned.height / 2;
           await browser.evaluate(`window.scrollBy(0, ${line.y + line.height / 2 - y})`);
           await browser.evaluate(`document.addEventListener("click", event => {
@@ -615,13 +616,13 @@ testPhoneSearch(
           await browser.mouse.down();
 
           try {
-            await browser.mouse.move(x + 100, y);
+            await browser.mouse.move(x + 145, y);
           } finally {
             await browser.mouse.up();
           }
 
           expect(await browser.evaluate<string>("window.getSelection().toString()")).toContain(
-            "35",
+            "Check tree 35",
           );
         }
       }

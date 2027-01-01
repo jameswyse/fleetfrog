@@ -891,7 +891,7 @@ export const SessionReader = Html.component({
                   })
                   .class(
                     expanded ? "hidden" : pageTool,
-                    !showSteps && "pointer-events-auto shadow-md ring-1 ring-ink/20",
+                    !showSteps && "pointer-events-auto ms-auto shadow-md ring-1 ring-ink/20",
                   )
                   .children(Icon(h, Search)),
                 expanded &&
