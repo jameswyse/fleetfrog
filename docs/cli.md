@@ -295,7 +295,7 @@ fleetfrog actions run sync-to-t3-code
 ```
 
 - `inspect` finds what only that copy holds, such as unpushed commits, stashes and ignored files. It waits for the machine and prints the counts with an `inspectionId`. For names and sizes, run `fleetfrog actions list inspection-files --target "$inspection"` within 30 minutes. The machine must allow cleanup.
-- `disk-use` measures what fills a machine's main disk. Use `change=Copies` to measure just the repo folders and read the result in `disk-use-copies`. Run `fleetfrog actions list disk-use --target studio` for the result.
+- `disk-use` measures what fills a machine's main disk and lists other large files and folders. Use `change=Copies` to measure just the repo folders and read the result in `disk-use-copies`. Run `fleetfrog actions list disk-use --target studio` for the result.
 - `disk-use-copies` lists working copies by size. **Private** estimates how much belongs to the copy alone, excluding shared files. Snapshots can keep that space in use after deletion.
 - `clear-build-files` keeps the code. Measure the disk first, then list the build folders. Pass the paths of the copies or worktrees in `paths`. One approval covers the whole selection and permanently deletes everything in those build folders. You may need to reinstall dependencies or rebuild.
 - `update-agent` takes a machine name or ID, or `all` for older agents. Name a machine to retry a failed update. Each agent restarts. Machines with repo actions queued or running are skipped, and the result says why.

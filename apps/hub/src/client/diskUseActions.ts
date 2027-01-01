@@ -2,6 +2,7 @@ import { Cache, Effect, Option, Ref, Schema, Stream } from "effect";
 
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
+import { isDiskPast, nearlyFullDisk } from "@fleetfrog/protocol/domain/disk";
 import {
   copiesBytes,
   diskUseBreakdown,
@@ -74,7 +75,12 @@ function diskUseSummary(use: DiskUse, copies: ReadonlyArray<MeasuredCopy>) {
 
   return {
     measuredAt: use.measuredAt.toJSON(),
-    disk: { name: use.disk.name, totalBytes: use.disk.totalBytes, usedBytes: used },
+    disk: {
+      name: use.disk.name,
+      totalBytes: use.disk.totalBytes,
+      usedBytes: used,
+      nearlyFull: isDiskPast(nearlyFullDisk.starts, use.disk),
+    },
     groups: groups.map(({ kind, bytes, incomplete, parts }) => ({
       kind,
       bytes,
@@ -82,6 +88,15 @@ function diskUseSummary(use: DiskUse, copies: ReadonlyArray<MeasuredCopy>) {
       parts,
     })),
     everythingElseBytes: otherBytes,
+    ...(use.largeItems && {
+      otherLargeItems: use.largeItems.items.map(({ path, kind, bytes, incomplete }) => ({
+        path,
+        kind,
+        bytes,
+        ...(incomplete && { incomplete }),
+      })),
+    }),
+    ...(use.localSnapshots && { localSnapshots: use.localSnapshots }),
     copies: { total: copies.length, bytes: copiesBytes(copies) },
     unchangedForAMonth: { total: unchanged.length, bytes: copiesBytes(unchanged) },
     largestCopies: copies.slice(0, largestCopies).map(describeCopy),
@@ -125,7 +140,7 @@ export const diskUseActions = Effect.gen(function* () {
         latest: latest && diskUseSummary(latest, measuredCopies(latest, fleet, machine.id)),
       },
       revision: revisionFor(machine, measurement),
-      help: "Give machineId and change. Start measures the main disk. Stop keeps the last result. Copies measures just repo copies. Check disk-use-copies for the result. The last full disk report stays. Incomplete sizes are lower bounds.",
+      help: "Give machineId and change. Start measures the main disk. Stop keeps the last result. Copies measures just repo copies. Check disk-use-copies for the result. The last full disk report stays. Incomplete sizes are lower bounds. otherLargeItems lists files and folders that no group counts. Running programs may be using temporary ones. localSnapshots counts a Mac's Time Machine snapshots, which keep the space of deleted files in use.",
     };
   });
 

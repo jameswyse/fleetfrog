@@ -2600,3 +2600,41 @@ async fn a_damaged_policy_stops_reading_repositories_and_leaves_the_trash_unrepo
         .await;
     world.stop().await;
 }
+
+#[tokio::test]
+async fn disk_use_names_no_folders_once_repositories_are_turned_off_while_it_measures() {
+    let mut world = World::new_in(std::path::Path::new("/var/tmp")).await;
+    world.program(
+        "docker",
+        r#"#!/bin/sh
+while [ -e "$HOME/hold" ]; do touch "$HOME/holding"; sleep 0.05; done
+exit 1
+"#,
+    );
+    world.write("hold", "", 0);
+    world.start();
+    world
+        .until("the agent reports", |state| !state.reports.is_empty())
+        .await;
+    world.send(json!({"_tag": "MeasureDiskUse", "requestId": "before-denial"}));
+    world
+        .until("the disk is being measured", |_| {
+            world.path("holding").exists()
+        })
+        .await;
+    let denied = world
+        .command(&["agent", "deny", "repositories"])
+        .status()
+        .await
+        .unwrap();
+    assert!(denied.success());
+    std::fs::remove_file(world.path("hold")).unwrap();
+    world
+        .until("the disk is measured", |state| !state.disk_use.is_empty())
+        .await;
+
+    let measured = world.state().disk_use[0]["use"].clone();
+    assert!(measured["groups"].is_array(), "{measured}");
+    assert!(measured["largeItems"].is_null(), "{measured}");
+    world.stop().await;
+}

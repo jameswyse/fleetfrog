@@ -53,7 +53,7 @@ export const tierNames = {
 
 export const consequences = {
   repositories:
-    "Report Git repos and their status to the hub. If you've already allowed Git actions or cleaning up repos and package caches, those work again too.",
+    "Report Git repos and their status to the hub, and the names and sizes of large files and folders. If you've already allowed Git actions or cleaning up repos and package caches, those work again too.",
   git: "Fetch, pull, clone, switch branches and stash changes. These actions can change working files.",
   cleanup:
     "Archive repos, delete repos, branches, stashes and worktrees, discard changes and clear build files and package caches when you or an agent asks. Repos go to the Trash unless you choose otherwise. Worktrees, build files and caches don't.",
