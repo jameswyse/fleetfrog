@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { Component, UiSchema, type View } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { Archive, ClipboardList, GitBranch, MessagesSquare } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -12,11 +12,10 @@ import { FilterBar } from "../overview/filters/FilterBar.ts";
 import { singleFilter } from "../overview/filters/pageFilters.ts";
 import { LayoutButtons } from "../overview/LayoutButtons.ts";
 import { toolClass } from "../overview/overviewMenus.ts";
-import { overviewSearch } from "../overview/overviewSearch.ts";
+import { overviewSearch, toolbarSearch } from "../overview/overviewSearch.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { GridFilter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
-import { repositoryViews } from "./repositoryViews.ts";
 import { GridViewEvents, ViewControls } from "./ViewControls.ts";
 
 export const repositorySearch = Html.ref("Repository search", "input");
@@ -30,12 +29,6 @@ export const ToolbarEvents = {
 };
 
 const Events = UiSchema.TaggedEnum(ToolbarEvents);
-
-const Message = UiSchema.TaggedEnum({
-  ...ToolbarEvents,
-  Cleared: {},
-  RequestedSearch: {},
-});
 
 export const repositoryStates = [
   {
@@ -66,7 +59,6 @@ export function repositoryBar<M, R, State extends string>(
     readonly onSearch: (query: string) => M;
     readonly onClearSearch: M;
     readonly actions: View.Children<M, R>;
-    readonly navigation?: View.Content<M, R>;
   },
 ) {
   const {
@@ -82,9 +74,11 @@ export function repositoryBar<M, R, State extends string>(
     actions,
   } = options;
 
+  const search = { label: "Search repositories", value: query, onSearch, onClear: onClearSearch };
+
   return FilterBar(h, {
     key: "filters",
-    ...(options.navigation && { navigation: options.navigation }),
+    toolbar: shortcut,
     shown,
     status: {
       text: plural(count(filter), "repo"),
@@ -108,14 +102,9 @@ export function repositoryBar<M, R, State extends string>(
       }),
     ],
     onClear: onFilter("all"),
-    search: overviewSearch(h, {
-      inputRef: repositorySearch,
-      shortcut,
-      label: "Search repositories",
-      value: query,
-      onSearch,
-      onClear: onClearSearch,
-    }),
+    search: shortcut
+      ? toolbarSearch(h, { ...search, shown })
+      : overviewSearch(h, { ...search, shortcut, inputRef: repositorySearch }),
     actions,
   });
 }
@@ -126,13 +115,12 @@ export const RepositoryToolbar = Html.component({
     ...GridOptions.fields,
     columns: GridColumns,
     archived: Schema.Int,
-    admin: Schema.Boolean,
     covered: Schema.Boolean,
     summaryOpen: Schema.optionalKey(Schema.Boolean),
     sessions: Schema.optionalKey(Schema.Boolean),
   }),
   model: Schema.Null,
-  message: Message,
+  message: Events,
   events: Events,
 }).make({
   init: () => null,
@@ -142,19 +130,7 @@ export const RepositoryToolbar = Html.component({
     Previewed: ($, event) => $.emit(event),
     Applied: ($, event) => $.emit(event),
     ToggledSummary: ($) => $.emit(Events.ToggledSummary()),
-    Cleared: ($) =>
-      $.emit(Events.Searched({ query: "" })).run(
-        HtmlCommand.focus(repositorySearch, () => Component.noop),
-      ),
-    RequestedSearch: ($) =>
-      $.run(HtmlCommand.focus(repositorySearch, () => Component.noop)).run(
-        HtmlCommand.select(repositorySearch, () => Component.noop),
-      ),
   },
-  subscriptions: ({ props }) => [
-    !props.covered &&
-      HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-  ],
   view: (h) => {
     const { fleet, filter, query, layout, live, archived, covered, summaryOpen } = h.props;
     const { repositories } = fleet;
@@ -166,7 +142,7 @@ export const RepositoryToolbar = Html.component({
         repositoryMatches({ repository, filter: value, query, hidden }),
       ).length;
 
-    return h.div.class("@container min-[80rem]:[--filter-search-min:7rem]").children(
+    return h.div.class("@container").children(
       repositoryBar(h, {
         states: gridStates,
         inlineStates: true,
@@ -175,10 +151,9 @@ export const RepositoryToolbar = Html.component({
         count,
         shown: !covered,
         shortcut: true,
-        navigation: repositoryViews(h, "grid", { admin: h.props.admin }),
-        onFilter: (value) => Message.Filtered({ filter: value }),
-        onSearch: (value) => Message.Searched({ query: value }),
-        onClearSearch: Message.Cleared(),
+        onFilter: (value) => Events.Filtered({ filter: value }),
+        onSearch: (value) => Events.Searched({ query: value }),
+        onClearSearch: Events.Searched({ query: "" }),
         actions: [
           h.div
             .key("actions")
@@ -193,7 +168,7 @@ export const RepositoryToolbar = Html.component({
                   ],
                   value: h.props.sessions ? "sessions" : "git",
                   onChange: (value) =>
-                    Message.Applied({ sessions: value === "sessions", columns: h.props.columns }),
+                    Events.Applied({ sessions: value === "sessions", columns: h.props.columns }),
                 }),
               ViewControls(h, {
                 key: "views",
@@ -206,8 +181,8 @@ export const RepositoryToolbar = Html.component({
                   ...(h.props.sessions !== undefined && { sessions: h.props.sessions }),
                 },
                 onEmit: {
-                  Previewed: Message.Previewed,
-                  Applied: Message.Applied,
+                  Previewed: Events.Previewed,
+                  Applied: Events.Applied,
                   Closed: () => undefined,
                 },
               }),
@@ -238,7 +213,7 @@ export const RepositoryToolbar = Html.component({
                   "aria-expanded":
                     summaryOpen === undefined ? undefined : summaryOpen ? "true" : "false",
                 })
-                .on("click", Message.ToggledSummary())
+                .on("click", Events.ToggledSummary())
                 .class(toolClass(Boolean(summaryOpen)), summaryOpen === undefined && "lg:hidden")
                 .children(Icon(h, ClipboardList), h.span.class("sr-only").children("Summary")),
               FleetActions(h, { key: "fleet", props: { fleet, machine: null, live } }),

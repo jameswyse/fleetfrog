@@ -84,6 +84,7 @@ test(
         const button = (name: string) => HtmlLocator.role("button", { name });
         yield* report(false);
         yield* TestHost.settle;
+        yield* play.click(button("Filters"));
         yield* play.click(button("Problems only"));
         const menu = button("Actions for photos on studio");
         yield* play.click(menu);

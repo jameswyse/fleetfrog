@@ -1223,10 +1223,10 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
-@media (width < 48rem) {
+@container page (width < 47rem) {
   .page-toolbar:has(.toolbar-search[data-editing]) {
     > :last-child,
-    > [data-filter-part] > button {
+    > [data-filter-part] > :is(button, a) {
       display: none;
     }
 
@@ -1261,7 +1261,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
-@media (width < 24rem) {
+@container page (width < 24rem) {
   .page-toolbar:has(.toolbar-search input:not(:placeholder-shown)) {
     [role="status"] {
       @apply not-sr-only;
@@ -1269,6 +1269,27 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
     [popovertarget="filter-details"] {
       display: none;
+    }
+  }
+}
+
+@container page (width < 20rem) {
+  .page-toolbar:has(.toolbar-search input:not(:placeholder-shown)) {
+    > [data-filter-part] {
+      flex-basis: 100%;
+    }
+
+    .toolbar-search {
+      flex-basis: 100%;
+    }
+
+    .toolbar-search:not([data-editing]),
+    > [data-filter-part] > a {
+      order: 1;
+    }
+
+    [role="status"] {
+      flex: 1;
     }
   }
 }

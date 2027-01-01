@@ -603,7 +603,7 @@ const Bar = Html.component({
                   .class(
                     "group/lead @container/lead relative flex min-w-24 flex-1 items-center gap-2",
                   )
-                  .children(toggle, h.slots.search, groups, summary),
+                  .children(toggle, h.slots.search, groups, h.slots.grouping, summary),
                 h.div
                   .class("ms-auto flex flex-wrap items-center gap-2 max-[22rem]:gap-1")
                   .children(h.slots.actions),

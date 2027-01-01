@@ -185,6 +185,8 @@ test("[deterministic] container detail returns focus to the matching service", a
   try {
     await browser.goto(demo.url + "/containers");
     const search = screen.getByRole("searchbox", { name: "Search containers" });
+    await screen.getByRole("button", { name: "Search containers" }).press("/");
+    await expect(search).toBeFocused();
     await search.fill("media-db");
     const service = screen.getByRole("link", { name: /^media-db-1/ }).first();
     await service.press("Enter");
@@ -239,6 +241,8 @@ test("[deterministic] container detail returns focus to the matching service", a
     await restart.getByRole("button", { name: "Restart 5 containers" }).click();
     await expect(screen.getByText(/Restarted media-api-1/)).toBeVisible();
     await search.fill("");
+    await search.press("Escape");
+    await screen.getByRole("button", { name: "Filters", exact: true }).click();
     await screen.getByRole("button", { name: "Problems only" }).click();
     const lilypad = screen.getByRole("button", { name: /^Actions for lilypad on / });
     await lilypad.click();

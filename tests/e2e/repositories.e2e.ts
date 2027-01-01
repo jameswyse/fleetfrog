@@ -87,6 +87,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
   await screen.getByRole("button", { name: "Clear the search" }).click();
+  await browser.keyboard.press("Escape");
 
   const hasChanges = await stateFilter(screen, "Has changes");
   await screen.getByRole("button", { name: "View options" }).click();
@@ -125,6 +126,7 @@ test("[deterministic] closing a checkout restores the filtered grid and Back ski
   await expect(checkout("clean-project")).toBeHidden();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect(checkout("clean-project")).toBeFocused();
+  await screen.getByRole("button", { name: "Search repositories" }).click();
   await screen.getByRole("searchbox", { name: "Search repositories" }).fill("dirty-project");
   await checkout("dirty-project").click();
   await expect(screen.getByRole("heading", { name: /^dirty-project/ })).toBeVisible();
@@ -387,7 +389,8 @@ test("[deterministic] Local work opens the checkout and Repos remembers the sele
   const views = screen.getByRole("navigation", { name: "Repos view" });
   await views.getByRole("link", { name: "Local work" }).click();
   const search = screen.getByRole("searchbox", { name: "Search local work" });
-  await expect(search).toBeVisible();
+  await screen.getByRole("button", { name: "Search local work" }).click();
+  await expect(search).toBeFocused();
   await search.fill("dirty");
   const row = screen.getByRole("link", { name: /^dirty-project, main,/ }).first();
   await expect(row).toContainText("change");

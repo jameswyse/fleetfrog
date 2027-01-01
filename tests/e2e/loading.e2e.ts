@@ -73,7 +73,7 @@ for (const [held, reason] of [
       }
     }
 
-    await expect(screen.getByRole("searchbox", { name: "Search repositories" })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Search repositories" })).toBeVisible();
     await expect(message).toHaveCount(0);
     await expect(screen.getByRole("button", { name: /^Reload/ })).toHaveCount(0);
   });
