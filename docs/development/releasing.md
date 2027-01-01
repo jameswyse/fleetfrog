@@ -23,18 +23,20 @@ The [release workflow](../../.github/workflows/release.yml) runs on every push t
 Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, for macOS on Apple silicon, and for Windows on x86-64 and ARM. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself. The **Windows agent** workflow sets it too, so a PC with one of its builds moves to the next release.
-2. [Signs and notarises](#signing-the-mac-agent) the Mac agent and `FleetFrog.app`.
-3. Builds the hub image for `linux/amd64` and `linux/arm64`.
-4. Once every build passes and the Mac files are signed, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
-5. Signs `SHA256SUMS` with the [release keys](#the-signing-keys), then creates the GitHub release and its version tag, such as `v1.0.0`, with the five FleetFrog binaries, `FleetFrog.app` in `fleetfrog-macos-aarch64-app.zip`, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
+2. [Signs and notarises](#signing-the-mac-agent) the Mac agent, its menu bar app, the standalone Mac app and its disk image.
+3. Signs `SHA256SUMS` with the [release keys](#the-signing-keys) and prepares a draft GitHub release. It includes the five FleetFrog binaries, the menu bar app in `fleetfrog-macos-aarch64-app.zip`, `FleetFrog.dmg` for installation, `FleetFrog.zip` for app updates, `install.sh`, `SHA256SUMS` and its signatures. Its notes merge the version's sections from every changelog.
+4. Builds the hub image for `linux/amd64` and `linux/arm64`, publishes the full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
+5. Publishes the draft as the latest GitHub release with its version tag, such as `v1.0.0`.
 6. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 7. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
 The workflow marks the GitHub release as Latest. The [website](../../apps/site/README.md) links to its binaries. [`compose.yaml`](../../compose.yaml) uses the major version's tag, and the dashboard pins the installer and agent to the hub version.
 
-If image tagging or the website update fails after the GitHub release exists, rerun the failed promotion job before publishing another release.
+If **Prepare the GitHub release** stops during an upload, discard any incomplete draft for that version before rerunning the failed jobs. The job creates a new draft.
 
-If a build fails, push a fix to `main` without a changeset. That push releases the same version, since it has no GitHub release yet. Rerunning the failed jobs also works when the failure was temporary, such as Apple's notary service being down.
+For a later failure, rerun the failed jobs in the same workflow run. Keep the completed draft so the retry uses the same signed files. If the full version tag fails, the retry uses both saved image digests. If promotion fails, the published release and full version stay available while you retry the remaining tags and website update.
+
+If a build needs a code fix, check for an unpublished draft first. Discard it before pushing the fix to `main` without a changeset. The next run builds the same version.
 
 ## Checking a release
 
@@ -139,7 +141,7 @@ Keep a backup of each private key. If one is lost, installed agents can't update
 
 The `sign-macos` job signs the Mac agent and its menu bar app with an Apple Developer ID certificate and has Apple notarise them, using [`scripts/release/sign-macos.sh`](../../scripts/release/sign-macos.sh). If it fails, nothing is published. The job runs none of FleetFrog's own code, so the build and its dependencies never share a machine with the key.
 
-The `sign-mac-app` job does the same for the app that holds the agent, menu bar app and commands together. No other job waits for it, so a failure doesn't hold up the release. Its files stay in the workflow's artifacts and aren't published, because the app can't set up a Mac yet.
+The `sign-mac-app` job does the same for the app that holds the agent, menu bar app and commands together. Both signing jobs must finish before the workflow pushes any hub images. The release includes both Mac builds in the signed checksums so command line installations and app installations can update independently.
 
 | File                              | Signing identifier         | What it's for                                                        |
 | --------------------------------- | -------------------------- | -------------------------------------------------------------------- |

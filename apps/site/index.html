@@ -356,9 +356,8 @@
                 <span class="step-number" aria-hidden="true">2</span>Add your machines
               </h3>
               <p class="step-text">
-                For each one, open Fleet › Add machine, pick what it's for and create a pairing
-                code. Then run the command it gives you there. The command installs the agent, pairs
-                it and starts it. You can also download the latest release yourself.
+                On a Mac, drag FleetFrog to Applications, open it and enter your hub address. On
+                Linux or Windows, open Fleet › Add machine in the dashboard and run the command.
               </p>
               <ul class="downloads mt-5 grid gap-2">
                 <li>
@@ -391,15 +390,19 @@
                 </li>
                 <li>
                   <a
-                    href="https://github.com/jameswyse/fleetfrog/releases/latest/download/fleetfrog-macos-aarch64"
+                    data-mac-download
+                    href="https://github.com/jameswyse/fleetfrog/releases/latest"
                     class="download"
                   >
                     <svg viewBox="0 0 24 24" class="download-logo" aria-hidden="true">
                       <use href="#apple-logo" />
                     </svg>
                     <span class="download-label">
-                      <span class="whitespace-nowrap">Download for macOS</span>
-                      <span class="download-detail">Apple silicon</span>
+                      <span class="whitespace-nowrap" data-mac-label>Mac releases</span>
+                      <span class="download-detail"
+                        >macOS 14 or later,
+                        <span class="whitespace-nowrap">Apple silicon</span></span
+                      >
                     </span>
                   </a>
                 </li>

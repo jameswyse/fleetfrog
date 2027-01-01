@@ -18,7 +18,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
-import { addMachineCommand, isRelease } from "./addMachineCommand.ts";
+import { addMachineCommand, isRelease, macAppDownload } from "./addMachineCommand.ts";
 import { MachineChoices, NewMachineFields } from "./NewMachineFields.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
 
@@ -267,15 +267,26 @@ function instructions(
       return [
         ...steps,
         main.shown,
-        h.div
-          .class("flex flex-wrap items-center gap-3")
-          .children(
-            main.copy,
-            newCode("secondary"),
-            h.span
-              .class("text-ink-muted")
-              .children("Expires ", RelativeTime(h, { key: "expiry", props: { at: expiresAt } })),
-          ),
+        h.div.class("flex flex-wrap items-center gap-3").children(
+          main.copy,
+          (known === undefined || known.info.platform === "darwin") &&
+            macAppDownload(hubVersion) !== null &&
+            CopyButton(h, {
+              key: `pairing-code-${DateTime.toEpochMillis(expiresAt)}`,
+              props: {
+                text: pairingString,
+                label: "Copy pairing code",
+                tone: "secondary",
+                whenCopied: "Copied the pairing code",
+                whenRefused:
+                  "Couldn’t copy. Select the code starting with ffp1_ in the command and copy it yourself.",
+              },
+            }),
+          newCode("secondary"),
+          h.span
+            .class("text-ink-muted")
+            .children("Expires ", RelativeTime(h, { key: "expiry", props: { at: expiresAt } })),
+        ),
         windows !== null &&
           h.p.children(`On a Windows PC, run this in PowerShell instead. ${windowsReports}`),
         windows?.shown,
@@ -299,6 +310,45 @@ function instructions(
       return _exhaustive;
     }
   }
+}
+
+function macSetup<M>(h: Html.H<M>, download: string) {
+  const origin = typeof location === "undefined" ? null : location.origin;
+
+  return h.section
+    .class("space-y-3 rounded-xl border border-line bg-surface px-5 py-4 max-xs:px-3")
+    .children(
+      h.div
+        .class("grid grid-cols-[auto_1fr_auto] items-center gap-x-3")
+        .children(
+          h.h3.class("text-lg font-semibold").children("Mac app"),
+          h.p
+            .class("text-sm text-ink-muted max-sm:col-span-3 max-sm:row-start-2")
+            .children("Apple silicon, macOS 14 or later"),
+          h.a
+            .attrs({ href: download, rel: "noreferrer" })
+            .class(
+              "col-start-3 row-start-1 inline-flex min-h-9 items-center whitespace-nowrap rounded-md bg-accent px-3 text-sm font-medium text-accent-ink transition-colors hover:bg-accent-hover",
+            )
+            .children("Download", h.span.class("sr-only").children(" the Mac app")),
+        ),
+      h.p.children("Drag FleetFrog to Applications, open it and enter your hub address."),
+      origin &&
+        h.div.class("flex flex-wrap items-center gap-3").children(
+          h.code.class("select-all").attr("data-personal", "").children(origin),
+          CopyButton(h, {
+            key: "hub-address",
+            props: {
+              text: Redacted.make(origin),
+              label: "Copy",
+              context: "hub address",
+              tone: "secondary",
+              whenCopied: "Copied the hub address",
+              whenRefused: "Couldn’t copy. Select the hub address and copy it yourself.",
+            },
+          }),
+        ),
+    );
 }
 
 function startingHelp({ info }: Machine) {
@@ -447,6 +497,7 @@ export const PairMachine = Html.component({
 
       const machine = fleet.machines.find((item) => item.id === model.paired);
       const adding = known === undefined && machine === undefined;
+      const macApp = adding ? macAppDownload(fleet.hubVersion) : null;
 
       return h.div
         .class("@container mx-auto w-full max-w-repositories space-y-5 wrap-anywhere")
@@ -460,6 +511,14 @@ export const PairMachine = Html.component({
             h.p
               .class("text-ink-muted")
               .children("Already in Fleet? Use Pair again to keep your settings and history."),
+          macApp !== null && macSetup(h, macApp),
+          macApp !== null &&
+            h.div
+              .class("flex flex-wrap items-baseline gap-x-3 gap-y-1")
+              .children(
+                h.h3.class("text-lg font-semibold").children("Command line"),
+                h.p.class("text-sm text-ink-muted").children("Linux, Windows or macOS"),
+              ),
           known !== undefined &&
             machine === undefined &&
             h.p
@@ -506,7 +565,7 @@ export const PairMachine = Html.component({
                       .ref(openMachine)
                       .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
                       .class(
-                        "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                        "col-start-3 row-start-1 inline-flex min-h-9 items-center whitespace-nowrap rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
                       )
                       .children("Open " + machineLabel(machine)),
                 ),

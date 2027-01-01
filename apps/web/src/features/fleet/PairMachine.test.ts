@@ -1,4 +1,4 @@
-import { Effect, DateTime, Queue, Redacted } from "effect";
+import { Effect, DateTime, Exit, Queue, Redacted, SubscriptionRef } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
@@ -87,10 +87,12 @@ test("pairing a known machine again waits for that machine, not for any other", 
 });
 
 test(
-  "pairing a known machine again asks for a code that belongs to it",
+  "Pair again requests a code for the selected Mac and offers it separately from the command",
   testEffect(() =>
     Effect.gen(function* () {
-      const { sent, hub } = yield* controlledHub;
+      const { sent, hub, state, write } = yield* controlledHub;
+
+      yield* SubscriptionRef.set(state, live({ ...fleet, hubVersion: "2.0.0" }));
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(PairMachine, {
           route: AppRoute.Pair({ search: { machine: machine.id } }),
@@ -101,6 +103,19 @@ test(
         const request = yield* Queue.take(sent);
         assert.equal(request.tag, "CreatePairingOfferFor");
         assert.deepEqual(request.payload, { machineId: machine.id });
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: request.id,
+          exit: Exit.succeed({
+            code: "pair",
+            endpoint: { _tag: "Url", url: "wss://pond.example" },
+            certificateFingerprint: null,
+            expiresAt: DateTime.makeUnsafe("2050-01-01T00:00:00Z"),
+          }),
+        });
+        yield* play.expect(HtmlLocator.role("button", { name: "Copy pairing code" })).toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Copy command" })).toExist();
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -280,4 +295,37 @@ test("pairing a Windows PC again downloads the release and says what to do next"
   assert.match(status, /Approve the setup when Windows asks/);
   assert.match(status, /\.\\fleetfrog\.exe agent status/);
   assert(!status.includes("agent run"));
+});
+
+test("Add machine offers the Mac app for the hub's release from 2.0", () => {
+  const scene = HtmlScene.start(PairMachine, props);
+  const link = HtmlLocator.role("link", { name: "Download the Mac app" });
+  const commandLine = Locator.text("Command line");
+
+  for (const hubVersion of ["source", "1.6.0", "2.0.0-dev"]) {
+    scene.loaded("fleet", live({ ...fleet, hubVersion }));
+    assert.equal(scene.query(link), undefined);
+    assert.equal(scene.query(commandLine), undefined);
+  }
+
+  for (const hubVersion of ["2.0.0", "2.3.1"]) {
+    scene.loaded("fleet", live({ ...fleet, hubVersion }));
+    assert(scene.query(commandLine));
+    assert(scene.query(link));
+    assert(
+      scene.query(
+        Locator.attr(
+          "href",
+          `https://github.com/jameswyse/fleetfrog/releases/download/v${hubVersion}/FleetFrog.dmg`,
+        ),
+      ),
+    );
+  }
+
+  const again = HtmlScene.start(PairMachine, {
+    route: AppRoute.Pair({ search: { machine: machine.id } }),
+  }).loaded("fleet", live({ ...fleet, hubVersion: "2.0.0" }));
+
+  assert.equal(again.query(link), undefined);
+  assert.equal(again.query(commandLine), undefined);
 });
