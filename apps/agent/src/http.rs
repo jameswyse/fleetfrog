@@ -141,12 +141,11 @@ async fn in_time<T>(reading: impl Future<Output = std::io::Result<T>>) -> Result
 /// Sends a request, asking the server to close the connection once it has responded.
 async fn send_head(
     url: &Url,
-    tls: Option<rustls::ClientConfig>,
+    mut stream: Stream,
     method: &str,
     headers: &[(&str, &str)],
     size: u64,
 ) -> Result<BufReader<Stream>, String> {
-    let mut stream = open_stream(url, tls).await?;
     let host = match url.port() {
         Some(port) => format!("{}:{port}", url.host_str().unwrap_or("")),
         None => url.host_str().unwrap_or("").to_string(),
@@ -182,7 +181,17 @@ pub(crate) async fn send(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> Result<BufReader<Stream>, String> {
-    let mut reader = send_head(url, tls, method, headers, body.len() as u64).await?;
+    send_on(url, open_stream(url, tls).await?, method, headers, body).await
+}
+
+pub(crate) async fn send_on(
+    url: &Url,
+    stream: Stream,
+    method: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Result<BufReader<Stream>, String> {
+    let mut reader = send_head(url, stream, method, headers, body.len() as u64).await?;
     in_time(reader.get_mut().write_all(body)).await?;
     in_time(reader.get_mut().flush()).await?;
     Ok(reader)
@@ -228,7 +237,7 @@ async fn upload_from(
     let mut left = size - offset;
     let mut reader = send_head(
         url,
-        tls,
+        open_stream(url, tls).await?,
         "PUT",
         if offset == 0 { &[] } else { &headers },
         left,
@@ -422,6 +431,7 @@ async fn copy_body(
 }
 
 /// Sends one request and reads its response, whatever its status.
+#[cfg(unix)]
 pub async fn request(
     url: &Url,
     tls: Option<rustls::ClientConfig>,

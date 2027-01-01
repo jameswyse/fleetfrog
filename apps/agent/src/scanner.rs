@@ -22,11 +22,11 @@ use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader, GithubScan, github_repository, pause_while_in_use};
 use crate::hub::rpc::HubClient;
 use crate::paths;
-use crate::policy::load_policy;
+use crate::policy::may_show_repositories;
 use crate::process::look_behind_apple_git_launcher;
 use crate::protocol::{
-    AgentRequest, AgentSchedule, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
-    RepositoryIdentity, ScanReport, Tier,
+    AgentRequest, AgentSchedule, Checkout, CheckoutStatus, FolderStatus, GithubCli, Placement,
+    ReportedRoot, RepositoryIdentity, ScanReport,
 };
 use crate::scan_pace::{Finished, measure_read};
 use crate::silent_drives::{
@@ -54,10 +54,6 @@ struct Present {
     checkouts: Vec<CheckoutLocation>,
     removed_paths: Vec<String>,
     unavailable: Vec<String>,
-}
-
-fn may_show_repositories() -> bool {
-    load_policy().is_ok_and(|policy| policy.allows(Tier::Repositories))
 }
 
 fn names_something(report: &ScanReport) -> bool {
@@ -174,7 +170,7 @@ impl State {
 
 pub struct Scanner {
     client: Arc<HubClient>,
-    github: Option<GithubReader>,
+    github: OnceCell<Option<GithubReader>>,
     trash_directory: String,
     /// The repository folders and Archive folder the hub last configured.
     folders: Arc<Mutex<Folders>>,
@@ -374,16 +370,23 @@ async fn recheck_omissions(
     name_main_checkouts(&mut found.locations);
 }
 
+fn github_reader(cli: &GithubCli) -> Option<GithubReader> {
+    match cli {
+        GithubCli::Available { login } => Some(GithubReader::new(login.clone())),
+        GithubCli::Unavailable { .. } => None,
+    }
+}
+
 impl Scanner {
     pub fn new(
         client: Arc<HubClient>,
-        github_login: Option<String>,
+        github_cli: Option<&GithubCli>,
         trash_directory: String,
         folders: Arc<Mutex<Folders>>,
     ) -> Scanner {
         Scanner {
             client,
-            github: github_login.map(GithubReader::new),
+            github: OnceCell::new_with(github_cli.map(github_reader)),
             trash_directory,
             folders,
             pass: tokio::sync::Mutex::new(()),
@@ -432,8 +435,8 @@ impl Scanner {
             return None;
         }
         // Archived checkouts don't need GitHub's view, which costs a request per repository.
-        let github = match (&self.github, &git, repository.get()) {
-            (Some(reader), Ok(status), Some(refs))
+        let github = match (self.github.get(), &git, repository.get()) {
+            (Some(Some(reader)), Ok(status), Some(refs))
                 if location.placement == Placement::Repositories =>
             {
                 let branches = github::local_branch_names(status);
@@ -1352,8 +1355,17 @@ impl Scanner {
             .collect()
     }
 
+    pub async fn enable_github(&self) {
+        if !self.github.initialized() {
+            let cli = crate::machine::read_github_cli().await;
+            if may_show_repositories() {
+                let _ = self.github.set(github_reader(&cli));
+            }
+        }
+    }
+
     pub async fn keep_github_current(&self, schedule: &AgentSchedule) {
-        let Some(github) = self.github.as_ref().filter(|_| schedule.dashboard_visible) else {
+        let Some(Some(github)) = self.github.get().filter(|_| schedule.dashboard_visible) else {
             return;
         };
         let maximum_age = Duration::from_secs(schedule.github_seconds);

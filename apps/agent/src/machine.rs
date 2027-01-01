@@ -4,6 +4,7 @@ use crate::discovery::root_path;
 use crate::installed_programs::{Patience, find_in, is_version, program_folders, version_output};
 use crate::memory_usage::read_total_memory;
 use crate::paths;
+use crate::policy::may_show_repositories;
 use crate::process::run_tool;
 use crate::processor::processor_name;
 use crate::time::Utc;
@@ -77,7 +78,16 @@ pub async fn read_pretty_name() -> Option<String> {
     Some(unquoted.to_string()).filter(|name| !name.is_empty())
 }
 
-async fn read_github_cli() -> GithubCli {
+fn repos_off() -> GithubCli {
+    GithubCli::Unavailable {
+        reason: "Repos are off on this machine.".into(),
+    }
+}
+
+pub async fn read_github_cli() -> GithubCli {
+    if !may_show_repositories() {
+        return repos_off();
+    }
     match run_tool("gh", &paths::home(), &["api", "user", "--jq", ".login"]).await {
         Ok(login) => GithubCli::Available {
             login: login.trim().to_string(),
@@ -89,17 +99,31 @@ async fn read_github_cli() -> GithubCli {
 }
 
 pub async fn read_machine_info() -> MachineInfo {
-    MachineInfo {
+    let pretty_name = read_pretty_name().await;
+    let system = read_system_info().await;
+    let github_cli = read_github_cli().await;
+    let mut info = MachineInfo {
         supports: None,
         hostname: hostname(),
-        pretty_name: read_pretty_name().await,
+        pretty_name,
         platform: platform(),
         home_directory: paths::home(),
         agent_version: AGENT_VERSION.to_string(),
         agent_commit: AGENT_COMMIT,
         agent_runtime: "rust",
-        github_cli: read_github_cli().await,
-        system: read_system_info().await,
+        github_cli,
+        system,
+    };
+    if !may_show_repositories() {
+        info.hide_repositories();
+    }
+    info
+}
+
+impl MachineInfo {
+    pub fn hide_repositories(&mut self) {
+        self.system.versions.git = None;
+        self.github_cli = repos_off();
     }
 }
 
@@ -518,16 +542,22 @@ async fn developer_versions(folders: Vec<PathBuf>) -> Versions {
 
         developer_version(&output)
     };
-    let home = paths::home();
+    let git_version = async {
+        if !may_show_repositories() {
+            return None;
+        }
+        let output = run_tool("git", &paths::home(), &["--version"]).await.ok()?;
+        parse_git_version(&output)
+    };
     let (git, node, pnpm, docker) = tokio::join!(
-        run_tool("git", &home, &["--version"]),
+        git_version,
         read(node.as_deref()),
         read(pnpm.as_deref()),
         read(docker.as_deref()),
     );
 
     Versions {
-        git: git.ok().and_then(|output| parse_git_version(&output)),
+        git,
         nodejs: node,
         pnpm,
         docker,

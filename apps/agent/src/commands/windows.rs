@@ -118,7 +118,7 @@ fn save_pairing(hub: &str, insecure: bool) -> Result<String, String> {
         .block_on(async {
             let checked = check_invite(invite, insecure).await?;
 
-            redeem(checked, Vec::new()).await
+            redeem(checked, |_| Vec::new()).await
         })
         .and_then(|paired| {
             config::save_agent_config(&paired).map_err(PairError::ConfigUnavailable)?;

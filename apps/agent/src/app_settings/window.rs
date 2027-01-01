@@ -14,14 +14,27 @@ static IS_OPEN: AtomicBool = AtomicBool::new(false);
 static IS_CLOSED_FOR_GOOD: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" {
-    fn fleetfrog_check_location(identifier: *const c_char) -> bool;
+    fn fleetfrog_check_location(
+        identifier: *const c_char,
+        service: *const c_char,
+        open_here: extern "C" fn(bool),
+    );
     fn fleetfrog_open_settings();
     fn fleetfrog_close_settings();
 }
 
-pub fn check_location(_: MainThreadMarker) -> bool {
+pub fn check_location(_: MainThreadMarker, open_here: extern "C" fn(bool)) {
     let identifier = CString::new(crate::installed_app::identifier()).unwrap();
-    unsafe { fleetfrog_check_location(identifier.as_ptr()) }
+    let service = crate::service::launch_agent().map(|agent| CString::new(agent.path).unwrap());
+    unsafe {
+        fleetfrog_check_location(
+            identifier.as_ptr(),
+            service
+                .as_ref()
+                .map_or(std::ptr::null(), |path| path.as_ptr()),
+            open_here,
+        )
+    }
 }
 
 pub fn open(_: MainThreadMarker) {

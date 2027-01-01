@@ -47,7 +47,7 @@ impl Features {
 
     pub async fn prepare(&self, _client: &HubClient) {}
 
-    pub fn begin(&self, client: &Arc<HubClient>, _info: &MachineInfo) -> (Arc<Session>, Value) {
+    pub fn begin(&self, client: &Arc<HubClient>, _info: &mut MachineInfo) -> (Arc<Session>, Value) {
         let updates_itself = updates_itself();
         let capabilities = json!({
             "allowedTiers": if updates_itself { &["update"][..] } else { &[] },

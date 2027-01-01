@@ -133,16 +133,16 @@ define_class!(
     unsafe impl NSApplicationDelegate for Controller {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, notification: &NSNotification) {
-            if was_opened_by_a_person(notification) && !open_by_person(self.mtm()) {
-                return;
+            if was_opened_by_a_person(notification) {
+                app_settings::check_location(self.mtm(), open_by_person);
+            } else {
+                follow_agent();
             }
-            let build = running_build();
-            std::thread::spawn(move || stay_with_agent(&build));
         }
 
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn should_handle_reopen(&self, _: &NSApplication, _: bool) -> bool {
-            open_by_person(self.mtm());
+            app_settings::check_location(self.mtm(), open_by_person);
             false
         }
     }
@@ -814,14 +814,22 @@ fn show_without_agent() {
     });
 }
 
-fn open_by_person(mtm: MainThreadMarker) -> bool {
-    if !app_settings::check_location(mtm) {
-        return false;
-    }
+fn follow_agent() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let build = running_build();
+        std::thread::spawn(move || stay_with_agent(&build));
+    });
+}
+
+extern "C" fn open_by_person(start_manual_service: bool) {
+    let mtm = MainThreadMarker::new().unwrap();
     OPENED_BY_PERSON.store(true, Ordering::Relaxed);
-    std::thread::spawn(app_settings::start_if_manual);
+    if start_manual_service {
+        std::thread::spawn(app_settings::start_if_manual);
+    }
     app_settings::open(mtm);
-    true
+    follow_agent();
 }
 
 fn was_opened_by_a_person(launch: &NSNotification) -> bool {

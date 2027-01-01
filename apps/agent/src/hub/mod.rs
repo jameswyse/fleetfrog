@@ -59,7 +59,7 @@ pub async fn post_json(
     url: &Url,
     certificate_pem: Option<&str>,
     post_quantum_fingerprint: Option<&str>,
-    body: &str,
+    body: impl FnOnce() -> String,
 ) -> Result<(u16, String), String> {
     let tls = if is_secure(url) {
         Some(match post_quantum_fingerprint {
@@ -69,14 +69,16 @@ pub async fn post_json(
     } else {
         None
     };
-    let response = http::request(
+    let stream = http::open_stream(url, tls).await?;
+    let reader = http::send_on(
         url,
-        tls,
+        stream,
         "POST",
         &[("Content-Type", "application/json")],
-        body.as_bytes(),
+        body().as_bytes(),
     )
     .await?;
+    let response = http::read_response(reader).await?;
 
     Ok((
         response.status,
