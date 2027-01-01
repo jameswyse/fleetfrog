@@ -50,7 +50,6 @@ struct NoLimits: View {
 
 struct SmallLimit: View {
     let row: LimitsBoard.Row
-    let freshness: LimitsBoard.Freshness?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -66,15 +65,9 @@ struct SmallLimit: View {
             }.privacySensitive()
             LimitBar(left: row.reading.left.map { $0 / 100 }, timeLeft: row.reading.timeLeft, color: row.fill, height: 6)
                 .widgetAccentable().privacySensitive().padding(.vertical, 7)
-            Group {
-                if case .old = freshness {
-                    FreshnessText(freshness: freshness)
-                } else if row.reading.left == nil {
-                    Text(row.reading.note ?? " ")
-                } else {
-                    Text(row.problem ?? (row.resetsIn == "–" ? " " : "Resets in " + row.resetsIn))
-                }
-            }.font(.caption).foregroundStyle(.secondary)
+            Text(row.problem ?? row.reading.note.flatMap { row.reading.left == nil ? $0 : nil }
+                 ?? (row.resetsIn == "–" ? " " : "Resets in " + row.resetsIn))
+                .font(.caption).foregroundStyle(.secondary)
         }
         .lineLimit(1).minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

@@ -74,6 +74,9 @@ private func names(_ board: LimitsBoard) -> [String] { board.main.map(\.name) }
 @Test func widgetsSayHowOldAnOldReadingIs() {
     let aged = PlanLimits(plans: [plan("a", "codex", age: 200, window(40)), plan("b", "claude", age: 5, window(50))])
     #expect(LimitsBoard(aged, most: 2, at: now).freshness == .old("3 hours ago"))
+    #expect(LimitsBoard(aged, most: 2, at: now).main.map(\.spoken) == [
+        "Codex, 40% left, resets in 3 days, Updated 3 hours ago", "Claude, 50% left, resets in 3 days"
+    ])
     #expect(LimitsBoard(aged, choosing: ["b"], most: 2, at: now).freshness == .current(minutes(-5)))
     #expect(LimitsBoard(aged, choosing: ["b"], most: 2, at: minutes(15)).freshness == .old("20 min ago"))
     #expect(aged.changes(after: now).contains(minutes(15)))

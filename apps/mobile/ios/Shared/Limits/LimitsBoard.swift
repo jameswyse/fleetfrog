@@ -37,7 +37,7 @@ struct LimitsBoard {
         let row = { (plan: PlanLimits.Plan, window: Int) in
             Row(id: "\(plan.id)/\(window)", tool: plan.tool, name: limits.name(plan),
                 limit: window == plan.mainWindow && plan.windows[window].name == nil ? nil : plan.windows[window].title,
-                problem: plan.problem(at: now),
+                problem: plan.isOld(at: now) ? instant(plan.readAt).map { "Updated " + Self.ago($0, at: now) } : plan.problem(at: now),
                 reading: LimitReading(plan.windows[window], of: plan, at: now),
                 resetsIn: Self.resetsIn(instant(plan.windows[window].resetsAt), at: now))
         }

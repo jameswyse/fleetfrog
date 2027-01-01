@@ -47,7 +47,7 @@ struct LimitsWidgetView: View {
         Group {
             if let first = board.main.first {
                 switch family {
-                case .systemSmall: SmallLimit(row: first, freshness: board.freshness)
+                case .systemSmall: SmallLimit(row: first)
                 case .systemMedium: LimitsTable(board: board, otherLines: 0)
                 case .systemLarge: LimitsTable(board: board, otherLines: 11 - board.main.count)
                 case .accessoryInline: InlineLimit(row: first, freshness: board.freshness)

@@ -47,7 +47,7 @@ struct RectangularLimits: View {
                     Text(row.name).frame(maxWidth: .infinity, alignment: .leading).spoken(row)
                     Text(row.percentage).fontWeight(.semibold).monospacedDigit().gridColumnAlignment(.trailing).privacySensitive()
                         .accessibilityHidden(true)
-                    Text(row.resetsIn).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                    Text(row.resetsIn).font(.caption2).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
                         .accessibilityHidden(true)
                 }.font(.footnote.weight(.medium))
             }
