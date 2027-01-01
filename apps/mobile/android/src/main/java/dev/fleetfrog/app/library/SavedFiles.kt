@@ -185,8 +185,12 @@ class SavedFiles(
         problems.remove(id)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withContext(Dispatchers.IO) { collect(item, opened, folder) }
-                if (copies[id]?.source?.toString() != item.source.toString()) withContext(NonCancellable) {
+                val filesSaved = copies[id]?.source?.toString() == item.source.toString()
+                withContext(Dispatchers.IO) {
+                    if (!filesSaved) collect(item, opened, folder)
+                    item.entry.iconUrl?.let { keepIcon(it, folder) }
+                }
+                if (!filesSaved) withContext(NonCancellable) {
                     withContext(Dispatchers.IO) { replace(File(folder, manifest)) { it.writeText(item.source.toString()) } }
                     publish(item, folder)
                     withContext(Dispatchers.IO) { keepOnlyFilesOf(item, folder) }
@@ -234,7 +238,6 @@ class SavedFiles(
             (opened?.opened(file.path) ?: stored(item.entry.id, file))?.copyTo(place, overwrite = true) ?: download(file, place)
         }
         files.forEach { kept.open(it.path) }
-        item.entry.iconUrl?.let { keepIcon(it, folder) }
     }
 
     private suspend fun keepIcon(address: String, folder: File) {

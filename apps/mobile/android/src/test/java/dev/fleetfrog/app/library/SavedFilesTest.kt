@@ -441,8 +441,10 @@ class SavedFilesTest {
     }
 
     @Test fun aFileIsSavedWithoutAnIconThatFailsAndGetsItLater() = runBlocking {
-        val saved = saved().apply { load(); confirm("ari", month) }
+        var downloads = 0
+        val saved = saved { downloads++; it.path }.apply { load(); confirm("ari", month) }
         saved.keep(withIcon("/first"))
+        folder.root.walk().first { it.name == "a.txt" }.writeText("damaged")
         assertTrue(saved.has(sampleId))
         assertNull(saved.problems[sampleId])
         assertNull(saved.icon())
@@ -452,5 +454,6 @@ class SavedFilesTest {
         pictures = mapOf("/first" to "one")
         saved.update(withIcon("/first"))
         assertEquals("one", saved.icon())
+        assertEquals(1, downloads)
     }
 }
