@@ -107,7 +107,11 @@ struct LibraryScreen: View {
     private func load() async {
         if search != nil, let results { return await results.reload() }
         switch view {
-        case .recent: await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
+        case .recent:
+            await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
+            if width == .regular && selection == nil {
+                selection = recent.value?.rows.lazy.flatMap(\.entries).first { $0.contents != nil }
+            }
         case .folders: await folders.reload()
         }
     }
@@ -121,7 +125,7 @@ struct LibraryScreen: View {
             }
         } else {
             ForEach(pager.rows ?? []) { entry in
-                row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
+                row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.changed]) }
             }
             PagerEnd(pager: pager, reconnect: reconnect)
         }

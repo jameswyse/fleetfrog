@@ -65,7 +65,7 @@ struct LibraryRow: View {
                 }
                 let parts = detail.compactMap { $0 }.filter { !$0.isEmpty }
                 if !parts.isEmpty {
-                    Text(parts.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(parts.joined(separator: "\u{A0}· ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
         }
