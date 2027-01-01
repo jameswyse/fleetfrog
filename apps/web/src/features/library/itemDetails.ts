@@ -1,4 +1,4 @@
-import { Download, FileX, Lock } from "lucide";
+import { Download, FileX } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
@@ -32,6 +32,7 @@ interface ItemFacts {
   readonly icons: readonly PicturedMachine[];
   readonly item: LibraryItem;
   readonly shown: ItemVersion;
+  readonly description: string | null;
   readonly places: SessionPlaces | null;
   readonly search: OpenedFrom;
 }
@@ -61,7 +62,10 @@ function fact<M>(h: Html.H<M>, name: string, value: View.Children<M, never>) {
     );
 }
 
-function madeIn<M>(h: Html.H<M>, { shown, places, search, icons }: Omit<ItemFacts, "item">) {
+function madeIn<M>(
+  h: Html.H<M>,
+  { shown, places, search, icons }: Omit<ItemFacts, "item" | "description">,
+) {
   const { source } = shown;
 
   if (source === null) {
@@ -110,7 +114,7 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search, icons }: Omit<ItemFact
 }
 
 export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
-  const { item, shown, places } = options;
+  const { item, shown, description, places } = options;
 
   const project =
     places === null && item.project !== null
@@ -122,6 +126,12 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
     .attr("aria-label", "Details")
     .class("overflow-hidden rounded-xl border border-line bg-surface")
     .children(
+      description &&
+        h.p
+          .key("description")
+          .attr("dir", "auto")
+          .class("px-4 pt-4 whitespace-pre-line")
+          .children(description),
       h.dl.class("space-y-3 px-4 py-4").children(
         fact(
           h,
@@ -156,6 +166,7 @@ export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
               .class("text-[0.8125rem] text-ink-muted")
               .children(`${formatBytes(item.size)} for all ${item.versions.length} versions`),
         ]),
+        fact(h, "Access", ["Private"]),
       ),
     );
 }
@@ -242,14 +253,4 @@ export function itemFiles<M>(
         ),
       )
   );
-}
-
-export function privateNote<M>(h: Html.H<M>) {
-  return h.p
-    .key("private")
-    .class("flex gap-2 px-1 text-[0.8125rem] text-ink-muted")
-    .children(
-      Icon(h, Lock, "mt-0.5 size-3.5"),
-      "Private. Only you and the agents you allow can open it.",
-    );
 }
