@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.Hub
@@ -70,7 +71,7 @@ fun LibraryRow(hub: Hub, entry: LibraryEntry, details: List<String?>, modifier: 
     var menu by remember { mutableStateOf(false) }
     val working = organiser?.editor?.working == entry.id && title == null
     Box {
-    if (organiser != null) LibraryMenu(organiser, entry, menu) { menu = false }
+    if (organiser != null) LibraryMenu(organiser, entry, menu, DpOffset(14.dp, 0.dp)) { menu = false }
     Row(highlight.fillMaxWidth().then(state).combinedClickable(enabled = open != null || organiser != null, onLongClickLabel = organiser?.let { "More" },
         onLongClick = organiser?.let { { menu = true } }) { open?.invoke() }.then(modifier).alpha(if (working) .5f else 1f).heightIn(min = 56.dp)
         .padding(horizontal = if (selected == null) 14.dp else 10.dp, vertical = if (selected == null) 9.dp else 5.dp),

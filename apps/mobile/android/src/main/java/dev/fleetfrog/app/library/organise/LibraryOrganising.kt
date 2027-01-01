@@ -3,7 +3,9 @@ package dev.fleetfrog.app.library.organise
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -16,8 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +50,7 @@ fun LibraryOrganising(organiser: LibraryOrganiser, modifier: Modifier, barBelow:
         null -> Unit
     }
     editor.question?.let { question ->
-        AlertDialog(onDismissRequest = editor::decline, text = { Text(question.text, style = MaterialTheme.typography.bodyLarge) },
+        AlertDialog(onDismissRequest = editor::decline, text = { Text(question.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = { TextButton(editor::agree) { Text(question.button) } },
             dismissButton = { TextButton(editor::decline) { Text("Cancel") } })
     }
@@ -68,17 +69,26 @@ private fun Notice(notice: LibraryNotice, organiser: LibraryOrganiser, modifier:
         delay(time.toLong())
         editor.dismiss(notice)
     }
-    val button = notice.button
-    Snackbar(modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        action = if (button == null) null else ({
+    val stacked = notice.button != null && (notice.text.length > shortNotice || LocalDensity.current.fontScale > 1.5f)
+    val buttons: @Composable () -> Unit = {
+        notice.button?.let { button ->
             TextButton({ if (notice.connects) { editor.dismiss(notice); organiser.connectAgain() } else editor.act(notice) }) {
-                Text(button, color = SnackbarDefaults.actionColor)
+                Text(button, color = MaterialTheme.colorScheme.inversePrimary)
             }
-        }),
-        dismissAction = if (!waits) null else ({
-            IconButton({ editor.dismiss(notice) }) { Icon(Icons.Default.Close, "Dismiss", tint = SnackbarDefaults.dismissActionContentColor) }
-        }),
-        actionOnNewLine = button != null && (notice.text.length > shortNotice || LocalDensity.current.fontScale > 1.5f)) { Text(notice.text) }
+        }
+        if (waits) IconButton({ editor.dismiss(notice) }) { Icon(Icons.Default.Close, "Dismiss") }
+    }
+    Surface(modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(), shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
+        Column {
+            Row(Modifier.heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(notice.text, Modifier.weight(1f).padding(top = 14.dp, end = 12.dp, bottom = if (stacked) 0.dp else 14.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                if (!stacked) buttons()
+            }
+            if (stacked) Row(Modifier.align(Alignment.End).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) { buttons() }
+        }
+    }
 }
 
 @Composable

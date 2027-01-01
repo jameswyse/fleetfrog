@@ -257,6 +257,7 @@ class LibraryEditorTest {
             submit()
             assertNull(form)
             assertEquals(1, changes.size)
+            assertEquals(1, applied.size)
         }
     }
 

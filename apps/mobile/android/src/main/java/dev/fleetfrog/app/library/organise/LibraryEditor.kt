@@ -267,6 +267,7 @@ class LibraryEditor(
 
     private suspend fun follow(change: LibraryChange, from: LibraryForm) {
         val latest = latest(change.item, change.name)
+        reread(change)
         if (form !== from) return
         if (latest == null) {
             from.problem = changedItem

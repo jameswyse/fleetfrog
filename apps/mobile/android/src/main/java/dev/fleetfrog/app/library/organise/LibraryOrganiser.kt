@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.fleetfrog.app.Hub
 import dev.fleetfrog.app.ProjectGlyph
@@ -36,7 +37,7 @@ class LibraryOrganiser(val editor: LibraryEditor, private val hub: Hub, val conn
     val shown get() = editor.access != LibraryAccess.Hidden
     val online get() = hub.online
 
-    suspend fun lookForHub() {
+    suspend fun checkConnection() {
         try {
             hub.request("/sign-in")
         } catch (cancelled: CancellationException) {
@@ -57,11 +58,11 @@ fun LibraryOverflow(entry: LibraryEntry) {
 }
 
 @Composable
-fun LibraryMenu(organiser: LibraryOrganiser, entry: LibraryEntry, open: Boolean, close: () -> Unit) {
+fun LibraryMenu(organiser: LibraryOrganiser, entry: LibraryEntry, open: Boolean, offset: DpOffset = DpOffset.Zero, close: () -> Unit) {
     val editor = organiser.editor
     val online = organiser.online
-    LaunchedEffect(open, online) { if (open && !online) organiser.lookForHub() }
-    DropdownMenu(open, close) {
+    LaunchedEffect(open) { if (open) organiser.checkConnection() }
+    DropdownMenu(open, close, offset = offset, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
         if (!online) Text("Offline", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (editor.access == LibraryAccess.ReadOnly) {
