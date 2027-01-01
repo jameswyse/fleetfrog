@@ -71,6 +71,7 @@ export const Inspection = Schema.Struct({
   linkedWorktrees: Count,
   brokenWorktrees: Count,
   deletionProblem: Schema.NullOr(ReportedText),
+  borrowingClones: Schema.optionalKey(CappedNames),
   names: Schema.optionalKey(CheckoutNames),
 });
 export type Inspection = typeof Inspection.Type;

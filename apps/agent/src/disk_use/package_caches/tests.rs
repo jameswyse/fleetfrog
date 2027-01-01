@@ -163,6 +163,29 @@ fn go_would_also_remove_a_bucket_named_file_or_a_log_named_directory() {
 }
 
 #[test]
+fn a_log_that_go_did_not_write_blocks_cleaning_its_cache() {
+    let home = Sandbox::new();
+    let program = fixture(&home, Tool::Go);
+    let stop = Cancel::new();
+    let log = program.root.join("log.txt");
+    for written_by_go in [
+        String::new(),
+        format!("1519333200 miss {}\n", "ab".repeat(32)),
+        format!("1519333200 put {0} {0} 8192\n", "ab".repeat(32)),
+    ] {
+        fs::write(&log, written_by_go).unwrap();
+        assert_eq!(folders::measure(&program, &stop).unwrap().blocked, None);
+        assert!(folders::check_contents(&program, &stop).is_ok());
+    }
+
+    fs::write(&log, "Tuesday: pruned the pears\n").unwrap();
+
+    let blocked = folders::measure(&program, &stop).unwrap().blocked.unwrap();
+    assert!(blocked.contains(log.to_str().unwrap()), "{blocked}");
+    assert_eq!(folders::check_contents(&program, &stop), Err(blocked));
+}
+
+#[test]
 fn go_run_caches_executables_in_a_directory_named_for_the_output() {
     use std::os::unix::fs::PermissionsExt;
     let home = Sandbox::new();

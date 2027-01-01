@@ -148,6 +148,27 @@ test("the confirmation counts each action and excludes folders that must be kept
   assert(trash.query(button("Move 1 main copy to Trash")));
 });
 
+test("the review names clones that moving a main copy would break", () => {
+  const scene = HtmlScene.start(ReviewRemoval, {
+    machines: [machine],
+    builds: false,
+    items: [main],
+  });
+
+  const borrowingClones = { items: ["/a", "/b", "/c", "/d", "/e", "/f"], total: 1200 };
+  const inspection = { ...clean, borrowingClones };
+  scene.resolve(CheckFolders, [{ _tag: "Inspected", inspection }]);
+
+  assert(
+    scene.query(
+      Locator.text(
+        "This breaks 1,200 other clones that borrow its Git history, until you restore it: /a, /b, /c, /d, /e and 1,195 more",
+      ),
+    ),
+  );
+  assert(scene.query(button("Move 1 main copy to Trash")));
+});
+
 test("reviewing 120 copies across three machines shows the last path and clears only measured folders", () => {
   const items = Array.from({ length: 120 }, (_, index) => ({
     ...tree,

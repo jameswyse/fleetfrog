@@ -838,6 +838,8 @@ pub struct Inspection {
     pub linked_worktrees: Count,
     pub broken_worktrees: Count,
     pub deletion_problem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub borrowing_clones: Option<Capped<String>>,
     pub names: CheckoutNames,
 }
 

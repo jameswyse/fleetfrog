@@ -784,6 +784,7 @@ const inspectionCases = [
   ...operations.map((operation) => ({ operation, remote: tag("Fetched") })),
   { operation: null, remote: tag("NoRemote") },
   { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },
+  { operation: null, remote: tag("Fetched"), borrowingClones: capped(path) },
 ];
 
 const diskUseKinds = [

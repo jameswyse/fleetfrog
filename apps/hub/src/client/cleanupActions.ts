@@ -360,6 +360,11 @@ const noStashes = { total: 0, items: [] };
 const scanDisagrees =
   "The last scan and this inspection found different stashes or linked worktrees, so they can't all be named. Rescan the machine, then inspect the copy again.";
 
+const clonesHelp = ({ borrowingClones }: Inspection, until: string) =>
+  borrowingClones
+    ? ` The borrowingClones get Git history from this copy, and break ${until}. Tell your person about them first. To keep them working, finish any merge or rebase in them, then run git repack -a in every one, without -d, which can lose commits. Once every repack succeeds, delete their .git/objects/info/alternates files.`
+    : "";
+
 function trashPage(
   fleet: Fleet,
   { id, copy, repositoryKey, pairedAt }: HeldInspection,
@@ -385,7 +390,7 @@ function trashPage(
   const page = pageOf(
     "Trash",
     id,
-    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Caches move with the copy by default. Set removeCaches to true to ask your person to delete them for good when moving it. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.`,
+    `Give inspectionId to move this copy to the Trash on its machine, with everything in it and its linkedWorktrees. The inspection didn't check inside those worktrees, so inspect each one first. Stash messages are from the last scan. Caches move with the copy by default. Set removeCaches to true to ask your person to delete them for good when moving it. ${trashDeadline(fleet)} The restore area puts it back. Tell your person about anything only this copy has before you move it.${clonesHelp(inspection, "until you restore it")}`,
     [
       {
         key: location(machineId, path),
@@ -428,7 +433,7 @@ function deleteCopyPage(fleet: Fleet, held: HeldInspection, inspection: Inspecti
   return pageOf(
     "Delete",
     id,
-    "Give inspectionId to ask your person to delete this copy for good, skipping the Trash. They see what only this copy has on a page and approve it there, and it can't be put back afterwards. To keep it for a while instead, use the trash area without removeCaches. Give a short reason for them to read, without secrets.",
+    `Give inspectionId to ask your person to delete this copy for good, skipping the Trash. They see what only this copy has on a page and approve it there, and it can't be put back afterwards. To keep it for a while instead, use the trash area without removeCaches. Give a short reason for them to read, without secrets.${clonesHelp(inspection, "for good")}`,
     [
       {
         key: location(copy.machineId, copy.path),

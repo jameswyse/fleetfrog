@@ -509,6 +509,21 @@ test("trashing with cache deletion distinguishes what can be restored", () => {
   assert(scene.query(button("Trash and delete caches")));
 });
 
+test("approvals name the clones that would break", () => {
+  const borrowingClones = { items: ["~/shed"], total: 1 };
+  const trash = trashing();
+  assert(trash.findings?._tag === "Trash");
+
+  const moving = open({ ...trash, findings: { ...trash.findings, borrowingClones } });
+  const clone = "This breaks another clone that borrows its Git history";
+  assert(seen(moving, `${clone}, until you restore it: ~/shed`));
+  assert(moving.query(button("Trash and delete caches")));
+
+  const deleting = open(waiting({ action: "DeleteCopy", findings: copy({ borrowingClones }) }));
+  assert(seen(deleting, `${clone}, and you can't undo it: ~/shed`));
+  deleting.click(button("Delete copy")).expectExact(approval());
+});
+
 test("the open Trash approval shows the same cache result as the reopened link", () => {
   for (const [freedBytes, message] of [
     [0, "No cache space was freed."],

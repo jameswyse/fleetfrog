@@ -906,7 +906,7 @@ export const approvals = Effect.gen(function* () {
         const caller = yield* requireOwner;
         const pending = yield* findRequest(caller.owner, id);
 
-        if (pending?.action === "Trash") {
+        if (pending?.action === "Trash" || pending?.action === "DeleteCopy") {
           yield* caller.write;
           yield* checkFolder(pending, "confirm");
         }

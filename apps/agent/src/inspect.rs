@@ -1061,6 +1061,7 @@ pub async fn inspect_checkout(
         linked_worktrees: git::count_linked_worktrees(&status.worktrees, WorktreeState::Present),
         broken_worktrees: git::count_linked_worktrees(&status.worktrees, WorktreeState::Broken),
         deletion_problem,
+        borrowing_clones: None,
         names,
     })
 }

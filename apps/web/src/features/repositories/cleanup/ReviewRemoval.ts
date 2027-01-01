@@ -24,6 +24,7 @@ import { ready, submission } from "../../actions/ActionForm.ts";
 import { progressClasses } from "../../actions/RunActivity.ts";
 import { rememberResult, showsResult } from "../../actions/shownResult.ts";
 import { batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
+import { brokenClones } from "../../cleanup/borrowingClones.ts";
 import { inspectCheckout } from "../../cleanup/InspectCheckout.ts";
 import { BatchCancellation, RunCancellation } from "../../settings/auditLog/CancelButton.ts";
 import { LiveBatch } from "../../settings/auditLog/liveActivity.ts";
@@ -337,6 +338,10 @@ export const ReviewRemoval = Html.component({
           result._tag === "WorktreeInspected" && !builds ? result.inspection.ignored : null;
 
         let warning = null;
+
+        if (!builds && result._tag === "Inspected" && result.inspection.borrowingClones) {
+          warning = brokenClones(result.inspection.borrowingClones, "Trash");
+        }
 
         if (ignored?.total) {
           const names = ignored.items

@@ -77,6 +77,10 @@ const inspectedFolder = {
   changedSinceAsked: Schema.Boolean,
 };
 
+const borrowingClones = Schema.optionalKey(
+  Schema.Struct({ items: Schema.Array(Schema.String), total: Count }),
+);
+
 export const TrashedItem = Schema.Struct({
   kind: Schema.Literals(["Checkout", "Branch", "Stash"]),
   name: Schema.String,
@@ -102,12 +106,14 @@ export const ApprovalFindings = Schema.TaggedUnion({
   Trash: {
     ...folder,
     caches: FoundItems,
+    borrowingClones,
     linkedWorktrees: Count,
     emptyTrashDays: Schema.NullOr(Count),
     changedSinceAsked: Schema.Boolean,
   },
   DeleteCopy: {
     ...inspectedFolder,
+    borrowingClones,
     sizeBytes: Count,
     remote: RemoteCheck,
     unpushedCommits: Count,
