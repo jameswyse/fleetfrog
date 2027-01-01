@@ -427,7 +427,7 @@ private struct WorkSearch: ViewModifier {
     }
 }
 
-private struct AgentSessions: View {
+struct AgentSessions: View {
     let hub: Hub
     let recent: [Recent.Session]
 
