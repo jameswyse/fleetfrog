@@ -23,14 +23,18 @@ pub struct PrivateFolders {
 pub struct Boundaries(Vec<String>);
 
 impl Boundaries {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn hold<'a>(&self, places: impl IntoIterator<Item = &'a String>) -> bool {
         places
             .into_iter()
             .any(|place| self.0.iter().any(|folder| paths::is_within(place, folder)))
     }
 
-    pub fn into_paths(self) -> Vec<PathBuf> {
-        self.0.into_iter().map(PathBuf::from).collect()
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.0.iter().map(PathBuf::from).collect()
     }
 }
 
@@ -40,6 +44,13 @@ pub enum NotShared {
 }
 
 impl PrivateFolders {
+    #[cfg(test)]
+    pub fn of(paths: &[&str]) -> PrivateFolders {
+        PrivateFolders {
+            folders: paths.iter().map(|path| named(path)).collect(),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.folders.is_empty()
     }

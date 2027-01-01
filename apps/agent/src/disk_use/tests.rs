@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::git::locate_checkout;
+use crate::private_folders::PrivateFolders;
 use crate::protocol::LargeItemKind;
 use crate::test_support::{Sandbox, git};
 
@@ -741,6 +742,33 @@ fn never_names_another_accounts_temporary_files() {
             .all(|item| !item.path.starts_with("/usr/bin/"))
     );
     assert_eq!(named(&home, &found).last().unwrap().0, "seeds.img");
+}
+
+#[tokio::test]
+async fn leaves_out_a_worktree_of_a_private_repository() {
+    let home = Sandbox::new();
+    let private = home.path("clients/acme");
+
+    repository(&private, "target\n").await;
+    git(
+        &private,
+        &["worktree", "add", "-q", &home.path("acme-payroll")],
+    )
+    .await;
+    write(&home.path("acme-payroll/target/CACHEDIR.TAG"), 1);
+    write(&home.path("acme-payroll/target/out"), LARGE);
+    write(&home.path("survey/map"), LARGE);
+
+    let mut found = find_large_items(&home, &["clients"], on_linux);
+    assert_eq!(found.items.len(), 2);
+
+    let boundaries = PrivateFolders::of(&[&private]).boundaries().await;
+    leave_out_worktrees_of(&boundaries, &mut found).await;
+
+    assert_eq!(
+        named(&home, &found),
+        [("survey".into(), LargeItemKind::Folder)]
+    );
 }
 
 #[test]
