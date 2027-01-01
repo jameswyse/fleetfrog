@@ -168,6 +168,7 @@ class FleetModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun confirmAccount(hub: Hub) {
+        if (hub !== hubs.firstOrNull()) return
         val files = saved?.takeIf { !it.known } ?: return
         val signIn = hub.request("/sign-in")
         if (files === saved) files.confirm(signIn.getString("accountId"), requireNotNull(instant(signIn.getString("expiresAt"))))

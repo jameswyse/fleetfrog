@@ -22,4 +22,6 @@ In a pull request, open a session under Local work to read where the agent left 
 
 Open **Repos** from a project to compare branches and uncommitted changes across machines. Open it from a machine to see just the copies on that machine. In a long list, tap the page number to jump to another page.
 
+On Android, tap **Save offline** in a Library file to read it without a connection. Saved files open for 30 days after the app last connects, then lock until you sign in again. Signing out or disconnecting the device removes them.
+
 To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.
