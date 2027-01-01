@@ -673,7 +673,7 @@ test(
       const restore = button("Restore version 3 of Connector lid");
       yield* play.click(restore);
       yield* settle;
-      yield* play.expect(Locator.text("Orchard team will gain access.")).toExist();
+      yield* play.expect(Locator.text("Orchard team will gain access to ")).toExist();
       yield* play.click(Locator.inside(dialog, button("Cancel")));
       assert.deepEqual(yield* Ref.get(library.trashed), [second]);
       yield* play.click(restore);

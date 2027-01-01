@@ -158,6 +158,11 @@ export const EditEntry = Html.component({
           });
         } else {
           const id = entry.id;
+          const ungroup = entry.folder?.keepTogether && !keep;
+
+          if (ungroup) {
+            steps.push({ _tag: "SetFolder", id, keepTogether: false });
+          }
 
           if (!projectFolder(entry)) {
             if (!Equal.equals(place, to)) {
@@ -178,14 +183,13 @@ export const EditEntry = Html.component({
             steps.push({ _tag: "Describe", id, description: description || null });
           }
 
-          if (
-            entry.folder &&
-            (keep !== entry.folder.keepTogether || file !== (entry.folder.opensTo ?? ""))
-          ) {
+          const group = entry.folder && !entry.folder.keepTogether && keep;
+
+          if (entry.folder && (group || file !== (entry.folder.opensTo ?? ""))) {
             steps.push({
               _tag: "SetFolder",
               id,
-              ...(keep !== entry.folder.keepTogether && { keepTogether: keep }),
+              ...(group && { keepTogether: true }),
               ...(file !== (entry.folder.opensTo ?? "") && { opensTo: file || null }),
             });
           }
