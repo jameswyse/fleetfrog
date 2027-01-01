@@ -5,7 +5,7 @@ mod support;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -955,10 +955,17 @@ async fn an_upload_stops_once_a_related_session_works_in_a_private_folder() {
 #[tokio::test]
 async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
     let mut world = World::new().await;
-    let [separate, later, hidden_git] = [1, 2, 3].map(numbered);
-    let trees = ["topic", "topic-two", "nested", "bare"]
-        .map(|tree| world.text_path(&format!("trees/{tree}")));
-    let [topic, second_topic, nested, bare] = &trees;
+    let [separate, later, hidden_git, in_removed, in_unreadable] = [1, 2, 3, 4, 5].map(numbered);
+    let trees = [
+        "topic",
+        "topic-two",
+        "nested",
+        "bare",
+        "removed",
+        "unreadable",
+    ]
+    .map(|tree| world.text_path(&format!("trees/{tree}")));
+    let [topic, second_topic, nested, bare, removed, unreadable] = &trees;
 
     for folder in ["trees", "stores/nested", "clients/acme", "clients/nested"] {
         fs::create_dir_all(world.path(folder)).unwrap();
@@ -975,6 +982,14 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
         world.git(checkout, &["worktree", "add", "-q", tree]);
     }
     world.git("clients/acme", &["worktree", "add", "-q", second_topic]);
+    world.git("clients/acme", &["worktree", "add", "-q", removed]);
+    world.repository("clients/plain", None);
+    world.git("clients/plain", &["worktree", "add", "-q", unreadable]);
+    fs::set_permissions(
+        format!("{unreadable}/.git"),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
     world.repository("open", None);
     world.git(
         "open",
@@ -991,6 +1006,8 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
     for (id, folder) in [
         (&separate, topic),
         (&hidden_git, nested),
+        (&in_removed, removed),
+        (&in_unreadable, unreadable),
         (&PUBLIC.to_owned(), bare),
     ] {
         world.write(&codex_path(id), codex(id, Some(folder), None), 20);
@@ -1008,8 +1025,15 @@ async fn a_worktree_stays_here_while_its_main_checkout_is_unknown() {
     remembered.as_object_mut().unwrap().retain(|name, _| {
         ["checked_progress", "files", "places", "unplaced"].contains(&name.as_str())
     });
-    remembered["places"][topic] =
-        json!([topic, world.text_path("stores/acme.git/worktrees/topic")]);
+    for tree in [topic, removed] {
+        let name = tree.rsplit('/').next().unwrap();
+
+        remembered["places"][tree] = json!([
+            tree,
+            world.text_path(&format!("stores/acme.git/worktrees/{name}"))
+        ]);
+    }
+    world.git("clients/acme", &["worktree", "remove", removed]);
     fs::write(facts(&world), remembered.to_string()).unwrap();
     world.write(
         &codex_path(&later),

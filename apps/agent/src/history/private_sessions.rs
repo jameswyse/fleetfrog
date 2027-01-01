@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::antigravity::Workspace;
-use super::folder_places::{Places, places_of};
+use super::folder_places::{Places, had_unknown_main_checkout, places_of};
 use super::origin::recorded_workspace;
 use super::record::state_folder;
 use super::sources::{self, Listing, SessionFile};
@@ -372,11 +372,27 @@ impl PrivateSessions {
     }
 
     async fn find_places(&mut self) {
-        let unplaced: Vec<String> = self.facts.unplaced.iter().cloned().collect();
+        let unplaced: Vec<(String, BTreeSet<String>)> = self
+            .facts
+            .unplaced
+            .iter()
+            .map(|folder| {
+                let remembered = self.facts.places.get(folder).cloned();
+
+                (folder.clone(), remembered.unwrap_or_default())
+            })
+            .collect();
         let mut asked = stream::iter(unplaced)
-            .map(|folder| async move {
+            .map(|(folder, remembered)| async move {
                 let wanted = folder.clone();
-                let found = ask(&folder, move || places_of(&wanted)).await.flatten();
+                let find = move || {
+                    if had_unknown_main_checkout(&remembered)? {
+                        Ok(Places::Unclear)
+                    } else {
+                        places_of(&wanted)
+                    }
+                };
+                let found = ask(&folder, find).await.flatten();
 
                 (folder, found)
             })

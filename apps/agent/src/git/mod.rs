@@ -715,7 +715,7 @@ pub fn git_file_target(worktree: &str) -> Option<PathBuf> {
     read_git_file_target(worktree).ok().flatten()
 }
 
-fn read_git_file_target(worktree: &str) -> Result<Option<PathBuf>, Silent> {
+pub fn read_git_file_target(worktree: &str) -> Result<Option<PathBuf>, Silent> {
     let link = answered(std::fs::read_to_string(paths::join(worktree, ".git")))?;
     Ok(link
         .as_deref()

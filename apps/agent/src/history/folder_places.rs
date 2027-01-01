@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::origin::managed_worktree;
-use crate::git::git_file_target;
+use crate::git::read_git_file_target;
 use crate::paths;
 use crate::silent_drives::{Silent, answered};
 
@@ -70,19 +71,40 @@ fn main_checkout(common: &str) -> Result<MainCheckout, Silent> {
     })
 }
 
+fn common_directory(git_directory: &str) -> Option<&str> {
+    git_directory
+        .rsplit_once("/worktrees/")
+        .filter(|(_, name)| !name.contains('/'))
+        .map(|(common, _)| common)
+}
+
+pub fn had_unknown_main_checkout(remembered: &BTreeSet<String>) -> Result<bool, Silent> {
+    for common in remembered
+        .iter()
+        .filter_map(|place| common_directory(place))
+    {
+        let is_git_directory = answered(std::fs::metadata(paths::join(common, "HEAD")))?.is_some();
+
+        if is_git_directory && matches!(main_checkout(common)?, MainCheckout::Unknown) {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
 fn linked_places(checkout: &str, folder: &str) -> Result<Option<Vec<String>>, Silent> {
-    let Some(target) =
-        git_file_target(checkout).and_then(|target| target.into_os_string().into_string().ok())
+    let Some(target) = read_git_file_target(checkout)?
+        .and_then(|target| target.into_os_string().into_string().ok())
     else {
         return Ok(Some(Vec::new()));
     };
     let target = paths::normalize(&target);
     let git_directory = paths::resolve_existing(&target).unwrap_or(target);
-    let common = git_directory
-        .rsplit_once("/worktrees/")
-        .filter(|(_, name)| !name.contains('/'))
-        .map(|(common, _)| common);
-    let in_main = match common.map(main_checkout).transpose()? {
+    let in_main = match common_directory(&git_directory)
+        .map(main_checkout)
+        .transpose()?
+    {
         Some(MainCheckout::Unknown) => return Ok(None),
         Some(MainCheckout::At(main)) => {
             Some(paths::join(&main, &paths::relative(checkout, folder)))
