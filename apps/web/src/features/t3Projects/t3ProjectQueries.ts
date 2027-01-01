@@ -7,6 +7,7 @@ import {
   T3MachineResult,
   T3ProjectsPlan,
 } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 
 export class ReadT3Plan extends Query.Service<ReadT3Plan>()("T3Projects/plan", {
   success: T3ProjectsPlan,
@@ -15,7 +16,9 @@ export class ReadT3Plan extends Query.Service<ReadT3Plan>()("T3Projects/plan", {
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(() =>
-    Hub.use((hub) => hub.request((client) => client.PlanT3Projects())),
+    Hub.use((hub) =>
+      hub.request((client) => client.PlanT3Projects(undefined, { headers: { [iconHeader]: "1" } })),
+    ),
   );
 }
 

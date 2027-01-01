@@ -126,6 +126,11 @@ test(
       const group = { id, name: "Garden", color: null };
       const icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAg==";
       const before = yield* list;
+      yield* change(area, "SaveProjectGroup", {
+        group: { ...group, icon: "treepine" },
+        projects: [],
+      });
+      assert.match((yield* list).current, { groups: [{ icon: "tree-pine" }] });
       yield* change(area, "SaveProjectGroup", { group: { ...group, icon }, projects: [project] });
       assert.match((yield* list).current, { groups: [{ icon: { uploaded: true } }] });
       yield* change(area, "SaveProjectGroup", {
@@ -157,7 +162,7 @@ test(
         projectId: project,
         revision: 1,
         groupId: id,
-        icon: "tree-pine",
+        icon: "treepine",
       });
 
       const appearance = { projectId: project, revision: 2, groupId: id };

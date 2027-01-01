@@ -1,21 +1,12 @@
 import { Schema } from "effect";
 
 import { GroupColor, GroupName } from "../domain/group.ts";
+import { SavedIcon } from "../domain/savedIcon.ts";
 
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
-export const DirectoryIcon = Schema.NullOr(
-  Schema.Union([
-    Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,64}$/u)),
-    Schema.String.check(
-      Schema.isMaxLength(32768),
-      Schema.isPattern(
-        /^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABA[A-Za-z0-9+/]+={0,2}$/u,
-      ),
-    ),
-  ]),
-);
+export const DirectoryIcon = SavedIcon;
 
 export const DirectoryGroup = Schema.Struct({
   id,

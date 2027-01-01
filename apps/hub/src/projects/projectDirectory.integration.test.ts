@@ -4,6 +4,7 @@ import { Effect, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { iconHeader } from "@fleetfrog/protocol/domain/savedIcon";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installation } from "../client/testInstallation.ts";
@@ -36,6 +37,16 @@ test(
       assert.match(yield* watch, [{ directory: { groups: [] } }]);
       yield* client("SaveGroup", { group: garden, projects: [] });
       assert.match(yield* watch, [{ directory: { groups: [garden] } }]);
+      const modern = yield* makeClient({ url, headers: { cookie, [iconHeader]: "1" } });
+      const named = { ...garden, icon: "logo:docker" };
+      yield* modern("SaveGroup", { group: named, projects: [] });
+      const [older] = yield* watch;
+      const equivalent = older?.directory?.groups[0];
+      assert(equivalent?.icon?.startsWith("data:image/png;base64,") && equivalent);
+      yield* client("SaveGroup", { group: equivalent, projects: [] });
+      assert.match(yield* modern("WatchProjects", {}).pipe(Stream.runCollect), [
+        { directory: { groups: [named] } },
+      ]);
     }),
   ),
 );

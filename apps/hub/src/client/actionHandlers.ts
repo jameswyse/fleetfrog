@@ -1,5 +1,6 @@
 import { DateTime, Effect, Option, Schema, SchemaIssue, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+import { icons } from "lucide";
 
 import {
   deletionAreas,
@@ -12,9 +13,11 @@ import {
 import { ActionRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { supports } from "@fleetfrog/protocol/domain/agentFeature";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { lucideNames } from "@fleetfrog/protocol/domain/iconCatalogue";
 import { machineLinkRequirements } from "@fleetfrog/protocol/domain/machineLink";
 import { hasBuiltInPriceOnly } from "@fleetfrog/protocol/domain/modelPrices";
 import { SandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
+import { artNames } from "@fleetfrog/protocol/domain/savedIcon";
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -63,7 +66,7 @@ import { tailscaleStatus } from "../tailscale/tailscaleStatus.ts";
 import { changeIgnoredDevices, TailscaleStore } from "../tailscale/tailscaleStore.ts";
 import { FleetAction, fleetActions, fleetAreasFor } from "./fleetActions.ts";
 import { blockedAction, reportsNoRepositories } from "./gitActions.ts";
-import { applyProjectAction, readProjectAction } from "./projectActions.ts";
+import { describeIcon, applyProjectAction, readProjectAction } from "./projectActions.ts";
 import {
   areaOf,
   areas,
@@ -106,7 +109,55 @@ const inputIssues = SchemaIssue.makeFormatterStandardSchemaV1({
   checkHook: () => "Invalid",
 });
 
-function invalidInput({ issue }: Schema.SchemaError) {
+const symbols = lucideNames(Object.keys(icons));
+const canonicalNames = new Set(symbols);
+const bySpelling = new Map(symbols.map((name) => [name.replaceAll("-", ""), name]));
+
+function canonicalName(name: string) {
+  return canonicalNames.has(name) ? name : bySpelling.get(name.replaceAll("-", ""));
+}
+
+function canonicalIcon<T extends { readonly icon?: string | null }>(value: T) {
+  if (!value.icon || value.icon.includes(":")) {
+    return value;
+  }
+
+  const icon = canonicalName(value.icon);
+
+  return icon ? { ...value, icon } : undefined;
+}
+
+function canonicalAction(action: SettingAction): SettingAction | undefined {
+  if (action._tag === "SetMachineIcon" && action.input.icon?._tag === "Symbol") {
+    const name = canonicalName(action.input.icon.name);
+
+    return name
+      ? { ...action, input: { ...action.input, icon: { _tag: "Symbol", name } } }
+      : undefined;
+  }
+
+  if (action._tag === "SetProjectAppearance") {
+    const input = canonicalIcon(action.input);
+
+    return input && { ...action, input };
+  }
+
+  if (action._tag === "SaveMachineGroup") {
+    const group = canonicalIcon(action.input.group);
+
+    return group && { ...action, input: { ...action.input, group } };
+  }
+
+  if (action._tag === "SaveProjectGroup") {
+    const group = canonicalIcon(action.input.group);
+
+    return group && { ...action, input: { ...action.input, group } };
+  }
+
+  return action;
+}
+
+function invalidInput({ issue }: Schema.SchemaError, action?: string) {
   const [first] = inputIssues(issue).issues;
   const path = first?.path?.map(String) ?? [];
 
@@ -116,11 +167,24 @@ function invalidInput({ issue }: Schema.SchemaError) {
     );
   }
 
+  if (action === "SetMachineIcon" && path[1] === "icon") {
+    return invalid(
+      'Use a tagged icon such as {"_tag":"Logo","name":"docker"} or {"_tag":"Device","name":"mac-mini"}. Use null to reset it.',
+    );
+  }
+
   if (first?.message === "UnexpectedKey") {
     return invalid(`Remove the unexpected field from ${path.slice(0, -1).join(".")}.`);
   }
 
   const field = path.join(".");
+
+  if (field === "input.icon" || field === "input.group.icon") {
+    return invalid(
+      "Choose a Lucide symbol, a 64×64 PNG data URL or a name from this list. " +
+        artNames.join(", "),
+    );
+  }
 
   if (first?.message === "MissingKey") {
     return invalid(`Provide ${field}.`);
@@ -370,8 +434,15 @@ export const ActionHandlers = ActionRpcs.toLayer(
           );
         }
 
-        case "machine-groups":
-          return settingsPage(area, yield* groupSettings);
+        case "machine-groups": {
+          const current = yield* groupSettings;
+
+          return settingsPage(
+            area,
+            { ...current, groups: current.groups.map(describeIcon) },
+            revisionOf(area, current),
+          );
+        }
 
         case "github": {
           const saved = yield* SubscriptionRef.get(github.connection);
@@ -481,7 +552,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
 
           return settingsPage(
             area,
-            { providers, before: latest.before, groups: machineGroups },
+            { providers, before: latest.before, groups: machineGroups.map(describeIcon) },
             privateRevision(area, latest),
           );
         }
@@ -602,10 +673,10 @@ export const ActionHandlers = ActionRpcs.toLayer(
     });
 
     const apply = Effect.fn("Client.applySetting")(function* (
-      action: SettingAction,
+      requested: SettingAction,
       revision: string,
     ) {
-      const area = areaOf[action._tag];
+      const area = areaOf[requested._tag];
       const caller = yield* requireSettings(area);
 
       if (!ownAreas.includes(area) && !projectAreas.includes(area) && caller.role !== "admin") {
@@ -634,6 +705,14 @@ export const ActionHandlers = ActionRpcs.toLayer(
           event: { _tag: "ClientSettingChanged", setting },
           detail: {},
         });
+
+      const action = canonicalAction(requested);
+
+      if (!action) {
+        return yield* invalid(
+          "Choose a Lucide symbol such as tree-pine. Find names at https://lucide.dev/icons/.",
+        );
+      }
 
       const update = settings(record);
       const edit = machineChanges(record);
@@ -1029,10 +1108,32 @@ export const ActionHandlers = ActionRpcs.toLayer(
                 return yield* edit.SetMachineLinks(action.input);
               case "SetMachinePurpose":
                 return yield* edit.SetMachinePurpose(action.input);
-              case "SetMachineIcon":
+
+              case "SetMachineIcon": {
+                const { icon } = action.input;
+
+                if (icon && (icon._tag === "Device" || icon._tag === "Logo")) {
+                  const prefix = icon._tag.toLowerCase() + ":";
+
+                  if (!artNames.includes(prefix + icon.name)) {
+                    return yield* invalid(
+                      "Choose a " +
+                        icon._tag +
+                        " name from " +
+                        artNames
+                          .filter((name) => name.startsWith(prefix))
+                          .map((name) => name.slice(prefix.length))
+                          .join(", ") +
+                        ".",
+                    );
+                  }
+                }
+
                 yield* edit.SetMachineIcon(action.input);
 
                 return yield* note("icon");
+              }
+
               case "SetMachineDiskFigure":
                 yield* edit.SetMachineDiskFigure(action.input);
 
@@ -1050,7 +1151,20 @@ export const ActionHandlers = ActionRpcs.toLayer(
                   enabled: action.input.repos,
                 });
               case "SaveMachineGroup":
-                yield* edit.SaveMachineGroup(action.input);
+                {
+                  const { group, machines: members } = action.input;
+
+                  const previous =
+                    group.icon === undefined
+                      ? (yield* groups.all).find((g) => g.id === group.id)
+                      : undefined;
+
+                  yield* edit.SaveMachineGroup({
+                    group: { icon: previous?.icon ?? null, ...group },
+                    machines: members,
+                  });
+                }
+
                 break;
               case "SetMachineGroup":
                 yield* edit.SetMachineGroup(action.input);
@@ -1247,7 +1361,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
               rpcStorage,
             )
           : decodeAction({ _tag: action, input }).pipe(
-              Effect.mapError(invalidInput),
+              Effect.mapError((error) => invalidInput(error, action)),
               Effect.flatMap((change) => apply(change, revision)),
               Effect.catchTags({
                 RepositoryLayoutChanged: () => Effect.fail(changed()),

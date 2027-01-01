@@ -5,7 +5,7 @@ mod support;
 
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -351,33 +351,39 @@ async fn uninstalling_the_agent_removes_the_app() {
     assert!(!registered());
 }
 
-fn windows(process: &str) -> usize {
+fn windows(process: &str) -> String {
     let script = format!(
         "ObjC.import('CoreGraphics');
         ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)))
             .filter(window => window.kCGWindowOwnerPID === {process})
             .filter(window => window.kCGWindowLayer === 0 && window.kCGWindowIsOnscreen)
-            .length"
+            .map(window => window.kCGWindowBounds.Height >= 440 ? 'Settings' : 'Move')
+            .join(',')"
     );
 
     output("osascript", &["-l", "JavaScript", "-e", &script])
         .trim()
-        .parse()
-        .unwrap()
+        .to_owned()
 }
 
 struct App {
     path: String,
     settings: String,
+    home: String,
 }
 
 impl App {
     async fn packaged(world: &World, folder: &str) -> App {
+        Self::packaged_for(world, folder, "dev").await
+    }
+
+    async fn packaged_for(world: &World, folder: &str, instance: &str) -> App {
         let path = world.text_path(&format!("{folder}/FleetFrog.app"));
 
         assert!(
             world
                 .command(&["write-unsigned-app", &path])
+                .env("FLEETFROG_INSTANCE", instance)
                 .status()
                 .await
                 .unwrap()
@@ -387,6 +393,7 @@ impl App {
         App {
             path,
             settings: format!("FLEETFROG_CONFIG_DIR={}", world.text_path("config")),
+            home: format!("HOME={}", world.text_path("")),
         }
     }
 
@@ -399,7 +406,12 @@ impl App {
     }
 
     fn open_as_the_agent_does(&self) {
-        self.open(&["--env", "FLEETFROG_OPENED_BY_AGENT=1"]);
+        self.open(&[
+            "--env",
+            "FLEETFROG_INSTANCE=dev",
+            "--env",
+            "FLEETFROG_OPENED_BY_AGENT=1",
+        ]);
     }
 
     fn open_as_a_person_does(&self) {
@@ -408,8 +420,10 @@ impl App {
 
     fn open(&self, arguments: &[&str]) {
         let opened = Command::new("open")
-            .args(["-g", "-n", "--env", "FLEETFROG_INSTANCE=dev", "--env"])
+            .args(["-g", "-n", "--env"])
             .arg(&self.settings)
+            .arg("--env")
+            .arg(&self.home)
             .args(arguments)
             .arg(&self.path)
             .status()
@@ -418,13 +432,14 @@ impl App {
         assert!(opened.success());
     }
 
-    async fn until_its_windows_are(&self, process: &str, count: usize) {
+    async fn until_its_windows_are(&self, process: &str, expected: &str) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
 
-        while windows(process) != count {
+        while windows(process) != expected {
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "timed out waiting for {count} windows"
+                "timed out waiting for {expected}, found {}",
+                windows(process)
             );
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
@@ -567,7 +582,7 @@ async fn an_app_a_person_opens_shows_its_settings_and_stays_without_its_agent() 
 
     let opened = app.until_one_runs().await;
 
-    app.until_its_windows_are(&opened, 1).await;
+    app.until_its_windows_are(&opened, "Settings").await;
     tokio::time::sleep(LONGER_THAN_AN_APP_STAYS_WITHOUT_ITS_AGENT).await;
     assert_eq!(app.running(), [opened.as_str()]);
 
@@ -578,21 +593,100 @@ async fn an_app_a_person_opens_shows_its_settings_and_stays_without_its_agent() 
 }
 
 #[tokio::test]
+async fn a_download_without_an_installation_never_contacts_the_agent() {
+    let world = World::new().await;
+    let app = App::packaged(&world, "Downloads").await;
+    only_shows_move(&world, &app, &[]).await;
+}
+
+#[tokio::test]
+async fn an_app_in_a_read_only_folder_never_contacts_the_agent() {
+    let world = World::new().await;
+    let app = App::packaged(&world, "Applications").await;
+    let folder = world.path("Applications");
+    let original = folder.metadata().unwrap().permissions();
+    std::fs::set_permissions(&folder, PermissionsExt::from_mode(0o555)).unwrap();
+    only_shows_move(&world, &app, &[]).await;
+    std::fs::set_permissions(&folder, original).unwrap();
+}
+
+#[tokio::test]
+async fn a_download_wont_open_the_installation_for_another_instance() {
+    let world = World::new().await;
+    let installed = App::packaged(&world, "Applications").await;
+    let download = App::packaged(&world, "Downloads").await;
+    only_shows_move(
+        &world,
+        &download,
+        &["--env", "FLEETFROG_INSTANCE=first-launch-fixture"],
+    )
+    .await;
+    assert!(installed.running().is_empty());
+}
+
+async fn only_shows_move(world: &World, app: &App, arguments: &[&str]) {
+    let socket = UnixListener::bind(world.path("config/app.sock")).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    app.open(arguments);
+    let running = app.until_one_runs().await;
+    app.until_its_windows_are(&running, "Move").await;
+    assert_eq!(
+        socket.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[tokio::test]
+async fn opening_a_download_starts_the_installed_app_in_a_linked_applications_folder() {
+    let world = World::new().await;
+    let installed = App::packaged(&world, "Apps").await;
+    std::os::unix::fs::symlink(world.path("Apps"), world.path("Applications")).unwrap();
+    let download = App::packaged(&world, "Downloads").await;
+    download.open_as_a_person_does();
+    let running = installed.until_one_runs().await;
+    installed.until_its_windows_are(&running, "Settings").await;
+    download
+        .until("the download has quit", <[_]>::is_empty)
+        .await;
+}
+
+#[tokio::test]
+async fn opening_a_download_reopens_the_installed_app_without_a_second_window() {
+    let mut world = World::new().await;
+    let installed = App::packaged(&world, "Applications").await;
+    let download = App::packaged(&world, "Downloads").await;
+
+    world.write("config/menu-bar.json", SHOWS_THE_MENU, 0);
+    installed.open_as_the_agent_does();
+    let running = installed.until_one_runs().await;
+    world.start_command(installed.agent(&world));
+    until_the_hub_is_read(&world).await;
+    assert_eq!(windows(&running), "");
+    download.open_as_a_person_does();
+    installed.until_its_windows_are(&running, "Settings").await;
+    download
+        .until("the download has quit", <[_]>::is_empty)
+        .await;
+    assert_eq!(installed.running(), [running]);
+}
+
+#[tokio::test]
 async fn opening_an_app_its_agent_opened_shows_its_settings() {
     let mut world = World::new().await;
 
     world.write("config/menu-bar.json", SHOWS_THE_MENU, 0);
 
-    let app = App::packaged(&world, "Applications").await;
-
-    world.start_command(app.agent(&world));
+    let app = App::packaged_for(&world, "Applications", "reopen").await;
+    let mut agent = app.agent(&world);
+    agent.env_remove("FLEETFROG_INSTANCE");
+    world.start_command(agent);
 
     let running = app.until_one_runs().await;
 
     until_the_hub_is_read(&world).await;
-    assert_eq!(windows(&running), 0);
+    assert_eq!(windows(&running), "");
     output("open", &[&app.path]);
-    app.until_its_windows_are(&running, 1).await;
+    app.until_its_windows_are(&running, "Settings").await;
     assert_eq!(app.running(), [running.as_str()]);
 }
 

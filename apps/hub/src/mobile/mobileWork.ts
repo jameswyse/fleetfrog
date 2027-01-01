@@ -26,6 +26,7 @@ import { readConversationPage } from "../history/readConversation.ts";
 import { conversationPrompt } from "../history/sessionSummary.ts";
 import { historyReader } from "../history/visibleHistory.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { pictureIcon, withPicture } from "../icons/iconPictures.ts";
 import { readPlanLimits } from "../limits/machineLimits.ts";
 import { readDirectory } from "../projects/projectDirectory.ts";
 import { countOpenProblems, readRankedProblems } from "../projects/projectProblems.ts";
@@ -319,12 +320,12 @@ export const projects = Effect.gen(function* () {
   );
 
   return {
-    groups: directory?.groups ?? [],
+    groups: directory?.groups.map(withPicture) ?? [],
     projects: saved
       .map(({ projectId, name, links }) => ({
         id: projectId,
         groupId: appearances.get(projectId)?.groupId ?? null,
-        icon: appearances.get(projectId)?.icon ?? null,
+        icon: pictureIcon(appearances.get(projectId)?.icon ?? null),
         name,
         problems: counts.get(projectId) ?? 0,
         repositories: links.length,

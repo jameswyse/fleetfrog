@@ -16,9 +16,10 @@ export function projectIdentity<M>(h: Html.H<M>, item: OverviewProject, compact:
     .children(
       h.span
         .class(
-          "shared-element grid shrink-0 place-items-center " +
+          "group-mark shared-element grid shrink-0 place-items-center " +
             (compact ? "" : "size-9 rounded-lg bg-fill"),
         )
+        .attr("data-color", item.color ?? "none")
         .onMount(sharedElement({ name: "project-icon-" + projectId }))
         .children(
           PickedIcon(h, {

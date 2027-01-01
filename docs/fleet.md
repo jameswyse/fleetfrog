@@ -26,6 +26,8 @@ Use **View options › Groups** to create a group or edit several groups togethe
 
 Open a machine to see the others beside it, where the same menus and dragging work. Its **Overview** shows the latest actions and coding sessions there. Open **Audit log** or **All sessions** to see more for that machine.
 
+Machine icons save as soon as you choose them. For a Fleet group, apply the group changes to save its icon. Resetting a machine icon restores automatic detection.
+
 ## Add a machine
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. You need curl and OpenSSH to install the agent, systemd on Linux and Git to manage repos. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
