@@ -149,6 +149,55 @@ class SavedFilesTest {
         assertEquals("same", files.open("b.txt").readText())
     }
 
+    @Test fun anUpdateWrittenToDiskIsShownEvenWhenCancelled() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        for (turn in 1..20) {
+            saved.keep(item("note.txt"))
+            val manifest = folder.root.walk().first { it.name == "item.json" }
+            val update = requireNotNull(saved.save(item("new.txt"), null))
+            while ("new.txt" !in manifest.readText()) yield()
+            update.cancelAndJoin()
+            assertEquals(listOf("new.txt"), saved.copies.getValue(sampleId).files.map { it.path })
+            assertEquals("new.txt", requireNotNull(saved.files(sampleId)).second.open("new.txt").readText())
+        }
+    }
+
+    @Test fun anUpdateFinishingAfterTheLockStaysLocked() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        saved.keep(item("note.txt"))
+        val manifest = folder.root.walk().first { it.name == "item.json" }
+        val update = requireNotNull(saved.save(item("new.txt"), null))
+        while ("new.txt" !in manifest.readText()) yield()
+        saved.lock()
+        update.join()
+        assertTrue(saved.locked)
+        assertTrue(saved.copies.isEmpty())
+        saved.confirm("ari", month)
+        assertEquals("new.txt", requireNotNull(saved.files(sampleId)).second.open("new.txt").readText())
+    }
+
+    @Test fun anEmptiedFolderLosesItsSavedFiles() = runBlocking {
+        val saved = saved().apply { load(); confirm("ari", month) }
+        fun folderOf(vararg files: org.json.JSONObject) = LibraryItem(itemJson(files.toList()).apply {
+            getJSONObject("entry").put("folder", org.json.JSONObject().put("keepTogether", true).put("files", files.size))
+        })
+        saved.keep(folderOf(fileJson("a.txt")))
+        saved.update(folderOf(lost("a.txt", "a.txt")))
+        assertEquals("a.txt", requireNotNull(saved.files(sampleId)).second.open("a.txt").readText())
+        assertEquals(emptyList<LibraryFile>(), requireNotNull(saved.update(folderOf())).first.files)
+        assertNull(saved.problems[sampleId])
+        assertEquals(setOf("item.json"), stored())
+        assertTrue(saved().apply { load() }.has(sampleId))
+    }
+
+    @Test fun renamingAFileKeepsOneCopyOfIt() = runBlocking {
+        val saved = saved { "tide" }.apply { load(); confirm("ari", month) }
+        saved.keep(LibraryItem(itemJson(listOf(fileJson("a.txt", "tide"), fileJson("b.txt", "tide")))))
+        saved.update(LibraryItem(itemJson(listOf(fileJson("c.txt", "tide"), fileJson("b.txt", "tide")))))
+        assertEquals(setOf("item.json", "b.txt", "c.txt"), stored())
+        assertEquals("tide", requireNotNull(saved.files(sampleId)).second.open("c.txt").readText())
+    }
+
     @Test fun leavingTheAppStopsAnAutomaticUpdateButNotASave() = runBlocking {
         val started = List(2) { CompletableDeferred<Unit>() }
         var slow = false

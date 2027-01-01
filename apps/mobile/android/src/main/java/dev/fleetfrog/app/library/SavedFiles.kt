@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,13 +178,17 @@ class SavedFiles(
         problems.remove(id)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withContext(Dispatchers.IO) { store(item, opened, folder) }
-                copies = copies + (id to item)
-                held = true
+                withContext(Dispatchers.IO) { collect(item, opened, folder) }
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { replace(File(folder, manifest), item.source.toString()) }
+                    publish(item, folder)
+                    withContext(Dispatchers.IO) { keepOnlyFilesOf(item, folder) }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (!quiet) problems[id] = failure(error)
+                val full = error is IOException && error !is HubProblem && !hasRoom(item, folder)
+                if (!quiet) problems[id] = if (full) noSpace else failure(error)
             } finally {
                 jobs.remove(id)
             }
@@ -203,27 +208,34 @@ class SavedFiles(
         withContext(Dispatchers.IO) { folder.deleteRecursively() }
     }
 
-    private suspend fun store(item: LibraryItem, opened: ItemFiles?, folder: File) {
+    @Synchronized private fun publish(item: LibraryItem, folder: File) {
+        if (closed || directory(item.entry.id) != folder) return
+        copies = copies + (item.entry.id to item)
+        held = true
+    }
+
+    private fun hasRoom(item: LibraryItem, folder: File) = folder.usableSpace - spareSpace >= item.files
+        .filter { it.available && !File(File(folder, requireNotNull(it.sha256)), it.name).isFile }.sumOf { it.size }
+
+    private suspend fun collect(item: LibraryItem, opened: ItemFiles?, folder: File) {
         val files = item.files.filter { it.available }
-        if (files.isEmpty()) throw HubProblem("This file is missing from the Library.")
+        val emptied = item.entry.folder != null && item.version != null && item.files.isEmpty()
+        if (files.isEmpty() && !emptied) throw HubProblem("This file is missing from the Library.")
         if (!folder.isDirectory) folder.mkdirs()
-        fun fits() = folder.usableSpace - spareSpace >= files.filter { !File(File(folder, requireNotNull(it.sha256)), it.name).isFile }.sumOf { it.size }
-        if (!folder.isDirectory || !fits()) throw HubProblem(noSpace)
+        if (!folder.isDirectory || !hasRoom(item, folder)) throw HubProblem(noSpace)
         val kept = ItemFiles(item.files, folder) { file, place ->
             (opened?.opened(file.path) ?: stored(item.entry.id, file))?.copyTo(place, overwrite = true) ?: download(file, place)
         }
-        try {
-            files.forEach { kept.open(it.path) }
-            replace(File(folder, manifest), item.source.toString())
-        } catch (error: IOException) {
-            throw if (error is HubProblem || fits()) error else HubProblem(noSpace)
-        }
-        keepOnlyFilesOf(item, folder)
+        files.forEach { kept.open(it.path) }
     }
 
     private fun keepOnlyFilesOf(item: LibraryItem, folder: File) {
-        val current = item.files.filter { it.available }.mapNotNullTo(hashSetOf(manifest)) { it.sha256 }
-        folder.listFiles().orEmpty().filter { it.name !in current }.forEach(File::deleteRecursively)
+        val names = item.files.filter { it.available }.groupBy({ it.sha256 }, { it.name })
+        for (place in folder.listFiles().orEmpty().filter { it.name != manifest }) {
+            val kept = names[place.name]
+            if (kept == null) place.deleteRecursively()
+            else place.listFiles().orEmpty().filter { it.name !in kept }.forEach(File::delete)
+        }
     }
 
     private fun directory(id: String) = signIn?.let { File(File(home, named(it.account)), UUID.fromString(id).toString()) }
