@@ -81,6 +81,22 @@ test(
       assert.equal(new TextDecoder().decode(Buffer.concat(pieces)), long);
       assert.equal((yield* read(hub.asMachine, file.size))?.byteLength, 0);
 
+      yield* mine.edit("prune", write({ "draft.txt": "Not published yet." }));
+
+      const drafted = (yield* mine.read).draft[0]?.item?.files.find(
+        ({ path }) => path === "draft.txt",
+      );
+
+      assert(drafted);
+
+      const readDrafted = hub.agent
+        .ReadSkillContents({ checksum: drafted.checksum, offset: 0 }, hub.asMachine)
+        .pipe(Effect.map((piece) => piece && new TextDecoder().decode(piece)));
+
+      assert.equal(yield* readDrafted, null);
+      yield* mine.publish();
+      assert.equal(yield* readDrafted, "Not published yet.");
+
       yield* hub.signIn("neighbour", "admin");
       const { machineId, token } = yield* hub.addMachine;
       yield* hub.sql`update machines set owner=(select id from users where display_name='neighbour')

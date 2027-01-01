@@ -110,7 +110,7 @@ export const readContents = Effect.fnUntraced(function* (owner: UserId, checksum
 
 export const pieceBytes = 256 * 1024;
 
-export const readPiece = Effect.fnUntraced(function* (
+export const readPublishedPiece = Effect.fnUntraced(function* (
   owner: UserId,
   checksum: string,
   offset: number,
@@ -119,7 +119,7 @@ export const readPiece = Effect.fnUntraced(function* (
 
   const [found] =
     yield* sql`select substring(data from ${offset + 1}::int for ${pieceBytes}::int) as data
-      from skill_contents where owner=${owner} and checksum=${checksum}`.pipe(
+      from skill_contents where owner=${owner} and checksum=${checksum} and published`.pipe(
       Effect.flatMap(decodeData),
     );
 
