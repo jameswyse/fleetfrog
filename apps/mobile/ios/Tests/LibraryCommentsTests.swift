@@ -183,3 +183,24 @@ func refusedCommentsSayWhatIsKnown(reason: String, problem: String) async {
     await comments.send(version: 3)
     #expect(comments.problem == problem)
 }
+
+@MainActor @Test func aCommentThatArrivedNoLongerSaysItFailed() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.arrivesAnyway = true
+    notes.failures = [.lost]
+    comments.write("Check the scale")
+    await comments.send(version: 3)
+    #expect(comments.problem != nil)
+    await comments.load()
+    #expect(comments.problem == nil && comments.open.map(\.text) == ["Check the scale"] && comments.draft.text.isEmpty)
+}
+
+@MainActor @Test func aListFromTheHubClearsAnEarlierFailedLoad() async {
+    let notes = Notes(), comments = notes.comments()
+    notes.failures = [.lost]
+    await comments.load()
+    #expect(comments.loadProblem != nil)
+    comments.write("Check the scale")
+    await comments.send(version: 3)
+    #expect(comments.loadProblem == nil && comments.problem == nil)
+}

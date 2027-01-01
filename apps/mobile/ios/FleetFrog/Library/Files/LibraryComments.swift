@@ -75,6 +75,8 @@ final class LibraryComments {
         keep()
     }
 
+    func closed() { problem = nil }
+
     func load() async {
         await restoreDraft()
         guard !sending else { return }
@@ -83,7 +85,6 @@ final class LibraryComments {
         switch reply {
         case .comments(let latest):
             show(latest)
-            loadProblem = nil
         case .failed(let reply):
             loadProblem = switch reply {
             case .refused: HubError.missing.rawValue
@@ -117,8 +118,8 @@ final class LibraryComments {
         await keep()?.value
         switch await service.add(NewComment(comment: draft.id, text: text, version: version)) {
         case .comments(let latest):
-            rows = latest
             added = draft.id
+            show(latest)
             draft = CommentDraft()
         case .failed(let reply):
             if case .lost = reply {} else { draft = CommentDraft(text: draft.text) }
@@ -169,7 +170,9 @@ final class LibraryComments {
 
     private func show(_ latest: [LibraryComment]) {
         rows = latest
+        loadProblem = nil
         guard let sent = draft.unansweredText, latest.contains(where: { $0.id == draft.id }) else { return }
+        problem = nil
         draft = sent == trimmed ? CommentDraft() : CommentDraft(text: draft.text)
         keep()
     }

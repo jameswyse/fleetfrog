@@ -107,6 +107,7 @@ struct CommentsSheet: View {
                 try? await Task.sleep(for: .seconds(15))
             }
         }
+        .onDisappear(perform: comments.closed)
         .onChange(of: shownProblem) { _, problem in if let problem { AccessibilityNotification.Announcement(problem).post() } }
         .onChange(of: comments.isReadOnly) { Task { await edits.check() } }
     }

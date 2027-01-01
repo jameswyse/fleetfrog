@@ -106,6 +106,7 @@ struct LibraryItemScreen: View {
     }
 
     private func load() async {
+        defer { if !edits.connected { Task { await edits.check() } } }
         let saved = await OfflineStore.shared.item(entry.id, hub.signIn)
         if let saved, page.value == nil { page.show(opened(saved, savedOffline: true)) }
         await page.load {
