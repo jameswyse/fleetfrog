@@ -928,7 +928,7 @@ test("a sync to T3 Code lists every change, and says what is left when it doesn'
                 chosen: true,
                 title: "old-web",
                 folders: ["/code/orchard-web"],
-                unfinished: false,
+                unfinished: true,
                 ownSettings: null,
               },
             ],
@@ -948,7 +948,8 @@ test("a sync to T3 Code lists every change, and says what is left when it doesn'
     "Birch",
     "Rename from “orchard-api” and add 1 folder",
     "Archive “old-web”",
-    "It may have its own settings.",
+    "Unfinished threads stay under this project.",
+    "Any custom settings stay with the archived project.",
   ]) {
     assert(seen(scene, text), text);
   }

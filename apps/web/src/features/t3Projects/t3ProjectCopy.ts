@@ -20,7 +20,7 @@ export const machineProblems = {
   Unrecognised: "This version of T3 Code doesn't work with this agent. Update both.",
   VersionMismatch:
     "T3 Code and its t3 command are different versions. Run t3 update, then restart T3 Code.",
-  TooLarge: "T3 Code has more threads than the agent can read.",
+  TooLarge: "T3 Code sent more data than the agent can read.",
   TooSlow: "T3 Code took too long to answer.",
   Failed: "T3 Code didn't answer properly. Restart it.",
   Offline: "Offline.",
@@ -41,7 +41,7 @@ export function describeNotMade(reason: T3ChangeNotMade) {
     case "Refused":
       return reason.detail ? `T3 Code refused it: ${reason.detail}` : "T3 Code refused it.";
     case "Unfinished":
-      return "It has an unfinished thread.";
+      return "Update the FleetFrog agent to archive projects with unfinished threads.";
     case "NotReached":
       return "The sync stopped before this was confirmed.";
 
@@ -55,7 +55,7 @@ export function describeNotMade(reason: T3ChangeNotMade) {
 
 export function describeOwnSettings(ownSettings: T3Project["ownSettings"]) {
   if (ownSettings === null) {
-    return "It may have its own settings.";
+    return "Any custom settings stay with the archived project.";
   }
 
   const { scripts, defaultModel, newThreads, others } = ownSettings;
@@ -70,7 +70,7 @@ export function describeOwnSettings(ownSettings: T3Project["ownSettings"]) {
     others > 0 && plural(others, "other setting"),
   ].filter((part) => part !== false);
 
-  return own.length > 0 ? `It has its own ${list.format(own)}.` : null;
+  return own.length > 0 ? `The archived project keeps its ${list.format(own)}.` : null;
 }
 
 function inOneSentence(parts: readonly string[]) {
@@ -130,14 +130,10 @@ export function summarise(
     changes.filter((change) => change._tag === "Archive"),
   );
 
-  const waiting = leftovers.filter(({ unfinished }) => unfinished).length;
-  const archived = leftovers.length - waiting;
-
   return [
     line("Add to", ({ _tag }) => _tag === "Add"),
     line(`${update} on`, ({ _tag }) => _tag === "Update"),
-    archived > 0 && `Archive ${plural(archived, "old project")}`,
-    waiting > 0 && `${plural(waiting, "old project")} must wait`,
+    leftovers.length > 0 && `Archive ${plural(leftovers.length, "old project")}`,
     line("Can't add to", ({ _tag }) => _tag === "FolderTaken"),
   ]
     .filter((part) => part !== false && part !== "")
