@@ -193,7 +193,7 @@ jobs:
   sign-mac-app:
     name: Sign the Mac app
     needs: [version, agent]
-    if: needs.version.outputs.release == 'true'
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     environment: release
     timeout-minutes: 75
