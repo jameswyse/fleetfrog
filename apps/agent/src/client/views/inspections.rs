@@ -112,6 +112,13 @@ pub struct Found {
     locked: Option<String>,
     nested_repository: Option<String>,
     deletion_problem: Option<String>,
+    borrowing_clones: Option<BorrowingClones>,
+}
+
+#[derive(Deserialize)]
+struct BorrowingClones {
+    items: Vec<String>,
+    total: u64,
 }
 
 #[derive(Deserialize)]
@@ -298,6 +305,27 @@ pub fn contents(page: &mut Page, found: Found) {
             1 => "It has a submodule, which this didn't check.".into(),
             many => format!("It has {many} submodules, which this didn't check."),
         },
+        found
+            .borrowing_clones
+            .map(|clones| {
+                let named: Vec<_> = clones.items.iter().take(5).cloned().collect();
+                let more = clones.total - named.len() as u64;
+                format!(
+                    "{} Git history from this copy, and breaks if you move or delete it: {}{}",
+                    if clones.total == 1 {
+                        "Another clone borrows".into()
+                    } else {
+                        format!("Each of {} other clones borrows", clones.total)
+                    },
+                    named.join(", "),
+                    if more > 0 {
+                        format!(" and {more} more")
+                    } else {
+                        String::new()
+                    }
+                )
+            })
+            .unwrap_or_default(),
         found.deletion_problem.unwrap_or_default(),
     ];
     if warnings.iter().any(|warning| !warning.is_empty()) {

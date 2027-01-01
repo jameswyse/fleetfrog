@@ -4,6 +4,7 @@ import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 import { cacheName } from "@fleetfrog/protocol/domain/packageCaches";
 
+import { brokenClones } from "../cleanup/borrowingClones.ts";
 import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
 import { serviceWarning } from "../containers/ServiceUpdate.ts";
 import { cacheEffect } from "../repositories/cleanup/cacheCopy.ts";
@@ -311,7 +312,12 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
         ? `You can restore ${target} until the Trash is emptied.`
         : `FleetFrog deletes ${target} after ${plural(emptyTrashDays, "day")}.`;
 
-    return `${copy} to the Trash. ${deadline} You can't restore anything in the cache folders.`;
+    const clones =
+      findings.borrowingClones === undefined
+        ? ""
+        : ` ${brokenClones(findings.borrowingClones, "Trash")}`;
+
+    return `${copy} to the Trash. ${deadline} You can't restore anything in the cache folders.${clones}`;
   }
 
   if (findings._tag === "UpdateService") {

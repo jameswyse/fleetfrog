@@ -7,6 +7,7 @@
 )]
 #![cfg_attr(windows, deny(clippy::disallowed_methods))]
 
+mod borrowed_objects;
 mod browser_approval;
 mod cancel;
 mod config;

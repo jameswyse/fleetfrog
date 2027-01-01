@@ -1410,6 +1410,72 @@ async fn a_link_is_the_only_route_to_a_healthy_main_checkout() {
 }
 
 #[tokio::test]
+async fn moving_a_repo_names_the_clones_that_borrow_its_history() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    let orchard = world.text_path("Projects/orchard");
+    let [shared, chained, relative, full] = ["shared", "chained", "relative", "full"]
+        .map(|name| world.text_path(&format!("Projects/{name}")));
+    world.git(
+        "Projects",
+        &["clone", "-q", "--shared", "orchard", "shared"],
+    );
+    world.git(
+        "Projects",
+        &["clone", "-q", "--shared", "shared", "chained"],
+    );
+    world.git(
+        "Projects",
+        &["clone", "-q", "--shared", "orchard", "relative"],
+    );
+    world.git("Projects", &["clone", "-q", "orchard", "full"]);
+    world.write(
+        "Projects/relative/.git/objects/info/alternates",
+        "../../../orchard/.git/objects\n",
+        0,
+    );
+    world.git(
+        "Projects/shared",
+        &["worktree", "add", "-q", "-b", "sale", "../sale"],
+    );
+    world.start();
+    world
+        .until("every clone", |s| {
+            [&orchard, &shared, &chained, &relative, &full]
+                .iter()
+                .all(|path| latest_status(s, path).is_some())
+        })
+        .await;
+
+    world.send_commands([&orchard, &full].map(|path| json!({"_tag":"Inspect", "requestId":path, "path":path, "worktree":null, "localOnly":true})).to_vec());
+    world
+        .until("both inspections", |s| s.inspections.len() == 2)
+        .await;
+
+    let inspections = world.state().inspections.clone();
+    let of = |borrows: bool| {
+        inspections
+            .iter()
+            .map(|result| &result["inspection"])
+            .find(|found| found["borrowingClones"].is_object() == borrows)
+            .unwrap_or_else(|| panic!("{inspections:?}"))
+    };
+    of(false);
+    assert_eq!(
+        of(true)["borrowingClones"],
+        json!({"items": [chained, relative, shared], "total": 3})
+    );
+    assert_eq!(of(true)["deletionProblem"], Value::Null);
+
+    let fingerprint = &of(true)["fingerprint"];
+    world.send(json!({"_tag":"RunAction","runId":"trash","request":{"_tag":"Trash","path":orchard,"fingerprint":fingerprint,"removeCaches":false}}));
+    world
+        .until("the repo in Trash", |s| !s.outcomes.is_empty())
+        .await;
+    assert_eq!(world.state().outcomes[0]["result"]["_tag"], "Trashed");
+}
+
+#[tokio::test]
 async fn a_retired_worktree_stops_blocking_inspection_when_git_unregisters_it() {
     use std::os::unix::fs::PermissionsExt;
     let mut world = World::new().await;

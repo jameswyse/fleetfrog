@@ -1,6 +1,7 @@
 import { Predicate } from "effect";
 
 import { operationNames } from "#/features/actions/actionCopy.ts";
+import { brokenClones } from "#/features/cleanup/borrowingClones.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 
@@ -95,6 +96,7 @@ function cacheNote({ caches }: Copy | Worktree) {
 
 export const copyNotes = (copy: Copy) =>
   sentences([
+    copy.borrowingClones !== undefined && brokenClones(copy.borrowingClones, "Delete"),
     ...remoteNote(copy),
     copy.operation !== null && `${operationNames[copy.operation]} is in progress here.`,
     copy.submodules > 0 &&

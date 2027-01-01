@@ -259,16 +259,8 @@ async fn check_remote_locations(path: &str, common: &str) -> Result<(), GitError
             .try_exists()
             .map_err(|_| unknown())?
         {
-            let counts = run_git(
-                remote_path,
-                &["-c", "core.quotePath=false", "count-objects", "-v"],
-            )
-            .await?;
-            for alternate in counts
-                .lines()
-                .filter_map(|line| line.strip_prefix("alternate: "))
-            {
-                let source = Path::new(alternate).canonicalize().map_err(|_| unknown())?;
+            for source in crate::borrowed_objects::borrowed_from(remote_path).await? {
+                let source = source.canonicalize().map_err(|_| unknown())?;
                 if source.starts_with(path) {
                     return Err(refuse(
                         "A remote borrows Git objects from this checkout. Make an independent copy first.",

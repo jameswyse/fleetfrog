@@ -13,6 +13,7 @@ import { InspectionResult, nothingUnique, type Inspection } from "@fleetfrog/pro
 import { operationNames } from "../actions/actionCopy.ts";
 import { ActionEvents, formMessages, ready, submission } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { brokenClones } from "./borrowingClones.ts";
 import { InspectCheckout } from "./InspectCheckout.ts";
 import { InspectionForm } from "./InspectionForm.ts";
 
@@ -103,6 +104,7 @@ function details(
 ) {
   const lines = uniqueWork(inspection);
   const { linkedWorktrees: worktrees, brokenWorktrees, deletionProblem, caches } = inspection;
+  const { borrowingClones } = inspection;
   const safe = safeToDelete(inspection);
   const cacheBytes = caches.reduce((total, { sizeBytes }) => total + sizeBytes, 0);
   const deleting = model.permanently;
@@ -130,6 +132,17 @@ function details(
               .class("mt-1 ms-6 list-disc space-y-0.5 break-words")
               .children(lines.map((line) => h.li(line))),
           ),
+    borrowingClones &&
+      h.p
+        .class(
+          "flex items-start gap-2 rounded-md border border-changes/40 bg-changes-soft px-3 py-2 text-changes",
+        )
+        .children(
+          Icon(h, TriangleAlert, "mt-0.5 size-6"),
+          h.span
+            .class("min-w-0 wrap-anywhere")
+            .children(brokenClones(borrowingClones, deleting ? "Delete" : "Trash")),
+        ),
     h.p
       .class("text-ink-muted")
       .children(

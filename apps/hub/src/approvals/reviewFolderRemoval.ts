@@ -268,6 +268,17 @@ export function findFolderRemoval(
         result.inspection.cacheDeletionFingerprint !== removal.cacheDeletionFingerprint),
   };
 
+  const clones = result._tag === "Inspected" ? result.inspection.borrowingClones : undefined;
+
+  const borrowing = clones && {
+    borrowingClones: {
+      total: clones.total,
+      items: clones.items.map((clone) =>
+        showUnseen(homeRelative(clone, machine.info.homeDirectory) ?? clone),
+      ),
+    },
+  };
+
   const caches = cachesIn(inspection, action === "Trash" ? maximumReportedItems : mostCaches);
 
   if (result._tag === "Inspected" && action === "Trash") {
@@ -303,6 +314,7 @@ export function findFolderRemoval(
         caches,
         linkedWorktrees,
         emptyTrashDays,
+        clones,
       ],
       checking,
       problem: null,
@@ -321,6 +333,7 @@ export function findFolderRemoval(
         _tag: "Trash",
         ...where,
         caches: shown(caches, seen),
+        ...borrowing,
         linkedWorktrees,
         emptyTrashDays,
       }),
@@ -332,7 +345,7 @@ export function findFolderRemoval(
 
     return {
       ...nothing,
-      facts: [where, fingerprint],
+      facts: [where, fingerprint, clones],
       checking,
       problem: deletionProblem(result.inspection),
       runs: [
@@ -344,6 +357,7 @@ export function findFolderRemoval(
       describe: (seen: ReadonlySet<string>): ApprovalFindings => ({
         _tag: "DeleteCopy",
         ...where,
+        ...borrowing,
         ...Struct.pick(result.inspection, [
           "sizeBytes",
           "remote",

@@ -334,6 +334,53 @@ test(
 );
 
 test(
+  "a person sees which clones deleting a copy breaks, and must look again if another appears",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { inspect, list, ask, page, open, git, copy, report } = yield* setup;
+
+      const borrowed = (...items: ReadonlyArray<string>) => ({
+        borrowingClones: { items, total: items.length },
+      });
+
+      for (const { area, linkedWorktrees, until } of [
+        { area: "trash", linkedWorktrees: 1, until: "until you restore it" },
+        { area: "delete-copy", linkedWorktrees: 0, until: "for good" },
+      ]) {
+        const plain = yield* list(area, yield* inspect(ofCopy({ linkedWorktrees })));
+        assert(!JSON.stringify(plain).includes("borrowingClones"));
+
+        const warned = yield* list(
+          area,
+          yield* inspect(ofCopy({ linkedWorktrees, ...borrowed("/src/shed") })),
+        );
+
+        assert.contains(JSON.stringify(warned.current), "/src/shed");
+        assert.contains(JSON.stringify(warned.help), `break ${until}. Tell your person`);
+        assert.contains(JSON.stringify(warned.help), "run git repack -a in every one, without -d");
+      }
+
+      const { requestId } = yield* ask(ofCopy(borrowed("/src/shed")));
+      const first = yield* open(requestId, ofCopy(borrowed("/src/shed")));
+      assert.match(first, {
+        problem: null,
+        findings: { borrowingClones: { items: ["/src/shed"], total: 1 } },
+      });
+
+      yield* report({
+        ...copy,
+        status: { _tag: "Read", git: { ...git, untracked: { items: ["frost.csv"], total: 1 } } },
+      });
+
+      const second = yield* open(requestId, ofCopy(borrowed("/src/barn", "/src/shed")));
+      assert.notEqual(second.revision, first.revision);
+      assert.equal((yield* page.approve(requestId, first.revision))._tag, "Waiting");
+      assert.equal((yield* page.approve(requestId, second.revision))._tag, "Running");
+    }),
+  ),
+);
+
+test(
   "a copy with linked worktrees, or whose agent can't name what's in it, can't be deleted for good",
   liveEffect(() =>
     Effect.gen(function* () {

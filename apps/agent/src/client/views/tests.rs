@@ -3206,3 +3206,32 @@ fn library_comments_distinguish_reported_authors_from_session_evidence() {
         assert!(shown.contains(text), "{shown}");
     }
 }
+
+#[test]
+fn an_inspection_names_the_clones_that_would_break() {
+    let shown = |clones: Value| {
+        let current = json!({"machineId": "m", "name": "barn", "path": "/home/kit/orchard",
+            "state": "Checked", "nothingUnique": true, "sizeBytes": 1000,
+            "remote": {"_tag": "Fetched"}, "changedFiles": 0, "untrackedFiles": 0, "ignored": 0,
+            "caches": {"total": 0, "bytes": 0}, "deletionProblem": null,
+            "borrowingClones": clones});
+        at(
+            200,
+            "actions-run",
+            &json!({"inspectionId": "i", "current": current}),
+            json!({"area": "inspect"}),
+        )
+    };
+
+    let one = shown(json!({"items": ["/home/kit/shed"], "total": 1}));
+    assert!(
+        one.contains("Another clone borrows Git history from this copy, and breaks if you move or delete it: /home/kit/shed\n"),
+        "{one}"
+    );
+
+    let many = shown(json!({"items": ["/a", "/b", "/c", "/d", "/e", "/f"], "total": 8}));
+    assert!(
+        many.contains("Each of 8 other clones borrows Git history from this copy, and breaks if you move or delete it: /a, /b, /c, /d, /e and 3 more\n"),
+        "{many}"
+    );
+}

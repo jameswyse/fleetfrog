@@ -243,3 +243,32 @@ test("an unrelated cache remains removable when the checkout contains a nested c
   assert(scene.query(caches));
   assert.equal(scene.query(permanent), undefined);
 });
+
+test("the dialog names clones that break, and lets the person go ahead", () => {
+  const scene = HtmlScene.start(TrashCheckoutDialog, props);
+
+  scene.resolve(InspectCheckout, {
+    _tag: "Inspected",
+    inspection: { ...clean, borrowingClones: { items: ["/shop/stall", "/shop/van"], total: 2 } },
+  });
+
+  assert(
+    scene.query(
+      Locator.text(
+        "This breaks 2 other clones that borrow its Git history, until you restore it: /shop/stall and /shop/van",
+      ),
+    ),
+  );
+
+  scene.click(permanent);
+
+  assert(
+    scene.query(
+      Locator.text(
+        "This breaks 2 other clones that borrow its Git history, and you can't undo it: /shop/stall and /shop/van",
+      ),
+    ),
+  );
+
+  scene.click(button("Delete permanently")).keepPending(StartBatch);
+});

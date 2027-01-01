@@ -14,6 +14,7 @@ use futures_util::FutureExt;
 use tokio::sync::Semaphore;
 
 use crate::audit::{self, AuditEntry};
+use crate::borrowed_objects::borrowing_clones;
 use crate::cancel::Cancel;
 use crate::git::CheckoutLocation;
 use crate::hub::rpc::HubClient;
@@ -1199,7 +1200,16 @@ impl ActionRunner {
         };
 
         match inspect_checkout(&location, fetch, stop).await {
-            Ok(inspection) => InspectionResult::Inspected { inspection },
+            Ok(mut inspection) => {
+                let known = self.0.scanner.locations();
+                let Some(clones) =
+                    unless_cancelled(stop, borrowing_clones(&location, &known)).await
+                else {
+                    return stopped();
+                };
+                inspection.borrowing_clones = (clones.total > 0).then_some(clones);
+                InspectionResult::Inspected { inspection }
+            }
             Err(GitError::Failed(message)) => failed(message),
             Err(GitError::Interrupted) => stopped(),
         }
