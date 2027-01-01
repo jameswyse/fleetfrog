@@ -947,7 +947,7 @@ test(
 );
 
 test(
-  "versions saved close together share a line that opens to show each one",
+  "versions saved close together each have a link",
   testEffect(() =>
     Effect.gen(function* () {
       const { newer } = twoReports();
@@ -959,13 +959,15 @@ test(
       const versions = HtmlLocator.role("region", { name: /^Versions/u });
       const rows = HtmlLocator.role("link", { name: /^Version/u }).pipe(Locator.inside(versions));
 
-      assert.equal(play.root.all(rows).length, 2);
-      yield* play.click(button("+3 versions saved around the same time"));
       assert.equal(play.root.all(rows).length, 5);
 
-      yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 4 } }));
+      const older = AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 4 } });
+
+      yield* visit(older);
       assert.equal(play.root.all(rows).length, 5);
-      yield* play.expect(button(/saved around the same time/u)).toHaveCount(0);
+      yield* play
+        .expect(Locator.attr("href", older).pipe(Locator.inside(versions)))
+        .toHaveAttribute("aria-current", "page");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

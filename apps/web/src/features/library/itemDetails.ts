@@ -1,11 +1,12 @@
-import { ChevronDown, Download, FileDiff, FileX, Lock } from "lucide";
+import { Effect } from "effect";
+import { Component, Mount } from "effect/ui";
+import { Download, FileDiff, FileX, Lock } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
-import { plural } from "#/ui/plural.ts";
 import { ProjectLabel } from "#/ui/ProjectLabel.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { reportedBy } from "#/ui/reportedBy.ts";
@@ -17,7 +18,6 @@ import { libraryFileAddress, libraryFolderAddress } from "@fleetfrog/protocol/li
 import { numbered } from "../sessions/eventPlace.ts";
 import { noPlaces } from "../sessions/sessionList.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { foldVersions } from "./foldVersions.ts";
 import { makerName, missingNote, versionLabel } from "./libraryLabels.ts";
 import { addedByHand } from "./libraryView.ts";
 
@@ -47,6 +47,21 @@ const headingLink =
 
 const listScroller = `${unclippedBody} max-h-86 overflow-y-auto overscroll-contain`;
 const link = "text-accent-text underline-offset-2 hover:underline";
+
+const revealVersion = Mount.make("RevealLibraryVersion", {}, (row: HTMLLIElement) =>
+  Effect.sync(() => {
+    const list = row.parentElement;
+
+    if (list !== null) {
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+
+      list.scrollTop = Math.min(top, Math.max(list.scrollTop, bottom - list.clientHeight));
+    }
+
+    return Component.noop;
+  }),
+);
 
 const chosenRow =
   "aria-[current]:bg-accent-soft aria-[current]:text-accent-text aria-[current]:outline-1 aria-[current]:-outline-offset-1 aria-[current]:outline-accent/60 in-[li:last-child]:rounded-es-[0.6875rem]";
@@ -265,15 +280,13 @@ export function itemVersions<M, R>(
   {
     item,
     search,
-    unfolded,
-    onUnfold,
+    requestedVersion,
     compared,
     action,
   }: {
     readonly item: LibraryItem;
     readonly search: OpenedFrom;
-    readonly unfolded: ReadonlyArray<number>;
-    readonly onUnfold: (version: number) => M;
+    readonly requestedVersion: number | null;
     readonly compared: ReturnType<typeof comparedVersions>;
     readonly action: View.Input<M, R>;
   },
@@ -340,46 +353,13 @@ export function itemVersions<M, R>(
           action,
         ),
       ),
-      h.ol.class(listScroller).children(
-        foldVersions(item.versions).flatMap(([newest, ...folded], index) => {
-          const place = (folded.at(-1) ?? newest).version;
-          const showsFolded = folded.some(({ version }) => version === item.shown.version);
-          const open = showsFolded || unfolded.includes(place);
+      h.ol.class(`relative ${listScroller}`).children(
+        item.versions.map((version, index) => {
+          const entry = h.li.key(String(version.version)).class("flex");
 
-          return [
-            h.li
-              .key(String(newest.version))
-              .class("flex")
-              .children(
-                row(newest, index === 0),
-                folded.length > 0 &&
-                  !showsFolded &&
-                  h.button
-                    .key("unfold")
-                    .attrs({
-                      type: "button",
-                      "aria-expanded": open ? "true" : "false",
-                      "aria-label": `+${plural(folded.length, "version")} saved around the same time`,
-                      title: "Versions saved around the same time",
-                    })
-                    .on("click", onUnfold(place))
-                    .class(
-                      "flex min-w-11 shrink-0 items-center justify-center gap-0.5 px-2 text-[0.8125rem] text-ink-muted tabular-nums hover:bg-surface-raised hover:text-ink focus-visible:-outline-offset-2",
-                    )
-                    .children(
-                      `+${folded.length}`,
-                      Icon(h, ChevronDown, "size-3.5 " + (open ? "rotate-180" : "")),
-                    ),
-              ),
-            ...(open
-              ? folded.map((version) =>
-                  h.li
-                    .key(String(version.version))
-                    .class("flex bg-canvas")
-                    .children(row(version, false)),
-                )
-              : []),
-          ];
+          return (
+            version.version === requestedVersion ? entry.onMount(revealVersion()) : entry
+          ).children(row(version, index === 0));
         }),
       ),
     );

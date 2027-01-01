@@ -328,10 +328,9 @@
     font-size: 0.875rem;
     font-weight: 400;
     color: var(--ink-muted);
-    white-space: nowrap;
   }
 
-  @container (width >= 21.5rem) {
+  @container (width >= 32rem) {
     .download-label {
       flex-direction: row;
       column-gap: 0.3em;

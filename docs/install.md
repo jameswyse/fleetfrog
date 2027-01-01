@@ -40,6 +40,10 @@ Open the dashboard at the hub's private address, such as `http://192.168.1.20:74
 
 ## 3. Add your computers
 
+With FleetFrog 2.0 or later, you can [install the Mac app](fleet.md#add-a-mac) on a Mac with Apple silicon and macOS 14 or later.
+
+To install from the command line on Linux or a Mac, follow these steps.
+
 1. Open **Fleet** and choose **Add machine**. Choose what the computer is for and whether to send its coding sessions to the hub. Then choose **Create pairing code**.
 2. Run the command it gives you on the computer you're adding, from the account that owns your repos.
 
