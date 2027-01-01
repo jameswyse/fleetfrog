@@ -9,6 +9,7 @@ struct LibraryEntry: Codable, Identifiable, Hashable, Sendable {
     let folder: Folder?
     let contents: Contents?
     let previewUrl: String?
+    var icon, iconUrl: String?
 
     struct Folder: Codable, Hashable, Sendable {
         let keepTogether: Bool

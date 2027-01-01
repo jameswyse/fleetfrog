@@ -104,13 +104,13 @@ struct Hub: Codable, Identifiable, Hashable {
         catch is DecodingError { throw HubError.reply }
     }
 
-    func libraryData(_ address: String) async throws -> Data {
-        try await request(try Self.libraryPath(address))
+    func picture(_ address: String) async throws -> Data {
+        try await request(try Self.path(address, within: ["/library/items/", "/library/icons/", "/machine-icons/"]))
     }
 
     func download(_ file: LibraryFile) async throws -> URL {
         guard let address = file.url else { throw LibraryFileError.unavailable }
-        let path = try Self.libraryPath(address)
+        let path = try Self.path(address, within: ["/library/items/"])
         let (place, response) = try await Self.downloadSession.download(for: authenticated(path))
         await heard(response)
         do { try check(response, path: path) } catch {
@@ -120,9 +120,9 @@ struct Hub: Codable, Identifiable, Hashable {
         return place
     }
 
-    private static func libraryPath(_ address: String) throws -> String {
+    private static func path(_ address: String, within places: [String]) throws -> String {
         let base = "/mobile/v1"
-        guard address.hasPrefix(base + "/library/items/") else { throw HubError.reply }
+        guard places.contains(where: { address.hasPrefix(base + $0) }) else { throw HubError.reply }
         return String(address.dropFirst(base.count))
     }
 

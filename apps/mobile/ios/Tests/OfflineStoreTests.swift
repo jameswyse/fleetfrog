@@ -312,3 +312,29 @@ private struct Shelf {
     let reply = LibraryItem(entry: saved.entry, version: 2, lead: "b.md", files: [deleted, saved.files[1]])
     #expect(reply.keepingFiles(from: saved) == reply)
 }
+
+@Test func aChosenPictureIsSavedLockedAndReplacedWithItsFile() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    func save(_ address: String?, _ picture: String?, updating: Bool = false) async throws -> LibraryEntry {
+        var entry = madeUpEntry("notes")
+        entry.iconUrl = address
+        let file = listedFile("field.md", "Field notes")
+        try await shelf.store.save(LibraryItem(entry: entry, version: 1, lead: file.path, files: [file]), pond,
+                                   icon: picture.map { Data($0.utf8) }, updating: updating) { _ in try received("Field notes") }
+        return entry
+    }
+    let heron = try await save("/mobile/v1/library/icons/image:heron", "Heron")
+    #expect(await shelf.store.icon(of: heron, pond) == Data("Heron".utf8))
+    let otter = try await save("/mobile/v1/library/icons/image:otter", "Otter", updating: true)
+    #expect(await shelf.store.icon(of: otter, pond) == Data("Otter".utf8))
+    #expect(await shelf.store.icon(of: heron, pond) == nil)
+    shelf.wait(days: 31)
+    #expect(await shelf.store.icon(of: otter, pond) == nil)
+    try await shelf.signIn()
+    #expect(await shelf.store.icon(of: otter, pond) == Data("Otter".utf8))
+    _ = try await save(nil, nil, updating: true)
+    #expect(await shelf.store.icon(of: otter, pond) == nil)
+    #expect(await shelf.names() == ["notes"])
+}

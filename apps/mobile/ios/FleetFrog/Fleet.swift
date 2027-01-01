@@ -34,12 +34,12 @@ struct Fleet: Decodable {
     struct Machine: Decodable, Identifiable {
         let id, name, hostname, os, agent: String
         let online, outdated: Bool
-        let picture, groupId, bootedAt: String?
+        let picture, icon, iconUrl, groupId, bootedAt: String?
         let processor, sampledAt: String?
         let memory, usedMemory, cpu, gpu, temperature: Double?
         let disks: [Disk]
 
-        var icon: String {
+        var systemSymbol: String {
             if os.hasPrefix("macOS") {
                 return name.localizedCaseInsensitiveContains("book") ? "laptopcomputer" : "macstudio"
             }

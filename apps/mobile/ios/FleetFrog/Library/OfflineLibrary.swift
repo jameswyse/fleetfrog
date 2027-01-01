@@ -79,7 +79,8 @@ final class OfflineLibrary {
         do {
             if await store.access(hub.signIn) == .unknown { try await hub.identify() }
             let opened = LibraryCache.files(of: item, hub: hub)
-            try await store.save(item, hub.signIn, updating: updating) { file in
+            let icon = try await self.icon(of: item.entry)
+            try await store.save(item, hub.signIn, icon: icon, updating: updating) { file in
                 let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
                 try FileManager.default.copyItem(at: try await opened.open(file.path), to: copy)
                 return copy
@@ -88,6 +89,12 @@ final class OfflineLibrary {
             if !updating { failure = Failure(name: item.entry.name, problem: error.localizedDescription) }
         }
         await read()
+    }
+
+    private func icon(of entry: LibraryEntry) async throws -> Data? {
+        guard let address = entry.iconUrl else { return nil }
+        if let kept = await store.icon(of: entry, hub.signIn) { return kept }
+        do { return try await hub.picture(address) } catch HubError.missing { return nil }
     }
 
     func remove(_ id: String) async {
