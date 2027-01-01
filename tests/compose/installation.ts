@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -165,6 +166,21 @@ export async function temporaryInstallations() {
 
   return { directory, install };
 }
+
+export function refusalOf({ compose }: Installation, command: string, input?: Uint8Array) {
+  try {
+    compose(["run", "--rm", "-T", "hub", "sh", "-c", `${command} 2>&1`], input);
+  } catch (error) {
+    assert(error instanceof Error && "stdout" in error);
+
+    return String(error.stdout);
+  }
+
+  throw new Error(`${command} went ahead`);
+}
+
+export const query = ({ compose }: Installation, statement: string) =>
+  compose(["exec", "-T", "postgres", "psql", "-U", "fleetfrog", "-c", statement]);
 
 export async function step<A>(description: string, run: () => A | Promise<A>) {
   const started = performance.now();
