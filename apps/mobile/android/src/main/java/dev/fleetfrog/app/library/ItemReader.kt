@@ -3,6 +3,7 @@ package dev.fleetfrog.app.library
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
@@ -29,15 +30,23 @@ import dev.fleetfrog.app.ProjectGlyph
 import dev.fleetfrog.app.Retry
 import dev.fleetfrog.app.failure
 import dev.fleetfrog.app.projectPadding
+import dev.fleetfrog.app.sectionColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 internal const val largestAutomaticDownload = 20_000_000
 
-private fun Context.send(place: File, mediaType: String, action: String) {
-    val address = FileProvider.getUriForFile(this, "$packageName.library", place)
+private suspend fun Context.send(place: File, mediaType: String, action: String) {
+    val shared = try {
+        if (place.startsWith(cacheDir)) place else withContext(Dispatchers.IO) { LibraryCache.shared(this@send, place) }
+    } catch (_: IOException) {
+        return Toast.makeText(this, "Couldn't share this file. Check the available storage.", Toast.LENGTH_LONG).show()
+    }
+    val address = FileProvider.getUriForFile(this, "$packageName.library", shared)
     val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     intent.clipData = ClipData.newRawUri(null, address)
     if (action == Intent.ACTION_SEND) intent.setType(mediaType).putExtra(Intent.EXTRA_STREAM, address)
@@ -46,8 +55,27 @@ private fun Context.send(place: File, mediaType: String, action: String) {
 }
 
 @Composable
-private fun ReaderAction(icon: String, label: String, action: () -> Unit) {
-    IconButton(action, Modifier.semantics { contentDescription = label }) { ProjectGlyph(icon, LocalContentColor.current, 23.dp) }
+private fun ReaderAction(icon: String, label: String, tint: Color = LocalContentColor.current, action: () -> Unit) {
+    IconButton(action, Modifier.semantics { contentDescription = label }) { ProjectGlyph(icon, tint, 23.dp) }
+}
+
+@Composable
+private fun SaveAction(saved: SavedFiles, item: LibraryItem, files: ItemFiles) {
+    val id = item.entry.id
+    val scope = rememberCoroutineScope()
+    var removing by remember(id) { mutableStateOf(false) }
+    when {
+        saved.saving(id) -> Box(Modifier.size(48.dp).semantics { contentDescription = "Saving offline" }, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        }
+        saved.has(id) -> Box {
+            ReaderAction("circle-arrow-down", "Saved offline", sectionColor("green")) { removing = true }
+            DropdownMenu(removing, { removing = false }) {
+                DropdownMenuItem(text = { Text("Remove offline copy") }, onClick = { removing = false; scope.launch { saved.remove(id) } })
+            }
+        }
+        saved.open && item.files.any { it.available } -> ReaderAction("download", "Save offline") { saved.save(item, files) }
+    }
 }
 
 @Composable
@@ -55,15 +83,19 @@ fun LibraryActions(path: LibraryPath) {
     val open = path.item ?: return
     val item = open.item ?: return
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val step = path.step ?: return
+    val saved = LocalSavedFiles.current
+    val files = open.files
+    if (saved != null && files != null && step.kind == LibraryStepKind.Item) SaveAction(saved, item, files)
     val file = when (step.kind) {
         LibraryStepKind.Item -> item.opening.takeIf { item.pictures.isEmpty() }
         LibraryStepKind.File -> item.files.firstOrNull { it.path == step.target }
         else -> null
     }
-    if (step.kind == LibraryStepKind.Item && item.files.size > 1) ReaderAction("files", "Files", path::showContents)
+    if (step.kind == LibraryStepKind.Item && item.files.size > 1) ReaderAction("files", "Files") { path.showContents() }
     val place = file?.takeUnless { it.viewer == Viewer.Website && item.files.size > 1 }?.let(open.downloaded::get)
-    if (place != null) ReaderAction("share-2", "Share") { context.send(place, file.mediaType, Intent.ACTION_SEND) }
+    if (place != null) ReaderAction("share-2", "Share") { scope.launch { context.send(place, file.mediaType, Intent.ACTION_SEND) } }
 }
 
 @Composable
@@ -72,7 +104,8 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val step = path.step ?: return
     val context = LocalContext.current
     var retry by remember(open) { mutableIntStateOf(0) }
-    LaunchedEffect(open, refresh, retry) { open.refresh(context, hub, expired) }
+    val saved = LocalSavedFiles.current
+    LaunchedEffect(open, refresh, retry, saved?.has(open.id), saved?.copies?.get(open.id)) { open.refresh(context, hub, saved, expired) }
     val item = open.item
     val files = open.files
     val problem = open.problem
@@ -83,6 +116,10 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     rememberSaveableStateHolder().SaveableStateProvider(path.depth.toString() + step.target) {
         Column(Modifier.fillMaxSize()) {
             problem?.let { Retry(it) { retry++ } }
+            saved?.problems?.get(open.id)?.let {
+                if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }
+                else Retry("Couldn't save ${item.entry.name} offline. $it") { saved.save(item, files) }
+            }
             when (step.kind) {
                 LibraryStepKind.Contents -> ContentsList(item, path::open)
                 LibraryStepKind.File -> {
@@ -154,6 +191,7 @@ private fun read(file: LibraryFile, place: File): Shown = when (file.viewer) {
 @Composable
 private fun FileReader(open: OpenItem, file: LibraryFile, files: ItemFiles, reread: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val waits = file.size > largestAutomaticDownload || file.viewer == Viewer.Unsupported
     var requested by rememberSaveable(file.sha256) { mutableStateOf(false) }
     var attempt by remember(files, file) { mutableIntStateOf(0) }
@@ -187,7 +225,7 @@ private fun FileReader(open: OpenItem, file: LibraryFile, files: ItemFiles, rere
         Shown.Video -> open.downloaded[file]?.let { place -> VideoFile(place) { shown = Shown.Other } }
         Shown.Other -> FileMessage(file.name, "FleetFrog can't show this type of file.") {
             val place = open.downloaded[file]
-            if (place != null) TextButton({ context.send(place, file.mediaType, Intent.ACTION_VIEW) }) { Text("Open in another app") }
+            if (place != null) TextButton({ scope.launch { context.send(place, file.mediaType, Intent.ACTION_VIEW) } }) { Text("Open in another app") }
         }
         null -> when {
             issue != null -> FileProblem(issue) { attempt++ }
