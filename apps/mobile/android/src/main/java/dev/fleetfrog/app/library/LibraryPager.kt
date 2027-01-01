@@ -1,5 +1,6 @@
 package dev.fleetfrog.app.library
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,9 +29,17 @@ class LibraryPager(private val read: suspend (String?) -> LibraryPage) {
         private set
     var loading by mutableStateOf(false)
         private set
+    val scroll = LazyListState()
     private var generation = 0
+    private var refreshed: Int? = null
 
     suspend fun reload() = load(null)
+
+    suspend fun refresh(version: Int) {
+        if (refreshed == version && rows != null) return
+        reload()
+        refreshed = version
+    }
 
     suspend fun more() {
         val cursor = next

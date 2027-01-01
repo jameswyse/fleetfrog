@@ -63,8 +63,8 @@ fun ProjectFiles(hub: Hub, project: String, path: LibraryPath, refresh: Int, exp
             throw error
         }
     }
-    LaunchedEffect(pager, refresh) { pager.reload() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = projectPadding()) {
+    LaunchedEffect(pager, refresh) { pager.refresh(refresh) }
+    LazyColumn(Modifier.fillMaxSize(), pager.scroll, contentPadding = projectPadding()) {
         pagerRows(hub, pager, "No files", ::projectFileDetails, path::open)
     }
 }

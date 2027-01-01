@@ -29,6 +29,16 @@ class LibraryPagerTest {
         assertEquals("", LibraryPage.query(null))
     }
 
+    @Test fun returningToAListKeepsItsPagesUntilARefresh() = runBlocking {
+        val pager = LibraryPager { cursor -> if (cursor == null) page(1, next = "a") else page(2) }
+        pager.refresh(0)
+        pager.more()
+        pager.refresh(0)
+        assertEquals(listOf(1, 2), pager.numbers)
+        pager.refresh(1)
+        assertEquals(listOf(1), pager.numbers)
+    }
+
     @Test fun aRefusedCursorStartsAgainFromTheFirstPage() = runBlocking {
         var restarted = false
         val pager = LibraryPager { cursor ->
