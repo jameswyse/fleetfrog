@@ -1,12 +1,10 @@
-import CryptoKit
 import Network
 import SwiftUI
 
 extension LibraryEdits {
     fileprivate convenience init(hub: Hub, offline: OfflineLibrary) {
-        let signIn = SHA256.hash(data: Data((hub.origin + "\n" + hub.token).utf8)).map { String(format: "%02x", $0) }.joined()
         self.init(access: LastLibraryAccess.read(hub),
-                  unanswered: UnansweredEdits(place: .applicationSupportDirectory.appending(path: "Library edits.json"), signIn: signIn),
+                  unanswered: UnansweredEdits(place: .applicationSupportDirectory.appending(path: "Library edits.json"), signIn: hub.signInDigest),
                   service: Service(
                     access: {
                         let access = try await hub.libraryAccess()
@@ -16,8 +14,10 @@ extension LibraryEdits {
                     send: { await hub.changeLibrary($0) },
                     latest: { try await hub.latest($0, named: $1) },
                     changed: { request in
-                        if request.undoes != nil || request.edit.action != .trash {
-                            Task { await offline.recheck(request.edit.entry) }
+                        switch request.edit.action {
+                        case .trash: break
+                        case .pin where request.edit.entry.opensAsFolder: break
+                        default: Task { await offline.recheck(request.edit.entry) }
                         }
                     }))
     }
@@ -84,6 +84,10 @@ struct LibraryEditScope<Content: View>: View {
             }
             .sharingQuestion(Bindable(edits).sharing) { await edits.share($0) }
             .environment(edits)
+            .onChange(of: edits.trashIsUnfinished) { _, unfinished in
+                offline.keepsRemoved = unfinished
+                if !unfinished { Task { await offline.refresh(straightAway: true) } }
+            }
             .task(id: phase) {
                 guard phase == .active else { return }
                 for await network in NWPathMonitor() {
@@ -218,7 +222,6 @@ private struct LibraryActions: View {
 
 struct LibraryNoticeBar: View {
     @Environment(LibraryEdits.self) private var edits
-    @Environment(OfflineLibrary.self) private var offline
     @Environment(\.connectAgain) private var connectAgain
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -265,9 +268,6 @@ struct LibraryNoticeBar: View {
             guard notice.fades, !stays else { return }
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
             edits.dismiss(notice)
-            if case .undo(let request) = notice.button, request.edit.action == .trash {
-                Task { await offline.recheck(request.edit.entry) }
-            }
         }
     }
 

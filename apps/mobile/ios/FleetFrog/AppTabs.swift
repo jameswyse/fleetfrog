@@ -45,6 +45,7 @@ struct AppTabs<FleetContent: View, WorkContent: View, LibraryContent: View>: Vie
     let hasLibrary: Bool
     @Binding var selection: String
     @State private var barHeight: CGFloat = 0
+    @State private var noticeHeight: CGFloat = 0
     @State private var readers: Set<UUID> = []
     @State private var returns: [String: Int] = [:]
     @ViewBuilder var fleet: () -> FleetContent
@@ -94,10 +95,10 @@ struct AppTabs<FleetContent: View, WorkContent: View, LibraryContent: View>: Vie
                 .tabViewStyle(.tabBarOnly)
                 .environment(\.readers, $readers)
                 .environment(\.tabBarHeight, showBar ? barHeight : 0)
-                .contentMargins(.bottom, showBar ? barHeight + 8 : nil, for: .scrollContent)
+                .contentMargins(.bottom, showBar || noticeHeight > 0 ? (showBar ? barHeight + 8 : 0) + noticeHeight : nil, for: .scrollContent)
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 4) {
-                        LibraryNoticeBar()
+                        LibraryNoticeBar().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
                         if showBar {
                             HStack(spacing: 0) { destinations(wide: false) }
                                 .padding(.horizontal, 6)

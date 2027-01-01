@@ -111,7 +111,7 @@ struct MoveSheet: View {
                 return
             }
             movedTo = latest
-        case .refused(let refusal): problem = refusal.message()
+        case .refused(let refusal): problem = refusal.message(choosing: true)
         }
     }
 }

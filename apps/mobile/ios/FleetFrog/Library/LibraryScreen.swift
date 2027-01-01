@@ -15,6 +15,7 @@ struct LibraryScreen: View {
     @State private var selection: LibraryEntry?
     @State private var openGroups: Set<String> = []
     @Environment(OfflineLibrary.self) private var offline
+    @Environment(LibraryEdits.self) private var edits
 
     private enum Mode: String, CaseIterable {
         case recent = "Recent", folders = "Folders", offline = "Offline"
@@ -48,7 +49,7 @@ struct LibraryScreen: View {
                     case .recent: activity
                     case .folders: tree(folders) { entry, _ in [entry.kindName, entry.opensAsFolder ? nil : entry.changed] }
                     case .offline: OfflineFiles(text: text, kinds: kind?.kinds, reconnect: reconnect) { entry in
-                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.kindName]) }
+                        row(entry) { LibraryRow(hub: hub, entry: entry, detail: [place(entry), entry.archived == nil ? entry.kindName : "Archived"]) }
                     }
                     }
                 }
@@ -127,6 +128,7 @@ struct LibraryScreen: View {
     }
 
     private func load(pulled: Bool = false) async {
+        defer { if !edits.connected { Task { await edits.check() } } }
         if search != nil {
             guard !searching, let files = results?.files else { return }
             return pulled ? await files.reload() : await files.refresh()
@@ -264,10 +266,17 @@ private struct OfflineFiles<Row: View>: View {
     let reconnect: () -> Void
     @ViewBuilder let row: (LibraryEntry) -> Row
     @Environment(OfflineLibrary.self) private var offline
+    @Environment(LibraryEdits.self) private var edits
+
+    private var entries: [LibraryEntry] {
+        let saved = offline.items.map(\.entry)
+        guard let trash = edits.undoableTrash else { return saved }
+        return saved.compactMap(trash.applied)
+    }
 
     private var found: [LibraryEntry] {
         let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return offline.items.map(\.entry).filter { entry in
+        return entries.filter { entry in
             (term.isEmpty || entry.name.localizedStandardContains(term))
                 && (kinds == nil || kinds?.contains(entry.contents?.kind ?? "file") == true)
         }
@@ -284,7 +293,7 @@ private struct OfflineFiles<Row: View>: View {
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if !offline.ready {
             ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
-        } else if offline.items.isEmpty {
+        } else if entries.isEmpty {
             ContentUnavailableView("No saved files", systemImage: "arrow.down.circle", description: Text("Open a file and choose Save offline."))
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if found.isEmpty && text.isEmpty {

@@ -18,6 +18,7 @@ private func refusal(_ json: String, status: Int = 409) -> LibraryReply { Librar
     var savedWhenSent: [[LibraryRequest]] = []
     var changed: [LibraryRequest] = []
     var latest: LibraryEntry?
+    var held = false
 
     func edits(signIn: String = "first") -> LibraryEdits {
         let unanswered = UnansweredEdits(place: place, signIn: signIn)
@@ -29,9 +30,13 @@ private func refusal(_ json: String, status: Int = 409) -> LibraryReply { Librar
             send: { request in
                 self.sent.append(request)
                 self.savedWhenSent.append(unanswered.waiting())
+                while self.held { await Task.yield() }
                 return self.replies.isEmpty ? .changed : self.replies.removeFirst()
             },
-            latest: { _, _ in self.latest },
+            latest: { _, _ in
+                guard self.online else { throw HubError.connection }
+                return self.latest
+            },
             changed: { self.changed.append($0) }))
     }
 
@@ -150,16 +155,81 @@ private func expected(_ json: String) throws -> NSDictionary {
     let pond = Pond()
     let cutOff = LibraryRequest(edit: edit(.move(to: .folder("d2"), name: "Charts")))
     pond.leave(cutOff)
-    let edits = pond.edits()
-    pond.replies = [.lost]
-    await edits.check()
-    #expect(edits.notice == nil && pond.waiting() == [cutOff])
     pond.replies = [refusal(#"{"reason":"NameTaken","name":"Coast.pdf"}"#)]
     let reopened = pond.edits()
     await reopened.check()
     await reopened.check()
-    #expect(pond.sent == [cutOff, cutOff] && pond.waiting().isEmpty)
+    #expect(pond.sent == [cutOff] && pond.waiting().isEmpty)
     #expect(reopened.notice?.text == "Couldn't move Coast.pdf to Charts. This folder already contains \"Coast.pdf\". Choose a different name or location.")
+}
+
+@MainActor @Test func anEditLostAgainAfterClosingTheAppIsOfferedOnceAndForgotten() async throws {
+    let pond = Pond()
+    let cutOff = LibraryRequest(edit: edit(.pin(false)))
+    pond.leave(cutOff)
+    let edits = pond.edits()
+    pond.replies = [.lost]
+    await edits.check()
+    #expect(edits.notice?.text == "Couldn't unpin Coast.pdf. Check your connection and try again.")
+    #expect(pond.waiting().isEmpty)
+    await edits.press(try #require(edits.notice))
+    #expect(pond.sent == [cutOff, cutOff] && edits.notice == nil)
+}
+
+@MainActor @Test func aSecondTapWhileAnEditIsBeingSentDoesNothing() async {
+    let pond = Pond(), edits = pond.edits()
+    pond.held = true
+    let first = Task { await edits.run(edit(.trash)) }
+    while pond.sent.isEmpty { await Task.yield() }
+    await edits.run(edit(.trash))
+    pond.held = false
+    await first.value
+    #expect(pond.sent.count == 1 && edits.notice?.text == "Moved to Trash")
+}
+
+@MainActor @Test func aTrashStaysUnfinishedUntilUndoIsNoLongerPossible() async throws {
+    let pond = Pond(), edits = pond.edits()
+    await edits.run(edit(.trash))
+    var folder = coast
+    folder.pinned = true
+    await edits.run(edit(.pin(false), of: folder))
+    #expect(edits.trashIsUnfinished && edits.undoableTrash == edit(.trash))
+    pond.replies = [.lost]
+    await edits.press(try #require(edits.notice))
+    #expect(edits.trashIsUnfinished && edits.notice?.button?.label == "Try again")
+    await edits.press(try #require(edits.notice))
+    #expect(!edits.trashIsUnfinished && edits.undoableTrash == nil)
+    await edits.run(edit(.trash))
+    edits.dismiss(try #require(edits.notice))
+    #expect(!edits.trashIsUnfinished)
+}
+
+@MainActor @Test func pinningAgainClearsTheEarlierFailure() async {
+    let pond = Pond(), edits = pond.edits()
+    pond.replies = [.lost]
+    await edits.run(edit(.pin(true)))
+    #expect(edits.notice?.button?.label == "Try again")
+    await edits.run(edit(.pin(true)))
+    #expect(edits.notice == nil)
+}
+
+@MainActor @Test func anEndedSignInIsNotShownAsOffline() async {
+    let edits = LibraryEdits(access: .allowed, unanswered: UnansweredEdits(place: URL.temporaryDirectory.appending(path: UUID().uuidString), signIn: "first"),
+                             service: .init(access: { throw HubError.expired }, send: { _ in .ended }, latest: { _, _ in nil }, changed: { _ in }))
+    await edits.check()
+    #expect(edits.ready)
+}
+
+@Test func trashingOrArchivingAFolderTakesItsFilesOffTheScreen() {
+    let maps = LibraryEntry(id: "d", name: "Maps", project: nil, path: ["Tidebook"], pinned: false, changedAt: coast.changedAt,
+                            folder: .init(keepTogether: false, files: 1), contents: nil, previewUrl: nil)
+    let other = LibraryEntry(id: "g", name: "Maps", project: nil, path: ["Tidebook"], pinned: false, changedAt: coast.changedAt,
+                             folder: nil, contents: nil, previewUrl: nil)
+    for action in [LibraryEdit.Action.trash, .archive] {
+        #expect(edit(action, of: maps).applied(to: coast) == nil)
+        #expect(edit(action, of: maps).applied(to: other) == other)
+    }
+    #expect(edit(.pin(true), of: maps).applied(to: coast) == coast)
 }
 
 @MainActor @Test func anEditFromAnotherSignInIsNeverSent() async {
@@ -181,7 +251,12 @@ private func expected(_ json: String) throws -> NSDictionary {
     var moved = coast
     moved.parent = "reef"
     pond.latest = moved
+    pond.online = false
     await edits.press(notice)
+    let unreachable = try #require(edits.notice)
+    #expect(unreachable.text == "Couldn't change the Library. Check your connection and try again." && unreachable.button == notice.button)
+    pond.online = true
+    await edits.press(unreachable)
     #expect(pond.sent.last?.edit.steps == [.move("f", .folder("d"), was: "reef")])
     #expect(edits.notice?.text == "Moved to Maps")
 }

@@ -40,6 +40,7 @@ struct LibraryEdit: Codable, Hashable, Sendable {
     }
 
     func applied(to other: LibraryEntry) -> LibraryEntry? {
+        if takesAway && (other.id == entry.id || holds(other)) { return nil }
         guard other.id == entry.id else { return other }
         var changed = other
         switch action {
@@ -47,11 +48,14 @@ struct LibraryEdit: Codable, Hashable, Sendable {
         case .details(let name, let description):
             changed.name = name
             changed.description = description
-        case .move, .restore: break
-        case .archive, .trash: return nil
+        case .move, .archive, .restore, .trash: break
         }
         return changed
     }
+
+    private var takesAway: Bool { action == .archive || action == .trash }
+
+    private func holds(_ other: LibraryEntry) -> Bool { entry.opensAsFolder && other.path.starts(with: entry.path + [entry.name]) }
 
     var done: String? {
         switch action {
@@ -177,13 +181,14 @@ struct LibraryRefusal: Decodable, Equatable, Sendable {
     var entries, items: [Item]?
     var clients: [Client]?
 
-    func message(undoing: Bool = false) -> String {
+    func message(undoing: Bool = false, choosing: Bool = false) -> String {
         let first = entries?.first?.name ?? "This item"
         return switch reason {
         case "NotAllowed": "Access denied. Check which account you're using."
         case "NameTaken": "This folder already contains \"\(name ?? "that name")\". Choose a different name or location."
         case "InsideItself": "Choose a location outside this folder."
         case "KeptTogether": "\"\(name ?? "This folder")\" is already kept together. Choose another folder."
+        case "FolderGone" where !choosing: "The folder is in the Archive or Trash. Restore it in the dashboard first."
         case "FolderGone", "FileNeedsFolder": "Choose an available folder."
         case "ProjectFolder": "Manage this folder from Projects."
         case "DeletedSince": "\"\(first)\" is no longer in the Trash, so this can't be undone."

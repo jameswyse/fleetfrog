@@ -13,6 +13,7 @@ struct LibraryItemScreen: View {
     @State private var attempt = 0
     @Environment(OfflineLibrary.self) private var offline
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPresented) private var isPresented
 
     var body: some View {
         Group {
@@ -46,12 +47,15 @@ struct LibraryItemScreen: View {
         .toolbar { LibraryMoreMenu(entry: page.value?.item.entry ?? entry) }
         .onLibraryUpdate { edit in
             guard let opened = page.value else { return }
-            guard let changed = edit.applied(to: opened.item.entry) else { return dismiss() }
+            guard let changed = edit.applied(to: opened.item.entry) else {
+                if isPresented { dismiss() }
+                return
+            }
             var item = opened.item
             item.entry = changed
             page.show(Opened(item: item, files: opened.files))
         } reread: { edit in
-            if let edit, edit.applied(to: entry) == nil { return }
+            if let edit, edit.applied(to: page.value?.item.entry ?? entry) == nil { return }
             await load()
         }
         .hidesTabsWhileReading()

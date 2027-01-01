@@ -29,6 +29,7 @@ final class OfflineLibrary {
     private(set) var timesLocked = 0
     private(set) var problem: String?
     var failure: Failure?
+    @ObservationIgnored var keepsRemoved = false
     @ObservationIgnored private var checked: Date?
     private let files = OfflineStore.shared
 
@@ -92,7 +93,7 @@ final class OfflineLibrary {
 
     private func latest(_ saved: LibraryItem) async throws -> LibraryItem {
         do { return try await hub.libraryItem(saved.entry.id).keepingFiles(from: saved) } catch HubError.removed {
-            await remove(saved.entry.id)
+            if !keepsRemoved { await remove(saved.entry.id) }
             throw HubError.removed
         }
     }
