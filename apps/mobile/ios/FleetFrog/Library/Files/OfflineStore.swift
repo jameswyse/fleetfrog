@@ -109,6 +109,7 @@ actor OfflineStore {
     func save(_ item: LibraryItem, _ signIn: HubSignIn, download: @escaping ItemFiles.Download) async throws {
         guard let folder = openItems(signIn) else { throw OfflineError.interrupted }
         let place = folder.appending(path: Self.digest(item.entry.id))
+        let updating = Self.exists(Self.manifest(in: place))
         let files = ItemFiles(item.files, in: Self.files(in: place), download: download)
         do {
             try prepare(Self.files(in: place))
@@ -118,7 +119,8 @@ actor OfflineStore {
                 try Task.checkCancellation()
                 guard openItems(signIn) == folder else { throw OfflineError.interrupted }
             }
-            guard wanted.allSatisfy({ ItemFiles.place(for: $0, in: Self.files(in: place)).map(Self.exists) == true }) else {
+            guard !updating || Self.exists(Self.manifest(in: place)),
+                  wanted.allSatisfy({ ItemFiles.place(for: $0, in: Self.files(in: place)).map(Self.exists) == true }) else {
                 throw OfflineError.interrupted
             }
             try Self.write(JSONEncoder().encode(item), to: Self.manifest(in: place))

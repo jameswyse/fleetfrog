@@ -46,9 +46,9 @@ struct LibraryItem: Codable, Equatable, Sendable {
         return entry.contents?.kind == "gallery" && images.count > 1 ? .images(images) : .file(file)
     }
 
-    func hasLostFiles(since saved: LibraryItem) -> Bool {
-        let alreadyMissing = Set(saved.files.filter(\.missing).map(\.path))
-        return files.contains { $0.missing && !alreadyMissing.contains($0.path) }
+    func keepingFiles(from saved: LibraryItem) -> LibraryItem {
+        let kept = Dictionary(saved.files.filter { !$0.missing && !$0.deleted }.map { ($0.path, $0) }) { first, _ in first }
+        return LibraryItem(entry: entry, version: version, lead: lead, files: files.map { $0.missing ? kept[$0.path] ?? $0 : $0 })
     }
 
     enum Opening: Equatable {

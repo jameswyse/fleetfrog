@@ -206,13 +206,38 @@ private struct Shelf {
     #expect(await relaunched.items(pond).map(\.entry.id) == ["notes"] && shelf.stored().count == 1)
 }
 
-@Test func aFileTheHubLostDoesNotReplaceTheSavedCopy() {
+@Test func aCopyRemovedDuringItsUpdateStaysRemoved() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes")
+    await #expect(throws: OfflineError.interrupted) {
+        try await shelf.store.save(item("notes", ["field.md": "New"], version: 2), pond) { [store = shelf.store] _ in
+            await store.remove("notes", pond)
+            return try received("New")
+        }
+    }
+    #expect(await shelf.names() == [] && shelf.stored().isEmpty)
+}
+
+@Test func filesTheHubLostStaySavedWhileOthersUpdate() async throws {
     func missing(_ file: LibraryFile) -> LibraryFile {
         LibraryFile(path: file.path, size: file.size, mediaType: file.mediaType, sha256: file.sha256, missing: true, deleted: false, url: nil)
     }
-    let saved = item("notes", ["a.md": "One", "b.md": "Two"])
-    let lost = LibraryItem(entry: saved.entry, version: 2, lead: saved.lead, files: [missing(saved.files[0]), saved.files[1]])
-    #expect(lost.hasLostFiles(since: saved))
-    #expect(!lost.hasLostFiles(since: lost))
-    #expect(!item("notes", ["a.md": "New"], version: 2).hasLostFiles(since: saved))
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes", ["a.md": "One", "b.md": "Two"])
+    let saved = try #require(await shelf.store.item("notes", pond))
+    let newer = item("notes", ["a.md": "Lost", "b.md": "New", "c.md": "Three"], version: 2)
+    let reply = LibraryItem(entry: newer.entry, version: 2, lead: newer.lead, files: [missing(newer.files[0]), newer.files[1], missing(newer.files[2])])
+    let kept = reply.keepingFiles(from: saved)
+    try await shelf.store.save(kept, pond) { file in
+        guard file.path == "b.md" else { throw HubError.connection }
+        return try received("New")
+    }
+    #expect(await shelf.store.item("notes", pond) == kept && reply.keepingFiles(from: kept) == kept)
+    #expect(await shelf.text("a.md", "One", in: "notes") == "One")
+    #expect(await shelf.text("b.md", "New", in: "notes") == "New")
+    #expect(kept.version == 2 && kept.files[2].missing)
 }
