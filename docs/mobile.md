@@ -8,6 +8,8 @@ The app can read machines, alerts, requests, usage, plan limits, session convers
 
 On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
 
+To pin, edit, move, archive or trash something in your Library on iPhone or iPad, touch and hold it, or open it and tap •••. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
+
 If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when a provider can't report its total.
 
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. The average uses stored readings. Peak also includes the last reading if it falls within the selected period. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.
