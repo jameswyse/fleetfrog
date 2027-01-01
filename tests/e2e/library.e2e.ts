@@ -985,6 +985,47 @@ async function saveVersion(
   assert.match(saved, /"_tag":"Saved"/);
 }
 
+testOwner(
+  "[deterministic] a long version history does not extend the Library page",
+  async ({ fleet, browser, screen }) => {
+    const file = "Garden trials.md";
+
+    const markdown = [
+      "[Jump to the final checklist](#final-checklist)",
+      ...Array.from({ length: 50 }, (_, index) => `- [ ] Check tray ${index + 1}`),
+      "## Final checklist",
+      "End of the garden trial.",
+    ].join("\n\n");
+
+    await addItem({ fleet, browser, screen }, "Garden trials", { [file]: markdown });
+    const item = await itemIdFromAddress(browser);
+    await browser.goto(`${fleet.url}/library`);
+
+    for (let after = 1; after < 24; after += 1) {
+      await saveVersion(browser, item, {
+        file,
+        text: `${markdown}\n\nEdition ${after + 1}.`,
+        after,
+      });
+    }
+
+    await browser.goto(`${fleet.url}/library/${item}/versions/2`);
+    const versions = screen.getByRole("region", { name: "Versions 24" });
+    await expect(versions.getByRole("link", { name: /^Version 2\b/u })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(screen.getByRole("heading", { name: "Final checklist" })).toBeAttached();
+
+    const { page, content } = await browser.evaluate<{ page: number; content: number }>(`({
+      page: document.documentElement.scrollHeight,
+      content: Math.ceil(document.querySelector("main").getBoundingClientRect().bottom + window.scrollY),
+    })`);
+
+    assert.ok(page <= content + 1, `The page is ${page}px but its content ends at ${content}px`);
+  },
+);
+
 const attack = "parent.postMessage('attack', '*')";
 
 testOwner(

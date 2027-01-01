@@ -340,7 +340,7 @@ export function itemVersions<M, R>(
           action,
         ),
       ),
-      h.ol.class(listScroller).children(
+      h.ol.class(`relative ${listScroller}`).children(
         foldVersions(item.versions).flatMap(([newest, ...folded], index) => {
           const place = (folded.at(-1) ?? newest).version;
           const showsFolded = folded.some(({ version }) => version === item.shown.version);
