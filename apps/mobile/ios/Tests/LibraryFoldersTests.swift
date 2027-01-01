@@ -69,10 +69,11 @@ import Testing
     #expect(shown(folders) == ["Maps", "-(empty)", "Plans", "-(problem)", "(problem)"])
 }
 
-@MainActor @Test func reopeningAFolderRefreshesWhatIsOpenInsideItOnce() async {
+@MainActor @Test func reopeningAFolderShowsWhatItHeldThenRefreshesOnceItIsOld() async {
     var asked: [String?] = []
     var file = "old"
-    let folders = LibraryFolders { folder, _ in
+    var time = Date(timeIntervalSince1970: 0)
+    let folders = LibraryFolders(now: { time }) { folder, _ in
         asked.append(folder)
         switch folder {
         case nil: return LibraryPage(rows: [madeUpEntry("Maps", folder: true), madeUpEntry("Coast", folder: true)], next: nil)
@@ -88,8 +89,164 @@ import Testing
     #expect(asked.count == 3)
     await folders.toggle(madeUpEntry("Maps", folder: true))
     file = "new"
+    asked = []
     await folders.toggle(madeUpEntry("Maps", folder: true))
+    #expect(asked.isEmpty)
+    #expect(shown(folders) == ["Maps", "-Coast", "--old", "Coast", "-old"])
+    await folders.toggle(madeUpEntry("Maps", folder: true))
+    time += LibraryFolders.freshFor
+    await folders.toggle(madeUpEntry("Maps", folder: true))
+    #expect(asked == ["Maps", "Coast"])
     #expect(shown(folders) == ["Maps", "-Coast", "--new", "Coast", "-new"])
+}
+
+@MainActor private final class HeldReads {
+    private(set) var asked: [String?] = []
+    private var held: [String?: [CheckedContinuation<Void, Never>]] = [:]
+
+    func wait(_ folder: String?) async {
+        asked.append(folder)
+        if folder != nil { await withCheckedContinuation { held[folder, default: []].append($0) } }
+    }
+
+    func answer(_ folder: String) async {
+        held.removeValue(forKey: folder)?.forEach { $0.resume() }
+        await settle()
+    }
+}
+
+@MainActor private func settle() async {
+    for _ in 0..<20 { await Task.yield() }
+}
+
+@MainActor private func heldFolders(_ reads: HeldReads, names: [String] = ["Maps", "Plans", "Tides"]) async -> LibraryFolders {
+    let folders = LibraryFolders { folder, _ in
+        await reads.wait(folder)
+        return LibraryPage(rows: folder == nil ? names.map { madeUpEntry($0, folder: true) } : [madeUpEntry("in " + (folder ?? ""))], next: nil)
+    }
+    await folders.reload()
+    return folders
+}
+
+@MainActor @Test func foldersOnScreenAreReadAheadTwoAtATime() async {
+    let reads = HeldReads()
+    let folders = await heldFolders(reads)
+    for name in ["Maps", "Plans", "Tides"] { folders.appeared(madeUpEntry(name, folder: true)) }
+    folders.appeared(madeUpEntry("Maps", folder: true))
+    folders.appeared(madeUpEntry("a file"))
+    await settle()
+    #expect(reads.asked == [nil, "Maps", "Plans"])
+    await reads.answer("Maps")
+    #expect(reads.asked == [nil, "Maps", "Plans", "Tides"])
+    await reads.answer("Plans")
+    await reads.answer("Tides")
+    await folders.toggle(madeUpEntry("Tides", folder: true))
+    #expect(reads.asked.count == 4)
+    #expect(shown(folders) == ["Maps", "Plans", "Tides", "-in Tides"])
+}
+
+@MainActor @Test func foldersThatLeaveTheScreenAreNotReadAhead() async {
+    let reads = HeldReads()
+    let folders = await heldFolders(reads)
+    for name in ["Maps", "Plans", "Tides"] { folders.appeared(madeUpEntry(name, folder: true)) }
+    folders.disappeared(madeUpEntry("Tides", folder: true))
+    await settle()
+    await reads.answer("Maps")
+    await reads.answer("Plans")
+    #expect(reads.asked == [nil, "Maps", "Plans"])
+}
+
+@MainActor @Test func aTappedFolderWaitsForTheReadAlreadyUnderWay() async {
+    let reads = HeldReads()
+    let folders = await heldFolders(reads)
+    let maps = madeUpEntry("Maps", folder: true)
+    folders.appeared(maps)
+    await settle()
+    let tap = Task { await folders.toggle(maps) }
+    await settle()
+    #expect(folders.isOpen(maps) && folders.isLoading(maps))
+    #expect(shown(folders) == ["Maps", "Plans", "Tides"])
+    await reads.answer("Maps")
+    await tap.value
+    #expect(!folders.isLoading(maps))
+    #expect(reads.asked == [nil, "Maps"])
+    #expect(shown(folders) == ["Maps", "-in Maps", "Plans", "Tides"])
+}
+
+@MainActor @Test func tappingAgainBeforeAFolderArrivesLeavesItClosed() async {
+    let reads = HeldReads()
+    let folders = await heldFolders(reads)
+    let maps = madeUpEntry("Maps", folder: true)
+    let first = Task { await folders.toggle(maps) }
+    await settle()
+    await folders.toggle(maps)
+    #expect(!folders.isOpen(maps))
+    await reads.answer("Maps")
+    await first.value
+    #expect(shown(folders) == ["Maps", "Plans", "Tides"])
+    await folders.toggle(maps)
+    #expect(reads.asked == [nil, "Maps"])
+    #expect(shown(folders) == ["Maps", "-in Maps", "Plans", "Tides"])
+}
+
+@MainActor @Test func lowDataModeReadsAFolderOnlyWhenItIsTapped() async {
+    let reads = HeldReads()
+    let folders = await heldFolders(reads)
+    let maps = madeUpEntry("Maps", folder: true)
+    folders.allowReadingAhead(false)
+    folders.appeared(maps)
+    folders.appeared(madeUpEntry("Plans", folder: true))
+    await settle()
+    #expect(reads.asked == [nil])
+    let tap = Task { await folders.toggle(maps) }
+    await settle()
+    await reads.answer("Maps")
+    await tap.value
+    #expect(reads.asked == [nil, "Maps"])
+    folders.allowReadingAhead(true)
+    await settle()
+    #expect(reads.asked == [nil, "Maps", "Plans"])
+}
+
+@MainActor @Test func refreshingReadsClosedFoldersOnScreenAgainAndForgetsTheRest() async {
+    var asked: [String?] = []
+    var file = "old"
+    let folders = LibraryFolders { folder, _ in
+        asked.append(folder)
+        return LibraryPage(rows: folder == nil ? ["Maps", "Plans"].map { madeUpEntry($0, folder: true) } : [madeUpEntry(file)], next: nil)
+    }
+    await folders.reload()
+    let maps = madeUpEntry("Maps", folder: true), plans = madeUpEntry("Plans", folder: true)
+    folders.appeared(maps)
+    folders.appeared(plans)
+    await settle()
+    folders.disappeared(plans)
+    file = "new"
+    asked = []
+    await folders.refresh()
+    await settle()
+    #expect(asked == [nil, "Maps"])
+    await folders.toggle(maps)
+    #expect(asked == [nil, "Maps"])
+    await folders.toggle(plans)
+    #expect(asked == [nil, "Maps", "Plans"])
+    #expect(shown(folders) == ["Maps", "-new", "Plans", "-new"])
+}
+
+@MainActor @Test func readingAheadStopsAtTheFirstLostConnection() async {
+    var asked: [String?] = []
+    let folders = LibraryFolders { folder, _ in
+        asked.append(folder)
+        if folder != nil { throw HubError.connection }
+        return LibraryPage(rows: ["Maps", "Plans", "Tides"].map { madeUpEntry($0, folder: true) }, next: nil)
+    }
+    await folders.reload()
+    for name in ["Maps", "Plans", "Tides"] { folders.appeared(madeUpEntry(name, folder: true)) }
+    await settle()
+    #expect(asked.count == 3)
+    #expect(shown(folders) == ["Maps", "Plans", "Tides"])
+    await folders.toggle(madeUpEntry("Tides", folder: true))
+    #expect(shown(folders) == ["Maps", "Plans", "Tides", "-(problem)"])
 }
 
 @MainActor @Test func searchResultsMayRepeatWhatAFolderHolds() async {

@@ -51,6 +51,7 @@ private enum LibrarySheet: Identifiable {
 }
 
 extension EnvironmentValues {
+    @Entry var lowDataMode = false
     @Entry fileprivate var librarySheet: Binding<LibrarySheet?> = .constant(nil)
     @Entry fileprivate var connectAgain: () -> Void = {}
 }
@@ -63,6 +64,7 @@ struct LibraryEditScope<Content: View>: View {
     @State private var edits: LibraryEdits
     @State private var comments: CommentsByItem
     @State private var sheet: LibrarySheet?
+    @State private var lowData = false
     @Environment(\.scenePhase) private var phase
 
     init(hub: Hub, offline: OfflineLibrary, reconnect: @escaping () -> Void, @ViewBuilder content: () -> Content) {
@@ -78,6 +80,7 @@ struct LibraryEditScope<Content: View>: View {
         content
             .environment(\.librarySheet, $sheet)
             .environment(\.connectAgain, reconnect)
+            .environment(\.lowDataMode, lowData)
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .edit(let entry): EditEntrySheet(entry: entry)
@@ -94,6 +97,7 @@ struct LibraryEditScope<Content: View>: View {
             .task(id: phase) {
                 guard phase == .active else { return }
                 for await network in NWPathMonitor() {
+                    lowData = network.isConstrained
                     if network.status == .satisfied { await edits.check() } else { edits.disconnected() }
                 }
             }

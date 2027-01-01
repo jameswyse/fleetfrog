@@ -16,6 +16,8 @@ struct LibraryScreen: View {
     @State private var openGroups: Set<String> = []
     @Environment(OfflineLibrary.self) private var offline
     @Environment(LibraryEdits.self) private var edits
+    @Environment(\.lowDataMode) private var lowData
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     private enum Mode: String, CaseIterable {
         case recent = "Recent", folders = "Folders", offline = "Offline"
@@ -105,6 +107,7 @@ struct LibraryScreen: View {
                 page.after = cursor
                 return try await hub.searchLibrary(page)
             }
+            found.allowReadingAhead(!lowData)
             await found.reload()
             if !Task.isCancelled { results = Results(search: search, files: found) }
         }
@@ -119,6 +122,10 @@ struct LibraryScreen: View {
             await results?.files.reread()
         }
         .task(id: Refresh(mode: view, active: phase == .active, listed: search == nil)) { if phase == .active { await load() } }
+        .onChange(of: lowData, initial: true) {
+            folders.allowReadingAhead(!lowData)
+            results?.files.allowReadingAhead(!lowData)
+        }
     }
 
     private struct Refresh: Equatable {
@@ -135,13 +142,19 @@ struct LibraryScreen: View {
         }
         switch view {
         case .recent:
+            async let foldersAhead: Void = readFoldersAhead()
             await recent.load { try await hub.read("/library/recent", as: LibraryRecent.self) }
             if width == .regular && selection == nil {
                 selection = recent.value?.rows.lazy.flatMap(\.entries).first { $0.contents != nil }
             }
+            await foldersAhead
         case .offline: if pulled { await offline.refresh(straightAway: true) } else { await offline.read() }
         case .folders: if pulled { await folders.reload() } else { await folders.refresh() }
         }
+    }
+
+    private func readFoldersAhead() async {
+        if !lowData && folders.root.rows == nil && !folders.root.loading { await folders.refresh() }
     }
 
     @ViewBuilder private func found(_ results: LibraryFolders) -> some View {
@@ -181,7 +194,7 @@ struct LibraryScreen: View {
                         } else if let first = item.entries.first {
                             let open = openGroups.contains(item.id)
                             Disclosure(open: open) {
-                                if open { openGroups.remove(item.id) } else { openGroups.insert(item.id) }
+                                unfolding { if open { openGroups.remove(item.id) } else { openGroups.insert(item.id) } }
                             } label: {
                                 LibraryRow(hub: hub, entry: first, title: item.groupName, detail: [place(first), when(item)])
                             }
@@ -208,12 +221,14 @@ struct LibraryScreen: View {
                 switch item.content {
                 case .entry(let entry):
                     if entry.opensAsFolder {
-                        Disclosure(open: folders.expanded.contains(entry.id)) {
-                            Task { await folders.toggle(entry) }
+                        Disclosure(open: folders.isOpen(entry), loading: folders.isLoading(entry)) {
+                            Task { await folders.toggle(entry, changing: unfolding) }
                         } label: {
                             LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset)
                         }
                         .libraryActions(entry)
+                        .onAppear { folders.appeared(entry) }
+                        .onDisappear { folders.disappeared(entry) }
                     } else {
                         row(entry) { LibraryRow(hub: hub, entry: entry, detail: detail(entry, depth)).padding(.leading, inset) }
                     }
@@ -225,6 +240,10 @@ struct LibraryScreen: View {
                 }
             }
         }
+    }
+
+    private func unfolding(_ change: () -> Void) {
+        withAnimation(reduce ? nil : .snappy(duration: 0.25), change)
     }
 
     private func place(_ entry: LibraryEntry) -> String { entry.path.joined(separator: " / ") }
@@ -310,21 +329,37 @@ private struct OfflineFiles<Row: View>: View {
 
 private struct Disclosure<Content: View>: View {
     let open: Bool
+    var loading = false
     let toggle: () -> Void
     @ViewBuilder var label: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var waiting = false
 
     var body: some View {
         Button(action: toggle) {
             HStack {
                 label()
                 Spacer(minLength: 8)
-                Image(systemName: open ? "chevron.down" : "chevron.forward")
-                    .font(.footnote.bold()).foregroundStyle(.tertiary).frame(width: 16).accessibilityHidden(true)
+                ZStack {
+                    if loading && waiting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .animation(reduce ? nil : .snappy(duration: 0.25), value: open)
+                    }
+                }.frame(width: 16).accessibilityHidden(true)
             }.contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityValue(loading ? "Loading" : open ? "Expanded" : "Collapsed")
         .listRowBackground(Color.card)
+        .task(id: loading) {
+            waiting = false
+            guard loading else { return }
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            waiting = true
+        }
     }
 }
 
