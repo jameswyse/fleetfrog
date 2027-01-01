@@ -1507,6 +1507,49 @@ const openUnsortedGrid = Effect.fnUntraced(function* () {
 
 const guides = AppRoute.Library.href({ search: { directory: itemId(998) } });
 
+const sortBy = Locator.attr("aria-label", "Sort by");
+
+test(
+  "a grid sorts from the toolbar, inside a folder and at the top level",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences, visit } = yield* openUnsortedGrid();
+
+      const sort = Effect.map(
+        SubscriptionRef.get(preferences.state),
+        (saved) => saved.library.sort,
+      );
+
+      yield* play.expect(button(/^Sort by /)).toBeAbsent();
+      yield* play.change(sortBy, "title");
+      yield* TestHost.settle;
+      assert.deepEqual(yield* sort, { by: "title", descending: false });
+      yield* play.click(button("Sort descending"));
+      yield* TestHost.settle;
+      assert.deepEqual(yield* sort, { by: "title", descending: true });
+
+      yield* visit(AppRoute.Library.href({ search: { browse: "folders" } }));
+      yield* play.expect(link("Projects")).toExist();
+      assert.equal(play.root.all(sortBy).length, 1);
+      yield* play.click(button("Sort ascending"));
+      yield* TestHost.settle;
+      assert.deepEqual(yield* sort, { by: "title", descending: false });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a list sorts from its column headings, without a sort menu in the toolbar",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(AppRoute.Library({ search: { directory: itemId(999) } }));
+
+      yield* play.expect(button(/, sorted (ascending|descending)$/)).toExist();
+      assert.equal(play.root.all(sortBy).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "a grid reloads its loaded pages when pinning moves the first page boundary",
   testEffect(() =>

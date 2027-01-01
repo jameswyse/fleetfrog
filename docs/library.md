@@ -32,7 +32,7 @@ Press `/` to search. Search and filters cover the whole Library in **Recent**, *
 
 Use **View options** to change the layout, sort order and list columns. In lists, choose which columns to show and drag them into another order. Changes to the layout and columns apply on all your devices.
 
-In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
+In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. In a grid, choose the order beside the layout buttons. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
 
 Choose **Compact** to browse by file type without loading thumbnails. Choose **Regular** or either grid to see previews.
 

@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { Archive, ArrowDownWideNarrow, ArrowUpNarrowWide, Folder, FolderOpen } from "lucide";
+import { Archive, Folder, FolderOpen } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
@@ -49,7 +49,7 @@ import { dragSource } from "./drag.ts";
 import { Entry, Request, projectFolder } from "./entry.ts";
 import { entryListHeader } from "./entryListHeader.ts";
 import { entryMenu, openProject } from "./entryMenu.ts";
-import { entryRow, sorts, treeRowSpacing } from "./entryRow.ts";
+import { entryRow, treeRowSpacing } from "./entryRow.ts";
 import { listFrame, listLayout } from "./listLayout.ts";
 import { actionButtons, nearEnd } from "./mounts.ts";
 import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./treeQueries.ts";
@@ -196,9 +196,6 @@ function restoreGridPages<E extends { readonly _tag: string }>(
 }
 
 const feedback = notice("library-folder");
-
-const header =
-  "flex min-h-9 items-center border-b border-line bg-surface-raised/50 px-3.5 text-[0.8125rem] font-semibold text-ink-muted";
 
 const groupName = ({ entries }: LibraryRecent[number]) =>
   plural(entries.length, entries.every((e) => e.contents?.kind === "image") ? "image" : "file");
@@ -713,7 +710,7 @@ export const Collection = Html.component({
           .class(frame)
           .children(
             grid
-              ? h.h2.class(heading).children(title)
+              ? !shelf && !sortable && h.h2.class(heading).children(title)
               : entryListHeader(h, {
                   title,
                   view,
@@ -874,47 +871,14 @@ export const Collection = Html.component({
             ),
         );
 
-        const listHeader = grid
-          ? h.div.class(header, "justify-between max-xs:flex-wrap").children(
-              "Folders",
-              h.div.class("flex items-center gap-1 font-normal").children(
-                h.select
-                  .attr("aria-label", "Sort folders by")
-                  .class("h-9 rounded bg-transparent px-1 hover:bg-fill-hover")
-                  .value(view.sort.by === "files" ? "saved" : view.sort.by)
-                  .on("change", ({ value }) => {
-                    const by = sorts.find((x) => x.by === value)?.by ?? "title";
-
-                    return Message.Sorted({ sort: { by, descending: by !== "title" } });
-                  })
-                  .children(
-                    sorts.map(({ by, label }) =>
-                      h.option.key(by).attr("value", by).children(label),
-                    ),
-                  ),
-                h.button
-                  .attrs({
-                    type: "button",
-                    "aria-label": view.sort.descending ? "Sort ascending" : "Sort descending",
-                  })
-                  .on(
-                    "click",
-                    Message.Sorted({
-                      sort: { ...view.sort, descending: !view.sort.descending },
-                    }),
-                  )
-                  .class("grid size-9 place-items-center rounded hover:bg-fill-hover")
-                  .children(
-                    Icon(h, view.sort.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide),
-                  ),
-              ),
-            )
-          : entryListHeader(h, {
-              title: "Folders",
-              view,
-              paths: false,
-              onSort: (sort) => Message.Sorted({ sort }),
-            });
+        const listHeader =
+          !grid &&
+          entryListHeader(h, {
+            title: "Folders",
+            view,
+            paths: false,
+            onSort: (sort) => Message.Sorted({ sort }),
+          });
 
         const builtInRow = (
           entry: Entry,
