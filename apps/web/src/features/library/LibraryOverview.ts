@@ -26,6 +26,7 @@ import {
   addButtonClass,
   menuChoice,
   sortControl,
+  toolbarSort,
   DisplayOptions,
 } from "../overview/overviewMenus.ts";
 import {
@@ -664,6 +665,30 @@ export const LibraryOverview = Html.component({
             })
           : base;
 
+      const sortable = tree || shelf === "trash" || (shelf !== null && Boolean(order));
+
+      const sorting = (
+        sort: LibraryView["sort"],
+        onSort: (sort: LibraryView["sort"]) => Message,
+      ) => ({
+        sorts: shelf
+          ? sorts.map((choice) =>
+              choice.by === "saved" ? { ...choice, label: shelfDates[shelf] } : choice,
+            )
+          : projectsOnly
+            ? sorts.filter(({ by }) => by !== "size")
+            : sorts,
+        sort:
+          sort.by === "files"
+            ? { ...sort, by: "saved" as const }
+            : projectsOnly && sort.by === "size"
+              ? defaultLibraryView.sort
+              : sort,
+        startsAscending: "title" as const,
+        onChange: (next: LibraryView["sort"] | null) =>
+          onSort(next ?? (shelf ? newestFirst : defaultLibraryView.sort)),
+      });
+
       const page = h.div
         .attr("aria-busy", pending ? "true" : undefined)
         .onMount(trackDrops({}).pipe(Mount.map((drop) => Message.Dropped({ drop }))))
@@ -740,6 +765,13 @@ export const LibraryOverview = Html.component({
           onClear: Message.Filtered({ patch: clearedFilters(search, project) }),
           search: toolbarSearch(h, searchOptions),
           actions: [
+            sortable &&
+              !h.props.preview &&
+              view.layout === "grid" &&
+              toolbarSort(h, {
+                ...sorting(saved.sort, (sort) => changeView({ ...saved, sort })),
+                besideSidebar: project !== null,
+              }),
             LayoutButtons(h, {
               label: "Layout",
               choices: layouts,
@@ -771,28 +803,11 @@ export const LibraryOverview = Html.component({
                   onChange: (layout) => edit(withLayout(editing, layout)),
                 }),
               order: [
-                (tree || shelf === "trash" || (shelf && order)) &&
-                  sortControl(h, {
-                    sorts: shelf
-                      ? sorts.map((sort) =>
-                          sort.by === "saved" ? { ...sort, label: shelfDates[shelf] } : sort,
-                        )
-                      : projectsOnly
-                        ? sorts.filter(({ by }) => by !== "size")
-                        : sorts,
-                    sort:
-                      editing.sort.by === "files"
-                        ? { ...editing.sort, by: "saved" }
-                        : projectsOnly && editing.sort.by === "size"
-                          ? defaultLibraryView.sort
-                          : editing.sort,
-                    startsAscending: "title",
-                    onChange: (sort) =>
-                      edit({
-                        ...editing,
-                        sort: sort ?? (shelf ? newestFirst : defaultLibraryView.sort),
-                      }),
-                  }),
+                sortable &&
+                  sortControl(
+                    h,
+                    sorting(editing.sort, (sort) => edit({ ...editing, sort })),
+                  ),
               ],
               draft: viewing,
               onDraft: (draft) => Message.ToggledView({ draft }),

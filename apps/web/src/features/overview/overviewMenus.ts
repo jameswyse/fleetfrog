@@ -81,50 +81,79 @@ export interface Sort<By extends string> {
   readonly descending: boolean;
 }
 
-export function sortControl<M, By extends string>(
+interface SortChoice<M, By extends string> {
+  readonly sorts: ReadonlyArray<{ readonly by: By; readonly label: string }>;
+  readonly sort: Sort<By> | null;
+  readonly startsAscending: By;
+  readonly unsorted?: string;
+  readonly onChange: (sort: Sort<By> | null) => M;
+}
+
+function sortFields<M, By extends string>(
   h: Html.H<M>,
-  options: {
-    readonly sorts: ReadonlyArray<{ readonly by: By; readonly label: string }>;
-    readonly sort: Sort<By> | null;
-    readonly startsAscending: By;
-    readonly unsorted?: string;
-    readonly onChange: (sort: Sort<By> | null) => M;
+  options: SortChoice<M, By> & {
+    readonly select: Omit<Html.H<M>["select"], never>;
+    readonly width: string;
   },
 ) {
-  const { sorts, sort, startsAscending, unsorted, onChange } = options;
+  const { sorts, sort, startsAscending, unsorted, onChange, select, width } = options;
 
+  return [
+    Select(h, {
+      tone: "soft",
+      className: width,
+      element: select.value(sort?.by ?? "").on("change", ({ value }) => {
+        const by = sorts.find((option) => option.by === value)?.by;
+
+        return onChange(by === undefined ? null : { by, descending: by !== startsAscending });
+      }),
+      children: [
+        unsorted !== undefined && h.option.attr("value", "").children(unsorted),
+        ...sorts.map(({ by, label }) => h.option.key(by).attr("value", by).children(label)),
+      ],
+    }),
+    h.button
+      .attrs({
+        type: "button",
+        "aria-label": sort?.descending ? "Sort ascending" : "Sort descending",
+      })
+      .disabled(sort === null)
+      .on("click", () => onChange(sort && { ...sort, descending: !sort.descending }))
+      .class(
+        "grid size-9 shrink-0 place-items-center rounded-md hover:bg-surface-raised disabled:opacity-50",
+      )
+      .children(Icon(h, sort?.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide)),
+  ];
+}
+
+export function sortControl<M, By extends string>(h: Html.H<M>, choice: SortChoice<M, By>) {
   return h.div.class(menuRow).children(
     h.label.attr("for", "overview-sort").children("Sort by"),
     h.span.class("flex min-w-0 gap-1 max-xs:w-full max-xs:flex-wrap").children(
-      Select(h, {
-        tone: "soft",
-        className: "w-40 max-xs:w-full sm:w-36",
-        element: h.select
-          .attr("id", "overview-sort")
-          .value(sort?.by ?? "")
-          .on("change", ({ value }) => {
-            const by = sorts.find((option) => option.by === value)?.by;
-
-            return onChange(by === undefined ? null : { by, descending: by !== startsAscending });
-          }),
-        children: [
-          unsorted !== undefined && h.option.attr("value", "").children(unsorted),
-          ...sorts.map(({ by, label }) => h.option.key(by).attr("value", by).children(label)),
-        ],
+      sortFields(h, {
+        ...choice,
+        select: h.select.attr("id", "overview-sort"),
+        width: "w-40 max-xs:w-full sm:w-36",
       }),
-      h.button
-        .attrs({
-          type: "button",
-          "aria-label": sort?.descending ? "Sort ascending" : "Sort descending",
-        })
-        .disabled(sort === null)
-        .on("click", () => onChange(sort && { ...sort, descending: !sort.descending }))
-        .class(
-          "grid size-9 shrink-0 place-items-center rounded-md hover:bg-surface-raised disabled:opacity-50",
-        )
-        .children(Icon(h, sort?.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide)),
     ),
   );
+}
+
+export function toolbarSort<M, By extends string>(
+  h: Html.H<M>,
+  choice: SortChoice<M, By> & { readonly besideSidebar: boolean },
+) {
+  return h.div
+    .key("sort")
+    .attrs({ role: "group", "aria-label": "Sort" })
+    .class("flex shrink-0 gap-1", choice.besideSidebar ? "max-xl:hidden" : "max-lg:hidden")
+    .children(
+      sortFields(h, {
+        ...choice,
+        select: h.select.attr("aria-label", "Sort by"),
+        width: "w-32",
+      }),
+    );
 }
 
 interface ViewBasics<Column extends string> {
