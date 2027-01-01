@@ -364,3 +364,31 @@ test(
     }),
   ),
 );
+
+test(
+  "a file deleted from an archived folder can be put back, unless the folder was archived since",
+  inLibrary(
+    Effect.gen(function* () {
+      const plans = yield* newFolder("Plans");
+      const old = yield* newFolder("Old", { in: { folder: plans } });
+      const notes = yield* fileIn(old, "Notes.md");
+      const archived = yield* organize({ _tag: "Archive", id: plans });
+      const deleted = yield* trashStep(notes);
+      yield* undo(deleted.change);
+
+      assert.match(yield* openFromLibrary({ id: notes }), {
+        entry: { parent: old, path: ["Plans", "Old"] },
+        trashedAt: null,
+      });
+      assert.deepEqual(yield* readArchive, ["Plans"]);
+
+      yield* undo(archived.change);
+      const again = yield* trashStep(notes);
+      yield* organize({ _tag: "Archive", id: plans });
+      assert.match(yield* refusalOf(undo(again.change)), {
+        _tag: "ChangedSince",
+        entries: [{ id: notes }],
+      });
+    }),
+  ),
+);
