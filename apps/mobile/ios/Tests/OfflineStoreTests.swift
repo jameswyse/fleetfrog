@@ -306,6 +306,18 @@ private struct Shelf {
     #expect(try JSONDecoder().decode(LibraryFile.self, from: Data(listed.utf8)).itemId == "one")
 }
 
+@Test func aRenamedFileLeavesNoCopyUnderItsOldName() async throws {
+    let shelf = Shelf()
+    defer { shelf.remove() }
+    try await shelf.signIn()
+    try await shelf.save("notes", ["a.md": "One", "walks/a.md": "One", "b.md": "Two", "STRASSE.md": "Three"])
+    try await shelf.save("notes", ["track.md": "One", "B.md": "Two", "straße.md": "Three"], version: 2)
+    #expect(await shelf.text("track.md", "One", in: "notes") == "One")
+    #expect(await shelf.text("B.md", "Two", in: "notes") == "Two")
+    #expect(await shelf.text("straße.md", "Three", in: "notes") == "Three")
+    #expect(shelf.stored().count == 3)
+}
+
 @Test func aFileDeletedOnTheHubIsNotKept() {
     let saved = item("notes", ["a.md": "One", "b.md": "Two"])
     let deleted = LibraryFile(path: "a.md", size: 3, mediaType: "text/markdown", sha256: nil, missing: true, deleted: true, url: nil)

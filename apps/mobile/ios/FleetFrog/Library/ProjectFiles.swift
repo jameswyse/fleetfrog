@@ -25,7 +25,7 @@ struct ProjectFiles: View {
     }
 
     var body: some View {
-        List {
+        ListWithoutLines {
             LibraryPagerRows(pager: pager, empty: "No files") { ProjectFileLink(hub: hub, entry: $0) }
         }
         .projectListStyle()
