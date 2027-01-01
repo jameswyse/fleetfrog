@@ -11,6 +11,7 @@ import java.util.UUID
 enum class Screen(val label: String, val path: String) {
     Fleet("Fleet", "/fleet"),
     Usage("Usage", "/usage"),
+    Library("Library", "/library/recent"),
     Projects("Projects", "/projects"),
     Pulls("PRs", "/pull-requests");
 
@@ -18,6 +19,7 @@ enum class Screen(val label: String, val path: String) {
 
     companion object {
         fun last(saved: String?) = entries.firstOrNull { it.name == saved } ?: Fleet
+        fun tabs(library: Boolean) = entries.filter { it != Library || library }
     }
 }
 
@@ -245,7 +247,7 @@ class WorkPage(json: JSONObject, screen: Screen) {
         }
         Screen.Projects -> json.items("projects", ::Project).sortedBy { entry -> groups.indexOfFirst { it.id == entry.group }.let { if (it < 0) groups.size else it } }
         Screen.Pulls -> json.items("rows", ::Pull)
-        Screen.Fleet -> error("Use the fleet reader")
+        Screen.Fleet, Screen.Library -> error("This tab has its own reader")
     }
 }
 

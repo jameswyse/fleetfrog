@@ -21,13 +21,16 @@ import dev.fleetfrog.app.projectPadding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+@Composable
+fun LibraryCard(index: Int, count: Int, content: @Composable () -> Unit) {
+    val top = if (index == 0) 18.dp else 0.dp
+    val bottom = if (index == count - 1) 18.dp else 0.dp
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom), content = content)
+}
+
 fun LazyListScope.libraryRows(hub: Hub, rows: List<LibraryEntry>, details: (LibraryEntry) -> List<String?>, open: (LibraryEntry) -> Unit) {
     itemsIndexed(rows, key = { _, entry -> entry.id }) { index, entry ->
-        val top = if (index == 0) 18.dp else 0.dp
-        val bottom = if (index == rows.lastIndex) 18.dp else 0.dp
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(top, top, bottom, bottom)) {
-            LibraryRow(hub, entry, details(entry)) { open(entry) }
-        }
+        LibraryCard(index, rows.size) { LibraryRow(hub, entry, details(entry)) { open(entry) } }
     }
 }
 
@@ -42,7 +45,7 @@ fun LazyListScope.pagerRows(hub: Hub, pager: LibraryPager, empty: String, scope:
     val next = pager.next
     when {
         problem != null -> item {
-            Retry(problem) { scope.launch { if (pager.next == null) pager.reload() else pager.more() } }
+            Retry(problem) { scope.launch { pager.retry() } }
         }
         rows == null -> item { LoadingBar(Modifier.fillMaxWidth()) }
         next != null -> item(key = next) {
