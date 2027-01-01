@@ -123,6 +123,7 @@ export const App = Html.component({
       PullRequests: "Pull requests",
       LocalWork: "Local work",
       CleanUp: "Clean up",
+      RepositoryTrash: "Trash",
       RepositoryGrid: "Grid",
     };
 

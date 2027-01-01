@@ -36,6 +36,7 @@ export const GroupDialog = Html.component({
             columns: defaultGridColumns,
             machines: [],
             archived: 0,
+            trashed: 0,
           },
           onEmit: {
             Closed: () => Events.Closed(),

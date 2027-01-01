@@ -1,5 +1,4 @@
 import { Array, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
@@ -14,41 +13,20 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { recoveryActions, recoveryDetails, recoveryRow } from "#/ui/recoveryRow.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { TrashTarget } from "@fleetfrog/protocol/domain/action";
-import { ActionRun, type RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
-import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
+import { ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
 import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
-import { sameTarget, trashEntries, type TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
 import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { PurgeDialog, PurgeSelection, purgeSelection } from "./PurgeDialog.ts";
+import { purgeableEntries, repositoryTrashRows, stayingInTrash } from "./repositoryTrashRows.ts";
 import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
 
-function activeRunOn(active: ReadonlyArray<ActionRun>, entry: TrashEntry) {
-  return active.find(
-    (run) =>
-      run.machineId === entry.machine.id &&
-      (run.request._tag === "Restore" || run.request._tag === "Purge") &&
-      sameTarget(run.request.target, entry.target),
-  );
-}
-
-function failedDeletion(latest: ReadonlyArray<ActionRun>, entry: TrashEntry) {
-  const failed = latest.find(
-    (run) =>
-      run.machineId === entry.machine.id &&
-      run.request._tag === "Purge" &&
-      sameTarget(run.request.target, entry.target),
-  );
-
-  return failed?.state._tag === "Finished" && failed.state.outcome._tag === "Failed"
-    ? failed.state.outcome.message
-    : null;
-}
+import type { TrashEntry } from "@fleetfrog/protocol/domain/trashEntries";
 
 function entryDetails<M>(
   h: Html.H<M>,
@@ -116,16 +94,6 @@ function entryDetails<M>(
         h.p.class("text-xs text-danger").children(`Couldn't delete it. ${problem}`),
     ),
   ];
-}
-
-const noRuns: Pick<RunsSnapshot, "active" | "latest"> = { active: [], latest: [] };
-
-function whenEmptied({ machine, item }: TrashEntry, automation: Fleet["automation"]) {
-  const refuses = machine.connection._tag === "Online" && machineBlocker(machine, "Purge") !== null;
-
-  return item._tag !== "Checkout" || refuses
-    ? null
-    : (trashKeptUntil(item.checkout, machine, automation)?.epochMilliseconds ?? null);
 }
 
 const Message = UiSchema.TaggedEnum({
@@ -232,24 +200,8 @@ export const RepositoryTrash = Html.component({
     ClosedPurge: () => null,
   },
   view: (h, purging) => {
-    const { runs } = h.queries;
-    const { active, latest } = AsyncResult.isSuccess(runs) ? runs.value : noRuns;
-    const { automation } = h.props.fleet;
-
-    const rows = trashEntries(h.props.fleet).map((entry) => {
-      const problem = failedDeletion(latest, entry);
-
-      return {
-        entry,
-        run: activeRunOn(active, entry),
-        problem,
-        keptUntil: problem === null ? whenEmptied(entry, automation) : null,
-      };
-    });
-
-    const purgeable = rows.flatMap(({ entry, run }) =>
-      run === undefined && machineBlocker(entry.machine, "Purge") === null ? [entry] : [],
-    );
+    const rows = repositoryTrashRows(h.props.fleet, h.queries.runs);
+    const purgeable = purgeableEntries(rows);
 
     return trashSection(h, {
       id: "repos",
@@ -259,7 +211,9 @@ export const RepositoryTrash = Html.component({
         Button(h, {
           tone: "danger",
           size: "compact",
-          onPress: Message.RequestedPurge({ selection: purgeSelection(purgeable) }),
+          onPress: Message.RequestedPurge({
+            selection: purgeSelection(purgeable, stayingInTrash(rows)),
+          }),
         }).children("Empty the repos trash"),
       content: [
         rows.length === 0

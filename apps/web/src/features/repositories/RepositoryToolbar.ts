@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Archive, ClipboardList, GitBranch, MessagesSquare } from "lucide";
+import { ClipboardList, GitBranch, MessagesSquare } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { GridColumns } from "@fleetfrog/protocol/domain/preferences";
@@ -16,6 +15,7 @@ import { overviewSearch, toolbarSearch } from "../overview/overviewSearch.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { GridFilter, GridOptions } from "./gridLayout.ts";
 import { repositoryMatches } from "./repositoryFilter.ts";
+import { filledShelves } from "./shelf/shelves.ts";
 import { GridViewEvents, ViewControls } from "./ViewControls.ts";
 
 export const repositorySearch = Html.ref("Repository search", "input");
@@ -115,6 +115,7 @@ export const RepositoryToolbar = Html.component({
     ...GridOptions.fields,
     columns: GridColumns,
     archived: Schema.Int,
+    trashed: Schema.Int,
     covered: Schema.Boolean,
     summaryOpen: Schema.optionalKey(Schema.Boolean),
     sessions: Schema.optionalKey(Schema.Boolean),
@@ -132,7 +133,7 @@ export const RepositoryToolbar = Html.component({
     ToggledSummary: ($) => $.emit(Events.ToggledSummary()),
   },
   view: (h) => {
-    const { fleet, filter, query, layout, live, archived, covered, summaryOpen } = h.props;
+    const { fleet, filter, query, layout, live, archived, trashed, covered, summaryOpen } = h.props;
     const { repositories } = fleet;
 
     const hidden = new Set(layout.hidden);
@@ -178,6 +179,7 @@ export const RepositoryToolbar = Html.component({
                   columns: h.props.columns,
                   layout,
                   archived,
+                  trashed,
                   ...(h.props.sessions !== undefined && { sessions: h.props.sessions }),
                 },
                 onEmit: {
@@ -186,19 +188,20 @@ export const RepositoryToolbar = Html.component({
                   Closed: () => undefined,
                 },
               }),
-              archived > 0 &&
+              filledShelves({ archived, trashed }).map(({ name, href, icon, count: held }) =>
                 h.a
-                  .key("archive")
-                  .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
+                  .key(name)
+                  .attrs({ href, title: name })
                   .class(
                     toolClass(false) +
                       " px-2.5 @max-[44rem]:hidden min-[80rem]:@max-[52rem]:hidden",
                   )
                   .children(
-                    Icon(h, Archive),
-                    h.span.class("sr-only").children("Archived"),
-                    h.span.class("tabular-nums").children(String(archived)),
+                    Icon(h, icon),
+                    h.span.class("sr-only").children(name),
+                    h.span.class("tabular-nums").children(String(held)),
                   ),
+              ),
               h.button
                 .key("summary")
                 .attrs({

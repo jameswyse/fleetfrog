@@ -29,6 +29,7 @@ const props = {
   repositories: [repository],
   layout,
   archived: 0,
+  trashed: 0,
 };
 
 const trigger = HtmlLocator.role("button", { name: "View options" });
@@ -180,6 +181,7 @@ test(
         ...props,
         layout: { ...layout, sort: "updated" },
         archived: 0,
+        trashed: 0,
       });
       yield* play.click(trigger);
       assert.equal(HtmlLocator.checked(play.root.get(updatedRadio)), true);

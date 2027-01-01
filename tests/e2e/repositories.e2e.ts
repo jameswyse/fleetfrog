@@ -10,6 +10,7 @@ import {
   actionConfirmation,
   actionResult,
   cleanupEntry,
+  pickEntryAction,
   selectedWorkingTree,
   stateFilter,
   switchBranch,
@@ -338,7 +339,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     await screen.getByRole("button", { name: "View options" }).click();
   }
 
-  await screen.getByRole("link", { name: /^Archived/ }).click();
+  await screen.getByRole("link", { name: /^Archive/ }).click();
   const entry = cleanupEntry(screen, "archive-project");
 
   await expect(entry).toBeVisible();
@@ -357,7 +358,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     .poll(() => git(archived, "worktree", "list", "--porcelain"))
     .toContain(archivedWorktree);
 
-  await entry.getByRole("button", { name: "Unarchive", exact: true }).click();
+  await pickEntryAction(screen, "archive-project", "Unarchive");
   await expect(entry).toBeHidden();
   await expect
     .poll(() => readFileSync(path.join(fixtures.archiveProject, "notes.txt"), "utf8"))
@@ -522,7 +523,7 @@ test("[deterministic] save a shared archive and restore its ignored files on ano
     await screen.getByRole("button", { name: "View options" }).click();
   }
 
-  await screen.getByRole("link", { name: /^Archived/ }).click();
+  await screen.getByRole("link", { name: /^Archive/ }).click();
   await screen.getByRole("combobox", { name: "Use" }).selectOption({ label: "E2E clone machine" });
   const archived = screen.getByRole("listitem").filter({ hasText: "shared-copy" });
   await expect(archived.getByText("E2E machine", { exact: true })).toBeVisible();

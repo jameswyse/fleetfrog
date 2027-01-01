@@ -16,7 +16,12 @@ export const PurgeSelection = Schema.Struct({
   only: Schema.NullOr(Schema.Struct({ name: Schema.String, machine: Schema.String })),
   checkoutBytes: Schema.Finite,
   total: Schema.Int,
+  staying: Schema.Array(
+    Schema.Struct({ machine: Schema.String, count: Schema.Int, reason: Schema.String }),
+  ),
 });
+
+const list = new Intl.ListFormat("en-AU", { type: "conjunction" });
 
 function entryName({ item }: TrashEntry) {
   if (item._tag === "Stash") {
@@ -34,12 +39,14 @@ function oldestBatch(entries: Array.NonEmptyReadonlyArray<TrashEntry>) {
 
 export function purgeSelection(
   eligible: Array.NonEmptyReadonlyArray<TrashEntry>,
+  staying: (typeof PurgeSelection.Type)["staying"] = [],
 ): typeof PurgeSelection.Type {
   const entries = eligible.length > maximumBatchRuns ? oldestBatch(eligible) : eligible;
   const only = entries.length === 1 ? entries[0] : null;
 
   return {
     total: eligible.length,
+    staying,
     entries: Array.map(entries, ({ machine, target }) => ({ machineId: machine.id, target })),
     only: only === null ? null : { name: entryName(only), machine: machineLabel(only.machine) },
     checkoutBytes: entries.reduce(
@@ -52,7 +59,7 @@ export function purgeSelection(
 export const PurgeDialog = confirmation(
   "PurgeDialog",
   PurgeSelection,
-  (h, { entries, only, checkoutBytes, total }) => {
+  (h, { entries, only, checkoutBytes, total, staying }) => {
     const hasRefs = entries.some(({ target }) => target._tag !== "Checkout");
 
     const runs = Array.map(entries, ({ machineId, target }): TargetedRun => ({
@@ -63,10 +70,23 @@ export const PurgeDialog = confirmation(
     const more = total > entries.length;
     const count = entries.length.toLocaleString("en");
 
+    const held = (kind: TrashTarget["_tag"]) =>
+      entries.filter(({ target }) => target._tag === kind).length;
+
+    const described = list.format(
+      [
+        { count: held("Checkout"), one: "checkout", many: "checkouts" },
+        { count: held("Branch"), one: "branch", many: "branches" },
+        { count: held("Stash"), one: "stash", many: "stashes" },
+      ].flatMap(({ count: number, one, many }) =>
+        number === 0 ? [] : [plural(number, one, many)],
+      ),
+    );
+
     const message = more
       ? `The oldest ${count} of ${total.toLocaleString("en")} items will be deleted permanently. Wait for the batch to finish and the list to update, then empty the repos trash again for the rest. `
       : only === null
-        ? `${plural(entries.length, "item")} will be deleted permanently. `
+        ? `${described} will be deleted permanently. `
         : `It will be deleted permanently from ${only.machine}. `;
 
     return {
@@ -79,6 +99,11 @@ export const PurgeDialog = confirmation(
           hasRefs &&
             "Commits nothing else holds are removed when Git next cleans up the repository. ",
           "This can't be undone.",
+        ),
+        ...staying.map(({ machine, count: left, reason }) =>
+          h.p
+            .key(machine)
+            .children(`${plural(left, "item")} on ${machine} will stay in the Trash. ${reason}.`),
         ),
       ],
       action: {

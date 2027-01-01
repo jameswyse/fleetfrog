@@ -99,6 +99,8 @@ test("[deterministic] every page and menu grows and fits the screen with text at
       { address: `${hub.url}/repos/pull-requests`, shows: /jameswyse\/fleetfrog/ },
       { address: `${hub.url}/repos/grid?sessions=true`, shows: "Repos" },
       { address: `${hub.url}/repos/grid`, shows: "Repos" },
+      { address: `${hub.url}/repos/archive`, shows: "Archive" },
+      { address: `${hub.url}/repos/trash`, shows: "Trash" },
       { address: `${hub.url}/library`, shows: "Library" },
       { address: session, shows: /^A customer's endpoint was down/ },
       { address: `${session}?view=timeline`, shows: /^A customer's endpoint was down/ },
@@ -118,7 +120,9 @@ test("[deterministic] every page and menu grows and fits the screen with text at
 
       if (address.includes("/repos/")) {
         await screen
-          .getByRole("button", { name: /^Search (repositories|local work|pull requests)$/ })
+          .getByRole("button", {
+            name: /^Search (repositories|local work|pull requests|Archive|Trash)$/,
+          })
           .press("/");
         await expect(screen.getByRole("searchbox").first()).toBeFocused();
       }

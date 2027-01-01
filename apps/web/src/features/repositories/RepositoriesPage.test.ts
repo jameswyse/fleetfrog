@@ -19,6 +19,7 @@ import {
   unsavedRepositoryLayout,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
@@ -501,13 +502,34 @@ test("panel selection pushes a new target while tabs and working trees replace t
   });
 });
 
+const trashed = {
+  id: TrashId.make("aaaaaaaa-0000-4000-8000-000000000011"),
+  originalPath: "/work/tide-clock",
+  identity: repository.identity,
+  directoryName: "tide-clock",
+  branch: "main",
+  lastCommit: null,
+  trashedAt: machine.pairedAt,
+  firstSeenAt: machine.pairedAt,
+  sizeBytes: 4096,
+  worktrees: [],
+};
+
 test(
-  "Repos links to the archive for admins, and only while something is archived",
+  "Grid links to the Archive and Trash for admins, and only while each holds something",
   testEffect(() =>
     Effect.gen(function* () {
       const withArchive = {
         ...live,
         snapshot: { ...live.snapshot, fleet: { ...fleet, archive: [repository] } },
+      };
+
+      const withTrash = {
+        ...live,
+        snapshot: {
+          ...live.snapshot,
+          fleet: { ...fleet, machines: [{ ...machine, trash: [trashed] }] },
+        },
       };
 
       const signedIn = (role: "admin" | "user") => ({
@@ -519,18 +541,20 @@ test(
 
       const { service } = yield* testLayoutDashboard(defaultRepositoryLayout);
 
-      for (const { hub, viewer, count } of [
-        { hub: withArchive, viewer: signedIn("admin"), count: 1 },
+      for (const { hub, viewer, shown } of [
+        { hub: withArchive, viewer: signedIn("admin"), shown: ["Archive1"] },
+        { hub: withTrash, viewer: signedIn("admin"), shown: ["Trash1"] },
+        { hub: withTrash, viewer: signedIn("user"), shown: [] },
         {
           hub: {
             ...live,
             snapshot: { ...live.snapshot, fleet: { ...fleet, sharedArchiveCount: 2 } },
           },
           viewer: signedIn("admin"),
-          count: 1,
+          shown: ["Archive2"],
         },
-        { hub: withArchive, viewer: signedIn("user"), count: 0 },
-        { hub: live, viewer: signedIn("admin"), count: 0 },
+        { hub: withArchive, viewer: signedIn("user"), shown: [] },
+        { hub: live, viewer: signedIn("admin"), shown: [] },
       ]) {
         const services = yield* Layer.build(
           Layer.mergeAll(
@@ -552,8 +576,8 @@ test(
         }).pipe(Effect.provide(services));
 
         yield* play.expect(HtmlLocator.role("heading", { name: "Repos" })).toExist();
-        const links = play.root.all(HtmlLocator.role("link", { name: /Archived/ }));
-        assert.equal(links.length, count);
+        const links = play.root.all(HtmlLocator.role("link", { name: /^(Archive|Trash)/ }));
+        assert.deepEqual(links.map(Locator.textOf), shown);
       }
     }),
   ),

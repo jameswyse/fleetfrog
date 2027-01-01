@@ -117,3 +117,10 @@ export async function machineSettings(app: App, screen: Screen) {
 export function cleanupEntry(screen: Screen, name: string) {
   return screen.getByRole("listitem").filter({ has: screen.getByText(name, { exact: true }) });
 }
+
+export async function pickEntryAction(screen: Screen, name: string, action: string) {
+  await cleanupEntry(screen, name)
+    .getByRole("button", { name: `Actions for ${name} on E2E machine`, exact: true })
+    .click();
+  await screen.getByRole("menuitem", { name: action, exact: true }).click();
+}
