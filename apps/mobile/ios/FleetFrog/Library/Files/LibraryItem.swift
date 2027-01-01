@@ -9,6 +9,7 @@ struct LibraryEntry: Codable, Identifiable, Hashable, Sendable {
     let folder: Folder?
     let contents: Contents?
     let previewUrl: String?
+    var icon, iconUrl: String?
 
     struct Folder: Codable, Hashable, Sendable {
         let keepTogether: Bool
@@ -44,6 +45,16 @@ struct LibraryItem: Codable, Equatable, Sendable {
         guard let file = present.first(where: { $0.path == lead }) ?? present.first else { return .nothing }
         let images = present.filter { $0.viewer == .image || $0.viewer == .drawing }
         return entry.contents?.kind == "gallery" && images.count > 1 ? .images(images) : .file(file)
+    }
+
+    func current(_ file: LibraryFile) -> LibraryFile? {
+        let present = files.filter { !$0.deleted }
+        return present.first { $0.itemId != nil && $0.itemId == file.itemId } ?? present.first { $0.path == file.path }
+    }
+
+    func readingID(of file: LibraryFile) -> [String?] {
+        let usesOtherFiles = [.website, .markdown].contains(file.viewer)
+        return [file.path, file.sha256, usesOtherFiles ? version.map(String.init) : nil]
     }
 
     func keepingFiles(from saved: LibraryItem) -> LibraryItem {

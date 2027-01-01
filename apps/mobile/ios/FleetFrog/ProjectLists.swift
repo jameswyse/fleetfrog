@@ -20,7 +20,7 @@ private struct ProjectList<Row: Identifiable & Decodable, Content: View>: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        List {
+        ListWithoutLines {
             RefreshProblem(problem: page.problem, retry: load)
             if let value = page.value {
                 if value.partial == true { Text("Some pull requests may be missing.").foregroundStyle(.secondary) }
@@ -125,7 +125,7 @@ struct ProblemLink: View {
 
     var body: some View {
         NavigationLink {
-            List {
+            ListWithoutLines {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(problem.title).font(.title2.bold())
                     Text(metadata(showStatus: true)).font(.subheadline).foregroundStyle(.secondary)
@@ -192,7 +192,7 @@ struct RepoList: View {
     var body: some View {
         ProjectList(hub: hub, path: path, empty: "No repos") { (repo: ProjectRepo, _, _) in
             NavigationLink {
-                List {
+                ListWithoutLines {
                     Text(repo.label).font(.title2.bold()).textSelection(.enabled)
                     if let branch = repo.defaultBranch { LabeledContent("Default branch", value: branch) }
                     ForEach(repo.copies) { copy in

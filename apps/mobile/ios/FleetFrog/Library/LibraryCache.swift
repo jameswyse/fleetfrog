@@ -6,7 +6,7 @@ enum LibraryCache {
 
     @MainActor static func clear() {
         try? FileManager.default.removeItem(at: root)
-        LibraryPictures.clear()
+        HubPictures.clear()
     }
 
     static func emptyTemporaryFolder() {

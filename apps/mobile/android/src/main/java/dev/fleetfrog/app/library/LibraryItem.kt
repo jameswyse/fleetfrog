@@ -1,5 +1,6 @@
 package dev.fleetfrog.app.library
 
+import dev.fleetfrog.app.Dashboard
 import dev.fleetfrog.app.instant
 import dev.fleetfrog.app.items
 import dev.fleetfrog.app.number
@@ -54,7 +55,10 @@ class LibraryEntry(json: JSONObject) {
         else -> "File"
     }
 
-    val symbol = if (opensAsFolder) "folder" else when (contents?.kind) {
+    val iconUrl = json.text("iconUrl")
+    private val icon = json.text("icon")
+
+    private val kindSymbol = if (opensAsFolder) "folder" else when (contents?.kind) {
         "document" -> "file-text"
         "tasks" -> "list-checks"
         "image" -> "image"
@@ -64,6 +68,8 @@ class LibraryEntry(json: JSONObject) {
         "website" -> "app-window"
         else -> "file"
     }
+
+    val symbol by lazy { icon?.takeIf(Dashboard.icons::has) ?: kindSymbol }
 
     val picture by lazy {
         val lead = contents?.lead

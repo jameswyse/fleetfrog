@@ -26,6 +26,7 @@ import java.time.Instant
 import java.util.UUID
 
 private const val manifest = "item.json"
+private const val iconPrefix = "icon-"
 private const val spareSpace = 1_000_000L
 internal const val lockedMessage = "Saved files are locked. Sign in again to open them."
 private const val noSpace = "There isn't enough space on this device."
@@ -34,12 +35,12 @@ private val checkEvery = Duration.ofMinutes(15)
 
 private fun named(text: String) = hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
 
-private fun replace(place: File, text: String) {
+private fun replace(place: File, write: (File) -> Unit) {
     val folder = requireNotNull(place.parentFile)
     if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) throw IOException()
     val written = File.createTempFile("write", null, folder)
     try {
-        written.writeText(text)
+        write(written)
         if (!written.renameTo(place)) throw IOException()
     } finally {
         written.delete()
@@ -60,6 +61,7 @@ class SavedFiles(
     private val scope: CoroutineScope,
     private val now: () -> Instant = Instant::now,
     private val details: suspend (String) -> LibraryItem,
+    private val picture: suspend (String) -> ByteArray,
     private val download: suspend (LibraryFile, File) -> Unit,
 ) {
     private val signInPlace = File(home, "sign-in.json")
@@ -85,6 +87,10 @@ class SavedFiles(
     fun files(id: String): Pair<LibraryItem, ItemFiles>? {
         val item = copies[id]?.takeIf { open } ?: return null
         return directory(id)?.let { item to ItemFiles(item.files, it, { if (!open) throw HubProblem(lockedMessage) }, download) }
+    }
+
+    fun iconPlace(entry: LibraryEntry): File? = entry.iconUrl?.takeIf { has(entry.id) }?.let { address ->
+        directory(entry.id)?.let { File(it, iconPrefix + named(address)) }
     }
 
     suspend fun load() = withContext(Dispatchers.IO) {
@@ -161,7 +167,8 @@ class SavedFiles(
         val id = latest.entry.id
         val kept = copies[id]?.takeIf { open } ?: return null
         val merged = latest.keepingFiles(kept)
-        val started = if (kept.source.toString() != merged.source.toString()) save(merged, null, quiet) else null
+        val lacksIcon = iconPlace(merged.entry)?.let { withContext(Dispatchers.IO) { !it.isFile } } == true
+        val started = if (lacksIcon || kept.source.toString() != merged.source.toString()) save(merged, null, quiet) else null
         try {
             jobs[id]?.join()
         } catch (cancelled: CancellationException) {
@@ -178,9 +185,13 @@ class SavedFiles(
         problems.remove(id)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                withContext(Dispatchers.IO) { collect(item, opened, folder) }
-                withContext(NonCancellable) {
-                    withContext(Dispatchers.IO) { replace(File(folder, manifest), item.source.toString()) }
+                val filesSaved = copies[id]?.source?.toString() == item.source.toString()
+                withContext(Dispatchers.IO) {
+                    if (!filesSaved) collect(item, opened, folder)
+                    item.entry.iconUrl?.let { keepIcon(it, folder) }
+                }
+                if (!filesSaved) withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { replace(File(folder, manifest)) { it.writeText(item.source.toString()) } }
                     publish(item, folder)
                     withContext(Dispatchers.IO) { keepOnlyFilesOf(item, folder) }
                 }
@@ -229,9 +240,22 @@ class SavedFiles(
         files.forEach { kept.open(it.path) }
     }
 
+    private suspend fun keepIcon(address: String, folder: File) {
+        val place = File(folder, iconPrefix + named(address))
+        if (place.isFile) return
+        try {
+            val bytes = picture(address)
+            replace(place) { it.writeBytes(bytes) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+    }
+
     private fun keepOnlyFilesOf(item: LibraryItem, folder: File) {
+        val icon = item.entry.iconUrl?.let { iconPrefix + named(it) }
         val names = item.files.filter { it.available }.groupBy({ it.sha256 }, { it.name })
-        for (place in folder.listFiles().orEmpty().filter { it.name != manifest }) {
+        for (place in folder.listFiles().orEmpty().filter { it.name != manifest && it.name != icon }) {
             val kept = names[place.name]
             if (kept == null) place.deleteRecursively()
             else place.listFiles().orEmpty().filter { it.name !in kept }.forEach(File::delete)
@@ -245,7 +269,7 @@ class SavedFiles(
     @Synchronized private fun keep(saved: SavedSignIn) {
         if (closed) return
         signIn = saved
-        runCatching { replace(signInPlace, saved.json().toString()) }
+        runCatching { replace(signInPlace) { it.writeText(saved.json().toString()) } }
     }
 
     private fun readCopies() {

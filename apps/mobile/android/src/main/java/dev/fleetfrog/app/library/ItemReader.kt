@@ -163,7 +163,6 @@ private fun ContentsList(item: LibraryItem, open: (LibraryFile) -> Unit) {
             ListItem({ Text(file.name) }, if (file.missing) Modifier else Modifier.clickable { open(file) },
                 supportingContent = { Text(listOf(folder, size).filter { it.isNotEmpty() }.joinToString(" · ")) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent))
-            HorizontalDivider()
         }
     }
 }

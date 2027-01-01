@@ -173,11 +173,14 @@ export const sendPreview = Effect.fnUntraced(function* (
     : HttpServerResponse.uint8Array(preview.data, { contentType: preview.mediaType, headers });
 });
 
-export const sendPicture = Effect.fnUntraced(function* (data: Uint8Array) {
+export const sendPicture = Effect.fnUntraced(function* (
+  data: Uint8Array,
+  contentType: ImageMediaType = "image/png",
+) {
   const etag = `"${hash("sha256", data)}"`;
   const headers = { "cache-control": privately, etag };
 
   return alreadyHas(yield* HttpServerRequest.HttpServerRequest, etag)
     ? HttpServerResponse.empty({ status: 304, headers })
-    : HttpServerResponse.uint8Array(data, { contentType: "image/png", headers });
+    : HttpServerResponse.uint8Array(data, { contentType, headers });
 });

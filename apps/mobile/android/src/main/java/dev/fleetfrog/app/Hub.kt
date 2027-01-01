@@ -17,6 +17,7 @@ import dev.fleetfrog.app.library.LibraryItem
 import dev.fleetfrog.app.library.copyUpTo
 import dev.fleetfrog.app.library.hex
 import dev.fleetfrog.app.library.libraryItemUnavailable
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -45,6 +46,8 @@ class HubProblem(
 ) : IOException(message)
 
 private const val mobileApi = "/mobile/v1"
+private const val largestPicture = 4_000_000
+private val fileRoutes = listOf("/library/items/", "/library/icons/", "/machine-icons/").map { mobileApi + it }
 
 class Hub(val origin: String, private val token: String) {
     @Volatile var renewed: (Instant) -> Unit = {}
@@ -89,8 +92,8 @@ class Hub(val origin: String, private val token: String) {
 
     suspend fun libraryItem(id: String) = LibraryItem(request("/library/items/" + UUID.fromString(id)))
 
-    suspend fun <T : Any> libraryBytes(address: String, timeout: Long = Long.MAX_VALUE, read: (InputStream) -> T): T {
-        if (!address.startsWith("$mobileApi/library/items/")) throw HubProblem("Couldn't read the hub's reply.")
+    private suspend fun <T : Any> bytes(address: String, timeout: Long = Long.MAX_VALUE, read: (InputStream) -> T): T {
+        if (fileRoutes.none(address::startsWith)) throw HubProblem("Couldn't read the hub's reply.")
         val path = address.removePrefix(mobileApi)
         val connection = connection(path)
         return connection.exchange(timeout) {
@@ -102,9 +105,21 @@ class Hub(val origin: String, private val token: String) {
 
     val signInKey by lazy { hex(MessageDigest.getInstance("SHA-256").digest("$origin\n$token".toByteArray())) }
 
-    suspend fun download(file: LibraryFile, place: File) = libraryBytes(requireNotNull(file.url)) { input ->
+    suspend fun download(file: LibraryFile, place: File) = bytes(requireNotNull(file.url)) { input ->
         place.outputStream().use { input.copyUpTo(file.size, it) }
         Unit
+    }
+
+    suspend fun picture(address: String): ByteArray = bytes(address, 20_000) { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(1 shl 14)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+            if (output.size() > largestPicture) throw IOException()
+        }
+        output.toByteArray()
     }
 
     private fun HttpURLConnection.reportRenewal() { instant(getHeaderField("FleetFrog-Expires-At"))?.let { runCatching { renewed(it) } } }

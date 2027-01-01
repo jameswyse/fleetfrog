@@ -44,7 +44,9 @@ fun projectColor(group: FleetGroup?): Color {
 fun ProjectBadge(project: Project, group: FleetGroup?) {
     val tint = projectColor(group)
     Surface(shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = 0.12f)) {
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { ProjectGlyph(project.icon, tint) }
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            ProjectGlyph(project.icon, tint, if (project.icon?.startsWith("data:") == true) 32.dp else 25.dp)
+        }
     }
 }
 
@@ -53,7 +55,7 @@ fun ProjectGroup(group: FleetGroup?) {
     Row(Modifier.padding(start = 12.dp, top = 18.dp, bottom = 8.dp).semantics { heading() },
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val tint = projectColor(group)
-        group?.icon?.let { ProjectGlyph(it, tint) }
+        if (group != null) ProjectGlyph(group.icon ?: "folder", tint)
         Text(group?.name ?: "Other", style = MaterialTheme.typography.titleMedium, color = tint)
     }
 }
