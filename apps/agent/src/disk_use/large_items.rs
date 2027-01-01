@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::ops::ControlFlow;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -56,7 +57,7 @@ pub struct Places {
 }
 
 impl Places {
-    pub fn on(disk: &HomeDisk) -> Option<Places> {
+    pub fn on(disk: &HomeDisk, private: Vec<PathBuf>) -> Option<Places> {
         disk.may_walk_home().then(|| {
             let temporary = temporary_folders()
                 .into_iter()
@@ -67,6 +68,7 @@ impl Places {
                 &disk.home,
                 temporary,
                 disk.mount_points(),
+                private,
                 cfg!(target_os = "macos"),
                 MINIMUM_BYTES,
             )
@@ -77,6 +79,7 @@ impl Places {
         home: &Path,
         temporary: impl IntoIterator<Item = PathBuf>,
         mount_points: HashSet<PathBuf>,
+        private: Vec<PathBuf>,
         mac: bool,
         minimum_bytes: u64,
     ) -> Places {
@@ -108,6 +111,9 @@ impl Places {
                 starts.push((folder, LargeItemKind::Temporary));
             }
         }
+
+        starts.retain(|(start, _)| !private.iter().any(|folder| start.starts_with(folder)));
+        skipped.extend(private);
 
         Places {
             starts,
@@ -208,6 +214,12 @@ fn large_item(path: &Path, bytes: u64, incomplete: bool, kind: LargeItemKind) ->
     })
 }
 
+fn may_be_named(kind: LargeItemKind, owner: u32) -> bool {
+    let user = unsafe { libc::geteuid() };
+
+    kind != LargeItemKind::Temporary || user == 0 || owner == user
+}
+
 impl Walk {
     fn visit(
         &mut self,
@@ -233,16 +245,21 @@ impl Walk {
                 Entry::File { name, size } => {
                     visit.rebuildable |= name == "CACHEDIR.TAG" || name == ".rustc_info.json";
 
-                    if size.shared_id.is_none_or(|id| counted.insert(id)) {
+                    let large = (size.bytes >= places.minimum_bytes).then(|| visit.path.join(name));
+                    let is_left_out = large.as_ref().is_some_and(|path| {
+                        places.skips(path)
+                            || !path
+                                .symlink_metadata()
+                                .is_ok_and(|file| may_be_named(kind, file.uid()))
+                    });
+
+                    if !is_left_out && size.shared_id.is_none_or(|id| counted.insert(id)) {
                         visit.bytes += size.bytes;
 
-                        if size.bytes >= places.minimum_bytes {
-                            visit.large.extend(large_item(
-                                &visit.path.join(name),
-                                size.bytes,
-                                false,
-                                kind,
-                            ));
+                        if let Some(path) = large {
+                            visit
+                                .large
+                                .extend(large_item(&path, size.bytes, false, kind));
                         }
                     }
                 }
@@ -294,7 +311,9 @@ impl Walk {
 
                     let folder = (!places.skips(&path)).then(|| Folder::open(&path));
                     let inside = match folder {
-                        Some(Ok(folder)) if folder.device == device => {
+                        Some(Ok(folder))
+                            if folder.device == device && may_be_named(*kind, folder.owner) =>
+                        {
                             Some(self.visit(&folder, path, places, *kind))
                         }
                         Some(Err(error)) if error.kind() != ErrorKind::NotFound => {
@@ -325,7 +344,12 @@ impl Walk {
                 let is_large = current.bytes >= places.minimum_bytes;
                 let holds_apps = places.folders_of_apps.contains(&current.path);
 
-                if current.rebuildable && is_large && !inside_rebuildable && !holds_apps {
+                if current.rebuildable
+                    && is_large
+                    && !inside_rebuildable
+                    && !holds_apps
+                    && !current.holds_something_counted
+                {
                     outer.holds_something_counted = true;
                     outer.large.extend(current.item(LargeItemKind::Rebuildable));
                 } else if holds_apps || current.holds_something_counted {

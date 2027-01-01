@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,10 @@ impl Boundaries {
         places
             .into_iter()
             .any(|place| self.0.iter().any(|folder| paths::is_within(place, folder)))
+    }
+
+    pub fn into_paths(self) -> Vec<PathBuf> {
+        self.0.into_iter().map(PathBuf::from).collect()
     }
 }
 

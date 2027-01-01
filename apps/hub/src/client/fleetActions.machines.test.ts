@@ -276,7 +276,7 @@ test(
       assert.match((yield* list("disk-use", machineId)).current, {
         measurement: { state: "Idle" },
         latest: {
-          disk: { usedBytes: 600 },
+          disk: { usedBytes: 600, nearlyFull: false },
           groups: [{ kind: "repositories", bytes: 250 }],
           everythingElseBytes: 350,
           otherLargeItems: [{ path: "/orchard/old/target", kind: "rebuildable", bytes: 90 }],

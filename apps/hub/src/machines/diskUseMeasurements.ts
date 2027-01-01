@@ -58,7 +58,7 @@ const encodeDiskUse = Schema.encodeSync(JsonColumn(DiskUse));
 const encodeGrowth = Schema.encodeSync(JsonColumn(DiskGrowth));
 
 const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ measurement: JsonColumn(DiskUse) })),
+  Schema.Array(Schema.Struct({ measurement: JsonColumn(DiskUse), mayNameFolders: Schema.Boolean })),
 );
 
 const decodeKept = Schema.decodeUnknownEffect(
@@ -71,7 +71,13 @@ const decodeKept = Schema.decodeUnknownEffect(
 );
 
 const decodeGrowth = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ machineId: MachineId, growth: JsonColumn(DiskGrowth) })),
+  Schema.Array(
+    Schema.Struct({
+      machineId: MachineId,
+      growth: JsonColumn(DiskGrowth),
+      mayNameFolders: Schema.Boolean,
+    }),
+  ),
 );
 
 function measurementOf(attempt: Attempt | null) {
@@ -146,10 +152,18 @@ export class DiskUseMeasurements extends Context.Service<
         });
 
       const latest = Effect.fn("DiskUseMeasurements.latest")(function* (machineId: MachineId) {
-        const [row] = yield* sql`select measurement_json as measurement from disk_use
+        const [row] = yield* sql`select measurement_json as measurement,
+            allows_repositories as "mayNameFolders"
+          from disk_use join machines on machines.id = machine_id
           where machine_id = ${machineId}`.pipe(Effect.flatMap(decodeRows));
 
-        return row?.measurement ?? null;
+        if (row === undefined) {
+          return null;
+        }
+
+        const { largeItems, ...withoutNames } = row.measurement;
+
+        return row.mayNameFolders && largeItems ? { ...withoutNames, largeItems } : withoutNames;
       });
 
       const save = Effect.fnUntraced(function* (machineId: MachineId, use: DiskUse) {
@@ -392,10 +406,21 @@ export class DiskUseMeasurements extends Context.Service<
             Effect.withSpan("DiskUseMeasurements.measureCopies"),
           ),
         latest,
-        growth: sql`select machine_id as "machineId", growth_json as growth from disk_use
+        growth: sql`select machine_id as "machineId", growth_json as growth,
+            allows_repositories as "mayNameFolders"
+          from disk_use join machines on machines.id = machine_id
           where growth_json is not null`.pipe(
           Effect.flatMap(decodeGrowth),
-          Effect.map((rows) => new Map(rows.map(({ machineId, growth }) => [machineId, growth]))),
+          Effect.map(
+            (rows) =>
+              new Map(
+                rows
+                  .filter(
+                    ({ growth, mayNameFolders }) => mayNameFolders || growth.grew._tag !== "Item",
+                  )
+                  .map(({ machineId, growth }) => [machineId, growth]),
+              ),
+          ),
           Effect.withSpan("DiskUseMeasurements.growth"),
         ),
         measureSince: Effect.fn("DiskUseMeasurements.measureSince")(

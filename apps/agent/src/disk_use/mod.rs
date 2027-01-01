@@ -35,7 +35,7 @@ pub struct MeasuredFolders {
     pub trash: Option<String>,
     pub home: String,
     pub sessions: Vec<Place>,
-    pub may_name_folders: bool,
+    pub may_name_folders_except: Option<Vec<PathBuf>>,
 }
 
 struct Start<Of> {
@@ -266,7 +266,7 @@ async fn measure_starts(starts: Starts, walk: &mut Walk) -> Result<Measured, Sto
 }
 
 async fn measure_folders(
-    folders: MeasuredFolders,
+    mut folders: MeasuredFolders,
     disk: HomeDisk,
     stop: &Cancel,
     repositories_only: bool,
@@ -282,7 +282,10 @@ async fn measure_folders(
             priority::run_in_background();
         }
 
-        let names_folders = folders.may_name_folders && !repositories_only;
+        let may_name_folders_except = folders
+            .may_name_folders_except
+            .take()
+            .filter(|_| !repositories_only);
         let (mut starts, mut claimed) = Starts::claim(folders, &disk);
         claimed.extend(container_storage);
         if repositories_only {
@@ -298,9 +301,8 @@ async fn measure_folders(
                 let until = end.min(Instant::now() + LARGE_ITEMS_LIMIT);
 
                 Ok(Measured {
-                    large_items: names_folders
-                        .then(|| large_items::Places::on(&disk))
-                        .flatten()
+                    large_items: may_name_folders_except
+                        .and_then(|private| large_items::Places::on(&disk, private))
                         .map(|places| walk.find_large_items(&places, until))
                         .transpose()?,
                     ..measured

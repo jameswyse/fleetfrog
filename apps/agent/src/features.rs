@@ -19,11 +19,12 @@ use crate::limits::{self, FailingHomes};
 use crate::log;
 use crate::menu_bar::MenuBar;
 use crate::policy::{AgentPolicy, load_policy, policy_path, record_policy_defaults};
+use crate::private_folders;
 use crate::program_reports::ProgramReports;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, CoreRequest,
-    FolderOutcome, HistoryTool, HubCommand, MachineInfo, ReportedPermissions, SystemUsage, Tier,
-    failed,
+    DiskUseResult, FolderOutcome, HistoryTool, HubCommand, MachineInfo, ReportedPermissions,
+    SystemUsage, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::silent_drives::{NOT_ANSWERING, Silent, ask, until_answering};
@@ -778,7 +779,17 @@ impl Session {
                     (Vec::new(), None, None)
                 };
 
-                disk_use::measure(
+                let private_folders = if allows(Tier::Repositories) {
+                    private_folders::load().ok()
+                } else {
+                    None
+                };
+                let may_name_folders_except = match &private_folders {
+                    Some(folders) => Some(folders.boundaries().await.into_paths()),
+                    None => None,
+                };
+
+                let mut measured = disk_use::measure(
                     MeasuredFolders {
                         checkouts,
                         archive,
@@ -787,12 +798,20 @@ impl Session {
                         sessions: may_read_sessions
                             .then(disk_use::session_places)
                             .unwrap_or_default(),
-                        may_name_folders: allows(Tier::Repositories),
+                        may_name_folders_except,
                     },
                     &stop,
                     repositories_only,
                 )
-                .await
+                .await;
+
+                if let Some(DiskUseResult::Measured { r#use }) = &mut measured
+                    && private_folders::load().ok() != private_folders
+                {
+                    r#use.large_items = None;
+                }
+
+                measured
             };
             let measured = stop.unless_cancelled(measure).await.flatten();
             let Some(result) = measured else {

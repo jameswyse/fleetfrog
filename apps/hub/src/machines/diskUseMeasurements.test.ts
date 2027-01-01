@@ -637,3 +637,48 @@ test(
     }).pipe(Effect.scoped, Effect.provide(layer)),
   ),
 );
+
+test(
+  "names of large folders stay hidden once their machine stops showing repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const measurements = yield* DiskUseMeasurements;
+      const machines = yield* MachineStore;
+      const commands = yield* connectPump;
+
+      const allowRepositories = (repositories: boolean) =>
+        machines.recordPermissions(machineId, {
+          allowedTiers: [],
+          policyReadable: true,
+          permissions: { repositories },
+        });
+
+      const withFolder = (freeGB: number, folderGB: number): DiskUse => ({
+        ...containersOn("2026-12-01", { freeGB, containersGB: 10 }),
+        largeItems: {
+          items: [{ path: "/work-old", kind: "folder", bytes: folderGB * 1e9, incomplete: false }],
+        },
+      });
+
+      for (const use of [withFolder(200, 10), withFolder(30, 180)]) {
+        yield* measurements.measure(machineId);
+        yield* measurements.receive({
+          machineId,
+          requestId: yield* nextMeasuring(commands),
+          result: { _tag: "Measured", use },
+        });
+      }
+
+      const namesFolder = Effect.gen(function* () {
+        const use = yield* measurements.latest(machineId);
+
+        return [use?.largeItems !== undefined, (yield* measurements.growth).has(machineId)];
+      });
+
+      assert.deepEqual(yield* namesFolder, [true, true]);
+      yield* allowRepositories(false);
+      assert.deepEqual(yield* namesFolder, [false, false]);
+      assert.equal((yield* measurements.latest(machineId))?.groups[0]?.bytes, 10e9);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  ),
+);

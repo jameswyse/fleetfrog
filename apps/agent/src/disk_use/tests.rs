@@ -39,7 +39,7 @@ fn folders(home: &Sandbox, checkouts: Vec<CheckoutLocation>) -> MeasuredFolders 
         trash: Some(home.path("trash")),
         home: home.path(""),
         sessions: Vec::new(),
-        may_name_folders: true,
+        may_name_folders_except: Some(Vec::new()),
     }
 }
 
@@ -472,7 +472,14 @@ fn find_large_items(
 }
 
 fn on_linux(home: &Path) -> large_items::Places {
-    large_items::Places::new(home, Vec::new(), HashSet::new(), false, LARGE_BYTES)
+    large_items::Places::new(
+        home,
+        Vec::new(),
+        HashSet::new(),
+        Vec::new(),
+        false,
+        LARGE_BYTES,
+    )
 }
 
 fn named(home: &Sandbox, found: &LargeItems) -> Vec<(String, LargeItemKind)> {
@@ -548,7 +555,14 @@ fn names_large_temporary_files() {
 
     let temporary = PathBuf::from(home.path("temporary"));
     let found = find_large_items(&home, &[], |home| {
-        large_items::Places::new(home, [temporary], HashSet::new(), false, LARGE_BYTES)
+        large_items::Places::new(
+            home,
+            [temporary],
+            HashSet::new(),
+            Vec::new(),
+            false,
+            LARGE_BYTES,
+        )
     });
 
     assert_eq!(
@@ -573,7 +587,14 @@ fn names_the_temporary_folder_for_small_files_beside_the_large_ones() {
 
     let temporary = PathBuf::from(home.path("temporary"));
     let found = find_large_items(&home, &[], |home| {
-        large_items::Places::new(home, [temporary], HashSet::new(), false, LARGE_BYTES)
+        large_items::Places::new(
+            home,
+            [temporary],
+            HashSet::new(),
+            Vec::new(),
+            false,
+            LARGE_BYTES,
+        )
     });
 
     assert_eq!(
@@ -639,7 +660,7 @@ fn never_opens_a_mounted_drive_or_a_folder_that_makes_macos_ask_for_permission()
 
     let mounted = HashSet::from(["Library/Android", "drive"].map(|path| home.path(path).into()));
     let found = find_large_items(&home, &[], |home| {
-        large_items::Places::new(home, Vec::new(), mounted, true, LARGE_BYTES)
+        large_items::Places::new(home, Vec::new(), mounted, Vec::new(), true, LARGE_BYTES)
     });
 
     assert_eq!(
@@ -680,16 +701,93 @@ fn keeps_what_it_found_when_time_runs_out() {
     assert_eq!(found.items.len(), 1);
 }
 
+#[test]
+fn never_says_a_folder_with_a_repository_inside_can_be_rebuilt() {
+    let home = Sandbox::new();
+
+    write(&home.path("work/CACHEDIR.TAG"), 1);
+    write(&home.path("work/plum/stone"), LARGE);
+    write(&home.path("work/survey/map"), LARGE);
+
+    let found = find_large_items(&home, &["work/plum"], on_linux);
+
+    assert_eq!(
+        named(&home, &found),
+        [("work/survey".into(), LargeItemKind::Folder)]
+    );
+}
+
+#[test]
+fn never_names_another_accounts_temporary_files() {
+    let home = Sandbox::new();
+
+    write(&home.path("seeds.img"), LARGE);
+
+    let found = find_large_items(&home, &[], |home| {
+        large_items::Places::new(
+            home,
+            ["/usr/bin".into()],
+            HashSet::new(),
+            Vec::new(),
+            false,
+            LARGE_BYTES,
+        )
+    });
+
+    assert!(
+        found
+            .items
+            .iter()
+            .all(|item| !item.path.starts_with("/usr/bin/"))
+    );
+    assert_eq!(named(&home, &found).last().unwrap().0, "seeds.img");
+}
+
+#[test]
+fn never_names_a_private_folder_or_anything_inside_it() {
+    let home = Sandbox::new();
+    let temporary = PathBuf::from(home.path("secret/temporary"));
+
+    write(&home.path("secret/letters/one"), LARGE);
+    write(&home.path("secret/temporary/download"), LARGE);
+    write(&home.path("clients/acme/target/CACHEDIR.TAG"), 1);
+    write(&home.path("clients/acme/target/out"), LARGE);
+    write(&home.path("clients/plum/map"), LARGE);
+    write(&home.path("seeds.img"), LARGE);
+    write(&home.path("diary"), LARGE);
+
+    let found = find_large_items(&home, &[], |home| {
+        let private = ["secret", "clients/acme", "diary"].map(|path| home.join(path));
+
+        large_items::Places::new(
+            home,
+            [temporary],
+            HashSet::new(),
+            private.into(),
+            false,
+            LARGE_BYTES,
+        )
+    });
+
+    assert_eq!(
+        named(&home, &found),
+        [
+            ("clients".into(), LargeItemKind::Folder),
+            ("seeds.img".into(), LargeItemKind::Folder),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn reports_no_large_items_when_it_may_not_read_repositories() {
     let home = Sandbox::new();
 
     write(&home.path("plum/large"), LARGE);
 
-    for (may_name_folders, repositories_only) in [(false, false), (true, true)] {
+    for (may_name_folders_except, repositories_only) in [(None, false), (Some(Vec::new()), true)] {
         let measured = measure_folders(
             MeasuredFolders {
-                may_name_folders,
+                may_name_folders_except,
                 ..folders(&home, Vec::new())
             },
             HomeDisk::read(&home.path("")),
