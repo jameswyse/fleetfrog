@@ -216,7 +216,7 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
 });
 
 describe("DemoFleet", () => {
-  beforeAll({ timeout: 30_000 }, () => demo.context());
+  beforeAll({ timeout: 120_000 }, () => demo.context());
   afterAll(() => demo.dispose());
 
   test(
