@@ -885,6 +885,7 @@ test(
         prompts: 1,
         worked: 0,
         incomplete: false,
+        endedShort: false,
         started: 0,
         startedTools: [],
       };

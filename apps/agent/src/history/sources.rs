@@ -106,6 +106,7 @@ pub struct Listing {
     pub files: Vec<SessionFile>,
     pub out_of_date: HashSet<HistoryTool>,
     pub whole: HashSet<HistoryTool>,
+    pub unread: HashSet<HistoryTool>,
 }
 
 impl FromIterator<Listing> for Listing {
@@ -116,6 +117,7 @@ impl FromIterator<Listing> for Listing {
             all.files.extend(listing.files);
             all.out_of_date.extend(listing.out_of_date);
             all.whole.extend(listing.whole);
+            all.unread.extend(listing.unread);
         }
 
         all
@@ -567,17 +569,26 @@ fn are_session_folders_certain(tool: HistoryTool) -> bool {
         && separate.is_none_or(|folder| is_there_or_absent(&folder))
 }
 
+fn keeps_one_log_for_each_session(tool: HistoryTool) -> bool {
+    matches!(
+        tool,
+        HistoryTool::Codex | HistoryTool::ClaudeCode | HistoryTool::Deepseek | HistoryTool::Pi
+    )
+}
+
 fn list_logs(tool: HistoryTool) -> Listing {
     let certain = are_session_folders_certain(tool);
     let walks: Vec<Walk> = session_folders(tool)
         .iter()
         .map(|folder| read_folder(folder, tool))
         .collect();
-    let whole = certain && !walks.is_empty() && walks.iter().all(|walk| walk.whole);
+    let read = certain && walks.iter().all(|walk| walk.whole);
+    let only = |holds: bool| holds.then_some(tool).into_iter().collect();
 
     Listing {
+        whole: only(read && !walks.is_empty()),
+        unread: only(!read && keeps_one_log_for_each_session(tool)),
         files: walks.into_iter().flat_map(|walk| walk.files).collect(),
-        whole: whole.then_some(tool).into_iter().collect(),
         ..Listing::default()
     }
 }

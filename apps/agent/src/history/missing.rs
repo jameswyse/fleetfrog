@@ -12,6 +12,7 @@ const MOST_PER_REPORT: usize = 256;
 pub struct Found {
     keys: HashSet<SessionKey>,
     whole: HashSet<HistoryTool>,
+    unread: HashSet<HistoryTool>,
 }
 
 impl Found {
@@ -19,11 +20,16 @@ impl Found {
         Self {
             keys: listing.files.iter().map(|file| file.key.clone()).collect(),
             whole: listing.whole.clone(),
+            unread: listing.unread.clone(),
         }
     }
 
     pub fn searched_everywhere_for(&self, tool: HistoryTool) -> bool {
         self.whole.contains(&tool)
+    }
+
+    pub fn could_not_read_a_folder_of(&self, tool: HistoryTool) -> bool {
+        self.unread.contains(&tool)
     }
 }
 
@@ -31,6 +37,7 @@ impl Found {
 pub struct Missing {
     since: HashMap<SessionKey, Instant>,
     asked_at: Option<Instant>,
+    said_unread: HashSet<HistoryTool>,
 }
 
 impl Missing {
@@ -41,6 +48,10 @@ impl Missing {
     pub fn is_time_to_ask(&self, wait: Duration, now: Instant) -> bool {
         self.asked_at
             .is_none_or(|asked_at| now.duration_since(asked_at) >= wait / ASKS_PER_WAIT)
+    }
+
+    pub fn is_first_unread(&mut self, tool: HistoryTool) -> bool {
+        self.said_unread.insert(tool)
     }
 
     pub fn asked(&mut self, now: Instant) {
@@ -105,6 +116,7 @@ mod tests {
                 })
                 .collect(),
             whole: HashSet::from([HistoryTool::ClaudeCode]),
+            unread: HashSet::new(),
         }
     }
 

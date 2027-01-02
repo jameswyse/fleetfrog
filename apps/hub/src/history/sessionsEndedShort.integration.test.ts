@@ -222,6 +222,7 @@ test(
 
       assert.deepEqual(elsewhere.awaited, []);
       assert.deepEqual(yield* report("claude-code", [finished.recording]), [short.recording]);
+      assert.deepEqual(yield* report("codex", [{ session: short.id }]), []);
 
       const read = (session: typeof SessionId.Type) =>
         reader.client("Session", { session, from: 0 }).pipe(Effect.map((page) => page.session));

@@ -109,11 +109,18 @@ async fn nothing_is_reported_while_a_session_folder_cannot_be_read() {
     write_log(&world, KEPT);
     fs::create_dir_all(&locked).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
-    world.start();
+    world.start_logging(&world.path("agent.log"));
     after_two_more_passes(&world).await;
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(world.state().missing, Vec::<Value>::new());
+    assert_eq!(
+        fs::read_to_string(world.path("agent.log"))
+            .unwrap()
+            .matches("Can't tell which Claude sessions were deleted")
+            .count(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -121,7 +128,7 @@ async fn nothing_is_reported_while_the_sessions_folder_is_away() {
     let mut world = world_awaiting(&[GONE], 2).await;
 
     fs::create_dir_all(world.path(".claude")).unwrap();
-    world.start();
+    world.start_logging(&world.path("agent.log"));
     world
         .until("the agent has connected", |state| {
             state.requests.iter().any(|request| request == "Report")
@@ -130,6 +137,11 @@ async fn nothing_is_reported_while_the_sessions_folder_is_away() {
     tokio::time::sleep(TWO_PASSES).await;
 
     assert_eq!(world.state().missing, Vec::<Value>::new());
+    assert!(
+        !fs::read_to_string(world.path("agent.log"))
+            .unwrap()
+            .contains("Can't tell")
+    );
 }
 
 #[tokio::test]

@@ -57,7 +57,7 @@ pub fn package_caches(home: &Path) -> Vec<Place> {
         .collect()
 }
 
-fn tool_name(tool: HistoryTool) -> &'static str {
+pub fn tool_name(tool: HistoryTool) -> &'static str {
     match tool {
         HistoryTool::Codex => "Codex",
         HistoryTool::ClaudeCode => "Claude",

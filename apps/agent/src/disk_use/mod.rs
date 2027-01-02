@@ -24,7 +24,7 @@ use crate::protocol::{
 };
 use crate::silent_drives::ask;
 use crate::time::Utc;
-pub use places::{Place, session_places};
+pub use places::{Place, session_places, tool_name};
 pub use readiness::Readiness;
 use walk::{Stopped, Walk};
 

@@ -22,7 +22,9 @@ export const closeMissingSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const sessions = missing.map((recording) => hubSessionId(tool, recording));
-  const awaited = sql`h.machine=${machine} and not h.purged and not ${isFinished(sql, "h")}`;
+
+  const awaited = sql`h.machine=${machine} and coalesce(h.source_tool,'codex')=${tool}
+    and not h.purged and not ${isFinished(sql, "h")}`;
 
   const owner = yield* lockCollectionOwner(machine, tool, {
     scope: "session",
@@ -44,8 +46,7 @@ export const closeMissingSessions = Effect.fnUntraced(function* (
 
   const stillAwaited = yield* sql`select coalesce(h.source_session,h.session) as session,h.subagent
     from history_sessions h
-    where h.owner=${owner} and ${awaited} and coalesce(h.source_tool,'codex')=${tool}
-      and (h.source_tool is not null or h.subagent is null)
+    where h.owner=${owner} and ${awaited} and (h.source_tool is not null or h.subagent is null)
     order by h.session limit ${mostAwaited}`.pipe(Effect.flatMap(decodeAwaited));
 
   return { awaited: stillAwaited, closedFor: closed.length > 0 ? owner : null };

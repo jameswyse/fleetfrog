@@ -41,6 +41,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, watch};
 use tokio::time::Instant;
 
 use crate::config::AgentConfig;
+use crate::disk_use::tool_name;
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::policy::load_policy;
@@ -1246,10 +1247,18 @@ impl Collector {
         }
 
         for &tool in tools {
-            if !found.searched_everywhere_for(tool)
-                || self.denied.contains(&tool)
-                || !self.may_send(&[tool]).await
-            {
+            if self.denied.contains(&tool) || !self.may_send(&[tool]).await {
+                continue;
+            }
+
+            if !found.searched_everywhere_for(tool) {
+                if found.could_not_read_a_folder_of(tool) && self.missing.is_first_unread(tool) {
+                    log::info(&format!(
+                        "Can't tell which {} sessions were deleted, because one of their folders can't be read",
+                        tool_name(tool)
+                    ));
+                }
+
                 continue;
             }
 
