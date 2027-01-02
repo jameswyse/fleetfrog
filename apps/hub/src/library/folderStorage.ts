@@ -11,7 +11,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { HubConfig } from "../hubConfig.ts";
-import { boundedFileCalls, type FileCallError } from "./boundedFileCalls.ts";
+import { boundedFileCalls, FileMissing, type FileCallError } from "./boundedFileCalls.ts";
 import {
   LibraryStorage,
   type ExpectedContent,
@@ -54,7 +54,21 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
     const itemFolder = ({ item }: VersionFolder) => path.join(items, item);
     const folderOf = (version: VersionFolder) => path.join(itemFolder(version), version.folder);
-    const locate = (file: StoredFile) => path.join(folderOf(file), ...file.path.split("/"));
+
+    const locate = Effect.fnUntraced(function* (file: StoredFile) {
+      const folder = folderOf(file);
+      const target = path.join(folder, ...file.path.split("/"));
+
+      if (!target.startsWith(folder + path.sep)) {
+        yield* Effect.logWarning("A Library file's path leads outside its folder.").pipe(
+          Effect.annotateLogs({ item: file.item, folder: file.folder, path: file.path }),
+        );
+
+        return yield* new FileMissing();
+      }
+
+      return target;
+    });
 
     const attemptUnless = (accepted: string, run: () => Promise<void>) =>
       attempt(run).pipe(
@@ -81,7 +95,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       );
 
     const place = Effect.fnUntraced(function* (from: string, file: StoredFile) {
-      const target = locate(file);
+      const target = yield* locate(file);
       const folder = path.dirname(target);
 
       yield* attemptUnless("EEXIST", () => fs.mkdir(itemFolder(file)));
@@ -162,7 +176,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
     const openWhole = Effect.fnUntraced(function* (file: StoredContent) {
       const folder = yield* attempt(() => fs.realpath(folderOf(file)));
-      const actual = yield* attempt(() => fs.realpath(locate(file)));
+      const target = yield* locate(file);
+      const actual = yield* attempt(() => fs.realpath(target));
 
       if (!actual.startsWith(folder + path.sep)) {
         return null;
@@ -386,10 +401,11 @@ export const folderStorage = Layer.effect(LibraryStorage)(
             return false;
           }
 
+          const source = yield* locate(file);
           const draft = yield* makeDraft;
 
-          yield* attempt(() => fs.link(locate(file), draft)).pipe(
-            Effect.catchTag("FileCallFailed", () => copyWhole(locate(file), draft)),
+          yield* attempt(() => fs.link(source, draft)).pipe(
+            Effect.catchTag("FileCallFailed", () => copyWhole(source, draft)),
           );
           yield* place(draft, { ...version, path: file.path });
 
@@ -435,27 +451,32 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       }),
 
       size: Effect.fn("LibraryStorage.size")((file) =>
-        attempt(() => fs.lstat(locate(file))).pipe(
+        locate(file).pipe(
+          Effect.flatMap((target) => attempt(() => fs.lstat(target))),
           Effect.map((found) => (found.isFile() ? found.size : null)),
           Effect.catchTag("FileMissing", () => Effect.succeed(null)),
           unavailable,
         ),
       ),
 
-      remove: Effect.fn("LibraryStorage.remove")(function* (stored) {
-        const target = "path" in stored ? locate(stored) : folderOf(stored);
+      remove: Effect.fn("LibraryStorage.remove")(
+        function* (stored) {
+          const target = "path" in stored ? yield* locate(stored) : folderOf(stored);
 
-        yield* linkOnTheWayTo(target).pipe(
-          Effect.flatMap(remove),
-          Effect.catchTag("FileMissing", () => Effect.void),
-        );
-
-        for (let folder = path.dirname(target); folder !== items; folder = path.dirname(folder)) {
-          yield* attemptUnless("ENOTEMPTY", () => fs.rmdir(folder)).pipe(
+          yield* linkOnTheWayTo(target).pipe(
+            Effect.flatMap(remove),
             Effect.catchTag("FileMissing", () => Effect.void),
           );
-        }
-      }, unavailable),
+
+          for (let folder = path.dirname(target); folder !== items; folder = path.dirname(folder)) {
+            yield* attemptUnless("ENOTEMPTY", () => fs.rmdir(folder)).pipe(
+              Effect.catchTag("FileMissing", () => Effect.void),
+            );
+          }
+        },
+        Effect.catchTag("FileMissing", () => Effect.void),
+        unavailable,
+      ),
 
       clearAbandoned: (removed) =>
         attempt(() => fs.readdir(incoming)).pipe(

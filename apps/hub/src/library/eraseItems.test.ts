@@ -9,6 +9,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { HubConfig } from "../hubConfig.ts";
 import { eraseExpired, eraseFromLibrary } from "./eraseItems.ts";
 import { keepProjectFolder } from "./keepProjectFolder.ts";
+import { removeErased } from "./libraryUpkeep.ts";
 import {
   barn,
   newFolder,
@@ -43,6 +44,10 @@ const waiting = Effect.gen(function* () {
       : Effect.promise(() => fs.readFile(`${libraryDirectory}/items/${file}`, "utf8")),
   );
 });
+
+const decodeLocations = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ file: Schema.String }), Schema.Struct({ file: Schema.String })]),
+);
 
 const age = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -118,6 +123,47 @@ test(
 
       yield* organize({ _tag: "RestoreVersion", id: site, version: 1 });
       assert.deepEqual(yield* readList(site), ["b.txt B"]);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
+  "a removal whose path leads out of its folder deletes nothing, and later removals still run",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { libraryDirectory } = yield* HubConfig;
+      const plans = yield* newFolder("Plans");
+      const { files } = yield* save({ "a.txt": "A", "b.txt": "B" }, { into: { folder: plans } });
+      const [, b] = files;
+      assert(b);
+
+      const [kept, erased] = yield* sql`select item_id||'/'||folder||'/'||path as file
+        from library_stored_files order by path`.pipe(Effect.flatMap(decodeLocations));
+
+      const beside = `${libraryDirectory}/beside.txt`;
+      yield* Effect.promise(() => fs.writeFile(beside, "Beside"));
+
+      const contents = Effect.forEach(
+        [
+          beside,
+          `${libraryDirectory}/items/${kept.file}`,
+          `${libraryDirectory}/items/${erased.file}`,
+        ],
+        (file) => Effect.promise(() => fs.readFile(file, "utf8").catch(() => null)),
+      );
+
+      yield* sql`insert into library_removals(item_id,folder,path)
+        select item_id,folder,unnest(array['../../../beside.txt','../..','..',''])
+        from library_stored_files`;
+
+      yield* organize({ _tag: "Trash", id: b.id });
+      yield* eraseFromLibrary({ item: b.id, version: null });
+      assert.deepEqual(yield* contents, ["Beside", "A", "B"]);
+
+      yield* removeErased;
+      assert.deepEqual(yield* contents, ["Beside", "A", null]);
+      assert.deepEqual(yield* sql`select 1 from library_removals`, []);
     }).pipe(Effect.provide(treeLibrary)),
   ),
 );
