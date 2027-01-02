@@ -12,6 +12,84 @@ export const reviewHeading = Html.ref("Choose changes", "h3");
 
 const sample = "whitespace-pre-wrap wrap-anywhere font-mono text-[0.8125rem] leading-relaxed";
 
+export function keptText<M, Side extends string>(
+  h: Html.H<M>,
+  options: {
+    readonly id: string;
+    readonly original: string;
+    readonly sides: readonly [
+      { readonly value: Side; readonly label: string; readonly text: string },
+      { readonly value: Side; readonly label: string; readonly text: string },
+    ];
+    readonly chosen: Side | null;
+    readonly disabled: boolean;
+    readonly onChoose: (side: Side) => M;
+  },
+) {
+  const { id, original, sides, chosen, disabled, onChoose } = options;
+  const ending = (text: string) => /[\r\n]$/u.test(text);
+  const [one, other] = sides;
+
+  return [
+    original !== "" &&
+      h.div
+        .key("original")
+        .class("rounded-lg bg-canvas px-4 py-3 text-ink-muted")
+        .children(
+          h.p.class("mb-1 font-medium").children("Original"),
+          h.pre.class(sample).children(original),
+        ),
+    h.div
+      .key("sides")
+      .class("grid gap-3 md:grid-cols-2")
+      .children(
+        sides.map(({ value, label, text }) => {
+          const marks =
+            text.length + original.length < 8192
+              ? (markWords([original], [text]).added[0] ?? [])
+              : [];
+
+          return h.label
+            .key(value)
+            .class(
+              "min-w-0 cursor-pointer space-y-2 rounded-lg border border-line p-4 hover:bg-surface-raised has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent",
+            )
+            .children(
+              h.span.class("flex items-center gap-2 font-semibold").children(
+                h.input
+                  .attrs({
+                    type: "radio",
+                    name: id,
+                    "aria-label": label,
+                    "aria-describedby": `${id}-${value}`,
+                  })
+                  .class("size-4 accent-accent")
+                  .disabled(disabled)
+                  .checked(chosen === value)
+                  .on("change", () => onChoose(value)),
+                label,
+              ),
+              text === ""
+                ? h.span
+                    .attr("id", `${id}-${value}`)
+                    .class("block text-ink-muted")
+                    .children("Remove this text")
+                : h.span
+                    .attr("id", `${id}-${value}`)
+                    .class("block " + sample)
+                    .children(...lineContent(h, { kind: "added", text, marks })),
+              one.text &&
+                other.text &&
+                ending(one.text) !== ending(other.text) &&
+                h.span
+                  .class("block text-ink-muted")
+                  .children(ending(text) ? "Ends with a line break" : "No final line break"),
+            );
+        }),
+      ),
+  ];
+}
+
 export function reviewChanges<M>(
   h: Html.H<M>,
   { parts, choices, position, version }: Review,
@@ -38,7 +116,6 @@ export function reviewChanges<M>(
   const { original, line, index } = change;
   const last = position === differences.length - 1;
   const { saving, locked, stale, onChoose, onMove, back, save } = options;
-  const ending = (text: string) => /[\r\n]$/u.test(text);
 
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.div
@@ -60,61 +137,17 @@ export function reviewChanges<M>(
             h.legend
               .class("mb-2 font-semibold")
               .children(`Change ${position + 1} of ${differences.length} · Line ${line}`),
-            original !== "" &&
-              h.div
-                .class("rounded-lg bg-canvas px-4 py-3 text-ink-muted")
-                .children(
-                  h.p.class("mb-1 font-medium").children("Original"),
-                  h.pre.class(sample).children(original),
-                ),
-            h.div.class("grid gap-3 md:grid-cols-2").children(
-              (["draft", "latest"] as const).map((side) => {
-                const label = side === "draft" ? "Your draft" : `Version ${version}`;
-                const text = change[side];
-
-                const marks =
-                  text.length + original.length < 8192
-                    ? (markWords([original], [text]).added[0] ?? [])
-                    : [];
-
-                return h.label
-                  .key(side)
-                  .class(
-                    "min-w-0 cursor-pointer space-y-2 rounded-lg border border-line p-4 hover:bg-surface-raised has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent",
-                  )
-                  .children(
-                    h.span.class("flex items-center gap-2 font-semibold").children(
-                      h.input
-                        .attrs({
-                          type: "radio",
-                          name: "keep-change",
-                          "aria-label": label,
-                          "aria-describedby": "change-" + side,
-                        })
-                        .class("size-4 accent-accent")
-                        .disabled(saving || stale)
-                        .checked(choices[index] === side)
-                        .on("change", () => onChoose(index, side)),
-                      label,
-                    ),
-                    text === ""
-                      ? h.span
-                          .attr("id", "change-" + side)
-                          .class("block text-ink-muted")
-                          .children("Remove this text")
-                      : h.span
-                          .attr("id", "change-" + side)
-                          .class("block " + sample)
-                          .children(...lineContent(h, { kind: "added", text, marks })),
-                    change.draft &&
-                      change.latest &&
-                      ending(change.draft) !== ending(change.latest) &&
-                      h.span
-                        .class("block text-ink-muted")
-                        .children(ending(text) ? "Ends with a line break" : "No final line break"),
-                  );
-              }),
-            ),
+            ...keptText(h, {
+              id: "keep-change",
+              original,
+              sides: [
+                { value: "draft", label: "Your draft", text: change.draft },
+                { value: "latest", label: `Version ${version}`, text: change.latest },
+              ],
+              chosen: choices[index] ?? null,
+              disabled: saving || stale,
+              onChoose: (side) => onChoose(index, side),
+            }),
           ),
         ),
       ),

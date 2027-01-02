@@ -41,10 +41,12 @@ import {
   lossOf,
   removeFileQuestion,
   removeQuestion,
+  updateIn,
 } from "./draftQuestions.ts";
 import { fileIcon } from "./fileName.ts";
 import {
   editingPlace,
+  hasUpdate,
   isRemoved,
   ListedSkill,
   mainFileIn,
@@ -73,6 +75,7 @@ import {
 import type { View } from "effect/ui";
 
 import type { SkillItem } from "@fleetfrog/protocol/skills/skillSet";
+import type { SkillSourceCheck } from "@fleetfrog/protocol/skills/skillUpdate";
 
 const SkillRoute = AppRoute.subset(["Skill", "SkillEdit"]);
 
@@ -133,6 +136,19 @@ const fact = <M>(h: Html.H<M>, label: string, value: View.Children<M, never>[num
       h.dt.class("text-ink-muted").children(label),
       h.dd.class("min-w-0 wrap-anywhere").children(value),
     );
+
+const updateState = <M>(h: Html.H<M>, { failure, update, checkedAt }: SkillSourceCheck) => {
+  if (failure !== null) {
+    return h.span.children(`Couldn’t check. ${failure}`);
+  }
+
+  return checkedAt === null
+    ? h.span.children("Not checked yet")
+    : h.span.children(
+        update === null ? "None · checked " : "Available · checked ",
+        RelativeTime(h, { key: "checked", props: { at: checkedAt } }),
+      );
+};
 
 const shownState = ({ route, skills }: Props, request: Request) => {
   const skill = skills.find((each) => each.name === route.params.name);
@@ -445,7 +461,8 @@ export const SkillPage = Html.component({
       const question = ({ request, path, loss }: NonNullable<typeof asking>) =>
         ({
           removeFile: () => removeFileQuestion(name, path, loss),
-          discard: () => discardQuestion(name, loss),
+          discard: () =>
+            discardQuestion(name, loss, updateIn(skill?.published ?? null, skill?.change ?? null)),
           remove: () => removeQuestion(name, loss),
         })[request]();
 
@@ -568,6 +585,7 @@ export const SkillPage = Html.component({
                       .class(textLink)
                       .children(`${item.source.ref} · ${item.source.commit.slice(0, 7)}`),
                   ),
+                  isLatest && skill.check && fact(h, "Updates", updateState(h, skill.check)),
                 ]
               : []),
           ),
@@ -685,6 +703,26 @@ export const SkillPage = Html.component({
                     Button(h, { onPress: Message.Asked({ request: "discard" }) }).children(
                       "Keep it in the set",
                     ),
+                  ),
+              isLatest &&
+                hasUpdate(skill) &&
+                !isEditing &&
+                card(h)
+                  .key("update")
+                  .attr("role", "status")
+                  .class("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3")
+                  .children(
+                    h.p
+                      .class("min-w-48 flex-1")
+                      .children(
+                        "There’s a newer copy in ",
+                        h.span.attr("dir", "ltr").children(skill.item.source?.repository),
+                        ". Nothing changes until you add it to the draft.",
+                      ),
+                    h.a
+                      .attr("href", AppRoute.SkillUpdate.href({ params: { name } }))
+                      .class(secondaryLink)
+                      .children("Review update"),
                   ),
               isEditing
                 ? editor(file.path, file)

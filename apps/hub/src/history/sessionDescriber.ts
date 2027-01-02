@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Predicate, Schema, Semaphore } from "effect";
+import { Context, Effect, Layer, Predicate, Ref, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -300,6 +300,24 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     : (["sessions"] as const);
 });
 
+export const nextOwnerToDescribe = (sql: SqlClient.SqlClient, lastDescribed: string) =>
+  sql`select owner from (
+      (select owner,1 as turn from history_sessions where read_events<events and owner>${lastDescribed}
+        order by owner,session limit 1)
+      union all
+      (select owner,1 from history_sessions where recheck_messages and owner>${lastDescribed}
+        order by owner,session limit 1)
+      union all
+      (select owner,2 from history_sessions where read_events<events
+        order by owner,session limit 1)
+      union all
+      (select owner,2 from history_sessions where recheck_messages
+        order by owner,session limit 1)
+    ) waiting order by turn,owner limit 1`.pipe(
+    Effect.flatMap(decodeOwners),
+    Effect.map(([next]) => next?.owner),
+  );
+
 export class SessionDescriber extends Context.Service<
   SessionDescriber,
   { readonly describeUnread: Effect.Effect<void, StorageError> }
@@ -310,14 +328,15 @@ export class SessionDescriber extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
+      const lastDescribed = yield* Ref.make("");
 
       const describeNext = Effect.gen(function* () {
-        const [next] = yield* sql`select owner from history_sessions
-          where read_events<events or recheck_messages limit 1`.pipe(Effect.flatMap(decodeOwners));
+        const next = yield* nextOwnerToDescribe(sql, yield* Ref.get(lastDescribed));
 
-        if (next) {
-          const changes = yield* sql.withTransaction(describeSome(next.owner));
-          yield* notices.publish(next.owner, changes);
+        if (next !== undefined) {
+          yield* Ref.set(lastDescribed, next);
+          const changes = yield* sql.withTransaction(describeSome(next));
+          yield* notices.publish(next, changes);
         }
 
         return next === undefined;

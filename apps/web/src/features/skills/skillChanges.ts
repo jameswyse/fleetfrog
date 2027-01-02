@@ -27,6 +27,11 @@ const isSameFile = (before: SkillFile | null, after: SkillFile | null) =>
 export const runs = ({ before, after }: FileChange) =>
   (after?.executable ?? false) || (before?.executable ?? false);
 
+const programs =
+  /\.(?:sh|bash|zsh|fish|ps1|bat|cmd|py|rb|pl|js|mjs|cjs|ts|php|lua|exe|dll|so|dylib|bin|jar|wasm|appimage|zip|tar|gz|tgz|bz2|xz|7z|rar)$/iu;
+
+export const needsCare = (change: FileChange) => runs(change) || programs.test(change.path);
+
 export const hasNewContents = ({ before, after }: FileChange) =>
   before?.checksum !== after?.checksum;
 
@@ -48,6 +53,7 @@ export function compareItem(
     .toSorted(
       (a, b) =>
         Number(runs(b)) - Number(runs(a)) ||
+        Number(needsCare(b)) - Number(needsCare(a)) ||
         Number(b.path === main) - Number(a.path === main) ||
         a.path.localeCompare(b.path),
     );
