@@ -130,6 +130,12 @@ import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.t
 import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { OwnedMachineSkills } from "../skills/installedSkills.ts";
 import {
+  FindRepositorySkills,
+  ImportReceipt,
+  ImportSkills,
+  RepositorySkills,
+} from "../skills/skillImport.ts";
+import {
   AskToPublish,
   DraftReceipt,
   EditDraft,
@@ -789,6 +795,16 @@ export const SkillRpcs = RpcGroup.make(
     payload: RestoreSkills,
     success: SkillVersion,
     error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("FindRepositorySkills", {
+    payload: FindRepositorySkills,
+    success: RepositorySkills,
+    error: InvalidAction,
+  }),
+  Rpc.make("ImportSkills", {
+    payload: ImportSkills,
+    success: ImportReceipt,
+    error: InvalidAction,
   }).annotate(Changes, ["skills"]),
   Rpc.make("RequestSkillsPublish", {
     payload: AskToPublish,

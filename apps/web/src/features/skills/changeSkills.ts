@@ -44,7 +44,7 @@ export const PublishOutcome = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
-const describeFailure = (error: ClientError | { readonly _tag: "TimeoutError" }) =>
+export const describeFailure = (error: ClientError | { readonly _tag: "TimeoutError" }) =>
   error._tag === "Denied"
     ? "You don’t have access to this. Sign in again."
     : "Couldn’t confirm this with your hub. Check whether it worked before you try again.";

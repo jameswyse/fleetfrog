@@ -3,7 +3,16 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { ArrowDown, ArrowUp, BookOpen, ChevronDown, FileText, Folder, Plus } from "lucide";
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  ChevronDown,
+  FileText,
+  Folder,
+  FolderDown,
+  Plus,
+} from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
@@ -29,6 +38,7 @@ import { focusToolbarSearch, toolbarSearch } from "../overview/overviewSearch.ts
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
+import { ImportSkills } from "./ImportSkills.ts";
 import {
   editingPlace,
   groupSkills,
@@ -64,6 +74,7 @@ const Message = UiSchema.TaggedEnum({
   SavedView: { state: SaveState },
   ChangedMenu: { open: Schema.Boolean },
   StartedSkill: {},
+  StartedImport: {},
   ClosedDialog: {},
 });
 type Message = typeof Message.Type;
@@ -104,14 +115,14 @@ export const SkillsSet = Html.component({
   model: Schema.Struct({
     folded: Schema.Array(SkillGroup),
     menu: Schema.Boolean,
-    adding: Schema.Boolean,
+    adding: Schema.NullOr(Schema.Literals(["new", "import"])),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { preferences: { query: CurrentPreferences, args: () => ({}) } },
 })
   .make({
-    init: () => ({ folded: [], menu: false, adding: false }),
+    init: () => ({ folded: [], menu: false, adding: null }),
     update: {
       Searched: ($, { search }) =>
         $.run(
@@ -155,9 +166,10 @@ export const SkillsSet = Html.component({
         ),
       SavedView: ($, { state }) => $.send(ToastProvider, viewSaveNotice("skills", state)),
       ChangedMenu: ($, { open }) => $.evolve({ menu: open }),
-      StartedSkill: ($) => $.evolve({ adding: true, menu: false }),
+      StartedSkill: ($) => $.evolve({ adding: "new", menu: false }),
+      StartedImport: ($) => $.evolve({ adding: "import", menu: false }),
       ClosedDialog: ($) =>
-        $.evolve({ adding: false }).run(HtmlCommand.focus(addMenu, () => Component.noop)),
+        $.evolve({ adding: null }).run(HtmlCommand.focus(addMenu, () => Component.noop)),
     },
     view: (h, { folded, menu, adding }) => {
       const { owner, route, skills } = h.props;
@@ -171,13 +183,20 @@ export const SkillsSet = Html.component({
       const missing = instructionFiles.filter((file) => !skills.some(({ name }) => name === file));
       const names = skills.map(({ name }) => name);
 
-      const dialog =
-        adding &&
-        NewSkill(h, {
-          key: "new",
-          props: { owner, names },
-          onEmit: () => Message.ClosedDialog(),
-        });
+      const dialog = [
+        adding === "new" &&
+          NewSkill(h, {
+            key: "new",
+            props: { owner, names },
+            onEmit: () => Message.ClosedDialog(),
+          }),
+        adding === "import" &&
+          ImportSkills(h, {
+            key: "import",
+            props: { owner, names },
+            onEmit: () => Message.ClosedDialog(),
+          }),
+      ];
 
       if (skills.length === 0) {
         return h.div
@@ -194,6 +213,10 @@ export const SkillsSet = Html.component({
               Button(h, { tone: "primary", onPress: Message.StartedSkill() }).children(
                 Icon(h, Plus),
                 "New skill",
+              ),
+              Button(h, { onPress: Message.StartedImport() }).children(
+                Icon(h, FolderDown),
+                "Import from GitHub",
               ),
               missing.map((name) =>
                 h.a
@@ -438,6 +461,7 @@ export const SkillsSet = Html.component({
               trigger: [Icon(h, Plus), h.span.class("max-md:sr-only").children("Add")],
               content: [
                 MenuItem(h, Folder, "New skill", Message.StartedSkill()),
+                MenuItem(h, FolderDown, "Import from GitHub", Message.StartedImport()),
                 ...missing.map((name) =>
                   h.a
                     .key(name)

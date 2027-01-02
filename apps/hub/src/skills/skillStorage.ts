@@ -16,7 +16,7 @@ import { refuse } from "./skillItem.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
-import type { SkillVersionContents } from "@fleetfrog/protocol/skills/skillSet";
+import type { SkillSource, SkillVersionContents } from "@fleetfrog/protocol/skills/skillSet";
 
 const ItemColumn = Schema.NullOr(JsonColumn(SkillItem));
 const ItemsColumn = JsonColumn(Schema.Array(SkillItem));
@@ -139,13 +139,47 @@ export const keepContents = Effect.fnUntraced(function* (owner: UserId, data: Ui
 const checksumsIn = (items: ReadonlyArray<SkillItem | null>) =>
   items.flatMap((item) => item?.files.map(({ checksum }) => checksum) ?? []);
 
+const decodeSources = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ item: JsonColumn(SkillItem) })),
+);
+
+const sourcesIn = (sql: SqlClient.SqlClient, items: ReadonlyArray<SkillItem | null>) =>
+  sql`jsonb_to_recordset(${JSON.stringify(items.flatMap((item) => item?.source ?? []))}::jsonb)
+    as used(repository text,path text,ref text,"commit" text)
+    where used.repository=s.repository and used.path=s.path and used.ref=s.ref
+      and used."commit"=s.commit_id`;
+
+export const keepSource = Effect.fnUntraced(function* (
+  owner: UserId,
+  item: SkillItem & { readonly source: SkillSource },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { repository, path, ref, commit } = item.source;
+
+  yield* sql`insert into skill_sources(owner,repository,path,ref,commit_id,item_json)
+    values (${owner},${repository},${path},${ref},${commit},${encodeItem(item)})
+    on conflict do nothing`;
+});
+
 export const dropReplacedContents = Effect.fnUntraced(function* (
   owner: UserId,
   before: SkillItem | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const drafted = new Set(checksumsIn((yield* readDraft(owner)).map(({ item }) => item)));
-  const replaced = checksumsIn([before]).filter((checksum) => !drafted.has(checksum));
+  const drafted = (yield* readDraft(owner)).map(({ item }) => item);
+
+  const dropped = yield* sql`delete from skill_sources s where s.owner=${owner} and not s.published
+    and not exists (select 1 from ${sourcesIn(sql, drafted)})
+    returning s.item_json as item`.pipe(Effect.flatMap(decodeSources));
+
+  const sources = yield* sql`select item_json as item from skill_sources
+    where owner=${owner}`.pipe(Effect.flatMap(decodeSources));
+
+  const kept = new Set(checksumsIn([...drafted, ...sources.map(({ item }) => item)]));
+
+  const replaced = checksumsIn([before, ...dropped.map(({ item }) => item)]).filter(
+    (checksum) => !kept.has(checksum),
+  );
 
   yield* sql`delete from skill_contents where owner=${owner} and not published
     and checksum in (select jsonb_array_elements_text(${JSON.stringify(replaced)}::jsonb))`;
@@ -205,6 +239,8 @@ export const saveVersion = Effect.fnUntraced(function* (
 
   yield* sql`update skill_contents set published=true where owner=${owner} and not published
     and checksum in (select jsonb_array_elements_text(${JSON.stringify(checksumsIn(items))}::jsonb))`;
+  yield* sql`update skill_sources s set published=true where s.owner=${owner} and not s.published
+    and exists (select 1 from ${sourcesIn(sql, items)})`;
 
   return saved ?? (yield* Effect.die("The published version wasn't saved."));
 });

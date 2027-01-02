@@ -41,7 +41,7 @@ To select text in a repo name or group heading, hold **Alt** while you drag acro
 
 **Pull requests** shows your pull requests and direct review requests, including those without a local branch. It starts with the most recently updated repo and sorts its pull requests newest first. Turn off **Group by repo** to compare updates across repos. A machine filter keeps requests without a local branch visible. Checks apply to the commit on GitHub. If the local commit differs, open the pull request to compare before relying on the checks.
 
-If GitHub withholds checks on a private repo, FleetFrog can show **GitHub Actions** results for the same commit. Give the repo owner's [existing token](https://github.com/settings/personal-access-tokens) read access to **Actions** and save the change. You can keep the same token in FleetFrog. Your organisation may need to approve the change. FleetFrog doesn't need access to **Contents**.
+If GitHub withholds checks on a private repo, FleetFrog can show **GitHub Actions** results for the same commit. Give the repo owner's [existing token](https://github.com/settings/personal-access-tokens) read access to **Actions** and save the change. You can keep the same token in FleetFrog. Your organisation may need to approve the change. FleetFrog needs access to **Contents** only to [import skills](skills.md#import-from-github) from a private repo.
 
 Dismissing the setup reminder hides it for that owner in this browser. You can still edit the token from **Settings > GitHub**. If FleetFrog reads workflow results and later loses access, the reminder returns.
 
