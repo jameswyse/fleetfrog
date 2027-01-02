@@ -147,7 +147,7 @@ jobs:
           PUSHED_ONTO: ${{ github.event.before }}
         run: |
           changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|\.changeset/|[^/]+\.md$)' <<< "$changed"; then
+          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|\.changeset/|[^/]+\.md$|\.github/workflows/ci\.yml$)' <<< "$changed"; then
             exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ]; then
