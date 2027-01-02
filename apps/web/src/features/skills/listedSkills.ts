@@ -26,6 +26,10 @@ export type ListedSkill = typeof ListedSkill.Type;
 
 export const mainFileOf = (name: ItemName) => (isInstructionFile(name) ? name : skillEntryFile);
 
+export const editingPlace = (name: ItemName, path: string = mainFileOf(name)) => ({
+  params: { name, "*": path === mainFileOf(name) ? "" : path },
+});
+
 export const mainFileIn = ({ name, files }: SkillItem) =>
   files.find(({ path }) => path === mainFileOf(name)) ?? files[0];
 

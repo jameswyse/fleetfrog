@@ -34,6 +34,7 @@ export const SkillsPageRoute = AppRoute.subset([
   "SkillsVersions",
   "SkillsVersion",
   "Skill",
+  "SkillEdit",
 ]);
 export type SkillsPageRoute = typeof SkillsPageRoute.Type;
 
@@ -52,7 +53,7 @@ const layout = "mx-auto w-full max-w-repositories flex-1 space-y-3 px-4 pt-1 pb-
 
 export const SkillsPage = Html.component({
   name: "SkillsPage",
-  props: Schema.Struct({ owner: Schema.String, route: SkillsPageRoute }),
+  props: Schema.Struct({ owner: Schema.String, route: SkillsPageRoute, admin: Schema.Boolean }),
   model: Schema.Null,
   message: Message,
   queries: {
@@ -99,7 +100,7 @@ export const SkillsPage = Html.component({
         onRetry: Message.Retried(),
       });
 
-      if (route._tag === "Skill") {
+      if (route._tag === "Skill" || route._tag === "SkillEdit") {
         return h.div.class("flex flex-1 flex-col").children(
           refresh,
           SkillPage(h, {
@@ -148,7 +149,10 @@ export const SkillsPage = Html.component({
         SkillsReview: (current) =>
           PublishSkills(h, { key: "publish", props: { owner, route: current, set } }),
         SkillsMachines: (current) =>
-          MachinesPage(h, { key: "machines", props: { owner, route: current, set } }),
+          MachinesPage(h, {
+            key: "machines",
+            props: { owner, route: current, set, admin: h.props.admin },
+          }),
         SkillsVersions: () => skillVersions(h, set),
         SkillsVersion: (current) =>
           SkillVersionPage(h, {

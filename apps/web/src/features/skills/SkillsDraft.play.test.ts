@@ -113,6 +113,13 @@ test(
 
       yield* play.click(button("Discard the changes to mulch"));
       yield* play.expect(Locator.text("Discard the draft changes to mulch?")).toExist();
+      yield* play
+        .expect(
+          Locator.text(
+            "Your unpublished edits to mulch are deleted now, and you can’t get them back.",
+          ),
+        )
+        .toExist();
       yield* play.click(button("Keep changes"));
       yield* play.expect(dialog).toBeAbsent();
       assert.deepEqual(edits, []);
@@ -134,6 +141,9 @@ test(
       yield* play.expect(region("prune")).toExist();
 
       yield* play.click(button("Discard the changes to prune"));
+      yield* play
+        .expect(Locator.text("The draft goes back to the published version of it."))
+        .toExist();
       yield* play.click(button("Discard changes"));
       assert.equal(edits.at(-1)?.checksum, null);
       yield* play.expect(Locator.text("No draft changes")).toExist();

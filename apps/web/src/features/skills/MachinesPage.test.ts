@@ -96,10 +96,11 @@ type Search = Parameters<typeof AppRoute.SkillsMachines>[0] extends infer Option
     : never
   : never;
 
-const pageOf = (search: Search = {}) => ({
+const pageOf = (search: Search = {}, admin = true) => ({
   owner: "gardener",
   route: AppRoute.SkillsMachines({ search }),
   set,
+  admin,
 });
 
 const owned = (listed: readonly Machine[], found = reports) => ({
@@ -240,6 +241,21 @@ test("with no machines, the page offers to add one", () => {
 
   assert(scene.query(Locator.text("No machines yet")));
   scene.expect(link("Add machine")).toHaveAttribute("href", AppRoute.Pair.href());
+});
+
+test("someone who isn't an admin gets no links to pages only an admin can open", () => {
+  const load = (search: Search, listed: readonly Machine[]) =>
+    HtmlScene.start(MachinesPage, pageOf(search, false))
+      .loaded("fleet", live({ ...fleet, machines: listed }))
+      .loaded("reports", owned(listed));
+
+  const empty = load({}, []);
+  assert(empty.query(Locator.text("Ask an admin to add a machine for you.")));
+  assert.equal(empty.query(link("Add machine")), undefined);
+
+  const off = load({ machine: kelp.id }, machines);
+  assert(off.query(Locator.text("fleetfrog agent allow skills")));
+  assert.equal(off.query(link("Agent permissions")), undefined);
 });
 
 test("another account's machines on the same hub are left out", () => {

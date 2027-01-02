@@ -9,6 +9,7 @@ import { TextField } from "#/ui/TextField.ts";
 import { ItemName, skillEntryFile, SkillName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { EditOutcome, EditSkill, SkillEdit } from "./changeSkills.ts";
+import { editingPlace } from "./listedSkills.ts";
 import { startingText } from "./startingText.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -84,10 +85,7 @@ export const NewSkill = Html.component({
         EditOutcome.match(outcome, {
           Saved: () =>
             $.emit(Events.Closed()).run(
-              Router.push(
-                AppRoute,
-                AppRoute.Skill({ params: { name }, search: { edit: true } }),
-              ).pipe(Command.asNoop),
+              Router.push(AppRoute, AppRoute.SkillEdit(editingPlace(name))).pipe(Command.asNoop),
             ),
           Overtaken: () => $.evolve({ nameProblem: "There’s already a skill with this name." }),
           Failed: ({ message }) => $.evolve({ problem: message }),

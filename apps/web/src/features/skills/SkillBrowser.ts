@@ -11,6 +11,7 @@ import { ItemName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { fileIcon } from "./fileName.ts";
 import { groupSkills, ListedSkill, matchesSearch } from "./listedSkills.ts";
+import { showInvisibleInPath } from "./showInvisible.ts";
 import { groupLabels } from "./skillLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -83,7 +84,7 @@ export const SkillBrowser = Html.component({
                   h.a
                     .attrs({
                       href: AppRoute.Skill.href({ params: { name }, search: { file: path } }),
-                      title: path,
+                      title: showInvisibleInPath(path),
                       "aria-current": path === file ? "true" : undefined,
                     })
                     .class(
@@ -91,7 +92,7 @@ export const SkillBrowser = Html.component({
                     )
                     .children(
                       Icon(h, fileIcon(path), "size-3.5"),
-                      h.span.class("truncate").children(path),
+                      h.span.class("truncate").children(showInvisibleInPath(path)),
                     ),
                 ),
               ),

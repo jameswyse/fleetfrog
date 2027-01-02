@@ -32,6 +32,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "LibraryCompare",
   "Skills",
   "Skill",
+  "SkillEdit",
   "SkillsDraft",
   "SkillsReview",
   "SkillsMachines",

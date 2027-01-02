@@ -12,6 +12,7 @@ import { TextField } from "#/ui/TextField.ts";
 import { SkillFilePath, SkillItem, SkillName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { EditOutcome, EditSkill, SkillEdit } from "./changeSkills.ts";
+import { editingPlace } from "./listedSkills.ts";
 import { largestShownFile } from "./readSkillFile.ts";
 
 const largestAddedFile = largestShownFile;
@@ -125,10 +126,9 @@ export const AddSkillFile = Html.component({
             $.emit(Events.Closed()).run(
               Router.push(
                 AppRoute,
-                AppRoute.Skill({
-                  params: { name: $.props.name },
-                  search: { file: path, ...(isEmpty && { edit: true as const }) },
-                }),
+                isEmpty
+                  ? AppRoute.SkillEdit(editingPlace($.props.name, path))
+                  : AppRoute.Skill({ params: { name: $.props.name }, search: { file: path } }),
               ).pipe(Command.asNoop),
             ),
           Overtaken: () => $.evolve({ pathProblem: "There’s already a file at this path." }),

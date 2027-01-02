@@ -228,7 +228,11 @@ export function page<M>(
   const skills = (route: SkillsPageRoute) =>
     owner === null
       ? null
-      : SkillsPage(h, { fallback, key: `${revision}:skills`, props: { owner, route } });
+      : SkillsPage(h, {
+          fallback,
+          key: `${revision}:skills`,
+          props: { owner, route, admin: user?.role !== "user" },
+        });
 
   return AppRoute.match(current, {
     Containers: (route) =>
@@ -303,6 +307,7 @@ export function page<M>(
     SkillsVersions: skills,
     SkillsVersion: skills,
     Skill: skills,
+    SkillEdit: skills,
     History: () => null,
     RetiredActivity: () => null,
     RetiredRunning: () => null,

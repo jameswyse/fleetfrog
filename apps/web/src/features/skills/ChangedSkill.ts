@@ -22,6 +22,7 @@ import {
   largestShownFile,
   refreshSkillFiles,
 } from "./readSkillFile.ts";
+import { showInvisibleInPath } from "./showInvisible.ts";
 import { changeKind, changeLabels, FileChange, hasNewContents, runs } from "./skillChanges.ts";
 import { card, textLink } from "./skillLabels.ts";
 
@@ -191,7 +192,7 @@ export const ChangedSkillFile = Html.component({
       const permission = runChange(change);
 
       return h.section
-        .attr("aria-label", path)
+        .attr("aria-label", showInvisibleInPath(path))
         .class("border-t border-line first:border-t-0")
         .children(
           h.div
@@ -208,7 +209,10 @@ export const ChangedSkillFile = Html.component({
                       ChevronDown,
                       "size-4 shrink-0 " + (open ? "" : "-rotate-90 rtl:rotate-90"),
                     ),
-                    h.span.attr("dir", "ltr").class("min-w-0 wrap-anywhere").children(path),
+                    h.span
+                      .attr("dir", "ltr")
+                      .class("min-w-0 wrap-anywhere")
+                      .children(showInvisibleInPath(path)),
                   ),
               ),
               before === null && h.span.class(kindChips.added).children("New"),

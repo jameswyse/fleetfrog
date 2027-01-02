@@ -389,9 +389,9 @@ export const AppRoute = Route.union({
     search: {
       file: Schema.optionalKey(SkillFilePath),
       version: Schema.optionalKey(version),
-      edit: Schema.optionalKey(Schema.Literal(true)),
     },
   }),
+  SkillEdit: Route.make("/skills/set/:name/edit/*", { params: { name: ItemName } }),
   Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
     search: {
@@ -539,6 +539,7 @@ export const titles = {
   SkillsVersions: "Skill versions",
   SkillsVersion: "Skill version",
   Skill: "Skill",
+  SkillEdit: "Edit skill",
   Usage: "Usage",
   Limits: "Limits",
   Insights: "Insights",

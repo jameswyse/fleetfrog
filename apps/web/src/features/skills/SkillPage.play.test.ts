@@ -48,7 +48,8 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 const skill = (name: ItemName, search: Parameters<typeof AppRoute.Skill>[0]["search"] = {}) =>
   AppRoute.Skill({ params: { name }, search });
 
-const editing = skill("mulch", { file: "references/notes.md", edit: true });
+const editor = (name: ItemName, path = "") => AppRoute.SkillEdit({ params: { name, "*": path } });
+const editing = editor("mulch", "references/notes.md");
 const notesText = field("Text of references/notes.md");
 
 const writing = (path: string, text: string) => ({
@@ -127,7 +128,7 @@ test(
   "a skill that doesn't exist says so and links back to the set",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openSkills(skill("weed", { edit: true }), set);
+      const { play } = yield* openSkills(editor("weed"), set);
       assert(play.root.query(has("There’s no skill called weed")));
       yield* play.expect(link("Browse set")).toHaveAttribute("href", "/skills");
     }).pipe(Effect.provide(TestHost.layer())),
@@ -138,8 +139,8 @@ test(
   "a file the skill doesn't have says so and links to the skill, instead of opening another",
   testEffect(() =>
     Effect.gen(function* () {
-      for (const search of [{ file: "nope.md" }, { file: "nope.md", edit: true }] as const) {
-        const { play } = yield* openSkills(skill("mulch", search), set);
+      for (const route of [skill("mulch", { file: "nope.md" }), editor("mulch", "nope.md")]) {
+        const { play } = yield* openSkills(route, set);
         assert(play.root.query(has("mulch has no file called nope.md")));
         yield* play.expect(link("Open mulch")).toHaveAttribute("href", "/skills/set/mulch");
         yield* play.expect(HtmlLocator.role("textbox")).toBeAbsent();
@@ -162,7 +163,7 @@ test(
       yield* visit("/skills/set/mulch?file=references%2Fnotes.md");
       yield* play
         .expect(link("Edit"))
-        .toHaveAttribute("href", "/skills/set/mulch?file=references%2Fnotes.md&edit=true");
+        .toHaveAttribute("href", "/skills/set/mulch/edit/references/notes.md");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -177,7 +178,7 @@ test(
       );
 
       yield* follow("Edit");
-      assert.equal(address(), "/skills/set/mulch?file=references%2Fnotes.md&edit=true");
+      assert.equal(address(), "/skills/set/mulch/edit/references/notes.md");
       yield* play.expect(notesText).toHaveValue("Use straw.\n");
       yield* play.expect(button("Save to draft")).toHaveAttribute("aria-disabled", "true");
       yield* play.type(notesText, "Use bark.\n");
@@ -334,14 +335,26 @@ test(
   "leaving with unsaved edits asks first, and a refused save keeps them",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, visit, address, refuse } = yield* openSkills(editing, set);
+      const { play, visit, follow, back, address, refuse } = yield* openSkills(
+        skill("mulch", { file: "references/notes.md" }),
+        set,
+      );
+
+      yield* follow("Edit");
+      assert.equal(play.root.get(notesText).attrs?.["data-unsaved"], undefined);
       yield* play.type(notesText, "Use bark.\n");
+      yield* play.expect(notesText).toHaveAttribute("data-unsaved", "");
+      yield* back;
+      assert.equal(address(), "/skills/set/mulch/edit/references/notes.md");
+      yield* play.click(inDialog("Keep editing"));
+      yield* play.expect(notesText).toHaveValue("Use bark.\n");
+
       refuse("EditSkillsDraft", new InvalidAction({ reason: "mulch can be up to 16 MiB." }));
       yield* play.keydown(notesText, "s", { ctrl: true });
       yield* play.expect(HtmlLocator.role("alert")).toHaveText("mulch can be up to 16 MiB.");
 
       yield* visit("/skills");
-      assert.equal(address(), "/skills/set/mulch?file=references%2Fnotes.md&edit=true");
+      assert.equal(address(), "/skills/set/mulch/edit/references/notes.md");
       yield* play.click(inDialog("Keep editing"));
       yield* play.expect(notesText).toHaveValue("Use bark.\n");
 
@@ -386,7 +399,7 @@ test(
       ]);
       yield* play.expect(field("Text of SKILL.md")).toBeAbsent();
       yield* release;
-      assert.equal(address(), "/skills/set/mulch?file=scripts%2Frake.sh&edit=true");
+      assert.equal(address(), "/skills/set/mulch/edit/scripts/rake.sh");
       yield* play.expect(field("Text of scripts/rake.sh")).toHaveValue("");
       yield* play.expect(button("Replace it with mine")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -493,6 +506,7 @@ test(
       yield* play.click(button("More for mulch"));
       yield* play.click(button("Remove from the set…"));
       yield* play.expect(dialog("Remove mulch from the set?")).toExist();
+      yield* play.expect(has("It’s removed in the draft. Once you publish")).toExist();
       assert.deepEqual(edits, []);
       yield* play.click(inDialog("Remove from the set"));
 
@@ -530,6 +544,9 @@ test(
 
         yield* play.click(button("More for sow"));
         yield* play.click(button(action));
+        yield* play
+          .expect(has("sow has never been published, so it’s deleted now. You can’t get it back."))
+          .toExist();
         yield* play.click(inDialog(confirm));
         assert.deepEqual((yield* current).draft, []);
         assert.equal(address(), "/skills", action);
@@ -552,7 +569,24 @@ test(
 
       yield* play.expect(has("Raised beds.")).toExist();
       yield* play.click(button("More for mulch"));
+      yield* play.click(button("Remove this file…"));
+      yield* play.expect(has("This file has never been published, so it’s deleted now.")).toExist();
+      yield* play.click(inDialog("Cancel"));
+      yield* play.click(button("More for mulch"));
+      yield* play.click(button("Remove from the set…"));
+      yield* play
+        .expect(
+          has("Your unpublished edits to mulch are deleted now, and you can’t get them back."),
+        )
+        .toExist();
+      yield* play.click(inDialog("Cancel"));
+      yield* play.click(button("More for mulch"));
       yield* play.click(button("Discard draft changes…"));
+      yield* play
+        .expect(
+          has("Your unpublished edits to mulch are deleted now, and you can’t get them back."),
+        )
+        .toExist();
       yield* play.click(inDialog("Discard changes"));
       assert.equal(address(), "/skills/set/mulch");
       yield* play.expect(has("Spread it thickly.")).toExist();

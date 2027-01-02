@@ -96,7 +96,7 @@ test("[deterministic] the top menu fits on one line and stays in place while act
 
     for (const width of [1600, 1280, 1024, 1023, 1007, 820]) {
       await browser.setViewport({ width, height: 844 });
-      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 10, lines: 1 });
+      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 11, lines: 1 });
     }
 
     const idle = await bar();

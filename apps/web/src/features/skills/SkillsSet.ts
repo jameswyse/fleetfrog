@@ -30,6 +30,7 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference, saveView } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import {
+  editingPlace,
   groupSkills,
   isRemoved,
   ListedSkill,
@@ -91,7 +92,7 @@ const wide = "max-lg:hidden";
 const addLabel = (name: string) => `Add ${name}`;
 
 const editorHref = (name: (typeof instructionFiles)[number]) =>
-  AppRoute.Skill.href({ params: { name }, search: { edit: true } });
+  AppRoute.SkillEdit.href(editingPlace(name));
 
 export const SkillsSet = Html.component({
   name: "SkillsSet",

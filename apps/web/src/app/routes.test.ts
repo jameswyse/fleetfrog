@@ -89,9 +89,14 @@ test("every Skills page has an address that opens it again with its choices", ()
     [
       AppRoute.Skill({
         params: { name: "mulch" },
-        search: { file: "references/how to.md", version: 2, edit: true },
+        search: { file: "references/how to.md", version: 2 },
       }),
-      "/skills/set/mulch?file=references%2Fhow+to.md&version=2&edit=true",
+      "/skills/set/mulch?file=references%2Fhow+to.md&version=2",
+    ],
+    [AppRoute.SkillEdit({ params: { name: "mulch", "*": "" } }), "/skills/set/mulch/edit"],
+    [
+      AppRoute.SkillEdit({ params: { name: "mulch", "*": "references/how to.md" } }),
+      "/skills/set/mulch/edit/references/how%20to.md",
     ],
   ] as const) {
     assert.equal(AppRoute.print(route), url);

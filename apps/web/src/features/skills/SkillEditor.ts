@@ -8,6 +8,7 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
+import { warnBeforeUnload } from "#/ui/warnBeforeUnload.ts";
 import { ItemName, SkillFile, SkillFilePath } from "@fleetfrog/protocol/skills/skillSet";
 
 import { DraftPreview } from "../library/editing/DraftPreview.ts";
@@ -22,6 +23,7 @@ import {
   refreshSkillFiles,
   ShownContents,
 } from "./readSkillFile.ts";
+import { showInvisibleInPath } from "./showInvisible.ts";
 
 const Pane = Schema.Literals(["write", "preview"]);
 const Leaving = Schema.Union([Schema.Literals(["closing", "latest"]), Router.Attempt]);
@@ -282,7 +284,9 @@ export const SkillEditor = Html.component({
               dir: "auto",
               readonly: busy ? "" : undefined,
               "data-hidden": model.pane === "write" ? undefined : "",
+              "data-unsaved": saved !== text && !model.left ? "" : undefined,
             })
+            .onMount(warnBeforeUnload())
             .value(text)
             .on("input", ({ value }) => Message.Typed({ text: value }))
             .class(
@@ -343,7 +347,7 @@ export const SkillEditor = Html.component({
               h.p
                 .attrs({ dir: "ltr", title: path })
                 .class("min-w-24 flex-1 truncate font-medium")
-                .children(path),
+                .children(showInvisibleInPath(path)),
               saved !== null &&
                 h.p
                   .class("text-[0.8125rem] text-ink-muted tabular-nums")

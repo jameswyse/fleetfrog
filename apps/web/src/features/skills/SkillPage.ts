@@ -34,10 +34,26 @@ import { emptyPanel } from "../overview/overviewFeedback.ts";
 import { AddSkillFile } from "./AddSkillFile.ts";
 import { EditOutcome, EditSkill, Seen, SkillEdit } from "./changeSkills.ts";
 import { confirmDialog, overtaken } from "./confirmDialog.ts";
+import {
+  discardQuestion,
+  fileLossOf,
+  Loss,
+  lossOf,
+  removeFileQuestion,
+  removeQuestion,
+} from "./draftQuestions.ts";
 import { fileIcon } from "./fileName.ts";
-import { isRemoved, ListedSkill, mainFileIn, mainFileOf, sizeOf } from "./listedSkills.ts";
+import {
+  editingPlace,
+  isRemoved,
+  ListedSkill,
+  mainFileIn,
+  mainFileOf,
+  sizeOf,
+} from "./listedSkills.ts";
 import { isPicture, largestShownFile } from "./readSkillFile.ts";
 import { ReadSkillVersion } from "./readSkillSet.ts";
+import { showInvisibleInPath } from "./showInvisible.ts";
 import { SkillBrowser } from "./SkillBrowser.ts";
 import { SkillEditor } from "./SkillEditor.ts";
 import { SkillFileView } from "./SkillFileView.ts";
@@ -57,7 +73,12 @@ import type { View } from "effect/ui";
 
 import type { SkillItem } from "@fleetfrog/protocol/skills/skillSet";
 
-const SkillRoute = AppRoute.subset(["Skill"]);
+const SkillRoute = AppRoute.subset(["Skill", "SkillEdit"]);
+
+const placeIn = (route: typeof SkillRoute.Type) =>
+  route._tag === "SkillEdit"
+    ? { file: route.params["*"] || undefined, version: undefined, edit: true }
+    : { ...route.search, edit: false };
 
 const Props = Schema.Struct({
   owner: Schema.String,
@@ -95,16 +116,12 @@ const chip = "rounded-md px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ";
 
 function editedPath({ route, skills }: Pick<Props, "route" | "skills">) {
   const { name } = route.params;
-  const { file = mainFileOf(name), version, edit } = route.search;
+  const { file = mainFileOf(name), edit } = placeIn(route);
   const skill = skills.find((each) => each.name === name);
 
-  const isOpen =
-    edit === true &&
-    version === undefined &&
-    skill?.change?.item !== null &&
-    skill?.item.files.some(({ path }) => path === file);
-
-  return isOpen ? file : null;
+  return edit && skill?.change?.item !== null
+    ? (skill?.item.files.find(({ path }) => path === file)?.path ?? null)
+    : null;
 }
 
 const fact = <M>(h: Html.H<M>, label: string, value: View.Children<M, never>[number]) =>
@@ -124,12 +141,16 @@ const shownState = ({ route, skills }: Props, request: Request) => {
   }
 
   const shown =
-    skill.item.files.find(({ path }) => path === route.search.file) ?? mainFileIn(skill.item);
+    skill.item.files.find(({ path }) => path === placeIn(route).file) ?? mainFileIn(skill.item);
 
   return {
     request,
     path: shown.path,
     seen: request === "discard" ? (skill.change?.item?.checksum ?? null) : skill.item.checksum,
+    loss:
+      request === "removeFile"
+        ? fileLossOf(skill.published, skill.item, shown.path)
+        : lossOf(skill.published, skill.change),
   };
 };
 
@@ -139,7 +160,9 @@ export const SkillPage = Html.component({
   model: Schema.Struct({
     menu: Schema.Boolean,
     fill: Schema.Boolean,
-    asking: Schema.NullOr(Schema.Struct({ request: Request, path: SkillFilePath, seen: Seen })),
+    asking: Schema.NullOr(
+      Schema.Struct({ request: Request, path: SkillFilePath, seen: Seen, loss: Loss }),
+    ),
     adding: Schema.Boolean,
     problem: Schema.NullOr(Schema.String),
     lost: Schema.NullOr(SkillFilePath),
@@ -148,8 +171,11 @@ export const SkillPage = Html.component({
   queries: {
     earlier: {
       query: ReadSkillVersion,
-      args: ({ props: { owner, route } }) =>
-        route.search.version === undefined ? undefined : { owner, version: route.search.version },
+      args: ({ props: { owner, route } }) => {
+        const { version } = placeIn(route);
+
+        return version === undefined ? undefined : { owner, version };
+      },
       dropPrevious: true,
     },
   },
@@ -223,21 +249,32 @@ export const SkillPage = Html.component({
         }),
       StartedFile: ($) => $.evolve({ adding: true, menu: false }),
       ClosedDialog: ($) => $.evolve({ adding: false }).run(focusMenu),
-      ClosedEditor: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, { edit: undefined }).pipe(Command.asNoop),
-        ),
-      ChoseFile: ($, { path }) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, { file: path, edit: undefined }).pipe(
-            Command.asNoop,
-          ),
-        ),
+      ClosedEditor: ($) => {
+        const { route } = $.props;
+        const { file } = placeIn(route);
+
+        return $.run(
+          Router.replace(
+            AppRoute,
+            AppRoute.Skill({
+              params: { name: route.params.name },
+              search: Schema.is(SkillFilePath)(file) ? { file } : {},
+            }),
+          ).pipe(Command.asNoop),
+        );
+      },
+      ChoseFile: ($, { path }) => {
+        const { route } = $.props;
+
+        return route._tag === "Skill"
+          ? $.run(Router.patchSearch(AppRoute, route, { file: path }).pipe(Command.asNoop))
+          : $.model;
+      },
     },
     view: (h, { menu, fill, asking, adding, problem, lost }) => {
       const { owner, route, set, skills } = h.props;
       const { name } = route.params;
-      const { version, edit } = route.search;
+      const { file: wanted, version, edit } = placeIn(route);
       const skill = skills.find((each) => each.name === name) ?? null;
       const isDoc = isInstructionFile(name);
       const busy = h.isRunning(EditSkill);
@@ -296,7 +333,7 @@ export const SkillPage = Html.component({
             ),
         );
 
-      const asked = route.search.file ?? mainFileOf(name);
+      const asked = wanted ?? mainFileOf(name);
 
       if (edit && lost !== null && lost === asked && editedPath(h.props) === null) {
         return alongEditor(lost, name, false);
@@ -316,7 +353,7 @@ export const SkillPage = Html.component({
                 : "It may have been removed, or discarded from the draft.",
               isDoc
                 ? h.a
-                    .attr("href", AppRoute.Skill.href({ params: { name }, search: { edit: true } }))
+                    .attr("href", AppRoute.SkillEdit.href(editingPlace(name)))
                     .class(secondaryLink)
                     .children(`Add ${name}`)
                 : browse,
@@ -354,7 +391,6 @@ export const SkillPage = Html.component({
       const removed = skill !== null && isRemoved(skill);
       const canChange = isLatest && !removed;
       const main = mainFileOf(name);
-      const wanted = route.search.file;
 
       const found =
         wanted === undefined ? mainFileIn(item) : item.files.find(({ path }) => path === wanted);
@@ -380,7 +416,7 @@ export const SkillPage = Html.component({
 
       const file = found;
 
-      const isEditing = canChange && edit === true;
+      const isEditing = canChange && edit;
       const showsBrowser = !fill && version === undefined && !isEditing;
       const change = isLatest ? skill.change : null;
       const group = skill ? groupLabels[skill.group].label : "Removed from the set";
@@ -405,23 +441,12 @@ export const SkillPage = Html.component({
 
       const versions = set.versions.filter(({ changed }) => changed.includes(name));
 
-      const requests = {
-        removeFile: {
-          title: `Remove ${asking?.path ?? file.path} from ${name}?`,
-          body: "It’s removed in the draft. Machines keep the file until you publish.",
-          confirm: "Remove file",
-        },
-        discard: {
-          title: `Discard the draft changes to ${name}?`,
-          body: "The draft goes back to the published version of it. Other draft changes stay.",
-          confirm: "Discard changes",
-        },
-        remove: {
-          title: `Remove ${name} from the set?`,
-          body: "It’s removed in the draft. Once you publish, machines that allow skills delete their copy, unless it was edited there.",
-          confirm: "Remove from the set",
-        },
-      } satisfies Record<Request, { title: string; body: string; confirm: string }>;
+      const question = ({ request, path, loss }: NonNullable<typeof asking>) =>
+        ({
+          removeFile: () => removeFileQuestion(name, path, loss),
+          discard: () => discardQuestion(name, loss),
+          remove: () => removeQuestion(name, loss),
+        })[request]();
 
       const actions = isLatest && [
         change &&
@@ -456,7 +481,7 @@ export const SkillPage = Html.component({
 
       const fileCard = card(h)
         .key("file")
-        .attr("aria-label", file.path)
+        .attr("aria-label", showInvisibleInPath(file.path))
         .children(
           h.div
             .class(
@@ -465,9 +490,9 @@ export const SkillPage = Html.component({
             .children(
               Icon(h, fileIcon(file.path), "text-ink-muted"),
               h.h2
-                .attrs({ dir: "ltr", title: file.path })
+                .attrs({ dir: "ltr", title: showInvisibleInPath(file.path) })
                 .class("min-w-24 flex-1 truncate font-medium")
-                .children(file.path),
+                .children(showInvisibleInPath(file.path)),
               file.executable &&
                 h.span
                   .class(chip + "inline-flex items-center gap-1 bg-warning/15 text-warning-text")
@@ -487,7 +512,7 @@ export const SkillPage = Html.component({
                         : undefined,
                     ),
                   children: item.files.map(({ path }) =>
-                    h.option.key(path).attr("value", path).children(path),
+                    h.option.key(path).attr("value", path).children(showInvisibleInPath(path)),
                   ),
                 }),
               h.div.class("ms-auto flex gap-2").children(
@@ -496,13 +521,7 @@ export const SkillPage = Html.component({
                   !isPicture(file.path) &&
                   h.a
                     .key("edit")
-                    .attr(
-                      "href",
-                      AppRoute.Skill.href({
-                        params: { name },
-                        search: { ...(file.path !== main && { file: file.path }), edit: true },
-                      }),
-                    )
+                    .attr("href", AppRoute.SkillEdit.href(editingPlace(name, file.path)))
                     .class(secondaryLink)
                     .children(Icon(h, Pencil), "Edit"),
                 h.button
@@ -689,10 +708,9 @@ export const SkillPage = Html.component({
               asking !== null &&
                 confirmDialog(h, {
                   key: asking.request,
-                  ...requests[asking.request],
+                  ...question(asking),
                   problem,
                   busy,
-                  cancel: asking.request === "discard" ? "Keep changes" : "Cancel",
                   onCancel: Message.Cancelled(),
                   onConfirm: Message.Confirmed(),
                 }),

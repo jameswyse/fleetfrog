@@ -167,7 +167,7 @@ test(
       yield* play.expect(Locator.text("No skills or instructions yet")).toExist();
       yield* play
         .expect(link("Add AGENTS.md"))
-        .toHaveAttribute("href", "/skills/set/AGENTS.md?edit=true");
+        .toHaveAttribute("href", "/skills/set/AGENTS.md/edit");
 
       yield* play.click(button("New skill"));
       yield* fillIn(play, "release-notes", "Write release notes.");
@@ -190,7 +190,7 @@ test(
           },
         },
       ]);
-      assert.equal(address(), "/skills/set/release-notes?edit=true");
+      assert.equal(address(), "/skills/set/release-notes/edit");
       yield* play.expect(dialog).toBeAbsent();
       yield* play
         .expect(field("Text of SKILL.md"))
@@ -213,7 +213,7 @@ test(
       yield* play.submit(field("Name"));
       yield* play.expect(Locator.text("There’s no skill called sow")).toBeAbsent();
       yield* release;
-      assert.equal(address(), "/skills/set/sow?edit=true");
+      assert.equal(address(), "/skills/set/sow/edit");
       yield* play.expect(field("Text of SKILL.md")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),

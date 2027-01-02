@@ -186,7 +186,8 @@ const Page = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(SkillsPageRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => besideToasts(h, SkillsPage(h, { props: { owner: "gardener", route } })),
+  view: (h, route) =>
+    besideToasts(h, SkillsPage(h, { props: { owner: "gardener", route, admin: true } })),
 });
 
 const filesAfter = (
@@ -465,7 +466,11 @@ export const openSkills = Effect.fnUntraced(function* (
     filesRead,
     follow: (name: string | RegExp) =>
       visit(String(play.root.get(HtmlLocator.role("link", { name })).attrs?.href)),
-    address: () => history.entries().at(-1),
+    back: Effect.andThen(
+      Effect.sync(() => history.go(-1)),
+      settle,
+    ),
+    address: () => history.entries()[history.index()],
     draft: Effect.map(Ref.get(set), ({ draft }) => draft),
     current: Ref.get(set),
     refuse: (tag: Tag, refusal: Refusal) => refusals.set(tag, refusal),

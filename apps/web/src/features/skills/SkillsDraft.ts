@@ -12,6 +12,7 @@ import { emptyPanel } from "../overview/overviewFeedback.ts";
 import { changedSkill, formattedNote } from "./ChangedSkill.ts";
 import { EditOutcome, EditSkill, Seen, SkillEdit } from "./changeSkills.ts";
 import { confirmDialog, overtaken } from "./confirmDialog.ts";
+import { discardQuestion, Loss, lossOf } from "./draftQuestions.ts";
 import { draftChanges } from "./skillChanges.ts";
 import { publishLink, secondaryLink, versionName } from "./skillLabels.ts";
 
@@ -24,17 +25,23 @@ const Message = UiSchema.TaggedEnum({
   Finished: { outcome: EditOutcome },
 });
 
-const shownChange = ({ draft }: SkillSet, name: ItemName) => {
+const shownChange = ({ published, draft }: SkillSet, name: ItemName) => {
   const change = draft.find((each) => each.name === name);
 
-  return change === undefined ? null : { name, seen: change.item?.checksum ?? null };
+  return change === undefined
+    ? null
+    : {
+        name,
+        seen: change.item?.checksum ?? null,
+        loss: lossOf(published?.items.find((each) => each.name === name) ?? null, change),
+      };
 };
 
 export const SkillsDraft = Html.component({
   name: "SkillsDraft",
   props: Schema.Struct({ owner: Schema.String, route: DraftRoute, set: SkillSet }),
   model: Schema.Struct({
-    discarding: Schema.NullOr(Schema.Struct({ name: ItemName, seen: Seen })),
+    discarding: Schema.NullOr(Schema.Struct({ name: ItemName, seen: Seen, loss: Loss })),
     problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
@@ -122,12 +129,9 @@ export const SkillsDraft = Html.component({
         discarding !== null &&
           confirmDialog(h, {
             key: "discard",
-            title: `Discard the draft changes to ${discarding.name}?`,
-            body: "The draft goes back to the published version of it. Other draft changes stay.",
+            ...discardQuestion(discarding.name, discarding.loss),
             problem,
             busy: h.isRunning(EditSkill),
-            cancel: "Keep changes",
-            confirm: "Discard changes",
             onCancel: Message.Kept(),
             onConfirm: Message.Discarded(),
           }),

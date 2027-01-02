@@ -222,7 +222,7 @@ function notes(h: H, { extras, unlinked, overrides }: MachineSkillStatus, label:
   ];
 }
 
-function explanation(h: H, { machine, state }: Row, version: number) {
+function explanation(h: H, { machine, state }: Row, version: number, admin: boolean) {
   const label = machineLabel(machine);
 
   switch (state.status) {
@@ -258,12 +258,20 @@ function explanation(h: H, { machine, state }: Row, version: number) {
               .children(
                 `Allow skills on ${label} to install the whole set. These files guide agents that can run commands. Turning syncing off leaves installed files in place.`,
               ),
-            h.p.key("permissions").children(
-              h.a
-                .attr("href", AppRoute.AgentSettings.href({ search: { machine: machine.id } }))
-                .class(textLink)
-                .children("Agent permissions"),
-            ),
+            admin
+              ? h.p.key("permissions").children(
+                  h.a
+                    .attr("href", AppRoute.AgentSettings.href({ search: { machine: machine.id } }))
+                    .class(textLink)
+                    .children("Agent permissions"),
+                )
+              : h.p
+                  .key("permissions")
+                  .children(
+                    "To allow it, run ",
+                    h.code.attr("dir", "ltr").children("fleetfrog agent allow skills"),
+                    ` on ${label}, or ask an admin to turn it on.`,
+                  ),
           ]
         : h.p.children(`The FleetFrog agent on ${label} can't install skills.`);
 
@@ -289,7 +297,7 @@ function emptyState(
   }: {
     readonly title: string;
     readonly text: string;
-    readonly link: { readonly href: string; readonly label: string };
+    readonly link: { readonly href: string; readonly label: string } | false;
   },
 ) {
   return h.div
@@ -298,7 +306,7 @@ function emptyState(
       Icon(h, Monitor, "size-9 text-ink-muted"),
       h.h2.class("text-base font-semibold").children(title),
       h.p.class("max-w-md text-ink-muted").children(text),
-      h.a.attr("href", link.href).class(secondaryLink).children(link.label),
+      link && h.a.attr("href", link.href).class(secondaryLink).children(link.label),
     );
 }
 
@@ -308,6 +316,7 @@ export const MachinesPage = Html.component({
     owner: Schema.String,
     route: AppRoute.subset(["SkillsMachines"]),
     set: SkillSet,
+    admin: Schema.Boolean,
   }),
   model: Schema.Null,
   message: Message,
@@ -341,6 +350,7 @@ export const MachinesPage = Html.component({
       const {
         route,
         set: { published },
+        admin,
       } = h.props;
 
       const { show, machine: opened } = route.search;
@@ -392,8 +402,10 @@ export const MachinesPage = Html.component({
           outdated,
           emptyState(h, {
             title: "No machines yet",
-            text: "Add a machine, then allow skills on it to install the published set.",
-            link: { href: AppRoute.Pair.href(), label: "Add machine" },
+            text: admin
+              ? "Add a machine, then allow skills on it to install the published set."
+              : "Ask an admin to add a machine for you. It installs the published set once skills are allowed on it.",
+            link: admin && { href: AppRoute.Pair.href(), label: "Add machine" },
           }),
         );
       }
@@ -496,7 +508,7 @@ export const MachinesPage = Html.component({
                           props: { at: reported.checkedAt },
                         }),
                     ),
-                  explanation(h, row, published.number),
+                  explanation(h, row, published.number, admin),
                   problemDetails(h, state, machineLabel(machine)),
                   notes(h, state, machineLabel(machine)),
                 ),
