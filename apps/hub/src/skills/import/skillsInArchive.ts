@@ -69,6 +69,7 @@ export const keptToFind = (file: string, size: number) =>
 
 function treeOf(entries: readonly ArchiveEntry[]) {
   const root: Folder = { path: "", parent: null, entries: new Map(), folders: new Map() };
+  const repeated = new Set<ArchiveEntry>();
 
   for (const entry of entries) {
     const names = entry.path.split("/");
@@ -87,10 +88,14 @@ function treeOf(entries: readonly ArchiveEntry[]) {
       folder = next;
     }
 
+    if (folder.entries.has(last)) {
+      repeated.add(entry);
+    }
+
     folder.entries.set(last, entry);
   }
 
-  return root;
+  return { root, repeated };
 }
 
 const isSkillFolder = ({ entries }: Folder) => {
@@ -144,6 +149,7 @@ function follow(
   }
 
   const names = link.target.split("/").filter((name) => name !== "" && name !== ".");
+  const namesFolder = /\/\.?$/u.test(link.target);
   let folder = home;
 
   for (const [index, name] of names.entries()) {
@@ -182,7 +188,9 @@ function follow(
     }
 
     if ("file" in reached.success) {
-      return index === names.length - 1 ? reached : missing(link, folder, names.slice(index));
+      return index === names.length - 1 && !namesFolder
+        ? reached
+        : missing(link, folder, names.slice(index));
     }
 
     folder = reached.success.folder;
@@ -254,9 +262,19 @@ export function skillsInArchive(
   repository: string,
   entries: readonly ArchiveEntry[],
 ): readonly ArchiveSkill[] {
+  const { root, repeated } = treeOf(entries);
+  const entriesRead = new Map<ArchiveEntry, ReturnType<typeof readEntry>>();
   let stepsLeft = maximumRepositorySteps;
 
-  return skillFoldersIn(treeOf(entries)).map((folder) => {
+  const readOnce = (entry: ArchiveEntry, data: Uint8Array) => {
+    if (!entriesRead.has(entry)) {
+      entriesRead.set(entry, readEntry(data));
+    }
+
+    return entriesRead.get(entry) ?? null;
+  };
+
+  return skillFoldersIn(root).map((folder) => {
     const fallback =
       folder.path === "" ? (repository.split("/")[1] ?? "") : path.basename(folder.path);
 
@@ -283,11 +301,12 @@ export function skillsInArchive(
 
     const files = walk.files.toSorted((a, b) => (a.path < b.path ? -1 : 1));
     const entry = files.find((file) => file.path === skillEntryFile)?.from;
-    const read = entry?.data ? readEntry(entry.data) : null;
+    const read = entry?.data ? readOnce(entry, entry.data) : null;
     const name = read && isName(read.name) ? read.name : fallback;
     const size = files.reduce((total, { from }) => total + from.size, 0);
     const unstorable = files.find((file) => !isFilePath(file.path));
     const placeholder = files.find(({ from }) => isLfsPointer(from.data));
+    const twice = files.find(({ from }) => repeated.has(from));
 
     const problem = () => {
       if (entry && entry.size > largestTextFile) {
@@ -304,6 +323,10 @@ export function skillsInArchive(
 
       if (size > maximumSkillBytes) {
         return "It’s over 16 MiB, the most a skill can hold.";
+      }
+
+      if (twice) {
+        return `The repository has two files at ${twice.from.path}, so FleetFrog can’t tell which to copy.`;
       }
 
       if (unstorable) {

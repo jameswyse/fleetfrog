@@ -130,6 +130,11 @@ export const importSkills = Effect.fn("Skills.import")(function* (input: ImportS
       const draft = yield* readDraft(owner);
       const imported: SkillItem[] = [];
 
+      yield* checkSetSize([
+        ...draftedItems(published, draft),
+        ...skills.map(({ files }) => ({ files: files.map(({ from }) => from) })),
+      ]);
+
       for (const { name, path, files: found } of skills) {
         const change = draft.find((each) => each.name === name);
 
@@ -175,10 +180,6 @@ export const importSkills = Effect.fn("Skills.import")(function* (input: ImportS
         yield* saveDraft(owner, { name: item.name, item, editedBy: null });
         imported.push(item);
       }
-
-      yield* checkSetSize(
-        draftedItems(published, [...draft, ...imported.map((item) => ({ name: item.name, item }))]),
-      );
 
       return { imported: imported.map(({ name }) => name) };
     }),

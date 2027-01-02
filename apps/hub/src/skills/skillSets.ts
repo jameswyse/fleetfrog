@@ -25,7 +25,9 @@ export function draftedItems(
   return [...items.values()].toSorted(byName);
 }
 
-export const checkSetSize = Effect.fnUntraced(function* (items: readonly SkillItem[]) {
+export const checkSetSize = Effect.fnUntraced(function* (
+  items: ReadonlyArray<{ readonly files: ReadonlyArray<{ readonly size: number }> }>,
+) {
   if (items.length > maximumSetItems) {
     return yield* refuse(`The set can hold up to ${maximumSetItems} skills and instruction files.`);
   }

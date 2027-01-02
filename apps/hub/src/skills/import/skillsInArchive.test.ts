@@ -269,4 +269,50 @@ describe("finding skills in a repository", () => {
       ],
     );
   });
+  test("a link that names a folder with a trailing slash or dot doesn't copy a file", () => {
+    const problems = ["../doc/", "../doc//", "../doc/."].map(
+      (target) =>
+        found([file("doc"), file("sow/SKILL.md", entry("sow")), link("sow/notes", target)])[0]
+          ?.problem,
+    );
+
+    assert.deepEqual(problems, [
+      "sow/notes links to doc, which isn’t in the repository.",
+      "sow/notes links to doc, which isn’t in the repository.",
+      "sow/notes links to doc, which isn’t in the repository.",
+    ]);
+  });
+
+  test("two files at one path in the repository stop the skill that holds them", () => {
+    assert.match(
+      found([
+        file("sow/SKILL.md", entry("sow")),
+        file("sow/seeds.md", "beans"),
+        file("sow/seeds.md", "peas"),
+        file("graft/SKILL.md", entry("graft")),
+      ]),
+      [
+        {
+          name: "sow",
+          problem:
+            "The repository has two files at sow/seeds.md, so FleetFrog can’t tell which to copy.",
+        },
+        { name: "graft", problem: null },
+      ],
+    );
+  });
+
+  test("skills that share one linked SKILL.md each take its description", () => {
+    assert.match(
+      found([
+        file("shared.md", entry("Shared Guide", "Use when you plant.")),
+        link("sow/SKILL.md", "../shared.md"),
+        link("graft/SKILL.md", "../shared.md"),
+      ]),
+      [
+        { name: "sow", description: "Use when you plant.", problem: null },
+        { name: "graft", description: "Use when you plant.", problem: null },
+      ],
+    );
+  });
 });

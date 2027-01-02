@@ -24,8 +24,9 @@ export interface ArchiveEntry {
 export const maximumArchiveEntries = 50_000;
 export const maximumArchiveBytes = 256 * 1024 * 1024;
 export const maximumKeptBytes = 96 * 1024 * 1024;
+const maximumPathBytes = 8 * 1024 * 1024;
 
-type Excess = "entries" | "bytes" | "kept";
+type Excess = "entries" | "paths" | "bytes" | "kept";
 
 class ArchiveTooLarge extends Data.TaggedError("ArchiveTooLarge")<{ readonly excess: Excess }> {}
 
@@ -49,6 +50,8 @@ export async function readTar(
 ) {
   const reader = tar.pipeThrough(createTarDecoder(), stopped).getReader();
   const entries: ArchiveEntry[] = [];
+  let records = 0;
+  let named = 0;
   let kept = 0;
 
   for (;;) {
@@ -59,6 +62,15 @@ export async function readTar(
     }
 
     const { name, size, mode = 0, type = "file", linkname } = value.header;
+
+    if ((records += 1) > maximumArchiveEntries) {
+      throw new ArchiveTooLarge({ excess: "entries" });
+    }
+
+    if ((named += name.length + (linkname?.length ?? 0)) > maximumPathBytes) {
+      throw new ArchiveTooLarge({ excess: "paths" });
+    }
+
     const path = name.split("/").slice(1).join("/").replace(/\/$/u, "");
     const wanted = type === "file" && isSafe(path) && keep(path, size);
 
@@ -74,10 +86,6 @@ export async function readTar(
 
     if (type === "directory" || type === "pax-global-header" || path === "") {
       continue;
-    }
-
-    if (entries.length >= maximumArchiveEntries) {
-      throw new ArchiveTooLarge({ excess: "entries" });
     }
 
     entries.push({
@@ -125,7 +133,8 @@ async function readEntries(
 }
 
 const tooLarge: Record<Excess, string> = {
-  entries: `has over ${maximumArchiveEntries.toLocaleString("en")} files, which is more than FleetFrog reads`,
+  entries: `has over ${maximumArchiveEntries.toLocaleString("en")} files and folders, which is more than FleetFrog reads`,
+  paths: "has file paths too long for FleetFrog to read",
   bytes: "is over 256 MiB to download, which is more than FleetFrog reads",
   kept: "has more to copy than FleetFrog can hold at once",
 };
@@ -183,24 +192,27 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
   const refused = Effect.fnUntraced(function* (
     response: HttpClientResponse.HttpClientResponse,
     missing: string,
+    sent = token,
   ) {
     const { status } = response;
 
-    if (status === 401) {
+    if (status === 401 && sent !== null) {
       return yield* refuse(
         `GitHub doesn’t accept the token saved for ${owner}. Replace it in Settings › GitHub, then try again.`,
       );
     }
 
-    if (status === 403 && token !== null && (yield* deniedAccess(response))) {
+    if (status === 403 && (yield* deniedAccess(response))) {
       return yield* refuse(
-        `GitHub won’t let the token saved for ${owner} read this repository’s files. Give the token read access to Contents, and check that its organisation has approved it.`,
+        sent === null
+          ? "GitHub won’t share this repository’s files."
+          : `GitHub won’t let the token saved for ${owner} read this repository’s files. Check that the token has read access to Contents and that its organisation has approved it.`,
       );
     }
 
     if (status === 403 || status === 429) {
       return yield* refuse(
-        token === null
+        sent === null
           ? "GitHub limits how much a hub can read without a token. Try again later."
           : "GitHub is limiting how much the hub can read. Try again later.",
       );
@@ -236,6 +248,7 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
   const { full_name: repository, default_branch: defaultBranch } =
     yield* HttpClientResponse.schemaBodyJson(Repository)(found).pipe(
       Effect.catch(() => unreadable),
+      giveUp("20 seconds"),
     );
 
   const commitOf = Effect.fnUntraced(function* (ref: string) {
@@ -249,7 +262,10 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
       return yield* refused(answer, `${repository} has no branch, tag or commit called ${ref}.`);
     }
 
-    const commit = (yield* answer.text.pipe(Effect.catch(() => unreadable))).trim();
+    const commit = (yield* answer.text.pipe(
+      Effect.catch(() => unreadable),
+      giveUp("20 seconds"),
+    )).trim();
 
     return Schema.is(GitCommit)(commit) ? commit : yield* unreadable;
   });
@@ -275,7 +291,7 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
     );
 
     if (archive.status !== 200) {
-      return yield* refused(archive, `${repository} has no commit ${commit}.`);
+      return yield* refused(archive, `${repository} has no commit ${commit}.`, null);
     }
 
     const body = Stream.toReadableStream(archive.stream);

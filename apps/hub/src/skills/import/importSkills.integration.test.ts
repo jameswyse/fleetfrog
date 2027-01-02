@@ -302,7 +302,7 @@ test(
 
           assert.equal(
             yield* reason(client("FindRepositorySkills", { repository: "orchard/vault" })),
-            "GitHub won’t let the token saved for orchard read this repository’s files. Give the token read access to Contents, and check that its organisation has approved it.",
+            "GitHub won’t let the token saved for orchard read this repository’s files. Check that the token has read access to Contents and that its organisation has approved it.",
           );
 
           assert.equal(

@@ -84,7 +84,7 @@ export function testSkillRepositories(
     requests.push({ url: request.url, token });
 
     if (limited.now) {
-      return new Response(null, { status: 403 });
+      return new Response(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } });
     }
 
     const moved = Object.entries(repositories).find(([, { movedFrom }]) => movedFrom === name);
