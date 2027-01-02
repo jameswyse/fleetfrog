@@ -5,6 +5,7 @@ import { CurrentCaller, Denied, SkillRpcs } from "@fleetfrog/protocol/dashboard/
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { snapshot } from "../persistence/transaction.ts";
 import { editDraft } from "./editDraft.ts";
+import { findRepositorySkills, importSkills } from "./import/importSkills.ts";
 import { readMachineSkills } from "./machineSkills.ts";
 import { publishSkills, restoreSkills } from "./publishSkills.ts";
 import { requestSkillsPublish, waitingPublishRequests } from "./requestSkillsPublish.ts";
@@ -37,6 +38,8 @@ export const SkillHandlers = SkillRpcs.toLayer({
   EditSkillsDraft: (input) => editDraft(input).pipe(rpcStorage),
   PublishSkills: (input) => publishSkills(input).pipe(rpcStorage),
   RestoreSkills: (input) => restoreSkills(input).pipe(rpcStorage),
+  FindRepositorySkills: (input) => findRepositorySkills(input).pipe(rpcStorage),
+  ImportSkills: (input) => importSkills(input).pipe(rpcStorage),
   RequestSkillsPublish: (input) =>
     Effect.gen(function* () {
       const caller = yield* CurrentCaller;
