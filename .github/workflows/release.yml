@@ -62,7 +62,7 @@ jobs:
       - name: Check the site pictures were taken
         run: |
           if [ -e "$RUNNER_TEMP/site-pictures-failed" ]; then
-            echo "::error::The site pictures couldn't be taken, so the Version packages pull request keeps the previous ones. Read the Version step's log: re-run the job if the browser failed to install, and otherwise fix tools/demo/screenshots.ts before releasing."
+            echo "::error::The site pictures couldn't be taken, so the Version packages pull request keeps the previous ones. Read the Version step's log: if the browser failed to install and this is the newest run on main, re-run the job, and otherwise fix tools/demo/screenshots.ts before releasing."
             exit 1
           fi
 
