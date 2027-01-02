@@ -19,7 +19,7 @@ const after = (minutes: number) => minutes * 60_000;
 const at = (minutes: number) => DateTime.formatIso(DateTime.add(began, { minutes }));
 
 const upgrade = upgradedTestDatabase(
-  "0194_resetsClearedLate",
+  "0196_resetsClearedLate",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
