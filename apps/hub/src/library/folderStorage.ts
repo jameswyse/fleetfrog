@@ -68,7 +68,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       const item = itemFolder(version);
       const folder = path.join(item, version.folder);
 
-      if (path.dirname(item) !== items || path.dirname(folder) !== item) {
+      if (path.basename(item) !== version.item || path.basename(folder) !== version.folder) {
         return yield* outside(version);
       }
 

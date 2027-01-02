@@ -184,7 +184,7 @@ test(
         ),
       );
 
-      const [item = ""] = file.split("/");
+      const [item = "", folder = ""] = file.split("/");
       yield* Effect.promise(() => fs.mkdir(`${libraryDirectory}/beside`));
       yield* Effect.promise(() => fs.writeFile(`${libraryDirectory}/beside/b.txt`, "Beside"));
 
@@ -198,7 +198,8 @@ test(
       yield* sql`alter table library_removals
         alter column item_id type text,alter column folder type text`;
       yield* sql`insert into library_removals(item_id,folder) values
-        ('..','beside'),('..','..'),('.','.'),(${item},'.'),(${item},''),('','')`;
+        ('..','beside'),('..','..'),('.','.'),(${item},'.'),(${item},''),('',''),
+        (${item},${`./${folder}`}),(${`./${item}`},${folder}),(${`../items/${item}`},${folder})`;
 
       yield* removeErased;
       assert.deepEqual(yield* contents, ["Beside", "A"]);
