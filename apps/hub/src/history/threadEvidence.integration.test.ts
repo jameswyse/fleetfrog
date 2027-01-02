@@ -163,7 +163,7 @@ test(
 );
 
 test(
-  "matching threads leaves the transaction's memory setting as it found it",
+  "matching threads puts the transaction's memory limit back to the default",
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

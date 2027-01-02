@@ -193,8 +193,12 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       join history_sessions s using(owner,session)
       where e.owner=${owner} and e.session=${session} and e.kind in ('call','result')
         and e.ordinal<s.events
-    ) e left join history_activity a on a.owner=${owner} and a.session=${session}
-      and a.source='log' and a.kind='tool' and a.key=e.details->>'call' and a.reader>0`.stream.pipe(
+    ) e left join lateral (
+      select a.key,a.event,a.turn,a.at,a.until,a.details from history_activity a
+      where a.owner=${owner} and a.session=${session} and a.source='log' and a.kind='tool'
+        and a.key=e.details->>'call' and a.reader>0
+      offset 0
+    ) a on true`.stream.pipe(
     Stream.mapArrayEffect((rows) => decodeEvents(rows)),
     Stream.map((event) => withPrograms(recording.agent, event)),
     Stream.runCollect,
