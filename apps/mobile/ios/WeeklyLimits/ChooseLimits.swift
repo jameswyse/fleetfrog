@@ -1,4 +1,5 @@
 import AppIntents
+import WidgetKit
 
 struct ChosenLimit: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Provider"
@@ -25,6 +26,21 @@ struct SavedLimitsQuery: EntityQuery {
 struct ChooseLimits: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose providers"
 
-    @Parameter(title: "Providers", description: "Shows the providers with the least left if you choose none.")
+    @Parameter(title: "Providers", description: "Shows the providers with the least left if you choose none.",
+               size: [.systemSmall: .init(min: 0, max: 1), .accessoryInline: .init(min: 0, max: 1),
+                      .accessoryCircular: .init(min: 0, max: 1), .accessoryRectangular: .init(min: 0, max: 2),
+                      .systemMedium: .init(min: 0, max: 3), .systemLarge: .init(min: 0, max: 6),
+                      .systemExtraLarge: .init(min: 0, max: 6)])
     var providers: [ChosenLimit]?
+
+    var chosen: [String] { providers?.map(\.id) ?? [] }
+
+    static func most(in family: WidgetFamily) -> Int {
+        switch family {
+        case .systemSmall, .accessoryInline, .accessoryCircular: 1
+        case .accessoryRectangular: 2
+        case .systemMedium: 3
+        default: 6
+        }
+    }
 }
