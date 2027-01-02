@@ -224,7 +224,7 @@ test(
         Effect.gen(function* () {
           assert.equal(
             yield* reason(client("FindRepositorySkills", { repository: "orchard/cellar" })),
-            "GitHub has no public repository called orchard/cellar. To import from a private one, save a token for orchard in Settings, GitHub.",
+            "GitHub has no public repository called orchard/cellar. To import from a private one, save a token for orchard in Settings › GitHub.",
           );
 
           yield* connect;
@@ -233,7 +233,7 @@ test(
 
           assert.equal(
             yield* reason(client("FindRepositorySkills", { repository: "meadow/hives" })),
-            "GitHub has no public repository called meadow/hives. To import from a private one, save a token for meadow in Settings, GitHub.",
+            "GitHub has no public repository called meadow/hives. To import from a private one, save a token for meadow in Settings › GitHub.",
           );
 
           const sent = (part: string) => [

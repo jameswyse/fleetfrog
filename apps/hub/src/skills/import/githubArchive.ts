@@ -166,7 +166,7 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
   const refused = ({ status }: HttpClientResponse.HttpClientResponse, missing: string) => {
     if (status === 401) {
       return refuse(
-        `GitHub doesn’t accept the token saved for ${owner}. Replace it in Settings, GitHub, then try again.`,
+        `GitHub doesn’t accept the token saved for ${owner}. Replace it in Settings › GitHub, then try again.`,
       );
     }
 
@@ -183,7 +183,7 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
 
   const privateHelp =
     role === "admin"
-      ? `To import from a private one, save a token for ${owner} in Settings, GitHub.`
+      ? `To import from a private one, save a token for ${owner} in Settings › GitHub.`
       : "Only an admin can import from a private one.";
 
   const found = yield* send(api(`/repos/${asked}`).pipe(HttpClientRequest.acceptJson));

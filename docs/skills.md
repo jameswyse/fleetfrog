@@ -21,6 +21,18 @@ FleetFrog copies every file exactly as you saved it. It never runs, unpacks or i
 
 A skill can hold 512 files and 16 MiB. The set can hold 300 skills and instruction files and 64 MiB.
 
+## Import from GitHub
+
+To copy skills from a GitHub repository, choose **Add**, then **Import from GitHub**, and enter the repository, such as `orchard/tools`. FleetFrog lists every folder in it that has a `SKILL.md`. Tick the ones you want and choose **Import**.
+
+FleetFrog reads the default branch unless you enter a branch, tag or commit.
+
+The skills go into your draft, so you can read every file before you publish. Each one records the repository, folder and commit it came from, which you can see on its page. It's a copy: it stays as it is when the repository changes, and you can edit it like a skill you wrote.
+
+A skill whose name is already in your set isn't imported. To replace yours, remove it and publish first.
+
+To import from a private repository, an admin saves a token for its owner in **Settings › GitHub**, with read access to the repository's contents. FleetFrog uses a token only for the admin who saved it.
+
 ## Draft and publish
 
 Everything you change goes into one draft. Machines keep what they have until you publish.

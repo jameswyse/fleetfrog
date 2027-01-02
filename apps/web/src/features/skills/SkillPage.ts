@@ -65,6 +65,7 @@ import {
   publishLink,
   readBy,
   secondaryLink,
+  sourceAddress,
   textLink,
   versionName,
 } from "./skillLabels.ts";
@@ -543,33 +544,33 @@ export const SkillPage = Html.component({
         .attr("aria-label", "Details")
         .children(
           h.h2.class("section-heading px-4 py-2.5 text-sm font-semibold").children("Details"),
-          h.dl
-            .class("divide-y divide-line border-t border-line")
-            .children(
-              fact(h, "Installed at", h.span.attr("dir", "ltr").children(installedAt(name))),
-              isDoc && fact(h, "Read by", readBy(name)),
-              skill?.loads !== null &&
-                skill?.loads !== undefined &&
-                fact(h, "Loads", `${skill.loads.toLocaleString()} in 30 days`),
-              fact(
-                h,
-                "Size",
-                `${formatBytes(sizeOf(item))} in ${plural(item.files.length, "file")}`,
-              ),
-              ...(item.source
-                ? [
-                    fact(h, "Source", h.span.attr("dir", "ltr").children(item.source.repository)),
-                    fact(h, "Path", h.span.attr("dir", "ltr").children(item.source.path || "/")),
-                    fact(
-                      h,
-                      "Revision",
-                      h.span
-                        .attr("dir", "ltr")
-                        .children(`${item.source.ref} · ${item.source.commit.slice(0, 7)}`),
-                    ),
-                  ]
-                : []),
-            ),
+          h.dl.class("divide-y divide-line border-t border-line").children(
+            fact(h, "Installed at", h.span.attr("dir", "ltr").children(installedAt(name))),
+            isDoc && fact(h, "Read by", readBy(name)),
+            skill?.loads !== null &&
+              skill?.loads !== undefined &&
+              fact(h, "Loads", `${skill.loads.toLocaleString()} in 30 days`),
+            fact(h, "Size", `${formatBytes(sizeOf(item))} in ${plural(item.files.length, "file")}`),
+            ...(item.source
+              ? [
+                  fact(h, "Source", h.span.attr("dir", "ltr").children(item.source.repository)),
+                  fact(h, "Path", h.span.attr("dir", "ltr").children(item.source.path || "/")),
+                  fact(
+                    h,
+                    "Revision",
+                    h.a
+                      .attrs({
+                        href: sourceAddress(item.source),
+                        target: "_blank",
+                        rel: "noreferrer",
+                        dir: "ltr",
+                      })
+                      .class(textLink)
+                      .children(`${item.source.ref} · ${item.source.commit.slice(0, 7)}`),
+                  ),
+                ]
+              : []),
+          ),
         );
 
       const history = card(h)

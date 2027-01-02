@@ -16,6 +16,11 @@ import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clie
 import { ClientRpcs, type Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
+  FindRepositorySkills,
+  ImportSkills,
+  type RepositorySkills,
+} from "@fleetfrog/protocol/skills/skillImport";
+import {
   DraftEdit,
   EditDraft,
   isInstructionFile,
@@ -55,6 +60,8 @@ const Request = Schema.Union([
   request("EditSkillsDraft", EditDraft),
   request("PublishSkills", PublishSkills),
   request("RestoreSkills", RestoreSkills),
+  request("FindRepositorySkills", FindRepositorySkills),
+  request("ImportSkills", ImportSkills),
 ]).pipe(Schema.toTaggedUnion("tag"));
 type Request = typeof Request.Type;
 
@@ -241,6 +248,7 @@ interface Options {
   readonly neighbours?: readonly Machine[];
   readonly refused?: ReadonlyArray<readonly [Tag, Refusal]>;
   readonly holding?: Tag;
+  readonly repositories?: readonly RepositorySkills[];
 }
 
 export const openSkills = Effect.fnUntraced(function* (
@@ -253,6 +261,7 @@ export const openSkills = Effect.fnUntraced(function* (
     neighbours = [],
     refused = [],
     holding,
+    repositories = [],
   }: Options = {},
 ) {
   const set = yield* Ref.make(initial);
@@ -260,6 +269,8 @@ export const openSkills = Effect.fnUntraced(function* (
   const edits: EditDraft[] = [];
   const publishes: PublishSkills[] = [];
   const restores: RestoreSkills[] = [];
+  const finds: FindRepositorySkills[] = [];
+  const imports: ImportSkills[] = [];
   const filesRead: string[] = [];
   yield* TestClock.setTime(DateTime.toEpochMillis(at));
   const answering = yield* Latch.make(holding === undefined);
@@ -303,6 +314,10 @@ export const openSkills = Effect.fnUntraced(function* (
       restores.push(asked.payload);
     } else if (asked.tag === "ReadSkillFile") {
       filesRead.push(asked.payload.checksum);
+    } else if (asked.tag === "FindRepositorySkills") {
+      finds.push(asked.payload);
+    } else if (asked.tag === "ImportSkills") {
+      imports.push(asked.payload);
     }
   };
 
@@ -377,6 +392,51 @@ export const openSkills = Effect.fnUntraced(function* (
         const { items, changed } = yield* versionAt(version);
 
         return yield* publish(items, changed, version);
+      }
+
+      case "FindRepositorySkills": {
+        const { repository, ref } = asked.payload;
+
+        const found = repositories.find(
+          (each) =>
+            each.repository === repository.toLowerCase() && (ref === undefined || each.ref === ref),
+        );
+
+        return (
+          found ??
+          (yield* new InvalidAction({
+            reason: `GitHub has no public repository called ${repository}.`,
+          }))
+        );
+      }
+
+      case "ImportSkills": {
+        const { repository, ref, commit, paths } = asked.payload;
+        const found = repositories.find((each) => each.commit === commit)?.skills ?? [];
+
+        const items = paths.flatMap((path) => {
+          const skill = found.find((each) => each.path === path);
+
+          return skill
+            ? [
+                itemWith(
+                  {
+                    name: skill.name,
+                    description: skill.description,
+                    source: { repository, path, ref, commit },
+                  },
+                  [skillFile("SKILL.md", skillText(skill.name))],
+                ),
+              ]
+            : [];
+        });
+
+        yield* Ref.set(set, {
+          ...current,
+          draft: [...current.draft, ...items.map((item) => draftOf(item.name, item))],
+        });
+
+        return { imported: items.map(({ name }) => name) };
       }
 
       default: {
@@ -465,6 +525,8 @@ export const openSkills = Effect.fnUntraced(function* (
     edits,
     publishes,
     restores,
+    finds,
+    imports,
     filesRead,
     follow: (name: string | RegExp) =>
       visit(String(play.root.get(HtmlLocator.role("link", { name })).attrs?.href)),

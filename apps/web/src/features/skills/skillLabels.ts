@@ -9,7 +9,7 @@ import { isRemoved } from "./listedSkills.ts";
 import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
 
-import type { ItemName } from "@fleetfrog/protocol/skills/skillSet";
+import type { ItemName, SkillSource } from "@fleetfrog/protocol/skills/skillSet";
 
 import type { ListedSkill } from "./listedSkills.ts";
 import type { SkillGroup } from "./skillFilters.ts";
@@ -57,6 +57,12 @@ export const secondaryLink = `${link} border border-line bg-surface text-ink hov
 const primaryLink = `${link} bg-accent text-accent-ink hover:bg-accent-hover`;
 
 export const textLink = "font-medium text-accent-text underline-offset-4 hover:underline";
+
+export const sourceAddress = ({ repository, commit, path }: Omit<SkillSource, "ref">) =>
+  `https://github.com/${repository}/tree/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`.replace(
+    /\/$/u,
+    "",
+  );
 
 export const publishLink = <M>(h: Html.H<M>, changes: number) =>
   changes === 0
