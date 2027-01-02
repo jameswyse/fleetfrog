@@ -53,18 +53,34 @@ export const folderStorage = Layer.effect(LibraryStorage)(
     const marker = path.join(root, markerFile);
 
     const itemFolder = ({ item }: VersionFolder) => path.join(items, item);
-    const folderOf = (version: VersionFolder) => path.join(itemFolder(version), version.folder);
+
+    const outside = (stored: VersionFolder | StoredFile) =>
+      Effect.logWarning("A Library file's location leads outside its folder.").pipe(
+        Effect.annotateLogs({
+          item: stored.item,
+          folder: stored.folder,
+          path: "path" in stored ? stored.path : null,
+        }),
+        Effect.andThen(Effect.fail(new FileMissing())),
+      );
+
+    const folderOf = Effect.fnUntraced(function* (version: VersionFolder) {
+      const item = itemFolder(version);
+      const folder = path.join(item, version.folder);
+
+      if (path.dirname(item) !== items || path.dirname(folder) !== item) {
+        return yield* outside(version);
+      }
+
+      return folder;
+    });
 
     const locate = Effect.fnUntraced(function* (file: StoredFile) {
-      const folder = folderOf(file);
+      const folder = yield* folderOf(file);
       const target = path.join(folder, ...file.path.split("/"));
 
       if (!target.startsWith(folder + path.sep)) {
-        yield* Effect.logWarning("A Library file's path leads outside its folder.").pipe(
-          Effect.annotateLogs({ item: file.item, folder: file.folder, path: file.path }),
-        );
-
-        return yield* new FileMissing();
+        return yield* outside(file);
       }
 
       return target;
@@ -175,7 +191,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
     });
 
     const openWhole = Effect.fnUntraced(function* (file: StoredContent) {
-      const folder = yield* attempt(() => fs.realpath(folderOf(file)));
+      const inLibrary = yield* folderOf(file);
+      const folder = yield* attempt(() => fs.realpath(inLibrary));
       const target = yield* locate(file);
       const actual = yield* attempt(() => fs.realpath(target));
 
@@ -461,7 +478,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
       remove: Effect.fn("LibraryStorage.remove")(
         function* (stored) {
-          const target = "path" in stored ? yield* locate(stored) : folderOf(stored);
+          const target = yield* "path" in stored ? locate(stored) : folderOf(stored);
 
           yield* linkOnTheWayTo(target).pipe(
             Effect.flatMap(remove),

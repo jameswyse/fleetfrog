@@ -169,6 +169,45 @@ test(
 );
 
 test(
+  "a removal whose item or folder isn't one folder name deletes nothing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { libraryDirectory } = yield* HubConfig;
+      const plans = yield* newFolder("Plans");
+      yield* save({ "a.txt": "A" }, { into: { folder: plans } });
+
+      const [{ file }] = yield* sql`select item_id||'/'||folder||'/'||path as file
+        from library_stored_files`.pipe(
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ file: Schema.String })])),
+        ),
+      );
+
+      const [item = ""] = file.split("/");
+      yield* Effect.promise(() => fs.mkdir(`${libraryDirectory}/beside`));
+      yield* Effect.promise(() => fs.writeFile(`${libraryDirectory}/beside/b.txt`, "Beside"));
+
+      const contents = Effect.forEach(
+        [`${libraryDirectory}/beside/b.txt`, `${libraryDirectory}/items/${file}`],
+        (stored) => Effect.promise(() => fs.readFile(stored, "utf8").catch(() => null)),
+      );
+
+      yield* sql`alter table library_stored_files
+        alter column item_id type text,alter column folder type text`;
+      yield* sql`alter table library_removals
+        alter column item_id type text,alter column folder type text`;
+      yield* sql`insert into library_removals(item_id,folder) values
+        ('..','beside'),('..','..'),('.','.'),(${item},'.'),(${item},''),('','')`;
+
+      yield* removeErased;
+      assert.deepEqual(yield* contents, ["Beside", "A"]);
+      assert.deepEqual(yield* sql`select 1 from library_removals`, []);
+    }).pipe(Effect.provide(treeLibrary)),
+  ),
+);
+
+test(
   "a restored version shares its bytes, so deleting one of them keeps the file",
   liveEffect(() =>
     Effect.gen(function* () {

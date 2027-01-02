@@ -170,24 +170,52 @@ test(
 );
 
 test(
-  "items recorded as replacing each other can still be read and deleted",
+  "items recorded as replacing each other in a loop can still be read and deleted",
   liveEffect(() =>
     Effect.gen(function* () {
       const { dashboard, saveAs, archive, replacementOf, libraryUpkeep, sql } = yield* archiveSetup;
-      const first = yield* saveAs("One");
-      const second = yield* saveAs("Two");
+
+      const plans = yield* Effect.forEach(["One", "Two", "Three", "Four", "Five"], (title) =>
+        saveAs(title),
+      );
+
+      const [first = "", second = "", third = "", fourth = "", fifth = ""] = plans;
       yield* archive(first, second);
-      yield* archive(second);
-      yield* sql`update library_archives set replaced_by=${first} where item_id=${second}`;
+      yield* archive(second, third);
+      yield* archive(third);
+      yield* archive(fourth, fifth);
+      yield* archive(fifth);
+
+      yield* sql`update library_archives set replaced_by=case item_id
+        when ${third}::uuid then ${first}::uuid else ${fourth}::uuid end
+        where item_id in (${third},${fifth})`;
 
       assert.match(yield* replacementOf(first), { item: second, archived: true });
-      assert.match(yield* replacementOf(second), { item: first, archived: true });
+      assert.match(yield* replacementOf(fourth), { item: fifth, archived: true });
 
-      yield* dashboard("TrashFromLibrary", { item: first, version: null });
-      yield* dashboard("TrashFromLibrary", { item: second, version: null });
-      yield* sql`update library_items set trashed_at=now()-interval '31 days'`;
+      for (const [erased, left] of [
+        [first, { item: second }],
+        [second, null],
+      ] as const) {
+        yield* dashboard("TrashFromLibrary", { item: erased, version: null });
+        yield* dashboard("EraseFromLibrary", { item: erased, version: null });
+
+        if (left === null) {
+          assert.equal(yield* replacementOf(third), null);
+        } else {
+          assert.match(yield* replacementOf(third), left);
+        }
+      }
+
+      yield* dashboard("TrashFromLibrary", { item: fourth, version: null });
+      yield* dashboard("TrashFromLibrary", { item: fifth, version: null });
+      yield* sql`update library_items set trashed_at=now()-interval '31 days'
+        where trashed_at is not null`;
       yield* libraryUpkeep.sweep;
-      assert.deepEqual(yield* sql`select 1 from library_items where not is_folder`, []);
+
+      assert.deepEqual(yield* sql`select id from library_items where not is_folder`, [
+        { id: third },
+      ]);
     }),
   ),
 );
