@@ -336,7 +336,7 @@ test(
         const sql = yield* SqlClient.SqlClient;
         const other = randomUUID();
         yield* sql`insert into users(id,email,display_name,role,created_at)
-          values (${other},'other@example.test','Other','member',${minute(0)})`;
+          values (${other},'other@example.test','Other','user',${minute(0)})`;
         yield* sql`insert into history_sessions ${sql.insert({
           owner: other,
           session,

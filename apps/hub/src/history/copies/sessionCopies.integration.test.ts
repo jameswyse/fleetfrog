@@ -1053,7 +1053,7 @@ test(
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.andThen(
           sql`insert into users(id,email,display_name,role,created_at)
-            values ('neighbour','neighbour@example.test','Neighbour','member',now())`,
+            values ('neighbour','neighbour@example.test','Neighbour','user',now())`,
           sql`insert into history_sessions(owner,session,machine,events,target,started_at)
             values ('neighbour',${session.id},'barn',1,1,${time(-5)})`,
         ),
