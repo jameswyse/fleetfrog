@@ -159,6 +159,15 @@ export const ChangedSkillFile = Html.component({
             }
 
             return [
+              found.earlier !== "Shown" &&
+                h.p
+                  .key("earlier")
+                  .class("border-b border-line px-4 py-3 text-ink-muted")
+                  .children(
+                    found.earlier === "NotText"
+                      ? "The file this replaces isn’t text, so only the new contents are shown."
+                      : `The file this replaces is over ${formatBytes(largestShownFile)}, so only the new contents are shown.`,
+                  ),
               ...Arr.chunksOf(shown, linesAtOnce).map((batch, index) =>
                 h.pre
                   .key(`lines:${index}`)
@@ -233,6 +242,15 @@ export const ChangedSkillFile = Html.component({
   })
   .pipe(Component.provide(CompareSkillFile.layer));
 
+export const editedByNote = <M>(
+  h: Html.H<M>,
+  { editedBy, removed }: { readonly editedBy: string | null; readonly removed: boolean },
+) =>
+  editedBy !== null &&
+  h.span
+    .class("text-xs text-ink-muted")
+    .children(removed ? "Removed by " : "Edited by ", h.bdi.children(editedBy));
+
 export function changedSkill<M>(
   h: Html.H<M>,
   options: {
@@ -240,6 +258,8 @@ export function changedSkill<M>(
     readonly change: ItemChange;
     readonly isFormatted: boolean;
     readonly version?: number;
+    readonly opensNewTab?: boolean;
+    readonly opensEveryFile?: boolean;
     readonly lead?: View.Children<M, never>[number];
     readonly actions?: View.Children<M, never>[number];
   },
@@ -272,6 +292,7 @@ export function changedSkill<M>(
                       search: version === undefined ? {} : { version },
                     }),
                     dir: "ltr",
+                    target: options.opensNewTab ? "_blank" : undefined,
                   })
                   .class(textLink, "text-ink")
                   .children(name),
@@ -293,7 +314,11 @@ export function changedSkill<M>(
             owner,
             change: file,
             isFormatted,
-            startsOpen: kind === "edited" || file.path === main || runs(file),
+            startsOpen:
+              options.opensEveryFile === true ||
+              kind === "edited" ||
+              file.path === main ||
+              runs(file),
           },
         }),
       ),

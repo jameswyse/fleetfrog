@@ -224,6 +224,23 @@ You can delete comments written through this client directly. Deleting another c
 
 `fleetfrog library storage --missing` shows your storage allowance and lists known missing files. Admins with settings access can add `--all` for hub totals. The file list still covers only your Library.
 
+## Work with skills
+
+```sh
+fleetfrog skills
+fleetfrog skills show prune
+fleetfrog skills show prune --path scripts/cut.sh
+fleetfrog skills write prune ./SKILL.md --checksum <checksum>
+fleetfrog skills write prune ./cut.sh --path scripts/cut.sh --executable --checksum <checksum>
+fleetfrog skills remove prune --path scripts/cut.sh --checksum <checksum>
+fleetfrog skills discard prune --checksum <checksum>
+fleetfrog skills publish
+```
+
+`fleetfrog skills` lists your [skills and instruction files](skills.md) with what the draft changes. `show` prints one file and the item's checksum. Pass that checksum to `write`, `remove` and `discard`, so a change made elsewhere since you read it isn't overwritten. Leave it out only to start a new skill.
+
+These commands change the draft, and need [**Allow editing the skills draft**](mcp.md#choose-what-a-client-can-do). `publish` prints a link where you review and approve the draft. Add `--names prune,graft` to ask for only those changes.
+
 ## Review repo and machine actions
 
 With **All projects** and **Allow repo and machine actions**, run `fleetfrog actions` to see the areas you can use. To fetch updates, list the repos and check which copies will change. The terminal asks before starting the fetch.

@@ -90,6 +90,33 @@ test(
 );
 
 test(
+  "a new skill a client wrote opens every file, and one the person wrote opens its main file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const withNotes = (name: "graft" | "weed", text: string) =>
+        skillItem(name, [skillFile("SKILL.md", skillText(name)), skillFile("setup.py", text)]);
+
+      const { play } = yield* openSkills(
+        review,
+        setOf(published, [
+          draftOf("graft", withNotes("graft", "print('bind')\n"), "Workshop"),
+          draftOf("weed", withNotes("weed", "print('pull')\n")),
+        ]),
+      );
+
+      yield* play.expect(has("print('bind')").pipe(Locator.inside(region("graft")))).toExist();
+      yield* play.expect(has("print('pull')")).toBeAbsent();
+
+      const textOf = (name: string) =>
+        Locator.all(play.root.container, region(name)).map((card) => Locator.textOf(card));
+
+      assert.match(textOf("graft")[0], /Edited by Workshop/u);
+      assert.notContains(textOf("weed")[0] ?? "", "Edited by");
+    }),
+  ),
+);
+
+test(
   "a change made elsewhere has to be looked at before it can be published",
   testEffect(() =>
     Effect.gen(function* () {

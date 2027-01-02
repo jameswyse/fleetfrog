@@ -145,6 +145,7 @@ export const setOf = (
   published: contentsByVersion[0] ?? null,
   draft,
   versions: contentsByVersion.map(({ items: _, ...version }) => version),
+  requests: [],
 });
 
 export const loadsOf = (skill: string, loads: number): SkillInsight => ({
@@ -279,6 +280,7 @@ export const openSkills = Effect.fnUntraced(function* (
           published: contentsOfVersion,
           draft: current.draft.filter(({ name }) => !names.includes(name)),
           versions: [version, ...current.versions],
+          requests: current.requests,
         },
       ] as const;
     });

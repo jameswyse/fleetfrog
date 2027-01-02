@@ -457,12 +457,12 @@ export const ProjectRpcs = RpcGroup.make(
     payload: Struct.omit(grant.Update.fields, ["_tag"]),
     success: GrantReceipt,
     error: grantError,
-  }).annotate(Changes, ["clients"]),
+  }).annotate(Changes, ["clients", "skills"]),
   Rpc.make("Revoke", {
     payload: Struct.omit(grant.Revoke.fields, ["_tag"]),
     success: GrantReceipt,
     error: Conflict,
-  }).annotate(Changes, ["clients"]),
+  }).annotate(Changes, ["clients", "skills"]),
   Rpc.make("ReviewSignIn", { payload: ClientSignIn.fields, success: ClientSignInReview }),
   Rpc.make("ApproveSignIn", { payload: ClientSignInApproval.fields, success: ApprovedSignIn }),
 ).middleware(ClientAuthentication);
@@ -794,7 +794,7 @@ export const SkillRpcs = RpcGroup.make(
     payload: AskToPublish,
     success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
     error: InvalidAction,
-  }),
+  }).annotate(Changes, ["skills"]),
 ).middleware(ClientAuthentication);
 
 export const ClientRpcs = ProjectRpcs.merge(

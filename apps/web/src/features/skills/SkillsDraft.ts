@@ -9,12 +9,14 @@ import { ItemName, SkillSet } from "@fleetfrog/protocol/skills/skillSet";
 
 import { DocumentLayout } from "../library/compare/DocumentLayout.ts";
 import { emptyPanel } from "../overview/overviewFeedback.ts";
-import { changedSkill, formattedNote } from "./ChangedSkill.ts";
+import { changedSkill, editedByNote, formattedNote } from "./ChangedSkill.ts";
 import { EditOutcome, EditSkill, Seen, SkillEdit } from "./changeSkills.ts";
 import { confirmDialog, overtaken } from "./confirmDialog.ts";
 import { discardQuestion, Loss, lossOf } from "./draftQuestions.ts";
-import { draftChanges } from "./skillChanges.ts";
-import { publishLink, secondaryLink, versionName } from "./skillLabels.ts";
+import { clientEditorOf, draftChanges } from "./skillChanges.ts";
+import { publishLink, secondaryLink, textLink, versionName } from "./skillLabels.ts";
+
+import type { PublishRequest } from "@fleetfrog/protocol/skills/skillSet";
 
 const DraftRoute = AppRoute.subset(["SkillsDraft"]);
 
@@ -24,6 +26,21 @@ const Message = UiSchema.TaggedEnum({
   Discarded: {},
   Finished: { outcome: EditOutcome },
 });
+
+const askedFor = (names: PublishRequest["names"]) => {
+  if (names === null) {
+    return "every draft change";
+  }
+
+  return names.length === 1 && names[0] ? names[0] : plural(names.length, "change");
+};
+
+const waitingRequests = ({ draft, requests }: SkillSet) =>
+  requests.flatMap((request) => {
+    const names = request.names?.filter((name) => draft.some((each) => each.name === name)) ?? null;
+
+    return names?.length === 0 ? [] : [{ ...request, names }];
+  });
 
 const shownChange = ({ published, draft }: SkillSet, name: ItemName) => {
   const change = draft.find((each) => each.name === name);
@@ -110,22 +127,42 @@ export const SkillsDraft = Html.component({
             }),
             publishLink(h, changes.length),
           ),
+        waitingRequests(set).map(({ id, client, names }) =>
+          h.p
+            .key(`request:${id}`)
+            .class("flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-ink-muted")
+            .children(
+              `${client ?? "A connected client"} asked you to publish ${askedFor(names)}.`,
+              h.a
+                .attr("href", AppRoute.Approval.href({ params: { id } }))
+                .class(textLink)
+                .children(
+                  "Review request",
+                  h.span.class("sr-only").children(` from ${client ?? "a connected client"}`),
+                ),
+            ),
+        ),
         isFormatted && formattedNote(h),
-        changes.map((change) =>
-          changedSkill(h, {
+        changes.map((change) => {
+          const editedBy = clientEditorOf(set, change.name);
+
+          return changedSkill(h, {
             owner,
             change,
             isFormatted,
-            actions: Button(h, {
-              size: "compact",
-              tone: "quiet",
-              onPress: Message.AskedToDiscard({ name: change.name }),
-            }).children(
-              "Discard",
-              h.span.class("sr-only").children(` the changes to ${change.name}`),
+            actions: h.span.class("flex flex-wrap items-center gap-x-3").children(
+              editedByNote(h, { editedBy, removed: change.after === null }),
+              Button(h, {
+                size: "compact",
+                tone: "quiet",
+                onPress: Message.AskedToDiscard({ name: change.name }),
+              }).children(
+                "Discard",
+                h.span.class("sr-only").children(` the changes to ${change.name}`),
+              ),
             ),
-          }),
-        ),
+          });
+        }),
         discarding !== null &&
           confirmDialog(h, {
             key: "discard",

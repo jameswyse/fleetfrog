@@ -14,7 +14,12 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { mine, hub, cookie } = yield* skillsInstallation;
-      assert.deepEqual(yield* mine.read, { published: null, draft: [], versions: [] });
+      assert.deepEqual(yield* mine.read, {
+        published: null,
+        draft: [],
+        versions: [],
+        requests: [],
+      });
 
       yield* mine.edit(
         "prune",
@@ -125,6 +130,10 @@ test(
       assert.deepEqual((yield* mine.read).draft, []);
 
       yield* mine.edit("prune", { _tag: "RemoveItem" });
+      assert.match((yield* mine.read).draft, [{ name: "prune", item: null }]);
+      assert.match(yield* refusal(mine.edit("prune", write({ "SKILL.md": entry("prune") }))), {
+        reason: "prune is removed in the draft. Discard that change first.",
+      });
       assert.match((yield* mine.read).draft, [{ name: "prune", item: null }]);
       yield* mine.edit("prune", { _tag: "DiscardChange" });
       assert.deepEqual((yield* mine.read).draft, []);
@@ -320,7 +329,12 @@ test(
         yield* makeClient({ url: hub.url, headers: { cookie: yield* hub.signIn("other") } }),
       );
 
-      assert.deepEqual(yield* other.read, { published: null, draft: [], versions: [] });
+      assert.deepEqual(yield* other.read, {
+        published: null,
+        draft: [],
+        versions: [],
+        requests: [],
+      });
       assert.equal(
         (yield* refusal(other.client("ReadSkillFile", { checksum })))._tag,
         "InvalidAction",
@@ -332,6 +346,10 @@ test(
       yield* allow(true);
       yield* agent.edit("prune", edit);
       assert.match((yield* mine.read).draft, [{ name: "prune", editedBy: "Workshop" }]);
+      yield* mine.edit("prune", { _tag: "RemoveItem" });
+      assert.match((yield* mine.read).draft, [{ name: "prune", item: null, editedBy: null }]);
+      yield* mine.edit("prune", { _tag: "DiscardChange" });
+      yield* agent.edit("prune", edit);
 
       for (const publish of [
         agent.publish(),

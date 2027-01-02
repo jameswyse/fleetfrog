@@ -1,8 +1,11 @@
+import { Schema } from "effect";
+
 import { describeOutcome } from "#/features/actions/actionCopy.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 import { cacheName } from "@fleetfrog/protocol/domain/packageCaches";
+import { ItemName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { brokenClones } from "../cleanup/borrowingClones.ts";
 import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
@@ -35,6 +38,8 @@ export interface ShortPage {
 export const clientName = ({ client }: Pick<Asked, "client">) => client ?? "the client";
 
 export const startingSentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const isItemName = Schema.is(ItemName);
 
 const onMachine = ({ machine }: Asked) => (machine === null ? "" : ` on ${machine}`);
 
@@ -89,6 +94,10 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
 
   if (asked.action === "PublishSkills") {
     const verb = { Done: "Published", Running: "Publishing", Waiting: "Publish" }[phase];
+
+    if (phase !== "Waiting" && findings === null && !isItemName(asked.name)) {
+      return `${verb} your skill changes`;
+    }
 
     return `${verb} ${asked.name}${end}`;
   }
@@ -572,7 +581,7 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
     : `The folder is gone from ${machine ?? "the machine"}.`;
 }
 
-function describeSaved(action: Asked["action"]) {
+function describeSaved({ action, name }: Finished) {
   if (action === "UpdateService") {
     return "Docker kept the mounted data.";
   }
@@ -610,7 +619,9 @@ function describeSaved(action: Asked["action"]) {
   }
 
   if (action === "PublishSkills") {
-    return "You can go back to an earlier version at any time.";
+    return isItemName(name)
+      ? "You can go back to an earlier version at any time."
+      : "Versions shows what was published. You can go back to an earlier version at any time.";
   }
 
   if (action === "SyncToT3Code") {
@@ -660,7 +671,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     return {
       title: phaseTitle(finished, "Done"),
       lead: approved,
-      text: describeSaved(action),
+      text: describeSaved(finished),
       trash: false,
     };
   }

@@ -20,6 +20,7 @@ export const seedClient = Effect.gen(function* () {
     access: "edit",
     label: demoClientName,
     history_read: true,
+    skills_edit: true,
     resource: "demo",
     signed_in_through: "localhost",
     signed_in_at: DateTime.formatIso(DateTime.subtract(now, { days: 21 })),

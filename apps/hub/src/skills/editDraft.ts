@@ -1,9 +1,11 @@
+import { isUtf8 } from "node:buffer";
+
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { isInstructionFile } from "@fleetfrog/protocol/skills/skillSet";
+import { isInstructionFile, largestTextFile } from "@fleetfrog/protocol/skills/skillSet";
 
 import { decodeLabels } from "../activity/auditLog.ts";
 import { checkSkillsEditor } from "./skillAccess.ts";
@@ -44,11 +46,15 @@ const editorLabel = Effect.fnUntraced(function* (caller: CurrentCaller["Service"
   return client?.label ?? "A connected client";
 });
 
+const isShownText = (data: Uint8Array) =>
+  data.length <= largestTextFile && !data.includes(0) && isUtf8(data);
+
 const changeFiles = Effect.fnUntraced(function* (
   owner: UserId,
   name: ItemName,
   current: SkillItem | null,
   { write, remove }: Extract<DraftEdit, { _tag: "ChangeFiles" }>,
+  textOnly: boolean,
 ) {
   const files = new Map<string, SkillFile>(current?.files.map((file) => [file.path, file]));
 
@@ -65,6 +71,12 @@ const changeFiles = Effect.fnUntraced(function* (
       append && existing
         ? Buffer.concat([yield* readContents(owner, existing.checksum), contents])
         : contents;
+
+    if (textOnly && !isShownText(data)) {
+      return yield* refuse(
+        `${path} must be text of up to 1 MB. Your person can add other files in the dashboard.`,
+      );
+    }
 
     files.set(path, {
       path,
@@ -103,6 +115,10 @@ export const editDraft = Effect.fn("Skills.editDraft")(function* ({
         return yield* new ActionChanged();
       }
 
+      if (change?.item === null && edit._tag === "ChangeFiles") {
+        return yield* refuse(`${name} is removed in the draft. Discard that change first.`);
+      }
+
       if (!current && edit._tag === "RemoveItem") {
         return yield* refuse(
           isInstructionFile(name)
@@ -116,15 +132,17 @@ export const editDraft = Effect.fn("Skills.editDraft")(function* ({
           ? original
           : edit._tag === "RemoveItem"
             ? null
-            : yield* changeFiles(owner, name, current, edit);
+            : yield* changeFiles(owner, name, current, edit, caller._tag !== "Owner");
 
       if (next?.checksum === original?.checksum) {
         yield* discardDraft(owner, [name]);
       } else {
+        const editor = yield* editorLabel(caller);
+
         const item = {
           name,
           item: next,
-          editedBy: (yield* editorLabel(caller)) ?? change?.editedBy ?? null,
+          editedBy: next === null ? editor : (editor ?? change?.editedBy ?? null),
         };
 
         yield* checkSetSize(

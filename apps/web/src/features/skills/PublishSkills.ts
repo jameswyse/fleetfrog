@@ -15,11 +15,11 @@ import { ItemName, SkillItem, SkillSet } from "@fleetfrog/protocol/skills/skillS
 
 import { DocumentLayout } from "../library/compare/DocumentLayout.ts";
 import { emptyPanel } from "../overview/overviewFeedback.ts";
-import { changedSkill, formattedNote } from "./ChangedSkill.ts";
+import { changedSkill, editedByNote, formattedNote } from "./ChangedSkill.ts";
 import { PublishOutcome, PublishVersion } from "./changeSkills.ts";
 import { ownMachines } from "./machineSkillStatus.ts";
 import { ReadMachineSkills } from "./readSkillSet.ts";
-import { draftChanges } from "./skillChanges.ts";
+import { clientEditorOf, draftChanges } from "./skillChanges.ts";
 import { card, secondaryLink, textLink, versionName } from "./skillLabels.ts";
 
 const ReviewRoute = AppRoute.subset(["SkillsReview"]);
@@ -212,11 +212,14 @@ export const PublishSkills = Html.component({
         isFormatted && formattedNote(h),
         changes.map((change) => {
           const isIncluded = !left.includes(change.name);
+          const editedBy = clientEditorOf(set, change.name);
 
           return changedSkill(h, {
             owner,
             change,
             isFormatted,
+            opensEveryFile: editedBy !== null,
+            actions: editedByNote(h, { editedBy, removed: change.after === null }),
             lead: h.label
               .class("flex min-h-9 items-center gap-2 text-[0.8125rem] font-medium text-ink-muted")
               .children(

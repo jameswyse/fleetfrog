@@ -37,6 +37,7 @@ const set: SkillSet = {
   },
   draft: [],
   versions: [],
+  requests: [],
 };
 
 const named = (customName: string, digit: string, changes: Partial<Machine> = {}): Machine => ({

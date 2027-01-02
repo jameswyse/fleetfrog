@@ -63,6 +63,35 @@ export const requestSkillsPublish = Effect.fn("Approvals.requestSkillsPublish")(
 
 const decodeInput = Schema.decodeUnknownEffect(AskToPublish);
 
+const decodeWaiting = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.NullOr(Schema.String),
+      requestedAt: Schema.DateTimeUtcFromDate,
+      input: Schema.fromJsonString(AskToPublish),
+    }),
+  ),
+);
+
+export const waitingPublishRequests = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const waiting =
+    yield* sql`select r.id,g.label,r.requested_at as "requestedAt",r.input_json as input
+    from approval_requests r join project_grants g on g.owner=r.owner and g.id=r.client
+    where r.owner=${owner} and r.action='PublishSkills' and r.decision is null and r.expires_at>now()
+      and g.skills_edit and g.project_ids is null
+    order by r.requested_at,r.id`.pipe(Effect.flatMap(decodeWaiting));
+
+  return waiting.map(({ id, label, requestedAt, input }) => ({
+    id,
+    client: shownClient(label),
+    requestedAt,
+    names: input.names ?? null,
+  }));
+});
+
 export const reviewSkillsPublish = Effect.fnUntraced(function* (
   owner: UserId,
   request: RequestRow,

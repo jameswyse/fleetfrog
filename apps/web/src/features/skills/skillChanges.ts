@@ -60,6 +60,9 @@ export const draftChanges = ({ published, draft }: SkillSet): readonly ItemChang
     compareItem(name, published?.items.find((each) => each.name === name) ?? null, item),
   );
 
+export const clientEditorOf = ({ draft }: SkillSet, name: ItemName) =>
+  draft.find((each) => each.name === name)?.editedBy ?? null;
+
 export function changesBetween(
   before: readonly SkillItem[],
   after: readonly SkillItem[],

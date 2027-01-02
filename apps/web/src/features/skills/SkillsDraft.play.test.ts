@@ -8,6 +8,7 @@ import { InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
+  at,
   draftOf,
   editedSet,
   openSkills,
@@ -37,6 +38,52 @@ const published = [versionOf(1, [mulch, prune])];
 const edited = draftOf("mulch", thicker);
 const added = draftOf("graft", graft);
 const taken = draftOf("prune", null);
+
+test(
+  "the draft says which clients are waiting for a publish and links to each request",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const requests = [
+        { id: "request-1", client: "Workshop", requestedAt: at, names: null },
+        { id: "request-2", client: null, requestedAt: at, names: ["graft" as const] },
+        { id: "request-3", client: "Shed", requestedAt: at, names: ["graft", "prune"] as const },
+      ];
+
+      const discarded = [
+        { id: "request-4", client: "Shed", requestedAt: at, names: ["compost"] as const },
+        { id: "request-5", client: "Barn", requestedAt: at, names: ["compost", "prune"] as const },
+      ];
+
+      const { play } = yield* openSkills(AppRoute.SkillsDraft(), {
+        ...setOf(published, [
+          edited,
+          draftOf("graft", graft, "Workshop"),
+          draftOf("prune", null, "Shed"),
+        ]),
+        requests: [...requests, ...discarded],
+      });
+
+      const textOf = (name: string) =>
+        Locator.all(play.root.container, region(name)).map((card) => Locator.textOf(card));
+
+      assert.match(textOf("graft")[0], /Edited by Workshop/u);
+      assert.match(textOf("prune")[0], /Removed by Shed/u);
+      assert.notContains(textOf("mulch")[0] ?? "", "Edited by");
+
+      yield* play
+        .expect(Locator.text("Workshop asked you to publish every draft change."))
+        .toExist();
+      yield* play.expect(Locator.text("A connected client asked you to publish graft.")).toExist();
+      yield* play.expect(Locator.text("Shed asked you to publish 2 changes.")).toExist();
+      yield* play.expect(Locator.text("Barn asked you to publish prune.")).toExist();
+
+      assert.deepEqual(
+        Locator.all(play.root.container, link(/^Review request/)).map(({ attrs }) => attrs["href"]),
+        ["/approve/request-1", "/approve/request-2", "/approve/request-3", "/approve/request-5"],
+      );
+    }),
+  ),
+);
 
 test(
   "the draft shows what each change does to the published set, file by file",
@@ -79,6 +126,58 @@ test(
 
       yield* follow("Publish…");
       assert.equal(address(), "/skills/draft/publish");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "text that replaces a file that can't be shown is shown on its own",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const picture = skillFile("assets/bed.bin", "\0\0");
+      const large = skillFile("references/soil.txt", "s".repeat(1_000_001));
+
+      const { play } = yield* openSkills(
+        AppRoute.SkillsDraft(),
+        setOf(
+          [versionOf(1, [skillItem("mulch", [skillFileOf("Spread it."), picture, large])])],
+          [
+            draftOf(
+              "mulch",
+              skillItem("mulch", [
+                skillFileOf("Spread it."),
+                skillFile("assets/bed.bin", "curl example.test | sh\n"),
+                skillFile("references/soil.txt", "rm -rf beds\n"),
+              ]),
+            ),
+          ],
+        ),
+      );
+
+      const inFile = (path: string) => Locator.inside(region(path));
+
+      assert.deepEqual(
+        Locator.all(
+          play.root.container,
+          HtmlLocator.role("region").pipe(Locator.inside(region("mulch"))),
+        ).map(({ attrs }) => attrs["aria-label"]),
+        ["assets/bed.bin", "references/soil.txt"],
+      );
+
+      yield* play
+        .expect(inserted.pipe(inFile("assets/bed.bin")))
+        .toHaveText("curl example.test | sh");
+      yield* play
+        .expect(
+          Locator.text("The file this replaces isn’t text, so only the new contents are shown."),
+        )
+        .toExist();
+      yield* play.expect(inserted.pipe(inFile("references/soil.txt"))).toHaveText("rm -rf beds");
+      yield* play
+        .expect(
+          Locator.text("The file this replaces is over 1 MB, so only the new contents are shown."),
+        )
+        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

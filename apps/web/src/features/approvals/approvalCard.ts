@@ -18,12 +18,13 @@ export function approvalCard<M, R>(
   card: View.Children<M, R>,
   account: string | null,
   expiry: string | null,
+  width: "narrow" | "wide" = "narrow",
 ) {
   return h.main
     .class("flex min-h-dvh flex-col items-center px-4 py-10")
     .children(
       h.div
-        .class("w-full max-w-md")
+        .class("w-full " + (width === "wide" ? "max-w-4xl" : "max-w-md"))
         .children(
           FrogMark(h, "mx-auto h-auto w-20"),
           h.h1
