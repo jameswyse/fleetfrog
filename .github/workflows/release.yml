@@ -97,6 +97,13 @@ jobs:
           cargo build --release --locked --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/fleetfrog ${{ matrix.asset }}
           test "$(./${{ matrix.asset }} --version)" = "$(jq -r .version ../hub/package.json)"
+      - if: runner.os == 'macOS'
+        working-directory: apps/agent
+        run: |
+          xcrun otool -l ${{ matrix.asset }} | grep -E 'minos 11\.0$'
+          libraries=$(xcrun dyld_info -linked_dylibs ${{ matrix.asset }})
+          grep -E 'weak.*libswift_Concurrency' <<< "$libraries"
+          grep -E 'weak.*libswiftObservation' <<< "$libraries"
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

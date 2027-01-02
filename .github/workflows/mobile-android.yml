@@ -10,12 +10,14 @@ on:
       - "packages/protocol/src/domain/agentNames.ts"
       - "apps/web/src/ui/iconLibrary.ts"
       - "apps/web/package.json"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   android:
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
