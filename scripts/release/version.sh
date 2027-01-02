@@ -13,5 +13,6 @@ install_browser() {
 
 if ! { { install_browser || install_browser; } && pnpm screenshots; }; then
   git checkout -- docs/images apps/site/src/images apps/site/public/og.png
+  git clean --force --quiet -- docs/images apps/site/src/images
   touch "$RUNNER_TEMP/site-pictures-failed"
 fi
