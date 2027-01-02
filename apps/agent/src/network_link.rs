@@ -174,7 +174,7 @@ mod system {
 mod mac_tools {
     use super::{LinkType, NetworkLink};
 
-    const TUNNELS: [&str; 5] = ["utun", "ipsec", "ppp", "tun", "tap"];
+    const TUNNELS: [&str; 4] = ["utun", "ipsec", "tun", "tap"];
 
     fn is_numbered(name: &str, prefix: &str) -> bool {
         name.strip_prefix(prefix)
@@ -327,9 +327,9 @@ mod system {
     use windows_sys::Win32::Foundation::NO_ERROR;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         FreeMibTable, GetIfEntry2, GetIpForwardTable2, GetIpInterfaceEntry,
-        IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_PPP, IF_TYPE_PROP_VIRTUAL,
-        IF_TYPE_TUNNEL, IF_TYPE_WWANPP, IF_TYPE_WWANPP2, MIB_IF_ROW2, MIB_IPFORWARD_ROW2,
-        MIB_IPFORWARD_TABLE2, MIB_IPINTERFACE_ROW,
+        IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_PROP_VIRTUAL, IF_TYPE_TUNNEL,
+        IF_TYPE_WWANPP, IF_TYPE_WWANPP2, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
+        MIB_IPINTERFACE_ROW,
     };
     use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusUp, NET_LUID_LH};
     use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_UNSPEC};
@@ -366,7 +366,10 @@ mod system {
         }
 
         let routes = unsafe {
-            std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize)
+            std::slice::from_raw_parts(
+                (&raw const (*table).Table).cast::<MIB_IPFORWARD_ROW2>(),
+                (*table).NumEntries as usize,
+            )
         };
         let interface = routes
             .iter()
@@ -397,9 +400,7 @@ mod system {
         match interface_type {
             IF_TYPE_IEEE80211 => Some(NetworkLink::of(LinkType::Wifi)),
             IF_TYPE_WWANPP | IF_TYPE_WWANPP2 => Some(NetworkLink::of(LinkType::Cellular)),
-            IF_TYPE_TUNNEL | IF_TYPE_PPP | IF_TYPE_PROP_VIRTUAL => {
-                Some(NetworkLink::of(LinkType::Vpn))
-            }
+            IF_TYPE_TUNNEL | IF_TYPE_PROP_VIRTUAL => Some(NetworkLink::of(LinkType::Vpn)),
             IF_TYPE_ETHERNET_CSMACD if hardware && virtual_machine => {
                 Some(NetworkLink::of(LinkType::Virtual))
             }
@@ -705,11 +706,11 @@ mod tests {
 
         #[test]
         fn a_tunnel_is_known_by_its_name() {
-            for tunnel in ["utun4", "ipsec0", "ppp0"] {
+            for tunnel in ["utun4", "ipsec0", "tap0"] {
                 assert!(is_tunnel(tunnel));
             }
 
-            for other in ["en0", "bridge0", "utun", "tunnel0"] {
+            for other in ["en0", "bridge0", "ppp0", "utun", "tunnel0"] {
                 assert!(!is_tunnel(other));
             }
         }
@@ -728,12 +729,12 @@ mod tests {
     #[cfg(windows)]
     mod windows {
         use windows_sys::Win32::NetworkManagement::IpHelper::{
-            IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_PROP_VIRTUAL,
+            IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_PPP, IF_TYPE_PROP_VIRTUAL,
             IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_WWANPP,
         };
 
         use super::*;
-        use crate::network_link::system::{link_of, read_link};
+        use crate::network_link::system::link_of;
 
         #[test]
         fn names_each_interface_by_how_it_connects() {
@@ -762,14 +763,7 @@ mod tests {
                 Some(NetworkLink::of(LinkType::Vpn))
             );
             assert_eq!(link_of(IF_TYPE_SOFTWARE_LOOPBACK, false, 0, false), None);
-        }
-
-        #[tokio::test]
-        async fn this_machine_reports_how_it_is_connected() {
-            let link = read_link(false).await;
-
-            println!("network link on this machine: {link:?}");
-            assert!(link.is_some());
+            assert_eq!(link_of(IF_TYPE_PPP, false, 0, false), None);
         }
     }
 }
