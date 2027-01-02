@@ -4,13 +4,13 @@ import { Mount } from "effect/ui";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 
 import { phoneWidth } from "../overview/phoneDetails.ts";
+import { ListFormat, type ListPictureRequest } from "./preview/model/listPictureRequest.ts";
 import { modelFormat } from "./preview/previewKind.ts";
 
 import type { LibraryFile } from "@fleetfrog/protocol/library/libraryFiles";
 
 export const largestListModel = 25_000_000;
 
-export const ListFormat = Schema.Literals(["stl", "obj", "glb"]);
 type ListFormat = typeof ListFormat.Type;
 
 const SavingData = Schema.Struct({
@@ -99,7 +99,7 @@ const drawInWorker = (bytes: ArrayBuffer, format: ListFormat) =>
           resume(Effect.fail(cause));
         });
 
-        worker.postMessage({ bytes, format }, [bytes]);
+        worker.postMessage({ bytes, format } satisfies typeof ListPictureRequest.Type, [bytes]);
       }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullOr(UploadedImage))),
         Effect.timeout(longestDrawing),

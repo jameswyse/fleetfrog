@@ -1,18 +1,18 @@
+import { Schema } from "effect";
+
+import { ListPictureRequest } from "./listPictureRequest.ts";
 import { pictureOf } from "./pictureOf.ts";
 
-import type { ModelFormat } from "./readModel.ts";
-
-const draw = async (bytes: ArrayBuffer, format: ModelFormat) => {
+const draw = async (request: unknown) => {
   try {
+    const { bytes, format } = Schema.decodeUnknownSync(ListPictureRequest)(request);
+
     postMessage(await pictureOf(bytes, format));
   } catch (cause) {
     reportError(cause);
   }
 };
 
-addEventListener(
-  "message",
-  ({ data }: MessageEvent<{ bytes: ArrayBuffer; format: ModelFormat }>) => {
-    void draw(data.bytes, data.format);
-  },
-);
+addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+  void draw(data);
+});

@@ -8,10 +8,11 @@ import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, libraryPreviewAddress } from "@fleetfrog/protocol/library/libraryItem";
 
-import { drawListPicture, ListFormat, listFormat, Pictured } from "./drawListPicture.ts";
+import { drawListPicture, listFormat, Pictured } from "./drawListPicture.ts";
 import { excerptLines, type ExcerptLine } from "./excerptLines.ts";
 import { showsFileCount } from "./libraryLabels.ts";
 import { kinds } from "./libraryTypes.ts";
+import { ListFormat } from "./preview/model/listPictureRequest.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
 
 import type { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
