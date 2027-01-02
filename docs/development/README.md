@@ -126,3 +126,5 @@ docker build -f apps/hub/Dockerfile --build-arg FLEETFROG_COMMIT=$(git describe 
 ```
 
 A hub you build from source checks GitHub for its version's agent downloads before it offers updates. While any are missing, it checks again every two minutes. If the hub can't reach GitHub, hits a rate limit or has [release checks turned off](../hosting.md#turn-off-the-check-for-new-versions), agents can still update using their own connections. The published hub image skips this check.
+
+Throwaway line for a CI trial.

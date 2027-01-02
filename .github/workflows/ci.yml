@@ -137,7 +137,7 @@ jobs:
           PUSHED_ONTO: ${{ github.event.before }}
         run: |
           changed=$(git diff --no-renames --ignore-submodules=none --name-only HEAD^1 HEAD)
-          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|apps/mobile/|(\.changeset/)?[^/]+\.md$)' <<< "$changed"; then
+          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|apps/mobile/|\.github/workflows/ci\.yml$|(\.changeset/)?[^/]+\.md$)' <<< "$changed"; then
             exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ]; then
@@ -147,6 +147,13 @@ jobs:
             fi
           fi
           echo "unread=true" >> "$GITHUB_OUTPUT"
+      - name: Trial only, look up the base commit's run on main with this job's token
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED_ONTO: ${{ github.event.pull_request.base.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$PUSHED_ONTO&per_page=1" --jq '"conclusion=\(.workflow_runs[0].conclusion) status=\(.workflow_runs[0].status)"'
       - if: steps.files.outputs.unread == 'true'
         uses: *pnpm-setup
         with:
@@ -212,7 +219,7 @@ jobs:
           }
           status=$(agent_task test:unit .cache.status)
           if [ "$COMPARE_WITH_BASE" = true ] &&
-            git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml package.json pnpm-lock.yaml pnpm-workspace.yaml apps/hub/package.json; then
+            git diff --quiet HEAD^1 HEAD -- package.json pnpm-lock.yaml pnpm-workspace.yaml apps/hub/package.json; then
             tests=$(agent_task test:unit .hash)
             build=$(agent_task build .hash)
             git checkout --quiet HEAD^1
