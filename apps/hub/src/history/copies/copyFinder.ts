@@ -163,10 +163,16 @@ const eventsOf = (
     from history_events e
     where owner=${owner} and session=${session} and ordinal<${events} and ${kinds}`;
 
-const withoutNestedLoops = Effect.fnUntraced(function* <A, E, R>(compare: Effect.Effect<A, E, R>) {
+export const withoutNestedLoops = Effect.fnUntraced(function* <A, E, R>(
+  compare: Effect.Effect<A, E, R>,
+) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql.withTransaction(Effect.andThen(sql`set local enable_nestloop to off`, compare));
+  return yield* sql`set local enable_nestloop to off`.pipe(
+    Effect.andThen(compare),
+    Effect.tap(() => sql`set local enable_nestloop to default`),
+    sql.withTransaction,
+  );
 });
 
 const codexMessages = (sql: SqlClient.SqlClient, owner: UserId, { session, events }: Recording) =>
