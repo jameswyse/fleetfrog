@@ -52,8 +52,8 @@ pub struct Covered {
 
 pub enum Removal {
     Removed,
-    StillShown(String),
     Emptied,
+    Covered(String),
 }
 
 fn below<'a>(folder: &'a str, parent: &str) -> Option<&'a str> {
@@ -75,6 +75,13 @@ impl SharedFolders {
         paths.sort_unstable();
         paths.dedup();
         paths
+    }
+
+    pub fn roots(&self) -> Vec<String> {
+        self.folders
+            .iter()
+            .map(|folder| folder.root.path.clone())
+            .collect()
     }
 
     pub fn covering(&self, folder: &str) -> Option<Covered> {
@@ -116,23 +123,36 @@ impl SharedFolders {
 
     pub fn remove(&mut self, folder: &str) -> Result<Removal, String> {
         let resolved = paths::resolve_existing(folder).ok();
-        let listed = self.folders.len();
-        self.folders.retain(|shared| {
-            shared.root.path != folder
-                && shared.given.as_deref() != Some(folder)
-                && Some(&shared.root.path) != resolved.as_ref()
-        });
-        let removed = self.folders.len() != listed;
-        match self.covering(resolved.as_deref().unwrap_or(folder)) {
-            Some(parent) if removed => Ok(Removal::StillShown(parent.root.path)),
-            Some(parent) => Err(format!(
-                "This folder is shown through {}. Remove that folder instead.",
-                parent.root.path
-            )),
-            None if !removed => Err("That folder isn't in the list of Library folders.".into()),
-            None if self.folders.is_empty() => Ok(Removal::Emptied),
-            None => Ok(Removal::Removed),
+        let saved = self
+            .folders
+            .iter()
+            .position(|shared| {
+                shared.root.path == folder || shared.given.as_deref() == Some(folder)
+            })
+            .or_else(|| {
+                self.folders
+                    .iter()
+                    .position(|shared| Some(&shared.root.path) == resolved.as_ref())
+            });
+        let Some(saved) = saved else {
+            return Err(match self.covering(resolved.as_deref().unwrap_or(folder)) {
+                Some(parent) => format!(
+                    "This folder is shown through {}. Remove that folder instead.",
+                    parent.root.path
+                ),
+                None => "That folder isn't in the list of Library folders.".into(),
+            });
+        };
+        let removed = self.folders.remove(saved);
+        if let Some(parent) = self.covering(&removed.root.path) {
+            self.folders.insert(saved, removed);
+            return Ok(Removal::Covered(parent.root.path));
         }
+        Ok(if self.folders.is_empty() {
+            Removal::Emptied
+        } else {
+            Removal::Removed
+        })
     }
 }
 
@@ -178,7 +198,9 @@ pub fn allow_locked(folder: Option<&str>, chooser: Chooser) -> Result<(), String
 pub fn deny_locked(folder: &str) -> Result<Removal, String> {
     let mut folders = read()?;
     let removal = folders.remove(folder)?;
-    save(&folders)?;
+    if !matches!(removal, Removal::Covered(_)) {
+        save(&folders)?;
+    }
     Ok(removal)
 }
 

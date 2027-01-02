@@ -691,6 +691,63 @@ test(
 );
 
 test(
+  "an approval that turns on showing folders in the Library lists every saved folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, ask, run } = yield* setup;
+      const { machineId, agents, agent, asMachine } = hub;
+      const saved = ["/home/kit/Plans"];
+
+      const capabilities = (hasLibrary: boolean) => ({
+        allowedTiers: ["management" as const],
+        policyReadable: true,
+        updatesItself: false,
+        permissions: { "library-folders": false },
+        settings: {
+          revision: "first",
+          hasSend: false,
+          hasReceive: false,
+          ...(hasLibrary && { hasLibrary }),
+        },
+      });
+
+      const commands = yield* agents.connect({ machineId, capabilities: capabilities(false) });
+
+      yield* commands.pipe(
+        Stream.runForEach((command) =>
+          command._tag === "AgentSettings"
+            ? agent.ReportAgentSettings(
+                {
+                  requestId: command.requestId,
+                  problem: null,
+                  folders: { excluded: [], send: [], receive: [], library: saved },
+                },
+                asMachine,
+              )
+            : Effect.void,
+        ),
+        Effect.forkScoped,
+      );
+
+      const input = { machineId, revision: "first" };
+      const turnOn = { _tag: "Permission", tier: "library-folders", allow: true };
+
+      const unchosen = yield* Effect.flip(
+        run("machines", "ChangeAgent", { ...input, operation: turnOn }),
+      );
+
+      assert.equal(unchosen._tag, "InvalidAction");
+      yield* agent.Advertise({ capabilities: capabilities(true) }, asMachine);
+
+      for (const operation of [turnOn, { _tag: "ShowInLibrary", path: "/home/kit/Garden" }]) {
+        const { shown } = yield* ask("machines", "ChangeAgent", { ...input, operation });
+        assert.match(shown.findings, { transferFolders: saved });
+      }
+    }),
+  ),
+);
+
+test(
   "only a signed-in admin changes a supported online agent and clients need approval in both directions",
   liveEffect(() =>
     Effect.gen(function* () {

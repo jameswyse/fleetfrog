@@ -19,6 +19,8 @@ pub struct Status {
     revision: String,
     has_send: bool,
     has_receive: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    has_library: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -93,14 +95,14 @@ pub fn snapshot() -> Result<(AgentPolicy, Option<Status>), config::ConfigUnavail
             .as_ref()
             .is_some_and(|s| !s.roots(tier).is_empty())
     };
-    Ok((
-        policy,
-        Some(Status {
-            revision: revision(),
-            has_send: has(Tier::Send),
-            has_receive: has(Tier::Receive),
-        }),
-    ))
+    let status = Status {
+        revision: revision(),
+        has_send: has(Tier::Send),
+        has_receive: has(Tier::Receive),
+        has_library: policy.allows(Tier::Management)
+            && crate::library_folders::shared::read().is_ok_and(|shared| !shared.is_empty()),
+    };
+    Ok((policy, Some(status)))
 }
 
 fn check(expected: &str, operation: &Operation) -> Result<(), String> {
@@ -134,7 +136,7 @@ fn folders() -> Result<Folders, String> {
         excluded: private_folders::load().map_err(|e| e.message)?.paths(),
         send: paths(Tier::Send),
         receive: paths(Tier::Receive),
-        library: crate::library_folders::shared::read()?.paths(),
+        library: crate::library_folders::shared::read()?.roots(),
     })
 }
 

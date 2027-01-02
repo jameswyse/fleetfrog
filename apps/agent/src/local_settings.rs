@@ -109,8 +109,11 @@ impl Change {
                 set(Tier::LibraryFolders, true)
             }
             Self::HideFromLibrary { path } => match shared::deny_locked(&path)? {
-                Removal::Removed | Removal::StillShown(_) => Ok(()),
+                Removal::Removed => Ok(()),
                 Removal::Emptied => set(Tier::LibraryFolders, false),
+                Removal::Covered(parent) => Err(format!(
+                    "This folder is shown through {parent}. Remove that folder instead."
+                )),
             },
         }
     }

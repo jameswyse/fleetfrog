@@ -231,31 +231,56 @@ fn a_parent_folder_covers_every_folder_inside_it() {
 }
 
 #[test]
-fn removing_a_folder_says_when_a_parent_still_shows_it() {
+fn removing_a_folder_a_parent_still_shows_changes_nothing() {
     let home = Sandbox::new();
     fs::create_dir_all(home.path("Projects/site")).unwrap();
-    let mut shared = SharedFolders::default();
     fs::create_dir_all(home.path("Projects/notes")).unwrap();
+    let mut shared = SharedFolders::default();
     shared
         .allow(&home.path("Projects"), Chooser::Machine)
         .unwrap();
     shared
         .allow(&home.path("Projects/site"), Chooser::Machine)
         .unwrap();
+    let both = [home.path("Projects"), home.path("Projects/site")];
 
     assert!(matches!(
         shared.remove(&home.path("Projects/site")),
-        Ok(Removal::StillShown(parent)) if parent == home.path("Projects")
+        Ok(Removal::Covered(parent)) if parent == home.path("Projects")
     ));
-    assert_eq!(shared.paths(), [home.path("Projects")]);
+    assert_eq!(shared.roots(), both);
     assert!(shared.remove(&home.path("Projects/notes")).is_err());
-    assert_eq!(shared.paths(), [home.path("Projects")]);
     assert!(shared.remove(&home.path("Music")).is_err());
+    assert_eq!(shared.roots(), both);
     assert!(matches!(
         shared.remove(&home.path("Projects")),
+        Ok(Removal::Removed)
+    ));
+    assert!(matches!(
+        shared.remove(&home.path("Projects/site")),
         Ok(Removal::Emptied)
     ));
     assert!(shared.is_empty());
+}
+
+#[test]
+fn removing_a_link_that_now_points_elsewhere_removes_only_its_own_entry() {
+    let home = Sandbox::new();
+    fs::create_dir(home.path("photos")).unwrap();
+    fs::create_dir(home.path("plans")).unwrap();
+    symlink(home.path("photos"), home.path("work")).unwrap();
+    let mut shared = SharedFolders::default();
+    shared.allow(&home.path("work"), Chooser::Machine).unwrap();
+    shared.allow(&home.path("plans"), Chooser::Machine).unwrap();
+    assert_eq!(shared.roots(), [home.path("photos"), home.path("plans")]);
+    fs::remove_file(home.path("work")).unwrap();
+    symlink(home.path("plans"), home.path("work")).unwrap();
+
+    assert!(matches!(
+        shared.remove(&home.path("work")),
+        Ok(Removal::Removed)
+    ));
+    assert_eq!(shared.roots(), [home.path("plans")]);
 }
 
 #[test]

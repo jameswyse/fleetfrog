@@ -175,7 +175,12 @@ const ReportedPermissions = Schema.Struct({
 
 export const AgentCapabilities = Schema.Struct({
   settings: Schema.optionalKey(
-    Schema.Struct({ revision: Schema.String, hasSend: Schema.Boolean, hasReceive: Schema.Boolean }),
+    Schema.Struct({
+      revision: Schema.String,
+      hasSend: Schema.Boolean,
+      hasReceive: Schema.Boolean,
+      hasLibrary: Schema.optionalKey(Schema.Boolean),
+    }),
   ),
   historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
   allowedTiers: Schema.Array(Tier),

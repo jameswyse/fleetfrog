@@ -199,7 +199,7 @@ const historyTools = [
 ];
 
 const capabilities = {
-  settings: { revision: "one", hasSend: true, hasReceive: true },
+  settings: { revision: "one", hasSend: true, hasReceive: true, hasLibrary: true },
   historyTools,
   allowedTiers: tiers,
   permissions: { repositories: true, "t3-projects": true, skills: true, "library-folders": true },

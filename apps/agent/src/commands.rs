@@ -567,22 +567,21 @@ fn show_in_library(folder: Option<&str>, allow: bool, json: bool) -> Result<(), 
             println!("Removed the folder from the Library.");
             ExitCode::SUCCESS
         }),
-        Removal::StillShown(parent) => {
+        Removal::Covered(parent) => {
             let command = format!(
                 "fleetfrog agent deny library-folders {}",
                 client::shell_word(&parent)
             );
-            Err(if json {
-                client::output_line(
+            if json {
+                let _ = client::output_line(
                     json!({"folder":folder,"allowed":true,"parent":parent,"command":command}),
-                )
-            } else {
-                println!(
-                    "Removed the folder from the list. It's still shown through {}. To stop showing that folder, run `{command}`.",
-                    client::clean(&parent)
                 );
-                ExitCode::SUCCESS
-            })
+                return Err(ExitCode::FAILURE);
+            }
+            Err(report_failure(&format!(
+                "The folder is still shown through {}. To stop showing that folder, run `{command}`.",
+                client::clean(&parent)
+            )))
         }
     }
 }

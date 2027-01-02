@@ -173,6 +173,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         revision,
         hasSend: Boolean(folders.send.length),
         hasReceive: Boolean(folders.receive.length),
+        ...(folders.library.length > 0 && { hasLibrary: true }),
       },
     }),
     sendsProjectFiles: true,

@@ -300,6 +300,12 @@ export function settingDetails(review: Review) {
 
     rows.push(["Folder", shownFolder(op.path), "changed"]);
 
+    const saved = op._tag === "ShowInLibrary" ? review.transferFolders : undefined;
+
+    for (const root of saved ?? []) {
+      rows.push(["Saved folder", shownFolder(root)]);
+    }
+
     const receives = op._tag === "RemoveTransferFolder" && op.receive;
 
     return details(
@@ -310,7 +316,10 @@ export function settingDetails(review: Review) {
           : "Stop sending files from here. Existing files stay in place.",
         Exclude: "Stop collecting sessions here. Existing sessions stay on the hub.",
         Include: "Past and future sessions here can be sent to the hub.",
-        ShowInLibrary: `${libraryFolderWarnings.ShowInLibrary} If Show folders in the Library is off, this turns it on.`,
+        ShowInLibrary: [
+          libraryFolderWarnings.ShowInLibrary,
+          ...(saved ? [libraryFolderWarnings[saved.length ? "turnsOnSaved" : "turnsOn"]] : []),
+        ].join(" "),
         HideFromLibrary: `${libraryFolderWarnings.HideFromLibrary} ${libraryFolderWarnings.lastTurnsOff}`,
       }[op._tag],
     );

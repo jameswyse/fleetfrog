@@ -27,6 +27,7 @@ import {
   allowsPermission,
   AgentSetting,
   consequences,
+  foldersOpenedBy,
   libraryFolderWarnings,
   permissionNames,
   quotedPermission,
@@ -143,7 +144,17 @@ const transfer = (tier: AgentPermission) => tier === "send" || tier === "receive
 const permission = (tier: AgentPermission, allow: boolean) =>
   AgentSetting.cases.Permission.make({ tier, allow });
 
-const transferOn = (op: AgentSetting) => op._tag === "Permission" && op.allow && transfer(op.tier);
+const needsFolders = (tier: AgentPermission) => transfer(tier) || tier === "library-folders";
+
+const opensFolders = (op: AgentSetting) =>
+  op._tag === "Permission" && op.allow && needsFolders(op.tier);
+
+function openedFolders(folders: AgentFolders | undefined, op: AgentSetting, machine?: Machine) {
+  const opened = foldersOpenedBy(op, machine && capabilities(machine));
+
+  return opened && folders?.[opened.list]?.filter((path) => path !== opened.added);
+}
+
 const same = (a: Target, b: Target) => a.machineId === b.machineId && a.revision === b.revision;
 const folderList = (model: Model, t: Target) => model.folders.find((f) => same(f, t))?.folders;
 const verb = (allow: boolean) => (allow ? "Turn on" : "Turn off");
@@ -396,10 +407,15 @@ function warning(op: AgentSetting, machine?: Machine, folders?: AgentFolders) {
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
     RemoveTransferFolder: () =>
       "Files stay in place. Removing the last folder turns this permission off.",
-    ShowInLibrary: () =>
-      machine && isAllowed(machine, "library-folders")
-        ? libraryFolderWarnings.ShowInLibrary
-        : `${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOn}`,
+    ShowInLibrary: () => {
+      if (!foldersOpenedBy(op, machine && capabilities(machine))) {
+        return libraryFolderWarnings.ShowInLibrary;
+      }
+
+      const saved = openedFolders(folders, op, machine)?.length;
+
+      return `${libraryFolderWarnings.ShowInLibrary} ${saved ? libraryFolderWarnings.turnsOnSaved : libraryFolderWarnings.turnsOn}`;
+    },
     HideFromLibrary: () =>
       folders?.library?.length === 1
         ? `${libraryFolderWarnings.HideFromLibrary} ${libraryFolderWarnings.lastTurnsOff}`
@@ -419,10 +435,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
   const stale = !review.targets.some((r) => same(t, r));
   const folders = folderList(model, t);
 
-  const roots =
-    op._tag === "Permission" && op.allow && (op.tier === "send" || op.tier === "receive")
-      ? folders?.[op.tier]
-      : undefined;
+  const roots = openedFolders(folders, op, machine);
 
   const title =
     op._tag === "Permission"
@@ -451,7 +464,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
         Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
         Button(h, {
           tone: "primary",
-          disabled: stale || h.isRunning(Save) || (transferOn(op) && !roots?.length),
+          disabled: stale || h.isRunning(Save) || (opensFolders(op) && !roots?.length),
           onPress: Message.Submitted(review),
         }).children(op._tag === "Permission" ? verb(op.allow) : title),
       ),
@@ -974,10 +987,11 @@ function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: Agen
   const choices = rows.flatMap(({ why, t }) => (why ? [] : [t]));
   const targets = choices.filter((t) => selected.some((s) => same(t, s)));
   const all = targets.length === choices.length;
-  const needsFolders = transfer(tier) && allow;
 
   const notReady =
-    needsFolders && transfer(tier) && targets.some((t) => !folderList(model, t)?.[tier].length);
+    allow &&
+    needsFolders(tier) &&
+    targets.some((t) => !openedFolders(folderList(model, t), op)?.length);
 
   return SettingsSection(h, {
     title: permissionNames[tier],
@@ -1013,7 +1027,7 @@ function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: Agen
 
         const checked = targets.some((s) => same(t, s));
         const next = checked ? targets.filter((s) => !same(t, s)) : [...targets, t];
-        const roots = transfer(tier) && allow ? folderList(model, t)?.[tier] : undefined;
+        const roots = openedFolders(folderList(model, t), op);
 
         return [
           h.label
@@ -1080,7 +1094,7 @@ export const AgentSettings = Html.component({
       ChosePermission: ($, { bulk, allow }) => {
         const next = $.set({ ...initial, bulk, allow, choosing: !bulk });
 
-        if (!bulk || !allow || !transfer(bulk)) {
+        if (!bulk || !allow || !needsFolders(bulk)) {
           return next;
         }
 
@@ -1096,7 +1110,7 @@ export const AgentSettings = Html.component({
         const next = $.evolve({ selected });
         const { bulk, allow } = $.model;
 
-        if (!bulk || !allow || !transfer(bulk)) {
+        if (!bulk || !allow || !needsFolders(bulk)) {
           return next;
         }
 
@@ -1107,7 +1121,7 @@ export const AgentSettings = Html.component({
       Reviewed: ($, { targets, operation }) => {
         const next = $.evolve({ review: { targets, operation }, problem: "", notice: "" });
 
-        return transferOn(operation) ? next.run(ReadFolders.make({ targets })) : next;
+        return opensFolders(operation) ? next.run(ReadFolders.make({ targets })) : next;
       },
       Cancelled: ($) => $.evolve({ review: null, problem: "" }),
       Submitted: ($, { targets, operation }) =>

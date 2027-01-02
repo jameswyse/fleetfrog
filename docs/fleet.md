@@ -303,7 +303,7 @@ To let the hub read a folder's files, choose the folder on the machine. It cover
 fleetfrog agent allow library-folders ~/Documents
 ```
 
-Hub admins and their agents can then browse, open and copy those files. Nothing on the machine changes. FleetFrog leaves out names that start with a dot, key and credential files, recognised build folders such as `node_modules`, symbolic links, folders on another disk and folders you've [left out of session collection](sessions.md). You can't choose your whole home folder.
+The hub can then read those files for its admins and their agents. Nothing on the machine changes. FleetFrog leaves out names that start with a dot, key and credential files, recognised build folders such as `node_modules`, symbolic links, folders on another disk and folders you've [left out of session collection](sessions.md). You can't choose your whole home folder.
 
 To stop showing a folder, run `fleetfrog agent deny library-folders ~/Documents`. Leave out the folder to turn the permission off and keep the list.
 
@@ -327,7 +327,7 @@ You decide what the hub can ask each computer's agent to do. The three container
 | **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                                            |
 | **Sync projects to T3 Code**              | `t3-projects`       | Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask                                                                                                                       |
 | **Install skills and instructions**       | `skills`            | Keep the [skills](skills.md), `AGENTS.md` and `CLAUDE.md` you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them.                               |
-| **Show folders in the Library**           | `library-folders`   | Let hub admins and their agents browse, open and copy the files in the folders you choose                                                                                                                  |
+| **Show folders in the Library**           | `library-folders`   | Let hub admins and their agents read the files in the folders you choose                                                                                                                                   |
 | **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                                                       |
 
 Measuring and cleaning package caches require both **Show repos** and **Clean up repos and package caches**.

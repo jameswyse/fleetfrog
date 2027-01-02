@@ -126,7 +126,7 @@ impl Tier {
                 "Keep the skills, AGENTS.md and CLAUDE.md you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them."
             }
             Tier::LibraryFolders => {
-                "Let hub admins and their agents browse, open and copy the files in the folders you choose. Hidden files, keys and build folders are left out, and nothing on the machine changes."
+                "Let hub admins and their agents read the files in the folders you choose. Hidden files, keys and build folders are left out, and nothing on the machine changes."
             }
         }
     }

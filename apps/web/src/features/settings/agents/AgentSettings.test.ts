@@ -131,14 +131,36 @@ test(
       yield* play.click(button("Show folder"));
       yield* play
         .expect(
-          Locator.text(`${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOn}`),
+          Locator.text(
+            `${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOnSaved}`,
+          ),
         )
         .toExist();
+      assert.equal(play.root.all(Locator.text("/Users/dev/Garden")).length, 2);
       yield* play.click(button("Show folder in the Library"));
       assert.match((yield* Queue.take(sent)).payload, {
         revision: "current",
         operation: { _tag: "ShowInLibrary", path: "/Users/dev/Shed" },
       });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "showing the first folder in the Library says it turns the permission on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerWith } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answerWith([]);
+      const folder = HtmlLocator.role("textbox", { name: "Folder to show in the Library" });
+      yield* play.type(folder, "/Users/dev/Shed");
+      yield* play.click(button("Show folder"));
+      yield* play
+        .expect(
+          Locator.text(`${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOn}`),
+        )
+        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

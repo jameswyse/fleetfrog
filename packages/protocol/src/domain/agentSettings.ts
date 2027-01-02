@@ -69,9 +69,11 @@ export const tierNames = {
 
 export const libraryFolderWarnings = {
   ShowInLibrary:
-    "Hub admins and their agents can browse, open and copy the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
+    "Hub admins and their agents can read the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
   HideFromLibrary: "Files stay on the machine. Copies saved to the Library stay there.",
   turnsOn: "This turns on Show folders in the Library.",
+  turnsOnSaved:
+    "This turns on Show folders in the Library, which also shows its saved folders again.",
   lastTurnsOff: "Removing the last folder turns off Show folders in the Library.",
 };
 
@@ -98,7 +100,7 @@ export const consequences = {
   skills:
     "Keep the skills, AGENTS.md and CLAUDE.md you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them.",
   "library-folders":
-    "Let hub admins and their agents browse, open and copy the files in the folders you choose. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
+    "Let hub admins and their agents read the files in the folders you choose. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
 } satisfies Record<AgentPermission, string>;
 
 export function quotedPermission(tier: AgentPermission) {
@@ -126,6 +128,27 @@ export function allowsPermission(caps: AgentCapabilities, permission: AgentPermi
   return isReportedPermission(permission)
     ? caps.permissions?.[permission] === true
     : caps.allowedTiers.includes(permission);
+}
+
+export function foldersOpenedBy(
+  op: AgentOperation,
+  caps: AgentCapabilities | undefined,
+): { list: "send" | "receive" | "library"; added?: string } | undefined {
+  if (op._tag === "ShowInLibrary") {
+    return caps && !allowsPermission(caps, "library-folders")
+      ? { list: "library", added: op.path }
+      : undefined;
+  }
+
+  if (op._tag !== "Permission" || !op.allow) {
+    return undefined;
+  }
+
+  if (op.tier === "library-folders") {
+    return { list: "library" };
+  }
+
+  return op.tier === "send" || op.tier === "receive" ? { list: op.tier } : undefined;
 }
 
 export function settingProblem(
@@ -175,6 +198,10 @@ export function settingProblem(
 
   if (allow && transfer && !(tier === "send" ? caps.settings.hasSend : caps.settings.hasReceive)) {
     return "Add a folder on the machine first.";
+  }
+
+  if (allow && tier === "library-folders" && !caps.settings.hasLibrary) {
+    return "Choose a folder to show first, under Folders.";
   }
 
   if (
