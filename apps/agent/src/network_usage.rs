@@ -51,7 +51,7 @@ mod system {
         interface.join("device").exists() && !interface.join("master/device").exists()
     }
 
-    fn default_route_interface(routes: &str) -> Option<&str> {
+    pub fn default_route_interface(routes: &str) -> Option<&str> {
         routes.lines().find_map(|line| {
             let mut fields = line.split_whitespace();
             let interface = fields.next()?;
@@ -192,6 +192,8 @@ mod system {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use system::default_route_interface;
 pub use system::read_interfaces;
 
 #[cfg(test)]
