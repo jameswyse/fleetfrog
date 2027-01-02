@@ -24,7 +24,7 @@ services:
       - hub:/data
 
   postgres:
-    image: postgres:18
+    image: postgres:18-trixie
     restart: unless-stopped
     stop_grace_period: 1m
     command: postgres -c log_min_error_statement=panic -c log_error_verbosity=terse

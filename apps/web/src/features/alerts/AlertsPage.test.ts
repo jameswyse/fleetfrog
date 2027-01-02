@@ -128,6 +128,28 @@ test(
 );
 
 test(
+  "an alert that is fixed outside the dashboard opens its guide in a new tab",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const guide = "https://github.com/jameswyse/fleetfrog/blob/HEAD/docs/backups.md";
+
+      const outside = testAlert(5, {
+        title: "The database's indexes are out of date",
+        fixPath: guide,
+      });
+
+      const { play } = yield* openAlerts({ active: [kept, outside] });
+
+      assert.match(
+        play.root.get(link("The database's indexes are out of date (opens in a new tab)")).attrs,
+        { href: guide, target: "_blank", rel: "noreferrer" },
+      );
+      assert.equal(play.root.get(link("Disk nearly full on barn")).attrs?.target, undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "every active alert is listed with its own time, labelled for screen readers",
   testEffect(() =>
     Effect.gen(function* () {

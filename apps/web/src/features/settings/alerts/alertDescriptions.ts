@@ -19,6 +19,7 @@ export const alertDescriptions: Record<AlertCondition, string> = {
   "integration-not-working": "Its key or token is refused, or reads fail for an hour",
   "github-token-expires-soon": "Within 14 days",
   "backup-failed": "Until the next one works",
+  "database-indexes-out-of-date": "Until you rebuild them",
 };
 
 const integrationNames = new Map<string, string>(
@@ -49,6 +50,10 @@ export function describeSubject(
 
   if (condition === "backup-failed") {
     return `backups to the ${subject}`;
+  }
+
+  if (condition === "database-indexes-out-of-date") {
+    return "the database";
   }
 
   return integrationNames.get(subject) ?? subject.replace("github/", "GitHub for ");
