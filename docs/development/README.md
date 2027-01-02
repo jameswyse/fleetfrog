@@ -101,6 +101,8 @@ The **Windows agent** workflow runs when the agent changes. It tests the [Window
 
 When CI, the release workflow or the Windows agent workflow fails on `main`, the **Main alerts** workflow opens an issue labelled `main-alert` and assigns it to the repository's owner. Close the issue once `main` is fixed, because no new one is opened for that workflow while it is open. `AGENTS.md` tells agents to check for these issues when they start work, fix the cause and close them. It also opens one when jobs have waited more than 20 minutes for the `MAC_RUNNER` runner and none is running there.
 
+The **CodeQL** workflow scans `main` for security problems about once a day, after a CI run there, and when the workflow itself changes. It doesn't run on other pull requests. Code scanning's default setup must stay off in the repository's settings, because GitHub rejects this workflow's results while it is on.
+
 Describe each change that people will notice in a [changeset](releasing.md#versions).
 
 ## Update the screenshots
