@@ -10,6 +10,7 @@ on:
       - "packages/protocol/src/domain/agentNames.ts"
       - "apps/web/src/ui/iconLibrary.ts"
       - "apps/web/package.json"
+  workflow_dispatch:
 
 permissions:
   contents: read
