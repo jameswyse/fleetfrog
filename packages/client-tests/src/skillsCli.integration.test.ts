@@ -93,6 +93,10 @@ test(
       assert.equal<number>(unchecked.exitCode, 2, unchecked.errors);
       assert.match(unchecked.errors, /skills-show/);
 
+      const typed = yield* answer("skills", "write", "graft", "--text", skill("Join two stems."));
+      assert.equal(typed["checksum"], yield* checksumOf("graft"));
+      yield* answer("skills", "remove", "graft", "--checksum", yield* checksumOf("graft"));
+
       const both = yield* run("skills", "write", "prune", entry, "--text", "Other");
       assert(both.exitCode !== 0);
       assert.match(both.errors, /not both/);

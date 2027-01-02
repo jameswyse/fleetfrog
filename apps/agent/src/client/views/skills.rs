@@ -108,7 +108,7 @@ pub fn show(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
         page.prose(0, Tone::Plain, description, None);
     }
     if let Some(checksum) = &item.checksum {
-        page.pairs(0, &[("Checksum", cell(checksum).quiet())]);
+        page.pairs(0, &[("Checksum", cell(checksum).quiet().whole())]);
     }
     page.gap();
     let rows = files
@@ -159,7 +159,7 @@ fn changed(page: &mut Page, answer: &Value, title: String) -> Option<()> {
     answer["name"].as_str()?;
     page.title(title);
     if let Some(checksum) = answer["checksum"].as_str() {
-        page.pairs(0, &[("Checksum", cell(checksum).quiet())]);
+        page.pairs(0, &[("Checksum", cell(checksum).quiet().whole())]);
     }
     page.note("Machines install the draft only after it's published.");
     page.hint("Ask for that with", "fleetfrog skills publish");

@@ -154,12 +154,14 @@ pub fn wrap(text: &str, room: usize) -> Vec<String> {
 pub struct Cell {
     text: String,
     tone: Tone,
+    whole: bool,
 }
 
 pub fn cell(text: impl AsRef<str>) -> Cell {
     Cell {
         text: one_line(text.as_ref()),
         tone: Tone::Plain,
+        whole: false,
     }
 }
 
@@ -175,6 +177,11 @@ impl Cell {
 
     pub fn quiet(self) -> Cell {
         self.tone(Tone::Quiet)
+    }
+
+    pub fn whole(mut self) -> Cell {
+        self.whole = true;
+        self
     }
 }
 
@@ -423,8 +430,12 @@ impl<'a> Page<'a> {
             self.out.push_str(&" ".repeat(indent));
             self.out.push_str(&self.screen.paint(Tone::Quiet, &name));
             self.out.push_str(&padding);
-            self.out
-                .push_str(&self.screen.paint(cell.tone, &shorten(&cell.text, room)));
+            let text = if cell.whole {
+                cell.text.clone()
+            } else {
+                shorten(&cell.text, room)
+            };
+            self.out.push_str(&self.screen.paint(cell.tone, &text));
             self.out.push('\n');
         }
     }

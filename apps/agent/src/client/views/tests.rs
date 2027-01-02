@@ -3393,6 +3393,13 @@ fn skills_are_listed_read_and_changed() {
         "{written}"
     );
     assert!(written.contains(&checksum) && written.contains("fleetfrog skills publish"));
+    let narrow = at(
+        40,
+        "skills-write",
+        &json!({"name": "prune", "checksum": checksum}),
+        json!({"name": "prune", "path": "notes.md"}),
+    );
+    assert!(narrow.contains(&checksum), "{narrow}");
     assert!(
         changed("skills-remove", json!({"name": "prune"})).contains("Removed prune in the draft.")
     );

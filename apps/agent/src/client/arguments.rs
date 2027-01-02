@@ -106,6 +106,11 @@ impl Field {
     }
 }
 
+fn is_option(word: &str) -> bool {
+    word.strip_prefix("--")
+        .is_some_and(|name| name.starts_with(|first: char| first.is_ascii_alphabetic()))
+}
+
 fn local_zone() -> Option<String> {
     let tz = std::env::var("TZ").ok();
     let zone = tz
@@ -216,7 +221,7 @@ impl Command {
                     }
                     None => args
                         .next()
-                        .filter(|s| !s.starts_with("--"))
+                        .filter(|next| !is_option(next))
                         .ok_or_else(|| format!("Give a value for {name}."))?,
                 };
                 input[&field.key] = field.parse(value)?;
