@@ -71,6 +71,106 @@
         "versions": { "git": null }
       },
       "supports": ["limits", "library"]
+    },
+    {
+      "hostname": "workbench",
+      "prettyName": null,
+      "platform": "windows",
+      "homeDirectory": "C:\\\\Users\\\\kit",
+      "agentVersion": "2.1.0",
+      "agentRuntime": "rust",
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
+      "system": {
+        "os": "Windows 11 Pro",
+        "model": { "name": "Workbench tower", "detail": null },
+        "kind": "desktop",
+        "hypervisor": null,
+        "architecture": "x86_64",
+        "cpu": { "model": "Orchard 12-core", "cores": 12 },
+        "memoryBytes": 34359738368,
+        "bootedAt": "2026-12-15T01:19:47.350Z",
+        "versions": { "git": "2.51.1" }
+      }
+    },
+    {
+      "hostname": "devbox",
+      "prettyName": null,
+      "platform": "linux",
+      "homeDirectory": "/home/kit",
+      "agentVersion": "2.1.0",
+      "agentRuntime": "rust",
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
+      "system": {
+        "os": "Ubuntu 24.04.3 LTS",
+        "model": null,
+        "kind": "server",
+        "hypervisor": "kvm",
+        "architecture": "aarch64",
+        "cpu": { "model": "Neoverse-N1", "cores": 16 },
+        "memoryBytes": 34359738368,
+        "bootedAt": "2026-12-15T01:19:47.350Z",
+        "versions": { "git": "2.43.0", "nodejs": "22.19.0", "pnpm": "10.18.0", "docker": "28.5.1" }
+      }
+    },
+    {
+      "hostname": "devbox",
+      "prettyName": null,
+      "platform": "linux",
+      "homeDirectory": "/home/kit",
+      "agentVersion": "2.1.0",
+      "agentRuntime": "rust",
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
+      "system": {
+        "os": "Ubuntu 24.04.3 LTS",
+        "model": null,
+        "kind": "linux",
+        "hypervisor": "kvm",
+        "architecture": "aarch64",
+        "cpu": { "model": "Neoverse-N1", "cores": 16 },
+        "memoryBytes": 34359738368,
+        "bootedAt": "2026-12-15T01:19:47.350Z",
+        "versions": { "git": "2.43.0", "nodejs": "22.19.0", "pnpm": "10.18.0", "docker": "28.5.1" }
+      }
+    },
+    {
+      "hostname": "kits-macbook-pro",
+      "prettyName": "MacBook Pro",
+      "platform": "darwin",
+      "homeDirectory": "/Users/kit",
+      "agentVersion": "2.1.0",
+      "agentRuntime": "rust",
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
+      "system": {
+        "os": "macOS 26.1",
+        "model": { "name": "MacBook Pro", "detail": "16-inch, 2024" },
+        "kind": "mac-mini",
+        "hypervisor": null,
+        "architecture": "arm64",
+        "cpu": { "model": "Apple M4 Max", "cores": 16 },
+        "memoryBytes": 68719476736,
+        "bootedAt": "2026-12-27T01:19:47.085Z",
+        "versions": { "git": "2.51.1", "nodejs": "24.11.0", "pnpm": "10.18.0", "docker": "28.5.1" }
+      }
+    },
+    {
+      "hostname": "kits-macbook-pro",
+      "prettyName": "MacBook Pro",
+      "platform": "darwin",
+      "homeDirectory": "/Users/kit",
+      "agentVersion": "2.1.0",
+      "agentRuntime": "rust",
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
+      "system": {
+        "os": "macOS 26.1",
+        "model": { "name": "MacBook Pro", "detail": "16-inch, 2024" },
+        "kind": "mac-studio",
+        "hypervisor": null,
+        "architecture": "arm64",
+        "cpu": { "model": "Apple M4 Max", "cores": 16 },
+        "memoryBytes": 68719476736,
+        "bootedAt": "2026-12-27T01:19:47.085Z",
+        "versions": { "git": "2.51.1", "nodejs": "24.11.0", "pnpm": "10.18.0", "docker": "28.5.1" }
+      }
     }
   ],
   "allowed_tiers_json": [
@@ -187,6 +287,28 @@
       "cpuCelsius": 48.5,
       "gpuUsedShare": 0.25,
       "sampledAt": "2027-01-02T01:19:53.577Z"
+    },
+    {
+      "cpuUsedShare": 0.2,
+      "disks": [
+        {
+          "name": "C:",
+          "holdsHome": true,
+          "totalBytes": 511101108224,
+          "freeBytes": 214748364800,
+          "purgeableBytes": 0
+        }
+      ],
+      "memoryUsedBytes": 12884901888,
+      "networkSpeed": { "receivedBytesPerSecond": 20480, "sentBytesPerSecond": 4096 },
+      "sampledAt": "2027-01-02T01:19:53.577Z"
+    },
+    {
+      "cpuUsedShare": 0.5,
+      "disks": [],
+      "memoryUsedBytes": 1495391044,
+      "loadAverage": [0.5, 0.4, 0.3],
+      "sampledAt": "2026-03-04T05:06:07.000Z"
     }
   ],
   "disk_figure_json": [
@@ -273,6 +395,13 @@
       "failures": 3,
       "message": "The download stopped.",
       "rolledBack": true,
+      "at": "2026-03-04T05:06:07.000Z"
+    },
+    {
+      "_tag": "Failed",
+      "version": "1.2.3",
+      "failures": 1,
+      "message": "The download stopped.",
       "at": "2026-03-04T05:06:07.000Z"
     }
   ],
