@@ -205,9 +205,9 @@ private struct UsageAndLimits: View {
         await limits.load { try await hub.read("/limits", as: PlanLimits.self) }
         guard isFirstHub else { return }
         if let shown = limits.value, limits.problem == nil {
-            WeeklySnapshot.save(WeeklySnapshot.lowest(shown))
+            SavedLimits.save(shown)
         } else if limits.problem == HubError.expired.rawValue {
-            WeeklySnapshot.save([])
+            SavedLimits.clear()
         }
     }
 
@@ -240,16 +240,5 @@ extension View {
             .contentMargins(.top, 0, for: .scrollContent)
             .listSectionSpacing(12)
             .navigationLinkIndicatorVisibility(.hidden)
-    }
-}
-
-private extension WeeklySnapshot {
-    static func lowest(_ limits: PlanLimits) -> [Plan] {
-        let plans = limits.plans.compactMap { plan -> Plan? in
-            guard let week = plan.week, let left = week.remaining, let read = instant(plan.readAt) else { return nil }
-            let name = [limits.name(plan), week.name].compactMap { $0 }.joined(separator: " · ")
-            return Plan(name: name, left: left, resetsAt: instant(week.resetsAt), readAt: read)
-        }
-        return Array(plans.sorted { $0.left < $1.left }.prefix(3))
     }
 }

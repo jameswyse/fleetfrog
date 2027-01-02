@@ -1,17 +1,20 @@
 import Foundation
 
-struct PlanLimits: Decodable, Sendable {
+struct PlanLimits: Codable, Sendable {
     let plans: [Plan]
 
-    struct Plan: Decodable, Identifiable, Sendable {
+    struct Plan: Codable, Identifiable, Sendable {
         let id, tool, provider, readAt: String
         let plan: String?
         let stale: Bool
         let windows: [Window]
+        var label: String?
+
+        var oldAfter: TimeInterval { (tool == "grok-build" ? 120 : 20) * 60 }
 
         func isOld(at now: Date) -> Bool {
             guard let read = instant(readAt) else { return true }
-            return now.timeIntervalSince(read) >= (tool == "grok-build" ? 120 : 20) * 60
+            return now.timeIntervalSince(read) >= oldAfter
         }
 
         func nextChange(after date: Date) -> Date {
@@ -21,16 +24,20 @@ struct PlanLimits: Decodable, Sendable {
 
         func problem(at now: Date) -> String? { isOld(at: now) ? "Old reading" : stale ? "Couldn’t check" : nil }
 
-        var week: Window? {
-            let weeks = windows.filter { $0.minutes == Window.week }
-            return weeks.first { $0.name == nil } ?? weeks.min { ($0.remaining ?? .infinity) < ($1.remaining ?? .infinity) }
+        func mainWindow(at now: Date) -> Int? {
+            let length = { (index: Int) in windows[index].minutes ?? -1 }
+            let shared = windows.indices.filter { windows[$0].name == nil }
+            if let longest = shared.max(by: { length($0) < length($1) }) { return longest }
+            let longest = windows.indices.map(length).max()
+            let left = { (index: Int) in windows[index].left(at: now) ?? .infinity }
+            return windows.indices.filter { length($0) == longest }.min { left($0) < left($1) }
         }
     }
 
-    struct Window: Decodable, Sendable {
+    struct Window: Codable, Sendable {
         static let week = 10080
 
-        struct Pace: Decodable, Sendable {
+        struct Pace: Codable, Sendable {
             let passed: Double
             let difference: Int
             let runsOutAt: String?
@@ -40,6 +47,10 @@ struct PlanLimits: Decodable, Sendable {
         let minutes: Int?
         let remaining: Double?
         let pace: Pace?
+
+        func left(at now: Date) -> Double? {
+            instant(resetsAt).map { $0 > now } ?? true ? remaining : nil
+        }
 
         var title: String { [length, name].compactMap { $0 }.joined(separator: ", ").nilIfEmpty ?? "Limit" }
 
@@ -53,6 +64,7 @@ struct PlanLimits: Decodable, Sendable {
     }
 
     func name(_ plan: Plan) -> String {
+        if let label = plan.label { return label }
         let accounts = plans.filter { $0.tool == plan.tool }
         guard accounts.count > 1, let index = accounts.firstIndex(where: { $0.id == plan.id }) else { return plan.provider }
         return "\(plan.provider) \(index + 1)"
@@ -86,7 +98,7 @@ struct LimitReading: Equatable {
     init(_ window: PlanLimits.Window, of plan: PlanLimits.Plan, at now: Date, locale: Locale = .current, zone: TimeZone = .current) {
         muted = plan.problem(at: now) != nil
         let reset = instant(window.resetsAt)
-        guard let remaining = window.remaining, reset.map({ $0 > now }) ?? true else {
+        guard let remaining = window.left(at: now) else {
             (left, timeLeft, note, tone, resets) = (nil, nil, "Waiting for a new reading", .plain, nil)
             return
         }

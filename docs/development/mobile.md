@@ -16,7 +16,7 @@ Run `pnpm exec swift test --package-path apps/mobile/ios` on a Mac to test inter
 
 For the UI tests, run KeyboardTests in Xcode with the local demo open. On iPhone, start on Projects to check that leaving and reopening a project loads its problems. On a full-screen iPad, start on Fleet to check the machine details, arrow keys and Command-F.
 
-The iOS app and its widget use the same App Group for weekly balances. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
+The iOS app and its widget use the same App Group for plan limits. Local simulator builds need no development team. A device build would need an App Group provisioned for both targets.
 
 ## Prepare a TestFlight build
 

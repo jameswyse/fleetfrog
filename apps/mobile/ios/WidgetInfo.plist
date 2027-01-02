@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>Weekly limits</string>
+    <string>Limits</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key>

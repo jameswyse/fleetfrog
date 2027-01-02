@@ -509,7 +509,7 @@ struct FleetScreen: View {
 
     private func expire() {
         generation += 1
-        if (try? HubKeychain.load().first) == hub { WeeklySnapshot.save([]) }
+        if (try? HubKeychain.load().first) == hub { SavedLimits.clear() }
         fleet = nil
         sandboxReport = nil
         sandboxProblem = nil

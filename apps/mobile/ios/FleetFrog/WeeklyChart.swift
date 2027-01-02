@@ -1,21 +1,6 @@
 import Charts
 import SwiftUI
 
-struct AgentMark: View {
-    let tool: String
-
-    var body: some View {
-        if let brand = Brand.of(tool: tool), let mark = Art.image("agent_\(brand)_day") {
-            Image(uiImage: mark).renderingMode(.template).resizable().scaledToFit()
-                .foregroundStyle(Self.color(tool)).frame(width: 25, height: 25).accessibilityHidden(true)
-        }
-    }
-
-    static func color(_ tool: String?) -> Color {
-        .series(Brand.of(tool: tool)?.shades.first ?? .chart1)
-    }
-}
-
 private func money(_ cost: Double?, _ unpriced: Double?) -> String {
     guard let cost else { return "–" }
     let prefix = (unpriced ?? 0) > 0 ? "≥" : cost > 0 && cost < 0.01 ? "<" : ""
@@ -82,7 +67,7 @@ struct WeeklyChart: View {
                     ForEach(items.indices, id: \.self) { index in
                         let item = items[index]
                         BarMark(x: .value("Date", item.day), y: .value(cost ? "USD" : "Tokens", value(item)), width: .ratio(0.6))
-                            .foregroundStyle(AgentMark.color(item.tool))
+                            .foregroundStyle(Color.brand(item.tool))
                             .opacity(selected == nil || selected == item.day ? 1 : 0.32)
                             .accessibilityLabel(agentName(item.tool ?? "Other") + ", " + item.day)
                     }
@@ -135,7 +120,7 @@ struct AgentRow: View {
             part.reduce(0) { $0 + (cost ? $1.cost ?? 0 : $1.tokens) }
         let missing = selected == nil ? agent.unpriced : part.reduce(0) { $0 + ($1.unpriced ?? 0) }
         HStack {
-            Circle().fill(AgentMark.color(agent.tool)).frame(width: 9, height: 9)
+            Circle().fill(Color.brand(agent.tool)).frame(width: 9, height: 9)
             Text(agentName(agent.tool ?? "Other")).font(.subheadline.weight(.medium))
             Spacer()
             if total > 0 && !(cost && (missing ?? 0) > 0 && value == 0) {
