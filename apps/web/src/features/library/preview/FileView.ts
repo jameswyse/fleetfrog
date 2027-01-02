@@ -21,6 +21,7 @@ import { PreviewFile } from "./previewFile.ts";
 import { type PreviewKind, previewKind } from "./previewKind.ts";
 import { openInLibrary, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
+import { TablePreview } from "./table/TablePreview.ts";
 import { TextPreview } from "./TextPreview.ts";
 
 const LazyPdfPreview = Component.lazy("PdfPreview", () =>
@@ -43,7 +44,7 @@ const Message = UiSchema.TaggedEnum({
   Ticked: { path: Schema.String, tick: Tick },
 });
 
-const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);
+const readingKinds = new Set<PreviewKind>(["markdown", "table", "text", "pdf"]);
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
 
@@ -97,7 +98,7 @@ export const FileView = Html.component({
     const name = fileName(file.path);
     const advice = previewAdvice[place];
     const opened = previewKind(file);
-    const type = opened === "page" && showsSource ? "text" : opened;
+    const type = showsSource && (opened === "page" || opened === "table") ? "text" : opened;
     const images = files.filter((other) => previewKind(other) === "image").length;
 
     const shown = () => {
@@ -204,6 +205,16 @@ export const FileView = Html.component({
               Measured: ({ height }) => Message.Measured({ height }),
             },
           });
+        case "table":
+          return TablePreview(h, {
+            key: file.path,
+            props: { file, place, ...(standaloneFrom && { standaloneFrom }) },
+            onEmit: {
+              Failed: () => Message.Failed(),
+              Retried: () => Message.Retried(),
+              Measured: ({ height }) => Message.Measured({ height }),
+            },
+          });
         case "text":
           return TextPreview(h, {
             key: file.path,
@@ -225,6 +236,7 @@ export const FileView = Html.component({
     };
 
     return h.div
+      .key(type === opened ? "shown" : "source")
       .attrs({
         tabindex: "0",
         role: "region",

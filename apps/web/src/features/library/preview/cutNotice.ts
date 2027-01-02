@@ -11,11 +11,12 @@ export const cutNotice = <M>(
   size: number,
   place: typeof PreviewPlace.Type,
   standaloneFrom?: string,
+  className = "border-t border-line pt-4",
 ) =>
   size > shownTextBytes &&
   h.p
     .key("cut")
-    .class("border-t border-line pt-4 text-ink-muted")
+    .class(`${className} text-ink-muted`)
     .children(
       `This is the first ${formatBytes(shownTextBytes)} of ${formatBytes(size)}. `,
       standaloneFrom ? openInLibrary(h, standaloneFrom) : previewAdvice[place].readRest,
