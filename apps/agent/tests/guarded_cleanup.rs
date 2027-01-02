@@ -42,7 +42,9 @@ async fn measure(world: &World, folder: &str) -> Value {
 
 async fn measured_copy(world: &World, folder: &str) -> Value {
     let n = world.state().disk_use.len();
-    world.send(json!({"_tag":"MeasureDiskUse","requestId":format!("scan-{n}")}));
+    world.send(
+        json!({"_tag":"MeasureDiskUse","requestId":format!("scan-{n}"),"repositoriesOnly":true}),
+    );
     world
         .until("disk measurement", |s| s.disk_use.len() > n)
         .await;
