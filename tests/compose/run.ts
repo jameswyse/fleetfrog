@@ -17,13 +17,9 @@ import {
 } from "./orchard.ts";
 import { composeFileWithPostgres17 } from "./postgres17.ts";
 
-const [image] = process.argv.slice(2);
-
-if (image === undefined) {
-  throw new Error("Name the hub image to test, such as pnpm test:compose fleetfrog-hub:test.");
-}
-
-const { directory, install } = await temporaryInstallations();
+const [namedImage] = process.argv.slice(2);
+const { directory, install, hubImage } = await temporaryInstallations();
+const image = await step("The hub image was ready", () => hubImage(namedImage));
 
 await step("PostgreSQL refused a volume from version 17 and kept its data", () => {
   const startDatabase = ["up", "--detach", "--wait", "--wait-timeout", "60", "postgres"];
