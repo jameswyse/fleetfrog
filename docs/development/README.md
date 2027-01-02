@@ -75,11 +75,19 @@ apps/agent/dist/fleetfrog agent run
 
 ## Check your changes
 
-```sh
-pnpm verify
-```
+The pre-commit hook checks the formatting and lint of the files you staged and typechecks everything. CI fails on whatever it would have caught, so commit without `--no-verify`. Before you push, also run the tests your change reaches:
 
-This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. If a run is killed, its database stays until the next run on Linux removes it. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
+| You changed                                              | Run                                                                                                                                                           |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code in the hub, the dashboard, the website or a package | The test files that cover it, such as `pnpm --filter @fleetfrog/hub test:unit src/client/mcpServer.test.ts`                                                   |
+| A screen in the dashboard                                | Its [browser test](end-to-end-tests.md) files, such as `pnpm test:e2e tests/e2e/library.e2e.ts`                                                               |
+| A request, one of its fields or an MCP tool              | `pnpm --filter @fleetfrog/protocol test:unit` and `pnpm --filter @fleetfrog/hub test:unit src/client/mcpServer.test.ts`, which check lists that name each one |
+| The agent, the CLI or MCP                                | `pnpm test:unit --filter=@fleetfrog/agent --filter=@fleetfrog/client-tests`                                                                                   |
+| The mobile apps                                          | The builds and tests in [Run the mobile apps](mobile.md)                                                                                                      |
+
+CI runs the full suites on each pull request, and nothing merges until they pass, so leave the rest to it. `pnpm verify` runs formatting, lint, type checks, builds and every unit test. Run it, the hub's whole suite or every browser test only when nothing else is using your machine, and `pnpm test:compose` only while you change `tests/compose`.
+
+The hub's tests start their own PostgreSQL in Docker. If a run is killed, its database stays until the next run on Linux removes it. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
 
 If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out two checks. The macOS agent tests run on pull requests to `main`. The installation upgrade test runs on pull requests whose base branch has `tests/compose/orchard.ts`.
 
