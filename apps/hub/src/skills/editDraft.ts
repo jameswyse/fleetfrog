@@ -115,6 +115,10 @@ export const editDraft = Effect.fn("Skills.editDraft")(function* ({
         return yield* new ActionChanged();
       }
 
+      if (change?.item === null && edit._tag === "ChangeFiles") {
+        return yield* refuse(`${name} is removed in the draft. Discard that change first.`);
+      }
+
       if (!current && edit._tag === "RemoveItem") {
         return yield* refuse(
           isInstructionFile(name)

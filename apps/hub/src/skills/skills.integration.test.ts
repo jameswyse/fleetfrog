@@ -131,6 +131,10 @@ test(
 
       yield* mine.edit("prune", { _tag: "RemoveItem" });
       assert.match((yield* mine.read).draft, [{ name: "prune", item: null }]);
+      assert.match(yield* refusal(mine.edit("prune", write({ "SKILL.md": entry("prune") }))), {
+        reason: "prune is removed in the draft. Discard that change first.",
+      });
+      assert.match((yield* mine.read).draft, [{ name: "prune", item: null }]);
       yield* mine.edit("prune", { _tag: "DiscardChange" });
       assert.deepEqual((yield* mine.read).draft, []);
 
