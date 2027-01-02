@@ -22,6 +22,11 @@ export const alertConditions = {
     about: "integration",
   },
   "backup-failed": { label: "Backup failed", level: "critical", about: "destination" },
+  "database-indexes-out-of-date": {
+    label: "Database indexes out of date",
+    level: "critical",
+    about: "database",
+  },
   "server-offline": { label: "Server offline", level: "warning", about: "server" },
   "tailscale-key-expires-soon": {
     label: "Tailscale key expires soon",

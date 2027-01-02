@@ -43,6 +43,7 @@ const sections: ReadonlyArray<{
     conditions: ["integration-not-working", "github-token-expires-soon"],
   },
   { title: "Backups", conditions: ["backup-failed"] },
+  { title: "Database", conditions: ["database-indexes-out-of-date"] },
 ];
 
 const Message = UiSchema.TaggedEnum({

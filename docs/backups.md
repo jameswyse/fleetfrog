@@ -202,3 +202,15 @@ The hub keeps one copy, from the last update that changed the database. If the d
 PostgreSQL won't start with data from another major version. To change versions, stop the hub and back it up as in step 2 of [a move](#move-to-another-machine-or-address), using your current `compose.yaml`. Then [restore](#restore) into a new installation that uses the new version.
 
 If you use your own database server, run PostgreSQL 18, because the backup commands use its tools.
+
+## Rebuild the indexes when PostgreSQL's sorting rules change
+
+PostgreSQL sorts text by rules that come from its operating system. When a newer PostgreSQL image brings different rules, the indexes built with the old ones can miss rows or let duplicates in. The hub shows a **Database indexes out of date** alert when that happens. To rebuild them, run this in the folder with `compose.yaml`:
+
+```sh
+docker compose stop hub
+docker compose exec postgres psql -U fleetfrog -c 'reindex database' -c 'alter database fleetfrog refresh collation version'
+docker compose start hub
+```
+
+The alert ends by itself once the hub is back. If you use your own database server, run those two statements in the hub's database instead.

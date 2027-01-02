@@ -15,6 +15,7 @@ import { TailscaleStore } from "../tailscale/tailscaleStore.ts";
 import { Alerts } from "./alerts.ts";
 import { backupAnswers } from "./backupConditions.ts";
 import { checkoutAnswers } from "./checkoutConditions.ts";
+import { databaseAnswers, readSortingRules } from "./databaseConditions.ts";
 import { integrationAnswers } from "./integrationConditions.ts";
 import { machineAnswers, homeDiskLowSince } from "./machineConditions.ts";
 
@@ -101,6 +102,7 @@ export const checkForAlerts = Effect.fn("checkForAlerts")(function* (hubStartedA
   const connections = (yield* SubscriptionRef.get(github.connection))?.connections ?? [];
   const readings = yield* SubscriptionRef.get(yield* GithubReadings);
   const backups = yield* readBackups;
+  const sortingRules = yield* readSortingRules;
   const now = yield* DateTime.now;
 
   const tailscaleCurrent =
@@ -119,6 +121,7 @@ export const checkForAlerts = Effect.fn("checkForAlerts")(function* (hubStartedA
     ...checkoutAnswers(fleet),
     ...integrationAnswers(integrations, { connections, readings }, now),
     ...backupAnswers(backups),
+    ...databaseAnswers(sortingRules),
   ]);
 
   for (const [machineId, since] of lowSince) {
