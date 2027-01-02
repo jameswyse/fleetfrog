@@ -1,0 +1,41 @@
+name: Main alerts
+
+on:
+  workflow_run:
+    workflows: [CI, Release, Windows agent]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "4-54/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+concurrency:
+  group: main-alerts
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report a failing workflow or waiting Mac jobs
+    if: >-
+      ${{
+        github.event_name != 'workflow_run' ||
+        github.event.workflow_run.event == 'push' &&
+        contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+      }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - run: node scripts/ci/mainAlerts.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_RUNNER: ${{ vars.MAC_RUNNER }}
+          WATCHED_WORKFLOWS: ci.yml release.yml agent-windows.yml

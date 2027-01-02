@@ -95,6 +95,8 @@ Before requesting a Mac, CI checks for a previous macOS test result with the sam
 
 The **Windows agent** workflow runs when the agent changes. It tests the [Windows build](../../apps/agent/README.md#try-it-on-windows) and saves the program for x64 and ARM PCs with the run. It isn't required to merge.
 
+When CI, the release workflow or the Windows agent workflow fails on `main`, the **Main alerts** workflow opens an issue labelled `main-alert` and assigns it to the repository's owner. Close the issue once `main` is fixed, because no new one is opened for that workflow while it is open. It also opens one when jobs have waited more than 20 minutes for the `MAC_RUNNER` runner and none is running there.
+
 Describe each change that people will notice in a [changeset](releasing.md#versions).
 
 ## Update the screenshots
