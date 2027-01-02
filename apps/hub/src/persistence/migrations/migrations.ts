@@ -185,6 +185,7 @@ import { iconArt } from "./0187_iconArt.ts";
 import { openIconNames } from "./0188_openIconNames.ts";
 import { diskGrowth } from "./0189_diskGrowth.ts";
 import { libraryIcons } from "./0190_libraryIcons.ts";
+import { sessionQueueAndGuards } from "./0192_sessionQueueAndGuards.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -374,4 +375,5 @@ export const migrations = {
   "0188_openIconNames": openIconNames,
   "0189_diskGrowth": diskGrowth,
   "0190_libraryIcons": libraryIcons,
+  "0192_sessionQueueAndGuards": sessionQueueAndGuards,
 };
