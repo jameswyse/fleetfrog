@@ -41,13 +41,61 @@ const kindOf = (type: string, path: string): ArchiveEntry["kind"] => {
   return { file: "file" as const, symlink: "link" as const }[type] ?? "other";
 };
 
+export async function readTar(
+  tar: ReadableStream<Uint8Array>,
+  keep: (path: string, size: number) => boolean,
+  stopped: { readonly signal?: AbortSignal } = {},
+) {
+  const reader = tar.pipeThrough(createTarDecoder(), stopped).getReader();
+  const entries: ArchiveEntry[] = [];
+  let kept = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      return entries;
+    }
+
+    const { name, size, mode = 0, type = "file", linkname } = value.header;
+    const path = name.split("/").slice(1).join("/").replace(/\/$/u, "");
+    const wanted = type === "file" && isSafe(path) && keep(path, size);
+
+    if (wanted && (kept += size) > maximumKeptBytes) {
+      throw new ArchiveTooLarge({ excess: "kept" });
+    }
+
+    const data = wanted ? await new Response(value.body).bytes() : null;
+
+    if (!wanted) {
+      await value.body.pipeTo(new WritableStream(), stopped);
+    }
+
+    if (type === "directory" || type === "pax-global-header" || path === "") {
+      continue;
+    }
+
+    if (entries.length >= maximumArchiveEntries) {
+      throw new ArchiveTooLarge({ excess: "entries" });
+    }
+
+    entries.push({
+      path,
+      kind: kindOf(type, path),
+      size,
+      executable: (mode & 0o111) !== 0,
+      target: type === "symlink" ? (linkname ?? null) : null,
+      data,
+    });
+  }
+}
+
 async function readEntries(
   body: ReadableStream<Uint8Array>,
   keep: (path: string, size: number) => boolean,
   signal: AbortSignal,
 ) {
   let received = 0;
-  let kept = 0;
 
   const counted = new TransformStream<Uint8Array, Uint8Array<ArrayBuffer>>({
     transform(chunk, controller) {
@@ -64,53 +112,12 @@ async function readEntries(
   const finished = new AbortController();
   const stopped = { signal: AbortSignal.any([signal, finished.signal]) };
 
-  const reader = body
-    .pipeThrough(counted, stopped)
-    .pipeThrough(new DecompressionStream("gzip"), stopped)
-    .pipeThrough(createTarDecoder(), stopped)
-    .getReader();
-
-  const entries: ArchiveEntry[] = [];
-
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-
-      if (done) {
-        return entries;
-      }
-
-      const { name, size, mode = 0, type = "file", linkname } = value.header;
-      const path = name.split("/").slice(1).join("/").replace(/\/$/u, "");
-      const wanted = type === "file" && isSafe(path) && keep(path, size);
-
-      if (wanted && (kept += size) > maximumKeptBytes) {
-        throw new ArchiveTooLarge({ excess: "kept" });
-      }
-
-      const data = wanted ? await new Response(value.body).bytes() : null;
-
-      if (!wanted) {
-        await value.body.cancel();
-      }
-
-      if (type === "directory" || type === "pax-global-header" || path === "") {
-        continue;
-      }
-
-      if (entries.length >= maximumArchiveEntries) {
-        throw new ArchiveTooLarge({ excess: "entries" });
-      }
-
-      entries.push({
-        path,
-        kind: kindOf(type, path),
-        size,
-        executable: (mode & 0o111) !== 0,
-        target: type === "symlink" ? (linkname ?? null) : null,
-        data,
-      });
-    }
+    return await readTar(
+      body.pipeThrough(counted, stopped).pipeThrough(new DecompressionStream("gzip"), stopped),
+      keep,
+      stopped,
+    );
   } finally {
     finished.abort();
   }
