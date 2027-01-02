@@ -170,6 +170,29 @@ test(
 );
 
 test(
+  "items recorded as replacing each other can still be read and deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, saveAs, archive, replacementOf, libraryUpkeep, sql } = yield* archiveSetup;
+      const first = yield* saveAs("One");
+      const second = yield* saveAs("Two");
+      yield* archive(first, second);
+      yield* archive(second);
+      yield* sql`update library_archives set replaced_by=${first} where item_id=${second}`;
+
+      assert.match(yield* replacementOf(first), { item: second, archived: true });
+      assert.match(yield* replacementOf(second), { item: first, archived: true });
+
+      yield* dashboard("TrashFromLibrary", { item: first, version: null });
+      yield* dashboard("TrashFromLibrary", { item: second, version: null });
+      yield* sql`update library_items set trashed_at=now()-interval '31 days'`;
+      yield* libraryUpkeep.sweep;
+      assert.deepEqual(yield* sql`select 1 from library_items where not is_folder`, []);
+    }),
+  ),
+);
+
+test(
   "archiving refuses a replacement that's gone or archived, and items that aren't there",
   liveEffect(() =>
     Effect.gen(function* () {
