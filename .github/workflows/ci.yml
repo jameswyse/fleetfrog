@@ -156,9 +156,22 @@ jobs:
     name: Agents on macOS
     needs: macos-cache
     if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.result != 'cancelled' && needs.macos-cache.outputs.status != 'HIT' }}
-    runs-on: macos-15
+    runs-on: >-
+      ${{
+        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+        vars.MAC_RUNNER || 'macos-15'
+      }}
+    timeout-minutes: 30
     steps:
       - *checkout
+      - name: Install rustup where the runner has none
+        shell: bash
+        run: |
+          if ! command -v rustup; then
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs |
+              sh -s -- -y --no-modify-path --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
       - *install
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with: *macos-tests

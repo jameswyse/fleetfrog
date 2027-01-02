@@ -3,6 +3,7 @@ name: iOS simulator
 on:
   pull_request:
     paths:
+      - ".github/workflows/mobile-ios.yml"
       - "apps/mobile/ios/**"
       - "apps/mobile/art/**"
       - "apps/web/mobileArt.ts"
@@ -15,7 +16,11 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: >-
+      ${{
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        vars.MAC_RUNNER || 'macos-26'
+      }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
