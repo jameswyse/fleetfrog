@@ -15,6 +15,7 @@ import {
   Struct,
   SubscriptionRef,
 } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   HubCommand,
@@ -34,6 +35,7 @@ import { AgentCertificate } from "../pairing/agentCertificate.ts";
 import { outliveFailures, repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { wantedOn } from "../skills/skillStorage.ts";
 import { decompressedMessageLimit } from "./agentSerialization.ts";
 import { makeAgentQueries } from "./makeAgentQueries.ts";
 
@@ -120,6 +122,7 @@ export class AgentSessions extends Context.Service<
 >()("fleetfrog/AgentSessions") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       const machines = yield* MachineStore;
       const polling = yield* PollingStore;
       const presence = yield* DashboardPresence;
@@ -142,6 +145,10 @@ export class AgentSessions extends Context.Service<
         const settings = yield* SubscriptionRef.get(polling.settings);
         const watching = (yield* SubscriptionRef.get(presence.watchers)) > 0;
 
+        const skills = yield* wantedOn(machineId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+
         return HubCommand.cases.Configure.make({
           ...searchedFolders(machine),
           schedule: {
@@ -159,6 +166,7 @@ export class AgentSessions extends Context.Service<
           savesSessionTitles: true,
           recordsCodingAgents: true,
           ...(tls && { postQuantumFingerprint: tls.mlDsa.fingerprint }),
+          ...(skills && { skills }),
         });
       });
 

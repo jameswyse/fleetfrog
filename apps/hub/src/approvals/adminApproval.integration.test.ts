@@ -363,6 +363,13 @@ test(
 
       yield* machines.recordConnection({ machineId, info: { ...info, supports: ["sessions"] } });
       assert.match(yield* current, { agent: { allowed: ["git"] } });
+
+      yield* machines.recordPermissions(machineId, {
+        allowedTiers: ["git"],
+        permissions: { "t3-projects": true, skills: true },
+        policyReadable: true,
+      });
+      assert.match(yield* current, { agent: { allowed: ["git", "t3-projects", "skills"] } });
     }),
   ),
 );

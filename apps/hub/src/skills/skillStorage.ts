@@ -3,6 +3,7 @@ import { hash } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { WantedSkills } from "@fleetfrog/protocol/skills/installedSkills";
 import {
   DraftChange,
   ItemName,
@@ -13,6 +14,7 @@ import {
 import { JsonColumn } from "../persistence/database.ts";
 import { refuse } from "./skillItem.ts";
 
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { SkillVersionContents } from "@fleetfrog/protocol/skills/skillSet";
 
@@ -66,6 +68,18 @@ export const readVersions = Effect.fnUntraced(function* (owner: UserId) {
     where owner=${owner} order by number desc`.pipe(Effect.flatMap(decodeVersions));
 });
 
+const decodeWanted = Schema.decodeUnknownEffect(Schema.Array(WantedSkills));
+
+export const wantedOn = Effect.fnUntraced(function* (machine: MachineId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [latest] = yield* sql`select v.number as version,v.checksum
+    from skill_versions v join machines m on m.owner=v.owner
+    where m.id=${machine} order by v.number desc limit 1`.pipe(Effect.flatMap(decodeWanted));
+
+  return latest ?? null;
+});
+
 export const readPublished = Effect.fnUntraced(function* (owner: UserId, number?: number) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -92,6 +106,24 @@ export const readContents = Effect.fnUntraced(function* (owner: UserId, checksum
     );
 
   return found?.data ?? (yield* refuse("This file is no longer in FleetFrog."));
+});
+
+export const pieceBytes = 256 * 1024;
+
+export const readPublishedPiece = Effect.fnUntraced(function* (
+  owner: UserId,
+  checksum: string,
+  offset: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [found] =
+    yield* sql`select substring(data from ${offset + 1}::int for ${pieceBytes}::int) as data
+      from skill_contents where owner=${owner} and checksum=${checksum} and published`.pipe(
+      Effect.flatMap(decodeData),
+    );
+
+  return found?.data ?? null;
 });
 
 export const keepContents = Effect.fnUntraced(function* (owner: UserId, data: Uint8Array) {

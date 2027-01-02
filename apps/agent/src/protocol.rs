@@ -24,10 +24,11 @@ pub enum Tier {
     Management,
     #[serde(rename = "t3-projects")]
     T3Projects,
+    Skills,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 12] = [
+    pub const ALL: [Tier; 13] = [
         Tier::Repositories,
         Tier::Git,
         Tier::Cleanup,
@@ -40,6 +41,7 @@ impl Tier {
         Tier::Receive,
         Tier::Management,
         Tier::T3Projects,
+        Tier::Skills,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -56,6 +58,7 @@ impl Tier {
             Tier::Receive => "receive",
             Tier::Management => "management",
             Tier::T3Projects => "t3-projects",
+            Tier::Skills => "skills",
         }
     }
 
@@ -73,6 +76,7 @@ impl Tier {
             Tier::Receive => "Receive files",
             Tier::Management => "Manage permissions from the dashboard",
             Tier::T3Projects => "Sync projects to T3 Code",
+            Tier::Skills => "Install skills and instructions",
         }
     }
 
@@ -113,6 +117,9 @@ impl Tier {
             Tier::T3Projects => {
                 "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them."
             }
+            Tier::Skills => {
+                "Keep the skills, AGENTS.md and CLAUDE.md you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them."
+            }
         }
     }
 
@@ -128,7 +135,8 @@ impl Tier {
             | Tier::Send
             | Tier::Receive
             | Tier::Management
-            | Tier::T3Projects => false,
+            | Tier::T3Projects
+            | Tier::Skills => false,
         }
     }
 
@@ -448,6 +456,8 @@ pub struct ReportedPermissions {
     pub repositories: bool,
     #[serde(rename = "t3-projects")]
     pub t3_projects: bool,
+    #[cfg_attr(test, serde(default))]
+    pub skills: bool,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -1127,6 +1137,8 @@ pub struct Configuration {
     pub watching_containers: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_quantum_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<crate::skills::Wanted>,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1853,6 +1865,14 @@ pub enum AgentRequest {
     },
     ReportCodingAgents {
         programs: Vec<CodingAgentProgram>,
+    },
+    ReadSkillList {},
+    ReadSkillContents {
+        checksum: String,
+        offset: u64,
+    },
+    ReportSkills {
+        report: crate::skills::Report,
     },
     HistoryPositions {
         version: u8,

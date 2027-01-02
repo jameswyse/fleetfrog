@@ -17,6 +17,7 @@ export function fleetMachine(
     lastSeenAt,
     tailscaleNode,
     allowsT3Projects,
+    allowsSkills,
     ...record
   }: MachineRecord,
   agent: OnlineAgent | undefined,
@@ -29,6 +30,7 @@ export function fleetMachine(
   return {
     ...record,
     ...(allowsT3Projects !== null && { allowsT3Projects }),
+    ...(allowsSkills !== null && { allowsSkills }),
     connection:
       agent === undefined
         ? Connection.cases.Offline.make({ lastSeenAt, ...(lastPermissions && { lastPermissions }) })

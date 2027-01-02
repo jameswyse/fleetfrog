@@ -202,7 +202,7 @@ const capabilities = {
   settings: { revision: "one", hasSend: true, hasReceive: true },
   historyTools,
   allowedTiers: tiers,
-  permissions: { repositories: true, "t3-projects": true },
+  permissions: { repositories: true, "t3-projects": true, skills: true },
   policyReadable: true,
   updatesItself: true,
   refreshesLimits: true,
@@ -232,7 +232,7 @@ const capabilities = {
 const unreadablePolicy = {
   ...capabilities,
   allowedTiers: [],
-  permissions: { repositories: false, "t3-projects": false },
+  permissions: { repositories: false, "t3-projects": false, skills: false },
   policyReadable: false,
 };
 
@@ -296,6 +296,7 @@ const stream = [
     recordsCodingAgents: true,
     watchingContainers: true,
     postQuantumFingerprint: "AB:CD:EF",
+    skills: { version: 3, checksum: "a".repeat(64) },
   }),
   tag("Refresh"),
   tag("SetMenuBar", { visible: false }),
@@ -450,8 +451,8 @@ const stream = [
   ].map((request) => tag("Transfer", { requestId, request })),
   ...[
     tag("Folders", {}),
-    ...["repositories", "t3-projects", ...tiers.filter((t) => t !== "management")].map((tier) =>
-      tag("Permission", { tier, allow: true }),
+    ...["repositories", "t3-projects", "skills", ...tiers.filter((t) => t !== "management")].map(
+      (tier) => tag("Permission", { tier, allow: true }),
     ),
     tag("Exclude", { path }),
     tag("Include", { path }),
@@ -1383,6 +1384,76 @@ export const wireMessages = {
         tag("Installed", { tool: "codex", version: null }),
         ...historyTools.map((tool) => tag("NotInstalled", { tool })),
       ],
+    },
+  ]),
+  ReadSkillList: rpc(
+    [{}],
+    [
+      null,
+      {
+        version: 3,
+        checksum: "a".repeat(64),
+        items: [
+          {
+            name: "prune",
+            checksum: "b".repeat(64),
+            files: [
+              { path: "SKILL.md", checksum: "c".repeat(64), size: 42, executable: false },
+              { path: "scripts/cut.sh", checksum: "d".repeat(64), size: 10, executable: true },
+            ],
+          },
+          {
+            name: "AGENTS.md",
+            checksum: "e".repeat(64),
+            files: [{ path: "AGENTS.md", checksum: "f".repeat(64), size: 7, executable: false }],
+          },
+          {
+            name: "CLAUDE.md",
+            checksum: "e".repeat(64),
+            files: [{ path: "CLAUDE.md", checksum: "f".repeat(64), size: 7, executable: false }],
+          },
+        ],
+      },
+    ],
+  ),
+  ReadSkillContents: rpc([{ checksum: "c".repeat(64), offset: 262_144 }], [null, "QmUga2luZA=="]),
+  ReportSkills: rpc([
+    {
+      report: {
+        version: 3,
+        checksum: "a".repeat(64),
+        items: [
+          {
+            name: "AGENTS.md",
+            installed: "e".repeat(64),
+            state: tag("Installed"),
+            extras: [],
+            unlinked: ["~/.codex/AGENTS.md"],
+          },
+          {
+            name: "CLAUDE.md",
+            installed: null,
+            state: tag("InTheWay", { paths: ["~/.claude/CLAUDE.md"] }),
+            extras: [],
+            unlinked: [],
+          },
+          {
+            name: "prune",
+            installed: "b".repeat(64),
+            state: tag("Edited", { files: ["SKILL.md"] }),
+            extras: ["notes.txt"],
+            unlinked: [],
+          },
+          {
+            name: "graft",
+            installed: null,
+            state: tag("Failed", { message }),
+            extras: [],
+            unlinked: ["~/.claude/skills/graft"],
+          },
+        ],
+        overrides: ["~/.codex/AGENTS.override.md"],
+      },
     },
   ]),
   ReportT3Code: rpc(

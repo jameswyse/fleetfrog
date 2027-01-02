@@ -252,6 +252,15 @@ pub(super) fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
         .map(move |path| ToolHome { tool, path })
 }
 
+pub fn codex_homes() -> Vec<PathBuf> {
+    tool_homes(HistoryTool::Codex)
+        .map(|home| home.path)
+        .filter(|path| path.is_dir())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 fn separate_session_folder(tool: HistoryTool) -> Option<PathBuf> {
     (tool == HistoryTool::Pi)
         .then(|| folder_setting("PI_CODING_AGENT_SESSION_DIR"))

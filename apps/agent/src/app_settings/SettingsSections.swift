@@ -188,6 +188,9 @@ struct ReposSection: View {
         Section {
             PermissionToggle(model: model, shown: shown, tier: .t3Projects)
         }
+        Section {
+            PermissionToggle(model: model, shown: shown, tier: .skills)
+        }
     }
 }
 

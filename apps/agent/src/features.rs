@@ -54,10 +54,11 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         permissions: ReportedPermissions {
             repositories: allowed_tiers.contains(&Tier::Repositories),
             t3_projects: allowed_tiers.contains(&Tier::T3Projects),
+            skills: allowed_tiers.contains(&Tier::Skills),
         },
         allowed_tiers: allowed_tiers
             .into_iter()
-            .filter(|tier| !matches!(tier, Tier::Repositories | Tier::T3Projects))
+            .filter(|tier| !matches!(tier, Tier::Repositories | Tier::T3Projects | Tier::Skills))
             .collect(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
@@ -106,6 +107,7 @@ fn permitted(mut configuration: Configuration, policy: &AgentPolicy) -> Configur
     }
     configuration.records_coding_agents &= policy.allows(Tier::Sessions);
     configuration.reads_t3_threads &= policy.allows(Tier::Sessions);
+    configuration.skills = configuration.skills.filter(|_| policy.allows(Tier::Skills));
     configuration
 }
 
@@ -174,6 +176,7 @@ pub struct Session {
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
     records_coding_agents: watch::Sender<bool>,
+    skills: watch::Sender<Option<crate::skills::Wanted>>,
     program_reports: ProgramReports,
     program_readers: Mutex<Vec<JoinHandle<()>>>,
     stopping: crate::cancel::Cancel,
@@ -234,6 +237,11 @@ impl Session {
             .send_replace(next.saves_session_titles);
         self.records_coding_agents
             .send_replace(next.records_coding_agents);
+        self.skills.send_if_modified(|skills| {
+            let changed = *skills != next.skills;
+            skills.clone_from(&next.skills);
+            changed
+        });
         self.watching_containers.send_if_modified(|watching| {
             std::mem::replace(watching, next.watching_containers) != next.watching_containers
         });
@@ -1087,6 +1095,7 @@ impl Features {
             reads_t3_threads: watch::channel(false).0,
             saves_session_titles: watch::channel(false).0,
             records_coding_agents: watch::channel(false).0,
+            skills: watch::channel(None).0,
             program_reports: ProgramReports::default(),
             program_readers: Mutex::new(Vec::new()),
             stopping: crate::cancel::Cancel::new(),
@@ -1132,6 +1141,11 @@ impl Features {
                 self.failing_limits.clone(),
                 session.stopping.clone(),
             )),
+            tokio::spawn(crate::skills::sync(
+                client.clone(),
+                session.skills.subscribe(),
+                session.stopping.clone(),
+            )),
             tokio::spawn(coding_agents::report(
                 client.clone(),
                 session.program_reports.clone(),
@@ -1169,7 +1183,8 @@ mod tests {
             "schedule": {"statusSeconds": 10, "discoverySeconds": 600, "githubSeconds": 300},
             "archiveFolder": "/archive",
             "collectSessions": ["codex"],
-            "recordsCodingAgents": true
+            "recordsCodingAgents": true,
+            "skills": {"version": 1, "checksum": "a".repeat(64)}
         }))
         .unwrap()
     }
@@ -1181,7 +1196,7 @@ mod tests {
         };
         let everything = permitted(
             configuration(),
-            &policy(&[Tier::Repositories, Tier::Sessions]),
+            &policy(&[Tier::Repositories, Tier::Sessions, Tier::Skills]),
         );
         let without_repositories = permitted(configuration(), &policy(&[Tier::Sessions]));
         let without_sessions = permitted(configuration(), &policy(&[Tier::Repositories]));
@@ -1192,6 +1207,7 @@ mod tests {
         assert!(without_repositories.records_coding_agents);
         assert_eq!(without_sessions.discovery_roots, ["/code"]);
         assert!(!without_sessions.records_coding_agents);
+        assert_eq!(without_sessions.skills, None);
     }
 
     #[tokio::test]
