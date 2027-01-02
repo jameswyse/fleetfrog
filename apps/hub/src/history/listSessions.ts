@@ -239,7 +239,7 @@ const selectSessions = Effect.fnUntraced(function* (
   return yield* sql`with page as (
       select ${columns} from ${sessions ?? sql`retained_history_sessions`} s ${from} order by ${order} limit ${most}
     )
-    select s.session,s.project,s.tool,s.machine,s.events,s.numbering,s.events<s.target as incomplete,
+    select s.session,s.project,s.tool,s.machine,s.events,s.numbering,s.events<s.target as incomplete,s.ended_short as "endedShort",
       s.prompts,s.worked::double precision as worked,${firstCopy(sql, reader, "s")} as conversation,
       ${latestCopy(sql, reader, "s")} as latest,
       ${sessionHeader(sql, reader)},started_sessions.* ${match ?? sql``}

@@ -193,6 +193,7 @@ fn sessions_in(database: &Path) -> Listing {
             .then_some(HistoryTool::Zcode)
             .into_iter()
             .collect(),
+        ..Listing::default()
     }
 }
 

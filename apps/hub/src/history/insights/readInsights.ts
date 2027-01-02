@@ -98,7 +98,7 @@ const insightContext = Effect.fnUntraced(function* (reader: HistoryReader, read:
       (select count(*)::int from retained_history_sessions s
         where ${sessions} and not s.calls_prepared) as uncounted,
       exists(select 1 from retained_history_sessions s
-        where ${sessions} and s.calls_prepared and (not s.has_activity or s.events<s.target
+        where ${sessions} and s.calls_prepared and not s.ended_short and (not s.has_activity or s.events<s.target
           or exists(select 1 from history_sessions h where h.owner=s.owner and h.session=s.session
             and h.activity_events<h.events))) as incomplete`;
 

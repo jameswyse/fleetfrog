@@ -110,7 +110,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     const readHits = (matches: Statement.Fragment) =>
       sql`with page as (
       select * from (
-        select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.events,s.target,
+        select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.events,s.target,s.ended_short,
           s.parent,s.sender,s.starter,s.copy_of,s.numbering,m.ordinal
         from retained_history_sessions s join ${said.among(matches)} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
@@ -122,7 +122,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       e.skipped+${offset} as "offset",
       ${snippet} as snippet,
       ${Predicate.isString(text) ? sql`` : sql`${text.anchor}::text as word,`}
-      s.events<s.target as incomplete,${startedBy(sql, reader)},
+      s.events<s.target as incomplete,s.ended_short as "endedShort",${startedBy(sql, reader)},
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
       e.details::json->>'at' as at
     from page s join ${said.recorded} e using(owner,session,ordinal)

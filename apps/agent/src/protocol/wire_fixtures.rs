@@ -192,6 +192,11 @@ fn hub_replies_match_the_agent_decoders() {
                 "HistoryBatch" => {
                     assert_eq!(json!(HistoryReply::deserialize(reply).unwrap()), *reply)
                 }
+                "ReportMissingSessions" => {
+                    let AwaitedSessions { awaited } = AwaitedSessions::deserialize(reply).unwrap();
+
+                    assert_eq!(json!({ "awaited": awaited }), *reply)
+                }
                 _ => assert!(reply.is_null(), "{tag}"),
             }
         }

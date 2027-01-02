@@ -1145,6 +1145,8 @@ pub struct Configuration {
     pub reads_t3_threads: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub saves_session_titles: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_session_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub records_coding_agents: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1661,6 +1663,11 @@ pub struct CollectionCounts {
     pub collected: Count,
 }
 
+#[derive(Deserialize)]
+pub struct AwaitedSessions {
+    pub awaited: Vec<Recording>,
+}
+
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct SessionTitle {
@@ -1872,6 +1879,10 @@ pub enum AgentRequest {
     ReportSessionTitles {
         tool: HistoryTool,
         titles: Vec<SessionTitle>,
+    },
+    ReportMissingSessions {
+        tool: HistoryTool,
+        missing: Vec<Recording>,
     },
     ReportLimits {
         homes: Vec<HomeLimits>,

@@ -26,6 +26,7 @@ import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { missingSessionSeconds } from "../history/closeMissingSessions.ts";
 import { traceJob } from "../hubTracing.ts";
 import { reportsContainers } from "../machines/containers.ts";
 import { LiveUsage, liveUsageSeconds } from "../machines/liveUsage.ts";
@@ -164,6 +165,7 @@ export class AgentSessions extends Context.Service<
           decompressedMessageLimit,
           readsT3Threads: true,
           savesSessionTitles: true,
+          missingSessionSeconds,
           recordsCodingAgents: true,
           ...(tls && { postQuantumFingerprint: tls.mlDsa.fingerprint }),
           ...(skills && { skills }),

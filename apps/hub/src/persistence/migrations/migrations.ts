@@ -191,6 +191,7 @@ import { skillSources } from "./0193_skillSources.ts";
 import { skillSourceChecks } from "./0194_skillSourceChecks.ts";
 import { sessionQueueAndGuards } from "./0195_sessionQueueAndGuards.ts";
 import { resetsClearedLate } from "./0196_resetsClearedLate.ts";
+import { sessionsEndedShort } from "./0197_sessionsEndedShort.ts";
 import { machineLibraryFolders } from "./0198_machineLibraryFolders.ts";
 
 export const migrations = {
@@ -387,5 +388,6 @@ export const migrations = {
   "0194_skillSourceChecks": skillSourceChecks,
   "0195_sessionQueueAndGuards": sessionQueueAndGuards,
   "0196_resetsClearedLate": resetsClearedLate,
+  "0197_sessionsEndedShort": sessionsEndedShort,
   "0198_machineLibraryFolders": machineLibraryFolders,
 };

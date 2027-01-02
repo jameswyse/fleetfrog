@@ -29,6 +29,17 @@ export const SessionTitles = Schema.Struct({
 });
 export type SessionTitles = typeof SessionTitles.Type;
 
+export const MissingSessions = Schema.Struct({
+  tool: HistoryTool,
+  missing: Schema.Array(Schema.Struct(recording)).check(Schema.isMaxLength(256)),
+});
+export type MissingSessions = typeof MissingSessions.Type;
+
+export const AwaitedSessions = Schema.Struct({
+  awaited: Schema.Array(Schema.Struct(recording)),
+});
+export type AwaitedSessions = typeof AwaitedSessions.Type;
+
 export const HistoryPosition = Schema.Struct({
   pieces: Count,
   chain: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{64})?$/)),

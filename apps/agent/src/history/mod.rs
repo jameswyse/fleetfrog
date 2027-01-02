@@ -13,6 +13,7 @@ mod grok;
 mod grok_calls;
 mod kimi;
 mod long_rows;
+mod missing;
 mod opencode;
 mod opencode_database;
 mod origin;
@@ -40,17 +41,19 @@ use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, watch};
 use tokio::time::Instant;
 
 use crate::config::AgentConfig;
+use crate::disk_use::tool_name;
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::policy::load_policy;
 use crate::private_folders::{self, PrivateFolders};
 use crate::protocol::{
-    ActivityPosition, AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryActivity,
-    HistoryActivityReply, HistoryBatch, HistoryOrigin, HistoryPieces, HistoryPosition,
-    HistoryPositions, HistoryReply, HistoryTool, SessionTitle, Tier,
+    ActivityPosition, AgentRequest, AwaitedSessions, CollectionCounts, HISTORY_VERSION,
+    HistoryActivity, HistoryActivityReply, HistoryBatch, HistoryOrigin, HistoryPieces,
+    HistoryPosition, HistoryPositions, HistoryReply, HistoryTool, SessionTitle, Tier,
 };
 use crate::scanner::Scanner;
 use activity::upload::ActivityUpload;
+use missing::{Found, Missing};
 use origin::{Repositories, read_origin};
 use pace::Pace;
 use private_sessions::{PrivateSessions, are_still_shared, screen};
@@ -193,6 +196,8 @@ pub struct Collector {
     configured: watch::Receiver<Vec<HistoryTool>>,
     dashboard_visible: watch::Receiver<bool>,
     saves_titles: watch::Receiver<bool>,
+    missing_session_seconds: watch::Receiver<Option<u64>>,
+    missing: Missing,
     repositories: Repositories,
     progress: OwnedMutexGuard<Progress>,
     positions: HashMap<SessionKey, Option<Held>>,
@@ -221,12 +226,15 @@ impl Collector {
         configured: watch::Receiver<Vec<HistoryTool>>,
         dashboard_visible: watch::Receiver<bool>,
         saves_titles: watch::Receiver<bool>,
+        missing_session_seconds: watch::Receiver<Option<u64>>,
     ) {
         let collector = Self {
             client,
             configured,
             dashboard_visible,
             saves_titles,
+            missing_session_seconds,
+            missing: Missing::default(),
             repositories: Repositories::new(scanner),
             progress: progress.lock_owned().await,
             positions: HashMap::new(),
@@ -256,6 +264,7 @@ impl Collector {
                 self.configured.borrow_and_update();
                 self.positions.clear();
                 self.titles.clear();
+                self.missing = Missing::default();
             }
             if self.refusals_cleared_at.elapsed() >= REFUSAL_RETRY_INTERVAL {
                 self.refusals_cleared_at = Instant::now();
@@ -434,6 +443,8 @@ impl Collector {
 
         self.progress.record.keep_only(&listing.files);
 
+        let found = self.find_missing(&listing);
+
         let Some(files) = self.without_private(listing).await else {
             return Pass::CaughtUp;
         };
@@ -534,6 +545,10 @@ impl Collector {
 
         self.report(&tools, &sessions).await;
         self.report_titles(&tools, &sessions).await;
+
+        if let Some((wait, found)) = found {
+            self.report_missing(&tools, wait, &found).await;
+        }
 
         if !retrying && !self.caught_up && self.denied.is_empty() {
             self.caught_up = true;
@@ -1211,6 +1226,61 @@ impl Collector {
                 self.titles.extend(titles.iter().cloned());
             }
         }
+    }
+
+    fn find_missing(&mut self, listing: &Listing) -> Option<(Duration, Found)> {
+        let wait = Duration::from_secs((*self.missing_session_seconds.borrow())?);
+
+        if !self.missing.needs_listing(wait, Instant::now()) {
+            return None;
+        }
+
+        let found = Found::in_listing(listing);
+
+        self.missing.forget_found(&found);
+        Some((wait, found))
+    }
+
+    async fn report_missing(&mut self, tools: &[HistoryTool], wait: Duration, found: &Found) {
+        if !self.missing.is_time_to_ask(wait, Instant::now()) {
+            return;
+        }
+
+        for &tool in tools {
+            if self.denied.contains(&tool) || !self.may_send(&[tool]).await {
+                continue;
+            }
+
+            if !found.searched_everywhere_for(tool) {
+                if found.could_not_read_a_folder_of(tool) && self.missing.is_first_unread(tool) {
+                    log::info(&format!(
+                        "Can't tell which {} sessions were deleted, because one of their folders can't be read",
+                        tool_name(tool)
+                    ));
+                }
+
+                continue;
+            }
+
+            let gone = self.missing.gone(tool, wait, Instant::now());
+            let closed = gone.len();
+            let request = AgentRequest::ReportMissingSessions {
+                tool,
+                missing: gone,
+            };
+            let Some(AwaitedSessions { awaited }) = self.request(request).await else {
+                return;
+            };
+
+            if closed > 0 {
+                log::info(&format!(
+                    "Sessions that ended short because their files are no longer on this machine: {closed}"
+                ));
+            }
+            self.missing.watch(tool, awaited, found, Instant::now());
+        }
+
+        self.missing.asked(Instant::now());
     }
 
     async fn save_when_due(&mut self) {

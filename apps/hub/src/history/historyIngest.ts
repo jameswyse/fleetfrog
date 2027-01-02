@@ -22,6 +22,7 @@ import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { diagnostic, traceDatabase } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { saveActivity } from "./activity/saveActivity.ts";
+import { closeMissingSessions } from "./closeMissingSessions.ts";
 import { joinConversation } from "./conversationProject.ts";
 import { separateCodexCopies } from "./copies/conversationCopies.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
@@ -35,7 +36,7 @@ import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 import { usageFormats } from "./usageFormats.ts";
 
-import type { SessionTitles } from "@fleetfrog/protocol/agent/history";
+import type { MissingSessions, SessionTitles } from "@fleetfrog/protocol/agent/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -64,7 +65,7 @@ const decodeStored = Schema.decodeUnknownEffect(
 );
 
 const decodeCollecting = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ replacing: Schema.Boolean })),
+  Schema.Array(Schema.Struct({ replacing: Schema.Boolean, endedShort: Schema.Boolean })),
 );
 
 const transcripts = {
@@ -299,7 +300,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
 
   const [collecting] = yield* sql`select exists(
         select 1 from history_replacements r where r.owner=h.owner and r.session=h.session
-      ) as replacing
+      ) as replacing,h.ended_short as "endedShort"
     from history_sessions h
     where h.owner=${owner} and h.session=${session} and h.machine=${machine} and not h.purged
     for update`.pipe(Effect.flatMap(decodeCollecting));
@@ -438,14 +439,15 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     )}`;
   }
 
-  if (
-    tables === transcripts &&
-    tool === "codex" &&
-    row.events > 0 &&
-    row.events === row.target &&
-    target > row.target
-  ) {
+  const resumes = collecting.endedShort || (row.events === row.target && target > row.target);
+
+  if (tables === transcripts && tool === "codex" && row.events > 0 && resumes) {
     yield* separateCodexCopies(owner, [session]);
+  }
+
+  if (tables === transcripts && collecting.endedShort) {
+    yield* sql`update history_sessions set copy_of=null,unshared='{}',compared_events=0
+      where owner=${owner} and session=${session} and copy_of is not null`;
   }
 
   const summary = summarise(row, events);
@@ -459,7 +461,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     active_at: summary.activeAt,
     prompts: summary.prompts,
     reply: summary.reply,
-    ...(tables === replacements && { updated_at: "now" }),
+    ...(tables === replacements ? { updated_at: "now" } : { ended_short: false }),
   })} where owner=${owner} and session=${session}`;
 
   return position(end);
@@ -505,6 +507,10 @@ export class HistoryIngest extends Context.Service<
       machine: MachineId,
       titles: SessionTitles,
     ) => Effect.Effect<void, StorageError>;
+    readonly closeMissing: (
+      machine: MachineId,
+      missing: MissingSessions,
+    ) => Effect.Effect<Effect.Success<ReturnType<typeof closeMissingSessions>>, StorageError>;
   }
 >()("fleetfrog/HistoryIngest") {
   static readonly layer = Layer.effect(
@@ -592,6 +598,10 @@ export class HistoryIngest extends Context.Service<
           "History.saveTitles",
           diagnostic("history"),
         )((machine, titles) => transact(saveTitles(machine, titles))),
+        closeMissing: Effect.fn(
+          "History.closeMissing",
+          diagnostic("history"),
+        )((machine, missing) => transact(closeMissingSessions(machine, missing))),
       });
     }),
   ).pipe(Layer.provide([SearchIndexer.layer, TranscriptReplacer.layer]));

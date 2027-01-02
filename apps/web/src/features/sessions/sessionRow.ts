@@ -69,10 +69,12 @@ export const sessionColumnWidths = {
   working: "@machines:basis-24 @min-[68rem]:basis-27 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
 
-export function incompleteNote<M>(h: Html.H<M>) {
-  return h.span
-    .class("inline-flex items-center gap-1 text-changes")
-    .children(Icon(h, TriangleAlert, "size-3.5"), "Incomplete");
+export function incompleteNote<M>(h: Html.H<M>, session: { readonly endedShort: boolean }) {
+  return session.endedShort
+    ? h.span.class("text-ink-muted").children("Ended short")
+    : h.span
+        .class("inline-flex items-center gap-1 text-changes")
+        .children(Icon(h, TriangleAlert, "size-3.5"), "Incomplete");
 }
 
 const nestingSteps = [
@@ -165,7 +167,7 @@ function summary<M>(h: Html.H<M>, item: ListedSession, compact: boolean) {
 
   const notes = [
     ...describeOrigin(h, item),
-    !compact && incomplete && incompleteNote(h).key("incomplete"),
+    !compact && incomplete && incompleteNote(h, item).key("incomplete"),
     !compact &&
       text !== null &&
       h.span
@@ -231,7 +233,7 @@ function identity<M>(
                 .children(started === 1 ? " session" : " sessions"),
             ),
       ),
-    options.warn && incompleteNote(h).attr("id", incompleteId(session)),
+    options.warn && incompleteNote(h, item).attr("id", incompleteId(session)),
     match === undefined
       ? !nested && summary(h, item, compact)
       : [noteLine(h, describeOrigin(h, item)), excerpt(h, session, match, text).key("match")],

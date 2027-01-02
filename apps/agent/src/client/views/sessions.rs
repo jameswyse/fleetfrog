@@ -26,6 +26,8 @@ struct Session {
     active_at: Option<Utc>,
     #[serde(default)]
     incomplete: bool,
+    #[serde(default)]
+    ended_short: bool,
 }
 
 #[derive(Deserialize)]
@@ -140,7 +142,11 @@ pub fn list(page: &mut Page, answer: &Value, input: &Value) -> Option<()> {
                 session.project_name.as_deref().unwrap_or_default(),
                 agent_name(&session.tool),
                 session.machine_name.as_deref().unwrap_or_default(),
-                if session.incomplete { "incomplete" } else { "" },
+                match (session.ended_short, session.incomplete) {
+                    (true, _) => "ended short",
+                    (false, true) => "incomplete",
+                    (false, false) => "",
+                },
             ],
             Some(&session.session),
         );

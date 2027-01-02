@@ -21,6 +21,27 @@ function fromCurrentThread(sql: SqlClient.SqlClient, shown: Statement.Fragment) 
   )`;
 }
 
+export function retainedSessionColumns(sql: SqlClient.SqlClient) {
+  const linkWhileInstalled = sql`(select t.link from machines m
+    where m.id=c.machine and m.t3_code_version is not null)`;
+
+  return sql`owner,session,coalesce(assigned_project,project) as project,project as matched_project,
+      machine,events,target,counted_chain is not distinct from chain as counted,
+      coalesce(source_tool,'codex') as tool,
+      coalesce(source_session,session) as native_session,
+      case when coalesce(assigned_project,project) is not null
+        then array_remove(array[project,assigned_project] || previous_projects,null) end as required_projects,
+      subagent,parent,folder,repository,started_at,active_at,prompts,
+      coalesce(${fromCurrentThread(sql, sql`t.title`)},title) as title,
+      reply,claude_collector,
+      usage_unresolved,sender,starter,copy_of,unshared,unplaced_fork_of,fork_seen_at,worked,
+      activity_reader>0 as has_activity,
+      calls_prepared_from is not distinct from (chain || '/' || activity_events::text || '/' || activity_chain) as calls_prepared,
+      jsonb_array_length(moves) as numbering,${fromCurrentThread(sql, linkWhileInstalled)} as thread_link,
+      listed_under,
+      case when thread_role is null then possible_starters else place_evidence end as place_evidence`;
+}
+
 export const threadMessages = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -45,25 +66,8 @@ export const threadMessages = Effect.gen(function* () {
     )`;
   yield* sql`alter table history_threads add column inferred boolean not null default false`;
 
-  const linkWhileInstalled = sql`(select t.link from machines m
-    where m.id=c.machine and m.t3_code_version is not null)`;
-
   yield* sql`create or replace view retained_history_sessions as
-    select owner,session,coalesce(assigned_project,project) as project,project as matched_project,
-      machine,events,target,counted_chain is not distinct from chain as counted,
-      coalesce(source_tool,'codex') as tool,
-      coalesce(source_session,session) as native_session,
-      case when coalesce(assigned_project,project) is not null
-        then array_remove(array[project,assigned_project] || previous_projects,null) end as required_projects,
-      subagent,parent,folder,repository,started_at,active_at,prompts,
-      coalesce(${fromCurrentThread(sql, sql`t.title`)},title) as title,
-      reply,claude_collector,
-      usage_unresolved,sender,starter,copy_of,unshared,unplaced_fork_of,fork_seen_at,worked,
-      activity_reader>0 as has_activity,
-      calls_prepared_from is not distinct from (chain || '/' || activity_events::text || '/' || activity_chain) as calls_prepared,
-      jsonb_array_length(moves) as numbering,${fromCurrentThread(sql, linkWhileInstalled)} as thread_link,
-      listed_under,
-      case when thread_role is null then possible_starters else place_evidence end as place_evidence
+    select ${retainedSessionColumns(sql)}
     from history_sessions h where not purged`;
 
   yield* sql`update history_sessions set read_events=0 where not purged and parent is null`;

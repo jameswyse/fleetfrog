@@ -299,6 +299,7 @@ const stream = [
     decompressedMessageLimit: 2_097_152,
     readsT3Threads: true,
     savesSessionTitles: true,
+    missingSessionSeconds: 3600,
     recordsCodingAgents: true,
     watchingContainers: true,
     postQuantumFingerprint: "AB:CD:EF",
@@ -1359,6 +1360,27 @@ export const wireMessages = {
     ...historyTools.map((tool) => ({ tool, titles: [{ session: id, title: "Prune the pears" }] })),
     { tool: "pi", titles: [{ session: id, title: null }] },
   ]),
+  ReportMissingSessions: rpc(
+    [
+      ...historyTools.map((tool) => ({ tool, missing: [] })),
+      {
+        tool: "claude-code",
+        missing: [
+          { session: id, subagent: null },
+          { session: id, subagent: "fixture" },
+        ],
+      },
+    ],
+    [
+      { awaited: [] },
+      {
+        awaited: [
+          { session: id, subagent: null },
+          { session: id, subagent: "fixture" },
+        ],
+      },
+    ],
+  ),
   ReportLimits: rpc(
     [
       {

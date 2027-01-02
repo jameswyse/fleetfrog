@@ -1128,7 +1128,7 @@ export const SessionReader = Html.component({
                             )
                             .children(`${plural(session.started, "session")} started`),
                         showDetails && spending().map((fact) => h.span.key(fact).children(fact)),
-                        session.incomplete && incompleteNote(h),
+                        session.incomplete && incompleteNote(h, session),
                       ),
                     phone &&
                       details &&

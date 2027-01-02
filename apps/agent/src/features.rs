@@ -182,6 +182,7 @@ pub struct Session {
     log_reads: Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
     reads_t3_threads: watch::Sender<bool>,
     saves_session_titles: watch::Sender<bool>,
+    missing_session_seconds: watch::Sender<Option<u64>>,
     records_coding_agents: watch::Sender<bool>,
     skills: watch::Sender<Option<crate::skills::Wanted>>,
     program_reports: ProgramReports,
@@ -242,6 +243,8 @@ impl Session {
         self.reads_t3_threads.send_replace(next.reads_t3_threads);
         self.saves_session_titles
             .send_replace(next.saves_session_titles);
+        self.missing_session_seconds
+            .send_replace(next.missing_session_seconds);
         self.records_coding_agents
             .send_replace(next.records_coding_agents);
         self.skills.send_if_modified(|skills| {
@@ -1116,6 +1119,7 @@ impl Features {
             log_reads: Mutex::default(),
             reads_t3_threads: watch::channel(false).0,
             saves_session_titles: watch::channel(false).0,
+            missing_session_seconds: watch::channel(None).0,
             records_coding_agents: watch::channel(false).0,
             skills: watch::channel(None).0,
             program_reports: ProgramReports::default(),
@@ -1137,6 +1141,7 @@ impl Features {
             session.collected_tools.subscribe(),
             session.dashboard_visible.subscribe(),
             session.saves_session_titles.subscribe(),
+            session.missing_session_seconds.subscribe(),
         )));
         session.track(tokio::spawn(crate::containers::report(
             client.clone(),
