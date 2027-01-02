@@ -71,7 +71,25 @@ jobs:
       - if: ${{ !cancelled() }}
         run: pnpm test:unit --filter=@fleetfrog/agent
         timeout-minutes: 15
-      - if: ${{ !cancelled() }}
+      - id: invariants
+        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          inputs() {
+            pnpm --silent exec turbo run test:invariants --dry=json --cwd "$1" |
+              jq --raw-output '.tasks[] | select(.command != "<NONEXISTENT>") | .hash'
+            jq --compact-output .devEngines "$1/package.json"
+          }
+          git fetch --quiet --depth=1 origin "$BASE"
+          git -c core.hooksPath=/dev/null worktree add --quiet --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          changed=$(inputs .)
+          if [ -n "$changed" ] && [ "$(inputs "$RUNNER_TEMP/base")" = "$changed" ]; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !cancelled() && steps.invariants.outputs.unchanged != 'true' }}
         run: pnpm test:invariants
         timeout-minutes: 30
 
