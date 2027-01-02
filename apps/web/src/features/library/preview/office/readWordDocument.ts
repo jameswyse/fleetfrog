@@ -75,6 +75,7 @@ interface Reading {
   links: ReadonlyMap<string, Relationship>;
   pictureOf: PictureOf;
   lastLink: string | null;
+  partial: boolean;
   cut: boolean;
 }
 
@@ -256,6 +257,7 @@ const pixels = (emus: string | undefined) => {
   return size > 0 && size <= widestPicture ? size : undefined;
 };
 
+const hiddenValues = new Set(["1", "true", "on"]);
 const cropSides = ["l", "t", "r", "b", "cropleft", "croptop", "cropright", "cropbottom"];
 
 const isCropped = ({ attributes }: XmlElement) =>
@@ -264,22 +266,25 @@ const isCropped = ({ attributes }: XmlElement) =>
 function drawingsIn(drawing: XmlElement, reading: Reading) {
   const drawn: Drawn = { alt: "", width: undefined, height: undefined };
   const saved: Array<string | undefined> = [];
+  const boxes: Array<XmlElement> = [];
   const waiting = [drawing];
-  let cropped = false;
+  let cropped = reading.partial;
+  let hidden = false;
 
   for (let element = waiting.pop(); element !== undefined; element = waiting.pop()) {
     const { name, attributes, children } = element;
 
     if (name === "w:txbxContent") {
-      reading.boxes.push(element);
+      boxes.push(element);
     } else if (name === "a:blip" || name === "v:imagedata") {
       saved.push(attributes.get("r:embed") ?? attributes.get("r:id"));
       cropped ||= isCropped(element);
     } else {
-      cropped ||= name === "a:srcRect" && isCropped(element);
+      cropped ||= (name === "a:srcRect" || name === "a:fillRect") && isCropped(element);
 
       if (name === "wp:docPr") {
         drawn.alt = (attributes.get("descr") ?? "").slice(0, longestPictureText);
+        hidden ||= hiddenValues.has(attributes.get("hidden") ?? "");
       }
 
       if (name === "wp:extent") {
@@ -290,6 +295,12 @@ function drawingsIn(drawing: XmlElement, reading: Reading) {
       waiting.push(...[...unwrapped(children)].toReversed());
     }
   }
+
+  if (hidden) {
+    return [];
+  }
+
+  reading.boxes.push(...boxes);
 
   return saved.map((relationship): Inline => {
     const key = cropped ? null : reading.pictureOf(relationship, drawn);
@@ -366,7 +377,11 @@ function piecesIn(
   const addRun = (run: XmlElement) => {
     const properties = childNamed(run, "w:rPr");
     const styled = reading.styles(valueOf(properties && childNamed(properties, "w:rStyle"))).marks;
-    const written = marksOver(marksOver(marksIn(properties), styled), under.marks);
+
+    const written = marksOver(
+      marksOver(marksIn(properties), { ...styled, hidden: styled.hidden || undefined }),
+      under.marks,
+    );
 
     if (written.hidden) {
       return;
@@ -879,6 +894,7 @@ export function readWordDocument(file: Uint8Array): typeof SavedWordDocument.Enc
     links: related,
     pictureOf: picturesIn(related),
     lastLink: null,
+    partial: false,
     cut: false,
   };
 
@@ -895,6 +911,7 @@ export function readWordDocument(file: Uint8Array): typeof SavedWordDocument.Enc
     {
       ...reads,
       visitCut: (started) => {
+        reading.partial = true;
         body.add([started]);
         reading.cut = true;
       },
@@ -934,6 +951,7 @@ export function readWordDocument(file: Uint8Array): typeof SavedWordDocument.Enc
         {
           ...reads,
           visitCut: (started) => {
+            reading.partial = true;
             addNote(started);
             reading.cut = true;
           },

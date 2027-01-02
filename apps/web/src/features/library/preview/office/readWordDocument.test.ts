@@ -613,7 +613,8 @@ test("a document cut before its notes shows no notes", () => {
 test("raised and lowered figures stay apart from the figures beside them, and a hidden heading stays hidden", () => {
   const styles = `
     <w:style w:type="paragraph" w:styleId="Secret"><w:name w:val="heading 2"/><w:rPr><w:vanish/></w:rPr></w:style>
-    <w:style w:type="character" w:styleId="Mark"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>`;
+    <w:style w:type="character" w:styleId="Mark"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>
+    <w:style w:type="character" w:styleId="Seen"><w:rPr><w:vanish w:val="0"/></w:rPr></w:style>`;
 
   const body = [
     paragraph(
@@ -629,6 +630,7 @@ test("raised and lowered figures stay apart from the figures beside them, and a 
     ),
     paragraph("Not for readers", styled("Secret")),
     paragraph(run("Shown", `<w:vanish w:val="0"/>`), styled("Secret")),
+    paragraph(run("Still hidden", `<w:rStyle w:val="Seen"/>`), styled("Secret")),
   ].join("");
 
   assert.deepEqual<unknown>(blocksIn({ body, styles }), [
@@ -652,4 +654,46 @@ test("a table row that starts after the first column keeps its values under thei
       bodyRows: [cells([], [text("12")], [text("9")])],
     },
   ]);
+});
+
+test("a drawing its author hid, clipped or left half read is not shown", () => {
+  const links = [{ id: "pond", type: "image", target: "media/pond.png" }];
+  const files = { "word/media/pond.png": pngOf(400, 100) };
+  const blip = `<pic:blipFill><a:blip r:embed="pond"/>`;
+  const drawing = (within: string) => `<w:r><w:drawing>${within}</w:drawing></w:r>`;
+  const read = (body: string) => readWordDocument(wordOf({ body, links, files }));
+
+  const unseen = read(
+    paragraph(
+      run("Shore") +
+        drawing(
+          `<wp:docPr id="1" name="p" descr="Private" hidden="1"/>${blip}</pic:blipFill><w:txbxContent>${paragraph("Boxed")}</w:txbxContent>`,
+        ),
+    ),
+  );
+
+  assert.deepEqual<unknown>(unseen.blocks, [plain("Shore")]);
+  assert.deepEqual<unknown>(unseen.pictures, {});
+
+  const clipped = read(
+    paragraph(drawing(`${blip}<a:stretch><a:fillRect l="-25000"/></a:stretch></pic:blipFill>`)),
+  );
+
+  assert.deepEqual<unknown>(clipped.pictures, {});
+  assert.deepEqual<unknown>(
+    Object.keys(
+      read(paragraph(drawing(`${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`)))
+        .pictures,
+    ),
+    ["word-picture-1"],
+  );
+
+  const cell = `<w:tc><w:tcPr><w:gridSpan w:val="1"/></w:tcPr><w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:rPr><w:b w:val="0"/><w:i w:val="0"/></w:rPr><w:t>reed</w:t></w:r></w:p></w:tc>`;
+
+  const halfRead = read(
+    `<w:tbl><w:tr><w:tc>${paragraph(drawing(`${blip}</pic:blipFill>`))}</w:tc></w:tr>${`<w:tr>${cell.repeat(6)}</w:tr>`.repeat(6000)}</w:tbl>`,
+  );
+
+  assert.equal(halfRead.cut, true);
+  assert.deepEqual<unknown>(halfRead.pictures, {});
 });
