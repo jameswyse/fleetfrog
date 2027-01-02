@@ -16,6 +16,7 @@ export interface TextMarks {
   readonly italic?: boolean | undefined;
   readonly struck?: boolean | undefined;
   readonly hidden?: boolean | undefined;
+  readonly shift?: string | undefined;
 }
 
 export function marksIn(properties: XmlElement | undefined): TextMarks {
@@ -29,6 +30,7 @@ export function marksIn(properties: XmlElement | undefined): TextMarks {
     struck:
       setting(childNamed(properties, "w:strike")) ?? setting(childNamed(properties, "w:dstrike")),
     hidden: setting(childNamed(properties, "w:vanish")),
+    shift: valueOf(childNamed(properties, "w:vertAlign")),
   };
 }
 
@@ -37,6 +39,7 @@ export const marksOver = (over: TextMarks, under: TextMarks): TextMarks => ({
   italic: over.italic ?? under.italic,
   struck: over.struck ?? under.struck,
   hidden: over.hidden ?? under.hidden,
+  shift: over.shift ?? under.shift,
 });
 
 export interface ListPlace {

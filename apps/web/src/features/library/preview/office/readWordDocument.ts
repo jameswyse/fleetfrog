@@ -247,6 +247,7 @@ const linkInField = (code: string) => linkTo(fieldLink.exec(code)?.[1]);
 const longestField = 4000;
 const deepestField = 20;
 const emusInPixel = 9525;
+const unshownPicture = "word-picture-unshown";
 const widestPicture = 4000;
 
 const pixels = (emus: string | undefined) => {
@@ -255,10 +256,16 @@ const pixels = (emus: string | undefined) => {
   return size > 0 && size <= widestPicture ? size : undefined;
 };
 
+const cropSides = ["l", "t", "r", "b", "cropleft", "croptop", "cropright", "cropbottom"];
+
+const isCropped = ({ attributes }: XmlElement) =>
+  cropSides.some((side) => Number.parseFloat(attributes.get(side) ?? "0") !== 0);
+
 function drawingsIn(drawing: XmlElement, reading: Reading) {
   const drawn: Drawn = { alt: "", width: undefined, height: undefined };
-  const keys: Array<string> = [];
+  const saved: Array<string | undefined> = [];
   const waiting = [drawing];
+  let cropped = false;
 
   for (let element = waiting.pop(); element !== undefined; element = waiting.pop()) {
     const { name, attributes, children } = element;
@@ -266,12 +273,11 @@ function drawingsIn(drawing: XmlElement, reading: Reading) {
     if (name === "w:txbxContent") {
       reading.boxes.push(element);
     } else if (name === "a:blip" || name === "v:imagedata") {
-      const key = reading.pictureOf(attributes.get("r:embed") ?? attributes.get("r:id"), drawn);
-
-      if (key !== null) {
-        keys.push(key);
-      }
+      saved.push(attributes.get("r:embed") ?? attributes.get("r:id"));
+      cropped ||= isCropped(element);
     } else {
+      cropped ||= name === "a:srcRect" && isCropped(element);
+
       if (name === "wp:docPr") {
         drawn.alt = (attributes.get("descr") ?? "").slice(0, longestPictureText);
       }
@@ -285,8 +291,31 @@ function drawingsIn(drawing: XmlElement, reading: Reading) {
     }
   }
 
-  return keys.map((key): Inline => ({ _tag: "Image", url: key, alt: drawn.alt, title: null }));
+  return saved.map((relationship): Inline => {
+    const key = cropped ? null : reading.pictureOf(relationship, drawn);
+
+    return { _tag: "Image", url: key ?? unshownPicture, alt: drawn.alt, title: null };
+  });
 }
+
+const shifts = new Map([
+  ["superscript", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"],
+  ["subscript", "₀₁₂₃₄₅₆₇₈₉₊₋"],
+]);
+
+const shiftable = "0123456789+-";
+
+const shifted = (value: string, shift: string | undefined) => {
+  const signs = shifts.get(shift ?? "");
+
+  return signs === undefined
+    ? value
+    : value.replaceAll(/[\d+\u2212-]/gu, (sign) => {
+        const place = shiftable.indexOf(sign === "\u2212" ? "-" : sign);
+
+        return signs[place] ?? sign;
+      });
+};
 
 const lengthOf = (inline: Inline) =>
   inline._tag === "Text" ? inline.value.length : inline._tag === "Image" ? inline.alt.length : 0;
@@ -344,7 +373,8 @@ function piecesIn(
     }
 
     const marks = marksOf(written);
-    const text = (value: string) => add({ _tag: "Text", value }, marks, under.link);
+    const plain = (value: string) => add({ _tag: "Text", value }, marks, under.link);
+    const text = (value: string) => plain(shifted(value, written.shift));
 
     for (const child of unwrapped(run.children)) {
       const noteKind = noteKinds.get(child.name);
@@ -357,7 +387,7 @@ function piecesIn(
         }
 
         if (reading.notes.includes(note)) {
-          text(`[${reading.notes.indexOf(note) + 1}]`);
+          plain(`[${reading.notes.indexOf(note) + 1}]`);
         }
       }
 
@@ -452,7 +482,7 @@ function paragraphOf(paragraph: XmlElement, reading: Reading) {
   reading.lastLink = null;
 
   const pieces = piecesIn(paragraph, reading, {
-    marks: heading === undefined ? style.marks : {},
+    marks: heading === undefined ? style.marks : { hidden: style.marks.hidden },
     link: null,
   });
 
@@ -555,7 +585,13 @@ function tableOf(
 
     reading.left.blocks -= 1;
 
-    const cells: Array<ReturnType<typeof cellOf>> = [];
+    const rowSettings = childNamed(row, "w:trPr");
+    const before = rowSettings && childNamed(rowSettings, "w:gridBefore");
+    const indent = Math.trunc(Number(valueOf(before)));
+
+    const cells = Array.from({ length: Math.min(Math.max(indent || 0, 0), mostTableColumns) }, () =>
+      cellOf([]),
+    );
 
     for (const cell of unwrapped(row.children)) {
       if (cell.name === "w:tc" && cells.length < mostTableColumns) {

@@ -266,11 +266,52 @@ test("a picture inside the file is shown, and nothing is fetched or shown from o
     }),
   );
 
-  const picture = (alt: string) => ({ _tag: "Image", url: "word-picture-1", alt, title: null });
+  const picture = (alt: string, shown = true) => ({
+    _tag: "Image",
+    url: shown ? "word-picture-1" : "word-picture-unshown",
+    alt,
+    title: null,
+  });
 
   assert.deepEqual<unknown>(read.blocks, [
-    { _tag: "Paragraph", content: [picture("The pond"), picture("The pond"), picture("")] },
+    {
+      _tag: "Paragraph",
+      content: [
+        picture("The pond"),
+        picture("The pond"),
+        ...Array.from({ length: 5 }, () => picture("The pond", false)),
+        picture(""),
+      ],
+    },
   ]);
+
+  const cropped = (crop: string) =>
+    readWordDocument(
+      wordOf({
+        body: paragraph(crop),
+        links,
+        files: { "word/media/pond.png": pngOf(400, 100) },
+      }),
+    );
+
+  for (const crop of [
+    `<w:r><w:drawing><pic:blipFill><a:blip r:embed="pond"/><a:srcRect l="0" r="50000"/></pic:blipFill></w:drawing></w:r>`,
+    `<w:r><w:pict><v:shape><v:imagedata r:id="pond" croptop="6554f"/></v:shape></w:pict></w:r>`,
+  ]) {
+    assert.deepEqual<unknown>(cropped(crop).pictures, {});
+    assert.deepEqual<unknown>(cropped(crop).blocks, [
+      { _tag: "Paragraph", content: [picture("", false)] },
+    ]);
+  }
+
+  assert.deepEqual<unknown>(
+    Object.keys(
+      cropped(
+        `<w:r><w:drawing><pic:blipFill><a:blip r:embed="pond"/><a:srcRect l="0" t="0"/></pic:blipFill></w:drawing></w:r>`,
+      ).pictures,
+    ),
+    ["word-picture-1"],
+  );
   assert.deepEqual<unknown>(Object.keys(read.pictures), ["word-picture-1"]);
   assert.equal(read.pictures["word-picture-1"]?.width, 200);
   assert.equal(read.pictures["word-picture-1"]?.height, 100);
@@ -567,4 +608,48 @@ test("a document cut before its notes shows no notes", () => {
   assert.equal(read.cut, true);
   assert.equal(read.blocks.length, 5000);
   assert.deepEqual<unknown>(read.blocks.at(-1), plain("Reeds"));
+});
+
+test("raised and lowered figures stay apart from the figures beside them, and a hidden heading stays hidden", () => {
+  const styles = `
+    <w:style w:type="paragraph" w:styleId="Secret"><w:name w:val="heading 2"/><w:rPr><w:vanish/></w:rPr></w:style>
+    <w:style w:type="character" w:styleId="Mark"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>`;
+
+  const body = [
+    paragraph(
+      run("10") +
+        run("6", `<w:vertAlign w:val="superscript"/>`) +
+        run(" cells, 1") +
+        run("st", `<w:rStyle w:val="Mark"/>`) +
+        run(" count, H") +
+        run("2", `<w:vertAlign w:val="subscript"/>`) +
+        run("O, 10") +
+        run("-3", `<w:rStyle w:val="Mark"/>`) +
+        run(" and 5", `<w:rStyle w:val="Mark"/><w:vertAlign w:val="baseline"/>`),
+    ),
+    paragraph("Not for readers", styled("Secret")),
+    paragraph(run("Shown", `<w:vanish w:val="0"/>`), styled("Secret")),
+  ].join("");
+
+  assert.deepEqual<unknown>(blocksIn({ body, styles }), [
+    plain("10\u2076 cells, 1st count, H\u2082O, 10\u207B\u00B3 and 5"),
+    { _tag: "Heading", level: 2, content: [text("Shown")] },
+  ]);
+});
+
+test("a table row that starts after the first column keeps its values under their headings", () => {
+  const cell = (words: string) => `<w:tc>${paragraph(words)}</w:tc>`;
+
+  const body = `<w:tbl><w:tblPr><w:tblLook w:firstRow="1"/></w:tblPr>
+    <w:tr>${cell("Bed")}${cell("January")}${cell("February")}</w:tr>
+    <w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cell("12")}${cell("9")}</w:tr></w:tbl>`;
+
+  assert.deepEqual<unknown>(blocksIn({ body }), [
+    {
+      _tag: "Table",
+      alignments: ["None", "None", "None"],
+      headerRow: cells([text("Bed")], [text("January")], [text("February")]),
+      bodyRows: [cells([], [text("12")], [text("9")])],
+    },
+  ]);
 });

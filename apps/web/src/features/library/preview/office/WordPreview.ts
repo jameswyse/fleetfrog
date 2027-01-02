@@ -126,7 +126,9 @@ export const WordPreview = Html.component({
                     const shown = read.pictures[url];
 
                     return shown === undefined
-                      ? html.span.children(alt)
+                      ? html.span
+                          .class("text-ink-muted")
+                          .children(alt === "" ? "Picture not shown" : `Picture not shown: ${alt}`)
                       : picture(html, {
                           source: shown.source,
                           alt,
