@@ -92,6 +92,7 @@ struct Job {
 
 struct Running {
     id: String,
+    folder: String,
     cancel: Cancel,
     state: Mutex<(Instant, Reply)>,
 }
@@ -156,6 +157,32 @@ fn remember(job: Job) -> Result<(), String> {
 
 pub use folders::recover;
 
+pub fn uses(folder: &std::path::Path) -> bool {
+    let folder = std::fs::canonicalize(folder);
+    let transfers = TRANSFERS.lock().unwrap();
+    transfers.recent.iter().any(|run| {
+        run.active()
+            && match (&folder, std::fs::canonicalize(&run.folder)) {
+                (Ok(folder), Ok(transferred)) => {
+                    transferred.starts_with(folder) || folder.starts_with(&transferred)
+                }
+                _ => true,
+            }
+    })
+}
+
+#[cfg(test)]
+pub fn running_between_files(folder: &str) -> impl FnOnce() + use<> {
+    let run = Arc::new(Running {
+        id: folder.to_owned(),
+        folder: folder.to_owned(),
+        cancel: Cancel::new(),
+        state: Mutex::new((Instant::now(), Reply::Running { bytes: 1 })),
+    });
+    TRANSFERS.lock().unwrap().recent.push(run.clone());
+    move || run.update(Reply::Complete)
+}
+
 pub fn shutdown() {
     let mut transfers = TRANSFERS.lock().unwrap();
     transfers.stopping = true;
@@ -211,6 +238,7 @@ fn start(id: String, replace: bool) -> Result<Reply, String> {
     }
     let run = Arc::new(Running {
         id: id.clone(),
+        folder: job.plan.path(),
         cancel: Cancel::new(),
         state: Mutex::new((Instant::now(), Reply::Running { bytes: 0 })),
     });

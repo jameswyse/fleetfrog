@@ -536,6 +536,15 @@ pub(super) async fn check_idle(location: &CheckoutLocation) -> Result<(), GitErr
     {
         return Err(refuse("A Git operation is in progress in this folder."));
     }
+    let folder = std::path::PathBuf::from(path);
+    if tokio::task::spawn_blocking(move || crate::transfer::uses(&folder))
+        .await
+        .unwrap_or(true)
+    {
+        return Err(refuse(
+            "A transfer is using this folder. Wait for it to finish or cancel it before trying again.",
+        ));
+    }
     match in_use(path).await {
         Some(false) => Ok(()),
         Some(true) => Err(refuse(
@@ -609,8 +618,40 @@ mod tests {
 
     use tokio::io::AsyncReadExt;
 
-    use super::in_use;
-    use crate::test_support::Sandbox;
+    use super::{check_idle, in_use};
+    use crate::git::locate_checkout;
+    use crate::process::GitError;
+    use crate::test_support::{Sandbox, git};
+
+    async fn checkout(path: &str) -> crate::git::CheckoutLocation {
+        std::fs::create_dir_all(format!("{path}/assets")).unwrap();
+        std::fs::write(format!("{path}/assets/plum.txt"), "plum").unwrap();
+        git(path, &["init", "-q", "-b", "main"]).await;
+        git(path, &["config", "user.name", "Fixture"]).await;
+        git(path, &["config", "user.email", "fixture@example.com"]).await;
+        git(path, &["add", "."]).await;
+        git(path, &["commit", "-q", "-m", "Plant plums"]).await;
+        locate_checkout(path).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_checkout_stays_while_a_transfer_runs_beneath_it_and_can_go_once_it_ends() {
+        let home = Sandbox::new();
+        let receiving = checkout(&home.path("receiving")).await;
+        let elsewhere = checkout(&home.path("elsewhere")).await;
+        let finish = crate::transfer::running_between_files(&home.path("receiving/assets"));
+
+        assert!(matches!(
+            check_idle(&receiving).await,
+            Err(GitError::Failed(message)) if message
+                == "A transfer is using this folder. Wait for it to finish or cancel it before trying again."
+        ));
+        assert!(check_idle(&elsewhere).await.is_ok());
+
+        finish();
+
+        assert!(check_idle(&receiving).await.is_ok());
+    }
 
     #[tokio::test]
     async fn a_folder_the_agent_has_open_is_not_in_use() {
