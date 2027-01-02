@@ -34,7 +34,7 @@ Use **View options** to change the layout, sort order and list columns. In lists
 
 In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. In a grid, choose the order beside the layout buttons. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
 
-Choose **Compact** to browse by file type without loading thumbnails. Choose **Regular** or either grid to see previews.
+Choose **Compact** to browse by file type without loading thumbnails. Choose **Regular** or either grid to see previews. On a computer, these layouts download a 3D model of up to 25 MB once, to draw a preview it doesn't have yet.
 
 On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch.
 
