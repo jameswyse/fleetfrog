@@ -83,7 +83,7 @@ This runs formatting, lint, type checks, builds and unit tests. The hub's tests 
 
 If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out two checks. The macOS agent tests run on pull requests to `main`. The installation upgrade test runs on pull requests whose base branch has `tests/compose/orchard.ts`.
 
-A new commit cancels the previous CI run for that pull request. On `main`, a run in progress finishes and a newer push replaces only a run that is waiting to start. Later pushes wait behind a run that is stuck, so cancel it. Manual runs and reruns are independent.
+A new commit cancels the previous CI run for that pull request. On `main`, a run in progress finishes and a newer push replaces only a run that is waiting to start, so the newest commit always gets a run and merges made meanwhile share it. The six end-to-end jobs run one at a time there, which leaves runners for pull requests and makes a run take about 45 minutes. A hub that follows `main` can run a broken merge for that long before the run reports it. Later pushes wait behind a run that is stuck, so cancel it. Manual runs and reruns are independent.
 
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
@@ -95,7 +95,7 @@ Before requesting a Mac, CI checks for a previous macOS test result with the sam
 
 The **Mac release build** check is skipped the same way when a pull request changes none of what the agent's build reads.
 
-When a pull request to `main`, or a merge into it, changes only `docs`, `apps/mobile`, changesets and the Markdown files at the top of the repository, CI skips the end-to-end tests and the **Hub image** check, which read none of those files. The six end-to-end checks still report as passed. If CI can't tell what a change touches, it runs everything.
+When a pull request to `main`, or the merges since the last run that passed on `main`, change only `docs`, `apps/mobile`, changesets and the Markdown files at the top of the repository, CI skips the end-to-end tests and the **Hub image** check, which read none of those files. The six end-to-end checks still report as passed. If CI can't tell what a change touches, it runs everything.
 
 The **Windows agent** workflow runs when the agent changes. It tests the [Windows build](../../apps/agent/README.md#try-it-on-windows) and saves the program for x64 and ARM PCs with the run. It isn't required to merge.
 
