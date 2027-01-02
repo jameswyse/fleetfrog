@@ -40,6 +40,7 @@ test(
           containersRead: false,
           containerControl: false,
           containerCleanup: false,
+          skillsEdit: false,
           fleetActions: false,
           revision: 1,
           projects: "all",

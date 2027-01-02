@@ -68,6 +68,7 @@ export const MainNavigation = Html.component({
           account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
           signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
           signedIn && { href: AppRoute.Library.href(), label: "Library" },
+          signedIn && { href: AppRoute.Skills.href(), label: "Skills" },
         ],
         [
           { href: AppRoute.Repositories.href(), label: "Repos" },
@@ -135,7 +136,7 @@ export const MainNavigation = Html.component({
               ? "flex items-center justify-between lg:gap-1"
               : "flex items-center gap-2 lg:gap-1",
             "flex items-center max-lg:contents before:mx-0.5 before:h-5 before:w-px before:bg-line lg:before:ms-1.5 lg:before:me-2.5",
-            "relative flex items-center rounded-md px-0.5 py-1.5 text-[0.8125rem] lg:px-1.5 lg:text-sm xl:px-3 text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-1 aria-[current=page]:after:bottom-0.5 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-accent lg:aria-[current=page]:after:inset-x-2 xl:aria-[current=page]:after:inset-x-3",
+            "relative flex items-center rounded-md px-0.5 py-1.5 text-[0.8125rem] lg:px-1 lg:text-sm xl:px-2 2xl:px-3 text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-1 aria-[current=page]:after:bottom-0.5 aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-accent lg:aria-[current=page]:after:inset-x-2 xl:aria-[current=page]:after:inset-x-3",
           ),
         ),
       h.div.class(hiddenWithLinks(account)).children(

@@ -115,6 +115,7 @@ const actions = {
   ChangeSettings: "Change settings",
   RemoveMachine: "Remove machine",
   SyncToT3Code: "Sync to T3 Code",
+  PublishSkills: "Publish skills",
 } satisfies Record<ApprovalAction, string>;
 
 const decodeRequests = Schema.decodeUnknownEffect(

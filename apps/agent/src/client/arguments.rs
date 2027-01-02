@@ -40,7 +40,7 @@ pub fn commands() -> Vec<Command> {
 pub fn default_verb(group: &str) -> &'static str {
     match group {
         "library" => "search",
-        "usage" | "limits" | "insights" => "show",
+        "usage" | "limits" | "insights" | "skills" => "show",
         "agent" => "status",
         _ => "list",
     }
@@ -104,6 +104,11 @@ impl Field {
             _ => Ok(json!(text)),
         }
     }
+}
+
+fn is_option(word: &str) -> bool {
+    word.strip_prefix("--")
+        .is_some_and(|name| name.starts_with(|first: char| first.is_ascii_alphabetic()))
 }
 
 fn local_zone() -> Option<String> {
@@ -216,7 +221,7 @@ impl Command {
                     }
                     None => args
                         .next()
-                        .filter(|s| !s.starts_with("--"))
+                        .filter(|next| !is_option(next))
                         .ok_or_else(|| format!("Give a value for {name}."))?,
                 };
                 input[&field.key] = field.parse(value)?;
@@ -240,7 +245,8 @@ impl Command {
                 || (self.name == "actions-list"
                     && input["area"] == "pull"
                     && arg.starts_with("machine-id="))
-                || (self.name == "library-download" && paths.is_empty())
+                || (matches!(self.name.as_str(), "library-download" | "skills-write")
+                    && paths.is_empty())
             {
                 paths.push(arg.clone());
             } else {
@@ -273,7 +279,9 @@ impl Command {
             }
             if field.generate {
                 input[&field.key] = json!(crate::actions::trash::random_uuid());
-            } else if self.required(field) && !(field.key == "files" && !paths.is_empty()) {
+            } else if self.required(field)
+                && !(matches!(field.key.as_str(), "files" | "text") && !paths.is_empty())
+            {
                 return Err(if self.positional(&field.key) {
                     format!("Give a value for <{}>.", self.placeholder(field))
                 } else {

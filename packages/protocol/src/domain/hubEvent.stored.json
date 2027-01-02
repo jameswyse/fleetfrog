@@ -1,5 +1,9 @@
 {
   "events": [
+    { "_tag": "SkillsPublished" },
+    { "_tag": "ActionRequested", "action": "PublishSkills" },
+    { "_tag": "ActionApproved", "action": "PublishSkills" },
+    { "_tag": "ActionDeclined", "action": "PublishSkills" },
     { "_tag": "ActionRequested", "action": "DeleteLibraryComment" },
     { "_tag": "ActionApproved", "action": "DeleteLibraryComment" },
     { "_tag": "ActionDeclined", "action": "DeleteLibraryComment" },
@@ -668,6 +672,9 @@
     { "_tag": "ActionDeclined", "action": "DeleteLibraryVersion" }
   ],
   "details": [
+    { "skillsAccess": true },
+    { "version": 4, "restoredFrom": 2 },
+    { "version": 5, "askedBy": "Workshop" },
     { "containerCleanupAccess": true },
     { "containerControlAccess": true },
     { "containersAccess": true },

@@ -444,6 +444,7 @@ export const ActionHandlers = ActionRpcs.toLayer(
                     : []),
                   ...tiers,
                   ...(found.allowsT3Projects ? ["t3-projects"] : []),
+                  ...(found.allowsSkills ? ["skills"] : []),
                 ],
                 revision: revision ?? null,
                 ...(caps?.settings && !revision && { optIn: "fleetfrog agent allow management" }),
@@ -1253,7 +1254,17 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const canReadCleanup =
             requested === requestsArea && (yield* allowed(caller.containerCleanup));
 
-          if (!canChangeSettings && !fleet && !editing && !canReadCleanup && !canUpdateService) {
+          const canPublishSkills =
+            requested === requestsArea && (yield* allowed(caller.skillsEdit));
+
+          if (
+            !canChangeSettings &&
+            !fleet &&
+            !editing &&
+            !canReadCleanup &&
+            !canUpdateService &&
+            !canPublishSkills
+          ) {
             return yield* new Denied();
           }
 

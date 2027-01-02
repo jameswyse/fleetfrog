@@ -120,8 +120,10 @@ function isAllowed(machine: Machine, permission: AgentPermission) {
     return tiers && machine.allowsRepositories !== false;
   }
 
-  if (permission === "t3-projects") {
-    return capabilities(machine) ? machine.allowsT3Projects === true : machine.allowsT3Projects;
+  if (permission === "t3-projects" || permission === "skills") {
+    const allows = permission === "skills" ? machine.allowsSkills : machine.allowsT3Projects;
+
+    return capabilities(machine) ? allows === true : allows;
   }
 
   return tiers?.includes(permission);
@@ -443,6 +445,7 @@ const headings = {
   send: "Send",
   receive: "Receive",
   "t3-projects": "Projects",
+  skills: "Install",
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
@@ -451,6 +454,7 @@ const groups = [
   ["Containers", 3],
   ["Files", 2],
   ["T3 Code", 1],
+  ["Skills", 1],
 ] as const;
 
 const searchRef = Html.ref("Search agents", "input");

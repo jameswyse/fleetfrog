@@ -22,6 +22,7 @@ export const ActivityKind = Schema.Literals([
   "Library",
   "Clients",
   "Sessions",
+  "Skills",
   "Accounts",
   "Settings",
 ]);
@@ -79,6 +80,7 @@ export const ApprovalAction = Schema.Literals([
   "ChangeSettings",
   "RemoveMachine",
   "SyncToT3Code",
+  "PublishSkills",
 ]);
 export type ApprovalAction = typeof ApprovalAction.Type;
 
@@ -285,6 +287,7 @@ export const HubEvent = Schema.TaggedUnion({
   ActionRequested: { action: ApprovalAction },
   ActionApproved: { action: ApprovalAction },
   ActionDeclined: { action: ApprovalAction },
+  SkillsPublished: {},
   SessionMoved: {},
   SessionDeleted: {},
 });
@@ -331,6 +334,8 @@ export const OwnerDetail = Schema.Struct({
   containersAccess: Schema.optionalKey(Schema.Boolean),
   containerControlAccess: Schema.optionalKey(Schema.Boolean),
   containerCleanupAccess: Schema.optionalKey(Schema.Boolean),
+  skillsAccess: Schema.optionalKey(Schema.Boolean),
+  restoredFrom: Schema.optionalKey(Schema.Int),
   fleetAccess: Schema.optionalKey(Schema.Boolean),
   mirrored: Schema.optionalKey(
     Schema.Struct({
@@ -428,6 +433,7 @@ const eventRules = {
   ActionRequested: { kind: "Clients", audience: "Owner" },
   ActionApproved: { kind: "Clients", audience: "Owner" },
   ActionDeclined: { kind: "Clients", audience: "Owner" },
+  SkillsPublished: { kind: "Skills", audience: "Owner" },
   SessionMoved: { kind: "Sessions", audience: "Owner" },
   SessionDeleted: { kind: "Sessions", audience: "Owner" },
 } as const satisfies Record<

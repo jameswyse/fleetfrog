@@ -3,9 +3,8 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { unavailable } from "./connectionFailure.ts";
 
-export const askService = (service: string, request: HttpClientRequest.HttpClientRequest) =>
+export const requestService = (service: string, request: HttpClientRequest.HttpClientRequest) =>
   request.pipe(
-    HttpClientRequest.acceptJson,
     HttpClientRequest.setHeader("user-agent", "FleetFrog"),
     HttpClient.execute,
     Effect.mapError(() => unavailable(`The hub couldn't reach ${service}.`)),
@@ -13,6 +12,9 @@ export const askService = (service: string, request: HttpClientRequest.HttpClien
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.provide(FetchHttpClient.layer),
   );
+
+export const askService = (service: string, request: HttpClientRequest.HttpClientRequest) =>
+  requestService(service, request.pipe(HttpClientRequest.acceptJson));
 
 export const callService = (
   service: string,

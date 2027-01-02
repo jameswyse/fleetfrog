@@ -49,7 +49,9 @@ impl Choices {
             Tier::ContainerControl => self.containers && self.control,
             Tier::ContainerCleanup => self.containers && self.container_cleanup,
             Tier::Update => update,
-            Tier::Management | Tier::Send | Tier::Receive | Tier::T3Projects => false,
+            Tier::Management | Tier::Send | Tier::Receive | Tier::T3Projects | Tier::Skills => {
+                false
+            }
         }
     }
 

@@ -312,6 +312,10 @@ export const GridColumns = Schema.Struct({
 export type GridColumns = typeof GridColumns.Type;
 export const defaultGridColumns: GridColumns = { columnOrder: [], hiddenColumns: [] };
 
+export const SkillsView = Schema.Struct({ compact: Schema.Boolean });
+export type SkillsView = typeof SkillsView.Type;
+export const defaultSkillsView: SkillsView = { compact: false };
+
 const preferences = {
   gridColumns: GridColumns,
   repositoryView: RepositoryView,
@@ -328,6 +332,7 @@ const preferences = {
   openLibraryProjects: OpenLibraryProjects,
   usage: UsageView,
   libraryScripts: Schema.Boolean,
+  skills: SkillsView,
 };
 
 export const Preferences = Schema.Struct({
@@ -349,6 +354,7 @@ export const Preferences = Schema.Struct({
   openLibraryProjects: OpenLibraryProjects.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
   libraryScripts: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  skills: SkillsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSkillsView))),
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -404,6 +410,7 @@ export const defaultPreferences: Preferences = {
   openLibraryProjects: [],
   usage: defaultUsageView,
   libraryScripts: false,
+  skills: defaultSkillsView,
 };
 
 function changeUsage(saved: UsageView, patch: UsageView): UsageView {

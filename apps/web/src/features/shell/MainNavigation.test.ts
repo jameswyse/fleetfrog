@@ -19,6 +19,7 @@ const pagesOpenTo = [
       "/fleet",
       "/projects",
       "/library",
+      "/skills",
       "/repos",
       "/containers",
       "/sessions",
@@ -27,7 +28,10 @@ const pagesOpenTo = [
       "/insights",
     ],
   ],
-  ["user", ["/projects", "/library", "/repos", "/sessions", "/usage", "/limits", "/insights"]],
+  [
+    "user",
+    ["/projects", "/library", "/skills", "/repos", "/sessions", "/usage", "/limits", "/insights"],
+  ],
   ["Open", ["/fleet", "/repos", "/containers"]],
 ] as const;
 
@@ -67,3 +71,19 @@ for (const route of [AppRoute.About(), AppRoute.Account(), AppRoute.Running()]) 
     assert(scene.query(HtmlLocator.role("button", { name: "Settings, menu" })));
   });
 }
+
+test("the menu marks Skills as the current page on every page under it", () => {
+  for (const route of [
+    AppRoute.Skills(),
+    AppRoute.SkillsReview(),
+    AppRoute.SkillsMachines(),
+    AppRoute.SkillsVersion({ params: { version: 2 } }),
+    AppRoute.Skill({ params: { name: "mulch" } }),
+  ]) {
+    const scene = HtmlScene.start(MainNavigation, { route, account: "user" });
+
+    const current = scene.all(links).filter(({ attrs }) => attrs?.["aria-current"] === "page");
+
+    assert.deepEqual(current.map(Locator.textOf), ["Skills"]);
+  }
+});

@@ -174,6 +174,15 @@ fn hub_replies_match_the_agent_decoders() {
                 "HistoryPositions" => {
                     assert_eq!(json!(HistoryPositions::deserialize(reply).unwrap()), *reply)
                 }
+                "ReadSkillList" => {
+                    let list = Option::<crate::skills::List>::deserialize(reply).unwrap();
+
+                    assert!(list.iter().all(crate::skills::List::is_safe));
+                    assert_eq!(json!(list), *reply)
+                }
+                "ReadSkillContents" => {
+                    assert!(reply.is_null() || reply.as_str().is_some_and(|text| !text.is_empty()))
+                }
                 "HistoryActivity" => {
                     assert_eq!(
                         json!(HistoryActivityReply::deserialize(reply).unwrap()),
@@ -295,8 +304,10 @@ fn rust_variants_have_examples() {
     covered::<HistoryTool>(&[json!({"tools":HistoryTool::ALL})], "tools");
     covered::<HistoryTool>(connect, "capabilities.historyTools");
     let mut permissions = strings_at(connect, "capabilities.allowedTiers");
-    permissions.extend([Tier::Repositories, Tier::T3Projects].map(Tier::as_str));
+    permissions.extend([Tier::Repositories, Tier::T3Projects, Tier::Skills].map(Tier::as_str));
     assert_eq!(permissions, variants::<Tier>("").iter().copied().collect());
+
+    covered::<crate::skills::State>(&MESSAGES["ReportSkills"].payload, "report.items.state._tag");
 
     let reports = &MESSAGES["Report"].payload;
     covered::<ScanReport>(reports, "report._tag");

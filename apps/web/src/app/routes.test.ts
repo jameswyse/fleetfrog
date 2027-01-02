@@ -3,6 +3,7 @@ import { Router } from "effect/ui";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { redirectFor } from "./redirectFor.ts";
@@ -64,6 +65,72 @@ test("links to the old Activity pages keep their filters and open entry, whoever
       assert.deepEqual(route.search, { outcomes: ["Failed"], batch });
       assert.equal(redirectFor(route, access), null);
     }
+  }
+});
+
+test("every Skills page has an address that opens it again with its choices", () => {
+  const machine = "f5e72945-9dfe-4537-9617-cd0af1b41e7c";
+
+  for (const [route, url] of [
+    [AppRoute.Skills(), "/skills"],
+    [
+      AppRoute.Skills({ search: { q: "123", show: "unused", sort: "fewest", all: ["yours"] } }),
+      "/skills?q=%22123%22&show=unused&sort=fewest&all=%5B%22yours%22%5D",
+    ],
+    [AppRoute.SkillsDraft({ search: { view: "formatted" } }), "/skills/draft?view=formatted"],
+    [AppRoute.SkillsReview(), "/skills/draft/publish"],
+    [
+      AppRoute.SkillsMachines({ search: { show: "attention", machine: MachineId.make(machine) } }),
+      `/skills/machines?show=attention&machine=${machine}`,
+    ],
+    [AppRoute.SkillsVersions(), "/skills/versions"],
+    [AppRoute.SkillsVersion({ params: { version: 12 } }), "/skills/versions/12"],
+    [AppRoute.Skill({ params: { name: "AGENTS.md" } }), "/skills/set/AGENTS.md"],
+    [
+      AppRoute.Skill({
+        params: { name: "mulch" },
+        search: { file: "references/how to.md", version: 2 },
+      }),
+      "/skills/set/mulch?file=references%2Fhow+to.md&version=2",
+    ],
+    [AppRoute.SkillEdit({ params: { name: "mulch", "*": "" } }), "/skills/set/mulch/edit"],
+    [
+      AppRoute.SkillEdit({ params: { name: "mulch", "*": "references/how to.md" } }),
+      "/skills/set/mulch/edit/references/how%20to.md",
+    ],
+  ] as const) {
+    assert.equal(AppRoute.print(route), url);
+    assert.deepEqual(parse(url), route);
+  }
+
+  for (const file of ["123", "true", "null", "1.0"]) {
+    const route = AppRoute.Skill({ params: { name: "mulch" }, search: { file } });
+    assert.deepEqual(parse(AppRoute.print(route)), route);
+  }
+
+  assert.deepEqual(parse("/skills?show=garbage&sort=fewest").search, { sort: "fewest" });
+  assert.equal(parse("/skills/versions/0")._tag, "NotFound");
+  assert.equal(parse("/skills/set/Not%20a%20skill")._tag, "NotFound");
+});
+
+test("only people who sign in can open Skills, and a signed-out link returns to it", () => {
+  for (const path of [
+    "/skills",
+    "/skills/draft",
+    "/skills/draft/publish",
+    "/skills/machines",
+    "/skills/versions",
+    "/skills/versions/2",
+    "/skills/set/mulch?file=references%2Fnotes.md",
+  ]) {
+    for (const role of ["admin", "user"] as const) {
+      assert.equal(redirectFor(parse(path), role), null);
+      const login = redirectFor(parse(path), "SignedOut");
+      assert(Predicate.isString(login));
+      assert.equal(redirectFor(parse(login), role), path);
+    }
+
+    assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
 });
 

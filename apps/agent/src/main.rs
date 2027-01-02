@@ -82,6 +82,7 @@ cfg_select! {
         mod scanner;
         mod service;
         mod silent_drives;
+        mod skills;
         #[cfg(target_os = "macos")]
         mod startup_volume;
         mod store;
