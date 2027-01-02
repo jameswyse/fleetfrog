@@ -3,6 +3,17 @@ import { createLintConfig } from "@jameswyse/oxc-config/oxlint";
 const testFiles = ["**/*.test.ts"];
 const nodeModules = ["node:*", "node:*/**", "@effect/platform-node", "@effect/platform-node/**"];
 
+const migrations = "apps/hub/src/persistence/migrations";
+
+const migrationsThatImportHubCode = [
+  "0006_history_tools.ts",
+  "0079_libraryVisibleText.ts",
+  "0148_t3SenderNotices.ts",
+  "0183_libraryTree.plan.ts",
+  "0183_libraryTree.ts",
+  "0184_libraryCommentApprovals.ts",
+].map((name) => `${migrations}/${name}`);
+
 export default createLintConfig({
   root: import.meta.dirname,
   ignorePatterns: ["apps/hub/src/demo/library/**"],
@@ -52,6 +63,23 @@ export default createLintConfig({
       ignore: testFiles,
       deny: ["packages/protocol/src/agent/**"],
       message: "The dashboard protocol is between the hub and the browser, apart from the agents'.",
+    },
+    {
+      files: [`${migrations}/**`],
+      ignore: [
+        ...testFiles,
+        `${migrations}/testDatabaseUpgrade.ts`,
+        ...migrationsThatImportHubCode,
+      ],
+      deny: [
+        "@fleetfrog/**",
+        "apps/hub/src/*",
+        "apps/hub/src/!(persistence)/**",
+        "apps/hub/src/persistence/*",
+        "apps/hub/src/persistence/!(migrations)/**",
+      ],
+      message:
+        "A migration has to keep doing what it did when it was released, so it can't use code that changes later. Copy what it needs into the migrations folder.",
     },
   ],
   overrides: [
