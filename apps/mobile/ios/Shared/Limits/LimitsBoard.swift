@@ -34,14 +34,14 @@ struct LimitsBoard {
     let freshness: Freshness?
 
     init(_ limits: PlanLimits, choosing ids: [String] = [], most: Int, at now: Date) {
-        let row = { (plan: PlanLimits.Plan, window: Int) in
+        let row = { (plan: PlanLimits.Plan, window: Int, main: Bool) in
             Row(id: "\(plan.id)/\(window)", tool: plan.tool, name: limits.name(plan),
-                limit: window == plan.mainWindow && plan.windows[window].name == nil ? nil : plan.windows[window].title,
+                limit: main ? plan.windows[window].name : plan.windows[window].title,
                 problem: plan.isOld(at: now) ? instant(plan.readAt).map { "Updated " + Self.ago($0, at: now) } : plan.problem(at: now),
                 reading: LimitReading(plan.windows[window], of: plan, at: now),
                 resetsIn: Self.resetsIn(instant(plan.windows[window].resetsAt), at: now))
         }
-        let measured = limits.plans.compactMap { plan in plan.mainWindow.map { (plan: plan, row: row(plan, $0), main: $0) } }
+        let measured = limits.plans.compactMap { plan in plan.mainWindow(at: now).map { (plan: plan, row: row(plan, $0, true), main: $0) } }
         let wanted = ids.isEmpty
             ? measured.sorted { ($0.row.reading.left ?? .infinity) < ($1.row.reading.left ?? .infinity) }
             : ids.compactMap { id in measured.first { $0.plan.id == id } }
@@ -52,9 +52,9 @@ struct LimitsBoard {
             for index in entry.plan.windows.indices where index != entry.main {
                 let title = entry.plan.windows[index].title
                 if let group = groups.firstIndex(where: { $0.title == title }) {
-                    groups[group].rows.append(row(entry.plan, index))
+                    groups[group].rows.append(row(entry.plan, index, false))
                 } else {
-                    groups.append((title, [row(entry.plan, index)]))
+                    groups.append((title, [row(entry.plan, index, false)]))
                 }
             }
         }.map { Group(id: $0.title, rows: $0.rows) }

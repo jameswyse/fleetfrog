@@ -18,7 +18,7 @@ struct SavedLimitsQuery: EntityQuery {
 
     func suggestedEntities() async throws -> [ChosenLimit] {
         let limits = SavedLimits.read()
-        return limits.plans.filter { $0.mainWindow != nil }.map { ChosenLimit(id: $0.id, name: limits.name($0)) }
+        return limits.plans.filter { !$0.windows.isEmpty }.map { ChosenLimit(id: $0.id, name: limits.name($0)) }
     }
 }
 

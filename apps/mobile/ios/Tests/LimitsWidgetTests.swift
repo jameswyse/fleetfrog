@@ -30,9 +30,20 @@ private func names(_ board: LimitsBoard) -> [String] { board.main.map(\.name) }
     ])
     let board = LimitsBoard(models, most: 2, at: now)
     #expect(board.main.map(\.percentage) == ["0%", "40%"])
-    #expect(board.main.map(\.limit) == ["Week, Claude and GPT", nil])
-    #expect(board.main[0].spoken == "Antigravity, Week, Claude and GPT, 0% left, resets in 3 days")
+    #expect(board.main.map(\.limit) == ["Claude and GPT", nil])
+    #expect(board.main[0].spoken == "Antigravity, Claude and GPT, 0% left, resets in 3 days")
     #expect(board.others.map(\.id) == ["5 hours, Gemini", "Week, Gemini"])
+}
+
+@Test func aModelLimitThatHasResetGivesWayToTheNextLowest() {
+    let models = PlanLimits(plans: [plan("a", "antigravity", window(0, name: "Claude and GPT", resetsIn: 30), window(62, name: "Gemini"))])
+    #expect(LimitsBoard(models, most: 1, at: now).main.map(\.limit) == ["Claude and GPT"])
+    let later = LimitsBoard(models, most: 1, at: minutes(30))
+    #expect(later.main.map(\.limit) == ["Gemini"])
+    #expect(later.main.map(\.percentage) == ["62%"])
+    #expect(later.others.map(\.id) == ["Week, Claude and GPT"])
+    let allReset = LimitsBoard(models, most: 1, at: minutes(4320)).main[0]
+    #expect(allReset.percentage == "–" && allReset.resetsIn == "Due")
 }
 
 @Test func everyLaterResetChangesTheWidget() {
@@ -100,7 +111,7 @@ func theTimeUntilAResetMatchesTheMacMenu(after: Double, text: String) {
     let board = LimitsBoard(limits, most: 3, at: now)
     #expect(board.main.map(\.tool) == ["grok-build", "claude-code", "claude-code"])
     #expect(names(board) == ["Grok", "Claude 2", "Claude 3"])
-    #expect(board.main.map(\.limit) == [nil, "Week, Sonnet", nil])
+    #expect(board.main.map(\.limit) == [nil, "Sonnet", nil])
     #expect(board.main.map(\.percentage) == ["6%", "20%", "34%"])
     #expect(board.main.map(\.resetsIn) == ["–", "1 hour", "1 day"])
 }

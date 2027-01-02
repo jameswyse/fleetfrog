@@ -83,7 +83,7 @@ struct LimitsTable: View {
     var body: some View {
         let others = board.others(fittingLines: otherLines)
         LimitsColumn(title: nil, freshness: board.freshness, rows: board.main, groups: others,
-                     columns: LimitColumns(board.main + others.flatMap(\.rows)))
+                     columns: LimitColumns(main: board.main, others: others.flatMap(\.rows)))
     }
 }
 
@@ -92,7 +92,7 @@ struct WideLimits: View {
 
     var body: some View {
         let others = board.others(fittingLines: 9)
-        let columns = LimitColumns(board.main + others.flatMap(\.rows))
+        let columns = LimitColumns(main: board.main, others: others.flatMap(\.rows))
         HStack(alignment: .top, spacing: 32) {
             LimitsColumn(title: nil, freshness: others.isEmpty ? board.freshness : nil, rows: board.main, groups: [], columns: columns)
             if let first = others.first {
@@ -122,7 +122,7 @@ private struct LimitsColumn: View {
                 FreshnessText(freshness: freshness).font(.caption).foregroundStyle(.secondary)
             }
             LimitHeadings(columns: columns)
-            LimitRows(rows: rows, columns: columns)
+            LimitRows(rows: rows, columns: columns, named: title == nil)
             ForEach(groups) { group in
                 GroupTitle(title: group.id).padding(.top, 10)
                 LimitRows(rows: group.rows, columns: columns)
@@ -143,11 +143,14 @@ private struct GroupTitle: View {
 
 private struct LimitColumns {
     let names: [String]
+    let limits: [String]
     let percentages: [String]
     let resets: [String]
 
-    init(_ rows: [LimitsBoard.Row]) {
+    init(main: [LimitsBoard.Row], others: [LimitsBoard.Row]) {
+        let rows = main + others
         names = Set(rows.map(\.name)).sorted()
+        limits = Set(main.compactMap(\.limit)).sorted()
         percentages = Set(rows.map(\.percentage)).sorted()
         resets = Set(rows.map(\.resetsIn)).sorted()
     }
@@ -159,11 +162,13 @@ private struct ColumnCell: View {
     let shown: String?
     let font: Font
     var alignment: Alignment = .trailing
+    var widths: [String] = []
 
     var body: some View {
         ZStack(alignment: alignment) {
             if let heading { Text(heading).font(.caption2).opacity(shown == nil ? 1 : 0) }
             ForEach(values, id: \.self) { Text($0).font(font).opacity($0 == shown ? 1 : 0) }
+            ForEach(widths, id: \.self) { Text($0).font(.caption2).frame(height: 0).hidden() }
         }
         .monospacedDigit().fixedSize()
     }
@@ -185,13 +190,19 @@ private struct LimitHeadings: View {
 private struct LimitRows: View {
     let rows: [LimitsBoard.Row]
     let columns: LimitColumns
+    var named = false
 
     var body: some View {
         ForEach(rows) { row in
+            let limit = named ? row.limit : nil
             HStack(spacing: 9) {
                 AgentMark(tool: row.tool, size: 15).frame(width: 15)
-                ColumnCell(heading: nil, values: columns.names, shown: row.name, font: .footnote.weight(.semibold), alignment: .leading)
-                    .foregroundStyle(row.reading.muted ? .secondary : Color.ink)
+                VStack(alignment: .leading, spacing: 0) {
+                    ColumnCell(heading: nil, values: columns.names, shown: row.name, font: .footnote.weight(.semibold),
+                               alignment: .leading, widths: columns.limits)
+                        .foregroundStyle(row.reading.muted ? .secondary : Color.ink)
+                    if let limit { Text(limit).font(.caption2).foregroundStyle(.secondary).fixedSize() }
+                }
                 LimitBar(left: row.reading.left.map { $0 / 100 }, timeLeft: row.reading.timeLeft, color: row.fill, height: 6)
                     .widgetAccentable().privacySensitive()
                 ColumnCell(heading: "Left", values: columns.percentages, shown: row.percentage, font: .footnote.weight(.semibold))
@@ -199,7 +210,7 @@ private struct LimitRows: View {
                 ColumnCell(heading: "Resets in", values: columns.resets, shown: row.resetsIn, font: .caption)
                     .foregroundStyle(.secondary)
             }
-            .frame(minHeight: 20, maxHeight: 30)
+            .frame(minHeight: limit == nil ? 20 : 30, maxHeight: limit == nil ? 30 : 36)
             .spoken(row)
         }
     }

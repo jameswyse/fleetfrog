@@ -6,13 +6,10 @@ struct InlineLimit: View {
     let freshness: LimitsBoard.Freshness?
 
     var body: some View {
-        Group {
-            if case .old(let age) = freshness {
-                Text("\(row.name) \(row.percentage), \(age)")
-            } else {
-                Text("\(row.name) \(row.percentage)" + (row.reading.left == nil ? "" : " left"))
-            }
-        }.privacySensitive()
+        let age: String? = if case .old(let age) = freshness { age } else { nil }
+        let left = age == nil && row.limit == nil && row.reading.left != nil
+        let figure = "\(row.name) \(row.percentage)" + (left ? " left" : "")
+        Text([figure, age, row.limit].compactMap { $0 }.joined(separator: ", ")).privacySensitive()
     }
 }
 
@@ -40,22 +37,34 @@ struct RectangularLimits: View {
     let board: LimitsBoard
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 3) {
+        ViewThatFits(in: .horizontal) {
+            rows(shrinks: false)
+            rows(shrinks: true)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func rows(shrinks: Bool) -> some View {
+        let old = if case .old = board.freshness { true } else { false }
+        let named = board.main.count + board.main.count { $0.limit != nil } + (old ? 1 : 0) <= 4
+        return Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 3) {
             ForEach(board.main) { row in
                 GridRow {
                     AgentMark(tool: row.tool, size: 14)
-                    Text(row.name).frame(maxWidth: .infinity, alignment: .leading).spoken(row)
-                    Text(row.percentage).fontWeight(.semibold).monospacedDigit().gridColumnAlignment(.trailing).privacySensitive()
-                        .accessibilityHidden(true)
-                    Text(row.resetsIn).font(.caption2).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                    Text(row.name).minimumScaleFactor(0.6).fixedSize(horizontal: !shrinks, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).spoken(row)
+                    Text(row.percentage).fontWeight(.semibold).monospacedDigit().fixedSize().gridColumnAlignment(.trailing)
+                        .privacySensitive().accessibilityHidden(true)
+                    Text(row.resetsIn).font(.caption2).foregroundStyle(.secondary).fixedSize().gridColumnAlignment(.trailing)
                         .accessibilityHidden(true)
                 }.font(.footnote.weight(.medium))
+                if named, let limit = row.limit {
+                    Text(limit).foregroundStyle(.secondary).padding(.leading, 20).padding(.top, -3).accessibilityHidden(true)
+                }
             }
-            if case .old = board.freshness {
-                FreshnessText(freshness: board.freshness).font(.caption2).foregroundStyle(.secondary)
-            }
+            if old { FreshnessText(freshness: board.freshness).foregroundStyle(.secondary) }
         }
-        .lineLimit(1).minimumScaleFactor(0.7)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .font(.caption2).minimumScaleFactor(0.7)
     }
 }

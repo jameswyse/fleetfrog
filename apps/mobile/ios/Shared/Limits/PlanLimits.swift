@@ -24,13 +24,13 @@ struct PlanLimits: Codable, Sendable {
 
         func problem(at now: Date) -> String? { isOld(at: now) ? "Old reading" : stale ? "Couldn’t check" : nil }
 
-        var mainWindow: Int? {
+        func mainWindow(at now: Date) -> Int? {
             let length = { (index: Int) in windows[index].minutes ?? -1 }
             let shared = windows.indices.filter { windows[$0].name == nil }
             if let longest = shared.max(by: { length($0) < length($1) }) { return longest }
             let longest = windows.indices.map(length).max()
-            return windows.indices.filter { length($0) == longest }
-                .min { (windows[$0].remaining ?? .infinity) < (windows[$1].remaining ?? .infinity) }
+            let left = { (index: Int) in windows[index].left(at: now) ?? .infinity }
+            return windows.indices.filter { length($0) == longest }.min { left($0) < left($1) }
         }
     }
 
@@ -47,6 +47,10 @@ struct PlanLimits: Codable, Sendable {
         let minutes: Int?
         let remaining: Double?
         let pace: Pace?
+
+        func left(at now: Date) -> Double? {
+            instant(resetsAt).map { $0 > now } ?? true ? remaining : nil
+        }
 
         var title: String { [length, name].compactMap { $0 }.joined(separator: ", ").nilIfEmpty ?? "Limit" }
 
@@ -94,7 +98,7 @@ struct LimitReading: Equatable {
     init(_ window: PlanLimits.Window, of plan: PlanLimits.Plan, at now: Date, locale: Locale = .current, zone: TimeZone = .current) {
         muted = plan.problem(at: now) != nil
         let reset = instant(window.resetsAt)
-        guard let remaining = window.remaining, reset.map({ $0 > now }) ?? true else {
+        guard let remaining = window.left(at: now) else {
             (left, timeLeft, note, tone, resets) = (nil, nil, "Waiting for a new reading", .plain, nil)
             return
         }

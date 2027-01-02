@@ -95,10 +95,10 @@ private func reading(_ window: [String: Any], readAt: Double = -2, stale: Bool =
 
 @Test func theMainLimitIsTheLongestSharedOne() throws {
     let shared = try limits(plan(windows: [window(["name": "Sonnet", "remaining": 3]), window(["minutes": 300]), window()])).plans[0]
-    #expect(shared.mainWindow == 2)
+    #expect(shared.mainWindow(at: .now) == 2)
     let models = try limits(plan(windows: [window(["name": "A", "minutes": 300]), window(["name": "B"])])).plans[0]
-    #expect(models.mainWindow == 1)
-    #expect(try limits(plan(windows: [])).plans[0].mainWindow == nil)
+    #expect(models.mainWindow(at: .now) == 1)
+    #expect(try limits(plan(windows: [])).plans[0].mainWindow(at: .now) == nil)
 }
 
 @Test func aLimitIsReadAgainTheMomentItResets() throws {
