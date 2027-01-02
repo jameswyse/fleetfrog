@@ -23,7 +23,7 @@ export const openSession = Effect.fnUntraced(function* (
 
   const [header] =
     yield* sql`select project,matched_project as "matchedProject",tool,native_session as "nativeSession",
-     coalesce(required_projects,'{}') as "requiredProjects",machine,events,numbering,events<target as incomplete,
+     coalesce(required_projects,'{}') as "requiredProjects",machine,events,numbering,events<target as incomplete,ended_short as "endedShort",
      title,${latestCopy(sql, reader, "s")} as latest,${startedBy(sql, reader)},started_sessions.*
    from retained_history_sessions s cross join ${startedSessions(sql, reader)}
    where ${visible} and s.session=${session}

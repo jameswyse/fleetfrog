@@ -9,6 +9,7 @@ import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic, traceDatabase } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { lockHistory } from "../lockHistory.ts";
+import { isFinished } from "../sessionProgress.ts";
 import { groupThreads } from "../threadGroups.ts";
 import { comparedKind } from "./conversationCopies.ts";
 
@@ -55,7 +56,7 @@ interface Joining extends Recording {
 
 const isSettled = (sql: SqlClient.SqlClient, session: string) =>
   sql`not ${sql(session)}.purged and ${sql(session)}.parent is null
-    and ${sql(session)}.events=${sql(session)}.target`;
+    and ${isFinished(sql, session)}`;
 
 const startedTogether = (sql: SqlClient.SqlClient) =>
   sql`o.owner=h.owner and o.started_at=h.started_at and o.session<>h.session
@@ -69,7 +70,7 @@ const settleForks = Effect.fnUntraced(function* (owner: UserId) {
     where h.owner=${owner} and h.unplaced_fork_of is not null and h.compared_events=h.events
       and exists(select 1 from history_sessions source
         where source.owner=h.owner and source.session=h.unplaced_fork_of
-          and source.compared_events=source.events and source.events=source.target)`;
+          and source.compared_events=source.events and ${isFinished(sql, "source")})`;
 });
 
 const shortQueue = 100;
@@ -99,7 +100,7 @@ export const skipWithoutCopies = Effect.fnUntraced(function* (owner: UserId) {
   yield* sql`update history_sessions h set compared_events=events
     where h.owner=${owner} and ${isQueued(sql, queue)} and (
       h.parent is not null
-      or h.events=h.target and h.copy_of is null
+      or ${isFinished(sql, "h")} and h.copy_of is null
         and not exists(select 1 from history_sessions o where ${startedTogether(sql)})
         and (h.source_tool is not null or (h.fork_of is null and not exists(
           select 1 from history_sessions f where f.owner=h.owner and f.fork_of=h.session)))
@@ -129,7 +130,7 @@ export const readWaiting = Effect.fnUntraced(function* (owner: UserId) {
   return yield* sql`select h.session from history_sessions h
     where h.owner=${owner} and ${isQueued(sql, queue)} and ${isSettled(sql, "h")}
       and not exists(select 1 from history_sessions l
-        where l.owner=h.owner and l.session=h.copy_of and l.events<l.target)
+        where l.owner=h.owner and l.session=h.copy_of and not ${isFinished(sql, "l")})
     order by h.active_at desc nulls last,h.session`.pipe(Effect.flatMap(decodeWaiting));
 });
 
@@ -305,7 +306,7 @@ const hasChanged = Effect.fnUntraced(function* (owner: UserId, compared: Readonl
       as c(session uuid,events integer,compared integer,replaced integer,project text)
     where not exists(select 1 from history_sessions h
       where h.owner=${owner} and h.session=c.session and not h.purged
-        and (h.source_tool is not null or (h.target=c.events and coalesce(h.assigned_project,h.project) is not distinct from c.project))
+        and (h.source_tool is not null or ((h.target=c.events or h.ended_short) and coalesce(h.assigned_project,h.project) is not distinct from c.project))
         and h.events>=c.events and h.compared_events>=c.compared and h.replaced=c.replaced for update) limit 1`;
 
   return changed.length > 0;

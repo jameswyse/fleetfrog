@@ -105,6 +105,8 @@ impl SessionFile {
 pub struct Listing {
     pub files: Vec<SessionFile>,
     pub out_of_date: HashSet<HistoryTool>,
+    pub whole: HashSet<HistoryTool>,
+    pub unread: HashSet<HistoryTool>,
 }
 
 impl FromIterator<Listing> for Listing {
@@ -114,6 +116,8 @@ impl FromIterator<Listing> for Listing {
         for listing in listings {
             all.files.extend(listing.files);
             all.out_of_date.extend(listing.out_of_date);
+            all.whole.extend(listing.whole);
+            all.unread.extend(listing.unread);
         }
 
         all
@@ -470,18 +474,28 @@ pub(super) fn session_file(
     })
 }
 
-fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
+struct Walk {
+    files: Vec<SessionFile>,
+    whole: bool,
+}
+
+fn read_folder(root: &Path, tool: HistoryTool) -> Walk {
+    let unchecked = |files| Walk {
+        files,
+        whole: false,
+    };
     let recording = match tool {
         HistoryTool::Codex => codex_recording,
         HistoryTool::ClaudeCode => claude_recording,
         HistoryTool::Deepseek => super::deepseek::recording,
         HistoryTool::Pi => super::pi::recording,
-        HistoryTool::GrokBuild => return grok::list(root),
-        HistoryTool::KimiCode => return kimi::list(root),
-        HistoryTool::Antigravity => return antigravity::list(root),
-        HistoryTool::Opencode | HistoryTool::Zcode => return Vec::new(),
+        HistoryTool::GrokBuild => return unchecked(grok::list(root)),
+        HistoryTool::KimiCode => return unchecked(kimi::list(root)),
+        HistoryTool::Antigravity => return unchecked(antigravity::list(root)),
+        HistoryTool::Opencode | HistoryTool::Zcode => return unchecked(Vec::new()),
     };
     let mut files = Vec::new();
+    let mut whole = true;
     let mut folders = vec![root.to_path_buf()];
 
     while let Some(folder) = folders.pop() {
@@ -492,7 +506,17 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
                 .and_then(|name| name.to_str())
                 .is_some_and(is_uuid);
 
-        for entry in folder.read_dir().into_iter().flatten().flatten() {
+        let Ok(entries) = folder.read_dir() else {
+            whole = false;
+            continue;
+        };
+
+        for entry in entries {
+            let Ok(entry) = entry else {
+                whole = false;
+                continue;
+            };
+
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => {
                     if !claude_session || entry.file_name() != "tool-results" {
@@ -504,15 +528,69 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
                     if let Ok(relative) = path.strip_prefix(root)
                         && let Some(id) = recording(relative)
                     {
-                        files.extend(session_file(path, tool, id, Source::Log));
+                        match session_file(path, tool, id, Source::Log) {
+                            Some(file) => files.push(file),
+                            None => whole = false,
+                        }
                     }
                 }
-                _ => (),
+                Ok(_) => (),
+                Err(_) => whole = false,
             }
         }
     }
 
-    files
+    Walk { files, whole }
+}
+
+fn is_there_or_absent(path: &Path) -> bool {
+    match path.symlink_metadata() {
+        Ok(_) => path.metadata().is_ok(),
+        Err(error) => matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ),
+    }
+}
+
+fn are_session_folders_certain(tool: HistoryTool) -> bool {
+    let separate = (tool == HistoryTool::Pi)
+        .then(|| folder_setting("PI_CODING_AGENT_SESSION_DIR"))
+        .flatten();
+
+    Path::new(&paths::home()).read_dir().is_ok()
+        && tool_homes(tool).all(|home| {
+            is_there_or_absent(&home.path)
+                && layout(tool)
+                    .folders
+                    .iter()
+                    .all(|folder| is_there_or_absent(&home.path.join(folder)))
+        })
+        && separate.is_none_or(|folder| is_there_or_absent(&folder))
+}
+
+fn keeps_one_log_for_each_session(tool: HistoryTool) -> bool {
+    matches!(
+        tool,
+        HistoryTool::Codex | HistoryTool::ClaudeCode | HistoryTool::Deepseek | HistoryTool::Pi
+    )
+}
+
+fn list_logs(tool: HistoryTool) -> Listing {
+    let certain = are_session_folders_certain(tool);
+    let walks: Vec<Walk> = session_folders(tool)
+        .iter()
+        .map(|folder| read_folder(folder, tool))
+        .collect();
+    let read = certain && walks.iter().all(|walk| walk.whole);
+    let only = |holds: bool| holds.then_some(tool).into_iter().collect();
+
+    Listing {
+        whole: only(read && !walks.is_empty()),
+        unread: only(!read && keeps_one_log_for_each_session(tool)),
+        files: walks.into_iter().flat_map(|walk| walk.files).collect(),
+        ..Listing::default()
+    }
 }
 
 pub fn list(tools: &[HistoryTool]) -> Listing {
@@ -521,13 +599,7 @@ pub fn list(tools: &[HistoryTool]) -> Listing {
         .map(|&tool| match tool {
             HistoryTool::Opencode => opencode_database::list(),
             HistoryTool::Zcode => zcode_database::list(),
-            _ => Listing {
-                files: session_folders(tool)
-                    .iter()
-                    .flat_map(|folder| read_folder(folder, tool))
-                    .collect(),
-                ..Listing::default()
-            },
+            _ => list_logs(tool),
         })
         .collect();
 
@@ -543,7 +615,7 @@ pub fn homes_used_since(tools: &[HistoryTool], since: Utc) -> BTreeSet<ToolHome>
         .flat_map(|&tool| tool_homes(tool))
         .filter(|home| {
             home.session_folders()
-                .flat_map(|folder| read_folder(&folder, home.tool))
+                .flat_map(|folder| read_folder(&folder, home.tool).files)
                 .any(|file| file.modified / 1_000_000 >= since.millis())
         })
         .collect()
@@ -607,7 +679,7 @@ mod tests {
         let session = root.join("tool-results").join(id);
         let results = session.join("tool-results");
         let children = session.join("subagents");
-        let list = || read_folder(&root, HistoryTool::ClaudeCode);
+        let list = || read_folder(&root, HistoryTool::ClaudeCode).files;
 
         fs::create_dir_all(&results).unwrap();
         fs::create_dir(&children).unwrap();

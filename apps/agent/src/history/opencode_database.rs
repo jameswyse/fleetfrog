@@ -224,6 +224,7 @@ pub(super) fn sessions_in(database: &Path) -> Listing {
             .then_some(HistoryTool::Opencode)
             .into_iter()
             .collect(),
+        ..Listing::default()
     }
 }
 

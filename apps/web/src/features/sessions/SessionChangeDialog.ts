@@ -324,9 +324,11 @@ export const SessionChangeDialog = Html.component({
           h.p
             .class("text-ink-muted")
             .children(
-              otherCopies === 0
-                ? "The original stays on the machine. Restoring an older backup brings the session back."
-                : "The originals stay on the machine. Restoring an older backup brings the sessions back.",
+              otherCopies > 0
+                ? "Originals still on the machine stay there. Restoring an older backup brings the sessions back."
+                : session.endedShort
+                  ? "The original is no longer on the machine, so the hub has the only copy. Restoring an older backup brings the session back."
+                  : "The original stays on the machine. Restoring an older backup brings the session back.",
             ),
         );
       }
