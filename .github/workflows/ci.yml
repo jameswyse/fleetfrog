@@ -368,7 +368,7 @@ jobs:
       - *restore-builds
       - run: pnpm build --filter=@fleetfrog/agent
       - run: pnpm test:compose fleetfrog-hub:test
-      - if: github.head_ref == 'changeset-release/main'
+      - if: (github.head_ref || github.ref_name) == 'changeset-release/main'
         run: pnpm test:compose:release fleetfrog-hub:test
       - if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
