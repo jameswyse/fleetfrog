@@ -336,6 +336,28 @@ test(
 );
 
 test(
+  "the Settings icon opens About and shows as current on settings and account pages",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle } = yield* dashboard(AppRoute.Repositories(), signedIn("user"));
+
+      const settings = HtmlLocator.role("link", { name: "Settings" }).pipe(
+        Locator.inside(HtmlLocator.role("banner")),
+      );
+
+      yield* play.expect(settings).toHaveAttribute("href", "/settings/about");
+      assert.equal(play.root.get(settings).attrs?.["aria-current"], undefined);
+
+      for (const page of [AppRoute.About, AppRoute.Account, AppRoute.Running]) {
+        yield* router.navigate(page.href());
+        yield* settle;
+        yield* play.expect(settings).toHaveAttribute("aria-current", "page");
+      }
+    }),
+  ),
+);
+
+test(
   "losing admin access closes pairing and removes Fleet from navigation",
   testEffect(() =>
     Effect.gen(function* () {
@@ -975,7 +997,7 @@ test(
 );
 
 test(
-  "opening Settings from the navigation keeps the results on their way and already shown",
+  "opening Settings from the top bar keeps the results on their way and already shown",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, router, settle, finish } = yield* slowFetch();

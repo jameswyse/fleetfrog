@@ -3,7 +3,12 @@ import { expect } from "e2e";
 import { owner } from "../../tools/e2e/environment.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
-import { actionConfirmation, mainNavigation, openPage, settingsNavigation } from "./testFleet.ts";
+import {
+  actionConfirmation,
+  mainNavigation,
+  openSettingsStart,
+  settingsNavigation,
+} from "./testFleet.ts";
 import { button, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
@@ -163,7 +168,7 @@ testOwner(
     ).toHaveCount(0);
 
     await browser.goto(`${fleet.url}/repos`);
-    await openPage(screen, "Settings");
+    await openSettingsStart(screen);
     await expect(screen.getByRole("heading", { name: "FleetFrog", exact: true })).toBeVisible();
     await expect(screen.getByText("Machines", { exact: true })).toBeVisible();
     await expect(screen.getByText("PostgreSQL", { exact: true })).toHaveCount(0);

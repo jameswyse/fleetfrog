@@ -29,7 +29,7 @@ import { SearchText } from "../sessions/sessionQueries.ts";
 import { BatchResults } from "./BatchResults.ts";
 import { HubStatus } from "./HubStatus.ts";
 import { LateFailures } from "./LateFailures.ts";
-import { MainNavigation } from "./MainNavigation.ts";
+import { MainNavigation, SettingsLink } from "./MainNavigation.ts";
 import { NameOptions } from "./NameOptions.ts";
 import { ReloadNotice } from "./ReloadNotice.ts";
 import { SettingsSidebar } from "./SettingsSidebar.ts";
@@ -296,7 +296,8 @@ export const AppShell = Html.component({
                       }),
                       h.div
                         .class(
-                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 md:max-lg:min-w-40 md:max-lg:justify-end lg:gap-x-2 xl:gap-x-4",
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 md:max-lg:justify-end lg:gap-x-2 xl:gap-x-4",
+                          user?.role === "admin" && "md:max-lg:min-w-51",
                         )
                         .children(
                           CommandPalette(h, {
@@ -319,6 +320,7 @@ export const AppShell = Html.component({
                               admin: user?.role !== "user",
                             },
                           }),
+                          SettingsLink(h, { route, account: user?.role ?? "Open" }),
                           active > 0 &&
                             h.a
                               .attr("href", AppRoute.Running.href())
