@@ -85,7 +85,7 @@ If you can push to this repository, you can run CI on a branch before you open a
 
 A new commit cancels the previous CI run for that pull request. On `main`, a run in progress finishes and a newer push replaces only a run that is waiting to start. Later pushes wait behind a run that is stuck, so cancel it. Manual runs and reruns are independent.
 
-CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
+CI also runs [end-to-end tests](end-to-end-tests.md), and checks the project invariants when a change touches what they read, which is `packages/domain` and the packages it depends on. Run `pnpm test:invariants` to check the invariants locally.
 
 GitHub hosts CI by default. Setting the repository's `USE_BOAT` Actions variable to `true` moves the Linux builds and tests to Boat for approved accounts' pull requests and manual runs. Re-running a job uses GitHub's. If Boat can't start a runner, cancel the run and select **Re-run all jobs** to use GitHub's. Pushes to `main` and pull requests from forks always use GitHub's.
 
