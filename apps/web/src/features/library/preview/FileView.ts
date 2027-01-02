@@ -16,6 +16,7 @@ import { kinds } from "../libraryTypes.ts";
 import { ShownTicks } from "./markdown/MarkdownDocument.ts";
 import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
+import { WorkbookPreview } from "./office/WorkbookPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { PreviewFile } from "./previewFile.ts";
 import { modelFormat, type PreviewKind, previewKind } from "./previewKind.ts";
@@ -99,7 +100,7 @@ export const FileView = Html.component({
     const source = file.address;
     const name = fileName(file.path);
     const advice = previewAdvice[place];
-    const opened = previewKind(file);
+    const opened = previewKind(file, place);
     const type = showsSource && (opened === "page" || opened === "table") ? "text" : opened;
     const images = files.filter((other) => previewKind(other) === "image").length;
 
@@ -123,7 +124,9 @@ export const FileView = Html.component({
           h,
           kinds[kind].icon,
           name,
-          `${formatBytes(file.size)}. There’s no preview for this kind of file. ${advice.open}`,
+          previewKind(file) === "none"
+            ? `${formatBytes(file.size)}. There’s no preview for this kind of file. ${advice.open}`
+            : `${formatBytes(file.size)}. There’s no preview for this kind of file here. Open it in FleetFrog to read it.`,
           standaloneFrom ? openInLibrary(h, standaloneFrom) : null,
           icon,
         );
@@ -219,6 +222,18 @@ export const FileView = Html.component({
               Retried: () => Message.Retried(),
               Measured: ({ height }) => Message.Measured({ height }),
             },
+          });
+        case "workbook":
+          return WorkbookPreview(h, {
+            key: file.path,
+            props: {
+              file,
+              firstRowIsData,
+              kind,
+              ...(icon && { icon }),
+              ...(standaloneFrom && { standaloneFrom }),
+            },
+            onEmit: { Retried: () => Message.Retried() },
           });
         case "text":
           return TextPreview(h, {

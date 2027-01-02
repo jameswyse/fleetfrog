@@ -1,8 +1,10 @@
 import { AppWindow, CodeXml, PanelTop, Rows4, Table, Text } from "lucide";
 
-import { previewKind } from "./previewKind.ts";
+import { previewKind, type PreviewKind } from "./previewKind.ts";
 
 import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
+
+import type { PreviewPlace } from "./previewPlace.ts";
 
 const views = {
   page: {
@@ -33,11 +35,21 @@ const firstRows = {
   headings: { label: "Use the first row as headings", icon: PanelTop },
 } as const;
 
+const rowKinds = new Set<PreviewKind>(["table", "workbook"]);
+
 export function otherFirstRow(
   file: Pick<ShownFile, "mediaType" | "size" | "missing">,
-  { showsText, firstRowIsData }: { readonly showsText: boolean; readonly firstRowIsData: boolean },
+  {
+    showsText,
+    firstRowIsData,
+    place,
+  }: {
+    readonly showsText: boolean;
+    readonly firstRowIsData: boolean;
+    readonly place: typeof PreviewPlace.Type;
+  },
 ) {
-  if (file.missing || showsText || previewKind(file) !== "table") {
+  if (file.missing || showsText || !rowKinds.has(previewKind(file, place))) {
     return null;
   }
 

@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { mostColumns } from "./mostColumns.ts";
+
 export const SavedTable = Schema.Struct({
   headings: Schema.Array(Schema.String),
   rows: Schema.Array(Schema.Array(Schema.String)),
@@ -10,8 +12,6 @@ export type SavedTable = typeof SavedTable.Type;
 
 export const TableSort = Schema.Struct({ column: Schema.Int, ascending: Schema.Boolean });
 export type TableSort = typeof TableSort.Type;
-
-export const mostColumns = 200;
 
 function recordsIn(text: string, separator: string) {
   const records: Array<Array<string>> = [];
@@ -88,12 +88,20 @@ function numberIn(cell: string) {
 
 export function tableOf(
   records: ReadonlyArray<ReadonlyArray<string>>,
-  { firstRowIsData }: { readonly firstRowIsData: boolean },
+  {
+    firstRowIsData,
+    columns: known = 0,
+  }: { readonly firstRowIsData: boolean; readonly columns?: number },
 ): SavedTable {
   const [first = [], ...rest] = records;
   const titles = firstRowIsData ? [] : first;
   const rows = firstRowIsData ? records : rest;
-  const columns = rows.reduce((widest, row) => Math.max(widest, row.length), titles.length);
+
+  const columns = rows.reduce(
+    (widest, row) => Math.max(widest, row.length),
+    Math.max(known, titles.length),
+  );
+
   const width = Math.min(columns, mostColumns);
   const filled = Array.from({ length: width }, () => 0);
   const numbers = Array.from({ length: width }, () => 0);

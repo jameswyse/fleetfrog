@@ -9,6 +9,10 @@ import { expect } from "e2e";
 import { Predicate } from "effect";
 import { chromium } from "playwright";
 
+import {
+  rowsOf,
+  workbookOf,
+} from "../../apps/web/src/features/library/preview/office/workbookSamples.ts";
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { owner } from "../../tools/e2e/environment.ts";
 import { fleetDirectory, fleetReportDirectory } from "../../tools/e2e/fleetDirectory.ts";
@@ -2476,6 +2480,50 @@ testOwner(
     await expect(screen.getByRole("columnheader", { name: "Litres" })).toBeVisible();
     await screen.getByRole("button", { name: "Show the text" }).click();
     await expect(screen.getByText('Bed 1,"Gate, north side",120', { exact: false })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a spreadsheet opens as tables, one sheet at a time, and one that can't be read says so",
+  async ({ fleet, browser, screen }) => {
+    const beds = Array.from({ length: 620 }, (_, index) => [
+      `Bed ${index + 1}`,
+      "North field",
+      String(620 - index),
+    ]);
+
+    await addItem({ fleet, browser, screen }, "Planting plan", {
+      "planting.xlsx": workbookOf({
+        sheets: [
+          { name: "Beds", rows: rowsOf([["Bed", "Field", "Seedlings"], ...beds]) },
+          { name: "Prices", rows: rowsOf([["Tray of 12", "18.5"]]) },
+          { name: "Workings", rows: rowsOf([["Margin", "0.4"]]), state: "hidden" },
+        ],
+      }),
+    });
+
+    const sheets = screen.getByRole("tablist", { name: "Sheets" });
+
+    await expect(sheets.getByRole("tab")).toHaveCount(2);
+    await expect(screen.getByRole("columnheader", { name: "Seedlings" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(501);
+    await screen.getByRole("button", { name: "Show more rows" }).click();
+    await expect(screen.getByRole("row")).toHaveCount(621);
+    await screen.getByRole("button", { name: "Seedlings" }).click();
+    await expect(screen.getByRole("row").nth(1)).toContainText("Bed 620");
+    await sheets.getByRole("tab", { name: "Prices" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Tray of 12" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(1);
+    await screen.getByRole("button", { name: "Use the first row as data" }).click();
+    await expect(screen.getByRole("cell", { name: "18.5" })).toBeVisible();
+    await sheets.getByRole("tab", { name: "Beds" }).click();
+    await expect(screen.getByRole("cell", { name: "Seedlings" })).toBeVisible();
+
+    await addItem({ fleet, browser, screen }, "Torn plan", { "torn.xlsx": "not a spreadsheet" });
+    await expect(
+      screen.getByText("This file couldn’t be shown. Download it to open it."),
+    ).toBeVisible();
+    await expect(link(screen, "Download")).toBeVisible();
   },
 );
 
