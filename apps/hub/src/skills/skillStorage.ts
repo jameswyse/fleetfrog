@@ -149,6 +149,11 @@ const sourcesIn = (sql: SqlClient.SqlClient, items: ReadonlyArray<SkillItem | nu
     where used.repository=s.repository and used.path=s.path and used.ref=s.ref
       and used."commit"=s.commit_id`;
 
+const placesIn = (sql: SqlClient.SqlClient, items: ReadonlyArray<SkillItem | null>) =>
+  sql`jsonb_to_recordset(${JSON.stringify(items.flatMap((item) => item?.source ?? []))}::jsonb)
+    as placed(repository text,path text,ref text)
+    where placed.repository=s.repository and placed.path=s.path and placed.ref=s.ref`;
+
 export const keepSource = Effect.fnUntraced(function* (
   owner: UserId,
   item: SkillItem & { readonly source: SkillSource },
@@ -161,6 +166,19 @@ export const keepSource = Effect.fnUntraced(function* (
     on conflict do nothing`;
 });
 
+export const readSource = Effect.fnUntraced(function* (
+  owner: UserId,
+  { repository, path, ref, commit }: SkillSource,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [found] = yield* sql`select item_json as item from skill_sources
+    where owner=${owner} and repository=${repository} and path=${path} and ref=${ref}
+      and commit_id=${commit}`.pipe(Effect.flatMap(decodeSources));
+
+  return found?.item ?? null;
+});
+
 export const dropReplacedContents = Effect.fnUntraced(function* (
   owner: UserId,
   before: SkillItem | null,
@@ -170,6 +188,11 @@ export const dropReplacedContents = Effect.fnUntraced(function* (
 
   const dropped = yield* sql`delete from skill_sources s where s.owner=${owner} and not s.published
     and not exists (select 1 from ${sourcesIn(sql, drafted)})
+    and not exists (select 1 from skill_source_checks c where c.owner=s.owner
+      and c.repository=s.repository and c.path=s.path and c.ref=s.ref and c.commit_id=s.commit_id
+      and (exists (select 1 from skill_sources p where p.owner=s.owner and p.published
+          and p.repository=s.repository and p.path=s.path and p.ref=s.ref)
+        or exists (select 1 from ${placesIn(sql, drafted)})))
     returning s.item_json as item`.pipe(Effect.flatMap(decodeSources));
 
   const sources = yield* sql`select item_json as item from skill_sources

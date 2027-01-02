@@ -1,25 +1,14 @@
-import { Effect, type Scope } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect } from "effect";
 import { assert, test } from "ubqtest";
 
-import { makeClient, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
-import { GithubOwner } from "@fleetfrog/protocol/domain/github";
-import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { installation } from "../../client/testInstallation.ts";
-import { testGithub } from "../../github/testGithub.ts";
-import { skillsFor, write } from "../testSkills.ts";
-import { archiveOf, testSkillRepositories, type TestRepository } from "./testSkillRepository.ts";
-
-import type { RepositorySkills } from "@fleetfrog/protocol/skills/skillImport";
+import { write } from "../testSkills.ts";
+import { chosen, reason, skill, token, withRepositories } from "./testImportHub.ts";
+import { archiveOf, type TestRepository } from "./testSkillRepository.ts";
 
 const first = "1".repeat(40);
 const second = "2".repeat(40);
-const token = "github_pat_seed";
-
-const skill = (name: string, body = "Water the trees.") =>
-  `---\nname: ${name}\ndescription: How to ${name}.\n---\n\n${body}\n`;
 
 const tools = async (): Promise<TestRepository> => ({
   refs: { main: first, [first]: first, "release/1": second, [second]: second },
@@ -39,84 +28,6 @@ const tools = async (): Promise<TestRepository> => ({
     [second]: await archiveOf({ "skills/prune/SKILL.md": skill("prune", "Cut above a bud.") }),
   },
 });
-
-const withRepositories = <A, E, R>(
-  make: () => Promise<Record<string, TestRepository>>,
-  body: (
-    hub: {
-      readonly client: Client;
-      readonly mine: ReturnType<typeof skillsFor>;
-      readonly agent: Client;
-      readonly connect: Effect.Effect<unknown, { readonly _tag: string }>;
-      readonly demoted: Effect.Effect<Client, { readonly _tag: string }, Scope.Scope>;
-    } & Pick<ReturnType<typeof testSkillRepositories>, "requests" | "limited">,
-  ) => Effect.Effect<A, E, R>,
-  role: "admin" | "user" = "admin",
-) =>
-  Effect.gen(function* () {
-    const github = testGithub(new Map([[token, "orchard"]]), new Map());
-
-    const stub = testSkillRepositories(yield* Effect.promise(make), (input, init) =>
-      String(input instanceof Request ? input.url : input).startsWith("https://api.github.com/")
-        ? github.fetch(input, init)
-        : globalThis.fetch(input, init),
-    );
-
-    return yield* Effect.gen(function* () {
-      const hub = yield* installation;
-      const cookie = yield* hub.signIn("owner", role);
-      const client = yield* makeClient({ url: hub.url, headers: { cookie } });
-      const grant = yield* hub.grant(cookie, "read");
-
-      const connect = hub.dashboard.ConnectGithub(
-        { owner: GithubOwner.make("orchard"), token },
-        { headers: { cookie } },
-      );
-
-      const demoted = Effect.gen(function* () {
-        const email = Email.make("owner@example.test");
-
-        const { id: userId } = yield* Effect.flatMap(
-          hub.users.findByEmail(email),
-          Effect.fromOption,
-        );
-
-        yield* hub.signIn("keeper");
-        yield* hub.users.update({
-          userId,
-          email,
-          displayName: "owner",
-          role: "user",
-          actorId: null,
-        });
-
-        return yield* makeClient({
-          url: hub.url,
-          headers: { cookie: `${hub.sessions.cookie}=${yield* hub.sessions.start(userId)}` },
-        });
-      });
-
-      return yield* body({
-        client,
-        mine: skillsFor(client),
-        agent: grant.client,
-        connect,
-        demoted,
-        requests: stub.requests,
-        limited: stub.limited,
-      });
-    }).pipe(Effect.provideService(FetchHttpClient.Fetch, stub.fetch));
-  });
-
-const reason = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.map(Effect.flip(effect), (refusal) =>
-    "reason" in refusal ? refusal.reason : refusal._tag,
-  );
-
-const chosen = (
-  { repository, ref, commit }: RepositorySkills,
-  ...paths: [string, ...string[]]
-) => ({ repository, ref, commit, paths });
 
 test(
   "the chosen skills of a public repository are copied into the draft with where they came from",

@@ -64,6 +64,7 @@ import { configuredStore, ProjectStore } from "../projects/projectStore.ts";
 import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
 import { SandboxConnections } from "../sandboxes/sandboxConnections.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { checkOldestSource } from "../skills/import/checkSources.ts";
 import { keepReadingTailscale } from "../tailscale/keepReadingTailscale.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
@@ -338,6 +339,7 @@ function* serveInstallation(
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
+    checkOldestSkillSource: checkOldestSource.pipe(Effect.provideContext(context)),
     keepReadingTailscale: keepReadingTailscale.pipe(Effect.provideContext(context)),
     keepReadingSandboxes: keepReadingSandboxes.pipe(Effect.provideContext(context)),
     alerts,

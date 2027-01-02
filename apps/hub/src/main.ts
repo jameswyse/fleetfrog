@@ -20,6 +20,7 @@ import { finishUpgradeCopy } from "./installation/upgrade.ts";
 import { keepSendingNotifications } from "./mobile/notifications/sendNotifications.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 import { keepReadingSandboxes } from "./sandboxes/keepReadingSandboxes.ts";
+import { keepSourcesChecked } from "./skills/import/checkSources.ts";
 import { keepReadingTailscale } from "./tailscale/keepReadingTailscale.ts";
 
 const BackUpToBucket = Layer.effectDiscard(
@@ -36,7 +37,11 @@ const ReadConnections = Layer.effectDiscard(
 );
 
 const DoChores = Layer.effectDiscard(
-  Effect.all([Effect.forkScoped(keepAgentsUpdated), Effect.forkScoped(keepTrashEmptied)]),
+  Effect.all([
+    Effect.forkScoped(keepAgentsUpdated),
+    Effect.forkScoped(keepTrashEmptied),
+    Effect.forkScoped(keepSourcesChecked),
+  ]),
 );
 
 const WatchForAlerts = Layer.effectDiscard(Effect.forkScoped(keepAlertsCurrent));
