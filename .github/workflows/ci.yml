@@ -152,19 +152,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PUSHED_ONTO: ${{ github.event.before }}
         run: |
-          changed=$(git diff --no-renames --ignore-submodules=none --name-only HEAD^1 HEAD)
+          base=$(git rev-parse HEAD^1)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+            git fetch --quiet --depth=1 origin "$base"
+          fi
+          changed=$(git diff --no-renames --ignore-submodules=none --name-only "$base" HEAD)
           elsewhere=$(grep --count --invert-match --extended-regexp '^(docs/|apps/mobile/|(\.changeset/)?[^/]+\.md$)' <<< "$changed" || true)
           if [ -z "$changed" ] || [ "$elsewhere" != 0 ]; then
             exit 0
           fi
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$PUSHED_ONTO&per_page=1" --jq '.workflow_runs[0].conclusion')
-            if [ "$(git rev-parse HEAD^1)" != "$PUSHED_ONTO" ] || [ "$earlier" != success ]; then
-              exit 0
-            fi
-          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "unread=true" >> "$GITHUB_OUTPUT"
       - if: steps.files.outputs.unread == 'true'
         uses: *pnpm-setup
@@ -174,6 +173,8 @@ jobs:
         if: steps.files.outputs.unread == 'true'
         timeout-minutes: 3
         shell: bash
+        env:
+          BASE: ${{ steps.files.outputs.base }}
         run: |
           pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
           task_hashes() {
@@ -181,7 +182,7 @@ jobs:
               jq --compact-output '[.tasks[] | {taskId, hash}] | sort_by(.taskId)'
           }
           merged=$(task_hashes)
-          git checkout --quiet HEAD^1
+          git checkout --quiet "$BASE"
           if [ -n "$merged" ] && [ "$merged" != '[]' ] && [ "$(task_hashes)" = "$merged" ]; then
             echo "unread=true" >> "$GITHUB_OUTPUT"
           fi
@@ -319,6 +320,7 @@ jobs:
     runs-on: *linux
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && 1 || 6 }}
       matrix:
         width: [desktop, phone]
         shard: [1, 2, 3]
