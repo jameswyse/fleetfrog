@@ -28,7 +28,14 @@ import { T3ProjectsReply, T3ProjectsRequest } from "../domain/t3Projects.ts";
 import { BorrowingClones, InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { InstalledSkills, SkillList, WantedSkills } from "../skills/installedSkills.ts";
 import { SkillFile } from "../skills/skillSet.ts";
-import { HistoryActivityReply, HistoryPositions, HistoryReply, SessionTitles } from "./history.ts";
+import {
+  AwaitedSessions,
+  HistoryActivityReply,
+  HistoryPositions,
+  HistoryReply,
+  MissingSessions,
+  SessionTitles,
+} from "./history.ts";
 import { MenuBarReading } from "./menuBar.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
 
@@ -73,6 +80,7 @@ export const HubCommand = Schema.TaggedUnion({
     decompressedMessageLimit: Schema.optionalKey(Count),
     readsT3Threads: Schema.optionalKey(Schema.Boolean),
     savesSessionTitles: Schema.optionalKey(Schema.Boolean),
+    missingSessionSeconds: Schema.optionalKey(Count),
     watchingContainers: Schema.optionalKey(Schema.Boolean),
     recordsCodingAgents: Schema.optionalKey(Schema.Boolean),
     postQuantumFingerprint: Schema.optionalKey(Schema.String),
@@ -210,6 +218,7 @@ export class AgentRpcs extends RpcGroup.make(
   }),
   Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
   Rpc.make("ReportSessionTitles", { payload: SessionTitles }),
+  Rpc.make("ReportMissingSessions", { payload: MissingSessions, success: AwaitedSessions }),
   Rpc.make("ReportLimits", {
     payload: { homes: Schema.Array(HomeLimits) },
     success: LimitsTurn,

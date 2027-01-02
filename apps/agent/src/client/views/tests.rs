@@ -358,6 +358,21 @@ fn activity_order_shows_when_the_session_was_last_active() {
 }
 
 #[test]
+fn a_session_says_whether_the_rest_is_still_arriving_or_never_will() {
+    let mut answer = sessions("Check the pond filter");
+    answer["sessions"][0]["incomplete"] = json!(true);
+    let arriving = at(120, "sessions-list", &answer, json!({}));
+    assert!(arriving.contains("incomplete"), "{arriving}");
+
+    answer["sessions"][0]["endedShort"] = json!(true);
+    let ended = at(120, "sessions-list", &answer, json!({}));
+    assert!(
+        ended.contains("ended short") && !ended.contains("incomplete"),
+        "{ended}"
+    );
+}
+
+#[test]
 fn search_shows_group_names_and_the_last_successful_command() {
     let mut answer = sessions("Check the pond filter");
     answer["counts"] = json!([{

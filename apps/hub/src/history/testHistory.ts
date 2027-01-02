@@ -65,6 +65,7 @@ function uploads(ingest: HistoryIngest["Service"]) {
   return {
     positions: ingest.positions,
     titles: ingest.saveTitles,
+    closeMissing: ingest.closeMissing,
     activity: (
       machine: MachineId,
       { from = unread, chain = "a".repeat(32), events, ...work }: Work,

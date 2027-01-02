@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DateTime, Effect } from "effect";
 import { assert, test } from "ubqtest";
 
+import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { common, header, line, origin, setup } from "../testHistory.ts";
@@ -444,6 +445,31 @@ test(
         after.find((m) => m.model === first),
         before[0],
       );
+    }),
+  ),
+);
+
+test(
+  "a session that ended short stops showing as work in progress",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, claude, position, prepare, read } = yield* measuredHub;
+
+      yield* history.append(machineId, {
+        ...claude,
+        position,
+        pieces: [header, user],
+        target: 3,
+        origin,
+      });
+      yield* prepare;
+      assert.match(yield* read, { uncounted: 0, incomplete: true });
+
+      yield* history.closeMissing(machineId, {
+        tool: claude.tool,
+        missing: [{ session: NativeSessionId.make(claude.session), subagent: null }],
+      });
+      assert.match(yield* read, { uncounted: 0, incomplete: false });
     }),
   ),
 );

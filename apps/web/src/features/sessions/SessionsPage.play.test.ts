@@ -62,6 +62,20 @@ test(
   ),
 );
 
+test(
+  "a session whose log was deleted says it ended short instead of warning that it is incomplete",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(
+        AppRoute.Session({ params: { session: stockSession }, search: {} }),
+      );
+
+      yield* play.expect(Locator.text("Ended short")).toExist();
+      assert.equal(play.root.all(Locator.text("Incomplete")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 for (const route of [
   list,
   AppRoute.Project({

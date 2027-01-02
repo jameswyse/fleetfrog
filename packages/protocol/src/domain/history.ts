@@ -361,6 +361,7 @@ const Hit = Schema.Struct({
   snippet: Schema.String,
   word: Schema.optionalKey(Schema.String),
   incomplete: Schema.Boolean,
+  endedShort: Schema.Boolean,
 });
 
 const Session = Schema.Struct({
@@ -370,6 +371,7 @@ const Session = Schema.Struct({
   events: Count,
   numbering,
   incomplete: Schema.Boolean,
+  endedShort: Schema.Boolean,
   ...lineage,
   latest,
   started: Count,

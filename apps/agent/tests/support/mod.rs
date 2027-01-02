@@ -103,6 +103,8 @@ pub struct State {
     pub t3_reports: Vec<Value>,
     pub coding_agents: Vec<Value>,
     pub titles: Vec<Value>,
+    pub awaited: Vec<Value>,
+    pub missing: Vec<Value>,
     pub usage_reports: Vec<Value>,
     pub advertised: Vec<Value>,
     pub t3_threads: VecDeque<Value>,
@@ -318,6 +320,10 @@ impl State {
             "ReportSessionTitles" => {
                 self.titles.push(payload.clone());
                 Answer::Reply(Value::Null)
+            }
+            "ReportMissingSessions" => {
+                self.missing.push(payload.clone());
+                Answer::Reply(json!({"awaited": self.awaited}))
             }
             "ReportT3Code" => {
                 self.t3_reports.push(payload.clone());

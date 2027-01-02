@@ -68,6 +68,8 @@ If you continue a session on another machine, FleetFrog still collects it from t
 | Antigravity      | `~/.gemini` and the folders T3 Code gives Antigravity                                  |
 | ZCode            | `~/.zcode/cli/db/db.sqlite`, `ZCODE_SESSION_DB_PATH` and `ZCODE_SESSION_DB`            |
 
+**Incomplete** on a session means the rest is still arriving. **Ended short** means its log was deleted from the computer before FleetFrog had all of it, so the session keeps what was collected.
+
 FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok, it keeps only the final answers. For Antigravity, background command output appears once the task log has gone ten minutes without a change.
 
 Before anything leaves the computer, the FleetFrog agent removes passwords, tokens and keys that it recognises. It can miss some, so treat your sessions as private.

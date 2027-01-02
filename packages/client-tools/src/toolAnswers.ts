@@ -86,6 +86,7 @@ export const listedSession = [
   "folder",
   "events",
   "incomplete",
+  "endedShort",
   "match",
   "edit",
 ] as const;

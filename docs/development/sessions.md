@@ -18,6 +18,14 @@ When you change how the agent reads or filters sessions, raise [`parser_version`
 
 When you add an event kind or field that an older hub would refuse, raise `eventVersion` in [`history.ts`](../../packages/protocol/src/agent/history.ts). The hub sends it with the positions it holds, and [`EventForm`](../../apps/agent/src/history/transcript.rs) writes events in a form that hub can read. After the hub is updated, the agent sends the sessions that differ.
 
+### Logs that disappear
+
+A log can be deleted before the hub has all of it, such as when a tool clears out old sessions. The hub then holds fewer events than `target`, and nothing more can arrive.
+
+A hub that closes these sessions sends `missingSessionSeconds` in `Configure`. The agent sends `ReportMissingSessions` for each tool six times in that period, and the hub replies with the recordings from that machine it still waits for. The [agent](../../apps/agent/src/history/missing.rs) reports a recording once its log has been absent from every listing for the whole period. The period starts when the agent first finds the log absent, and starts again when the agent restarts. It reports only in a pass that read all of the tool's session folders: at least one exists, none of them or the folders above them failed to open, and every folder inside was listed. So a folder that isn't mounted or can't be read is never taken for a deleted log. The agent compares with every log it finds, including those in private folders, so leaving a folder out of collection doesn't end its sessions. It checks only Codex, Claude Code, DeepSeek Harness and Pi, where each session is one log file.
+
+The [hub](../../apps/hub/src/history/closeMissingSessions.ts) sets `ended_short` and keeps `target`. The copy finder and Insights treat a session that ended short like a complete one, through [`isFinished`](../../apps/hub/src/history/sessionProgress.ts). The next batch for the session clears `ended_short`, so a log that comes back is collected as usual. Readers get both `incomplete` and `endedShort`.
+
 ### Locks during collection
 
 The hub checks sign-in and locks the user row before it waits for history. Position requests, first batches, activity and titles take the [owner's history lock](../../apps/hub/src/history/lockHistory.ts). A continuation skips that lock. The hub locks the existing session rows the report targets before it [locks the machine row](../../apps/hub/src/history/lockCollectionOwner.ts) and checks the owner and collection switches again.

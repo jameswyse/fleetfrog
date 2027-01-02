@@ -148,6 +148,14 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ).pipe(rpcStorage),
       ReportSessionTitles: (titles) =>
         CurrentMachine.use(({ id }) => history.saveTitles(id, titles)).pipe(rpcStorage),
+      ReportMissingSessions: (missing) =>
+        CurrentMachine.use(({ id }) => history.closeMissing(id, missing)).pipe(
+          Effect.tap(({ closedFor }) =>
+            closedFor ? notices.publish(closedFor, ["sessions"]) : Effect.void,
+          ),
+          Effect.map(({ awaited }) => ({ awaited })),
+          rpcStorage,
+        ),
       ReportLimits: ({ homes }) =>
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;

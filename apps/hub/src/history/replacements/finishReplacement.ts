@@ -130,7 +130,7 @@ export const finishReplacement = Effect.fnUntraced(function* (
     : sql`activity_reader=0,activity_events=0,activity_rows=0`;
 
   yield* sql`update history_sessions h set pieces=r.pieces,chain=r.chain,events=r.events,
-      target=r.target,pending=0,started_at=r.started_at,active_at=r.active_at,prompts=r.prompts,
+      target=r.target,ended_short=false,pending=0,started_at=r.started_at,active_at=r.active_at,prompts=r.prompts,
       reply=r.reply,parent=r.parent,folder=r.folder,fork_of=r.fork_of,
       scratch_project=case when r.folder=h.folder then h.scratch_project end,
       repository=case when r.folder is not distinct from h.folder

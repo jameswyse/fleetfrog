@@ -188,6 +188,16 @@
 {"tag":"ReportSessionTitles","payload":{"tool":"antigravity","titles":[{"session":"00000000-0000-4000-8000-000000000001","title":"Prune the pears"}]}}
 {"tag":"ReportSessionTitles","payload":{"tool":"zcode","titles":[{"session":"00000000-0000-4000-8000-000000000001","title":"Prune the pears"}]}}
 {"tag":"ReportSessionTitles","payload":{"tool":"pi","titles":[{"session":"00000000-0000-4000-8000-000000000001","title":null}]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"codex","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"claude-code","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"deepseek","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"grok-build","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"pi","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"opencode","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"kimi-code","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"antigravity","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"zcode","missing":[]}}
+{"tag":"ReportMissingSessions","payload":{"tool":"claude-code","missing":[{"session":"00000000-0000-4000-8000-000000000001","subagent":null},{"session":"00000000-0000-4000-8000-000000000001","subagent":"fixture"}]}}
 {"tag":"HistoryActivity","payload":{"version":4,"tool":"claude-code","session":"00000000-0000-4000-8000-000000000002","subagent":"a1b2c3","transcript":{"pieces":64,"chain":"4a56472fcd8f7e562881768b1a3eb5d0ed44c5dc9ac20223f8b33a4ca8be73b9"},"from":{"reader":3,"events":0,"rows":0,"chain":""},"to":{"reader":3,"events":24,"rows":1,"chain":"3462980d024dff16fd6a6b54cfe4fc5e"},"rows":[{"at":"2026-12-20T10:00:04.000Z","event":6,"files":[{"added":2,"line":2,"path":"/orchard/labels.txt","removed":1}],"key":"label","kind":"tool","outcome":"ok","permission":"rule","turn":"turn-1","until":"2026-12-20T10:00:05.000Z"}]}}
 {"tag":"ReportCodingAgents","payload":{"programs":[{"_tag":"Installed","tool":"codex","version":"1.2.3"},{"_tag":"Installed","tool":"claude-code","version":"1.2.3"},{"_tag":"Installed","tool":"deepseek","version":"1.2.3"},{"_tag":"Installed","tool":"grok-build","version":"1.2.3"},{"_tag":"Installed","tool":"pi","version":"1.2.3"},{"_tag":"Installed","tool":"opencode","version":"1.2.3"},{"_tag":"Installed","tool":"kimi-code","version":"1.2.3"},{"_tag":"Installed","tool":"antigravity","version":"1.2.3"},{"_tag":"Installed","tool":"zcode","version":"1.2.3"}]}}
 {"tag":"ReportCodingAgents","payload":{"programs":[{"_tag":"Installed","tool":"codex","version":null},{"_tag":"Installed","tool":"claude-code","version":null},{"_tag":"Installed","tool":"deepseek","version":null},{"_tag":"Installed","tool":"grok-build","version":null},{"_tag":"Installed","tool":"pi","version":null},{"_tag":"Installed","tool":"opencode","version":null},{"_tag":"Installed","tool":"kimi-code","version":null},{"_tag":"Installed","tool":"antigravity","version":null},{"_tag":"Installed","tool":"zcode","version":null}]}}
