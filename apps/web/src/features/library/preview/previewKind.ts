@@ -1,6 +1,8 @@
 import { isText, type LibraryFile } from "@fleetfrog/protocol/library/libraryFiles";
 import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
+import type { ModelFormat } from "./model/readModel.ts";
+
 export type PreviewKind =
   | "audio"
   | "image"
@@ -15,6 +17,16 @@ export type PreviewKind =
 
 const videoTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 const tableTypes = new Set(["text/csv", "text/tab-separated-values"]);
+
+const modelFormats = new Map<string, ModelFormat>([
+  ["model/stl", "stl"],
+  ["model/3mf", "3mf"],
+  ["model/obj", "obj"],
+  ["model/gltf-binary", "glb"],
+  ["model/gltf+json", "gltf"],
+]);
+
+export const modelFormat = (mediaType: string) => modelFormats.get(mediaType);
 
 export function previewKind({
   mediaType,
@@ -36,7 +48,7 @@ export function previewKind({
     return "pdf";
   }
 
-  if (mediaType === "model/stl" || mediaType === "model/3mf") {
+  if (modelFormat(mediaType) !== undefined) {
     return "model";
   }
 

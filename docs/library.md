@@ -44,7 +44,7 @@ Filter by type, pins, project, date or who saved the file, or search names, desc
 
 If FleetFrog can't link a session to a save, the app supplies its own name and uses the machine the CLI identified at sign-in, when known.
 
-Open a file to view it. Next to it you can see its project and the session that made it, if known. Documents, code, images, videos, audio, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. CSV and TSV files open as tables you can sort. You can download any file from its menu or page, including types the dashboard can't open.
+Open a file to view it. Next to it you can see its project and the session that made it, if known. Documents, code, images, videos, audio, PDFs, web pages up to 16 MiB and 3D models (STL, 3MF, OBJ, GLB and glTF) open in the dashboard. CSV and TSV files open as tables you can sort. Models show their shape and plain colours, without textures. Save a glTF file in one folder with the files it names, and export GLB and glTF files without Draco or Meshopt compression. You can download any file from its menu or page, including types the dashboard can't open.
 
 Use **Open in new tab** to give a file or a folder with **Keep together** the whole tab. Web pages use the same scripts and saved page data as they do in the dashboard. If a long text preview ends early, choose **Open in Library** to download the full file.
 

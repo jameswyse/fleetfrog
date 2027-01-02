@@ -1,38 +1,34 @@
-import { Schema } from "effect";
 import {
-  BufferAttribute,
   Group,
+  InstancedMesh,
+  Loader,
   LoadingManager,
   Mesh,
+  MeshStandardMaterial,
   type BufferGeometry,
   type Object3D,
 } from "three";
 import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { ThreeMFLoader } from "three/addons/loaders/3MFLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 
-export type ModelFormat = "stl" | "3mf";
+import { largestModel, largestUnpacked, ModelTooLarge, mostTriangles } from "./modelLimits.ts";
+import { isMesh, readGltf, type ReadBeside } from "./readGltf.ts";
 
-export const largestModel = 150_000_000;
+export type ModelFormat = "stl" | "3mf" | "obj" | "glb" | "gltf";
 
 const stlHeaderBytes = 84;
 const stlTriangleBytes = 50;
 const textStart = "solid";
 const lastTextStart = 4;
-const largestUnpacked = 400_000_000;
+const mostObjCorners = (largestModel / stlTriangleBytes) * 3;
 
 const objectId =
   /<(?:\w+:)?object(?:\s+(?!id\s*=)[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s+id\s*=\s*["']([^"']+)/gu;
 
 const emptyPicture = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const withoutTextures = new LoadingManager().setURLModifier(() => emptyPicture);
-
-export class ModelTooLarge extends Schema.TaggedError<
-  ModelTooLarge,
-  { readonly brand: unique symbol }
->()("ModelTooLarge", {}) {}
-
-const isMesh = (part: Object3D): part is Mesh => part instanceof Mesh;
 
 function checkStl(bytes: ArrayBuffer) {
   if (bytes.byteLength >= stlHeaderBytes) {
@@ -95,29 +91,142 @@ function countTriangles({ index, attributes: { position } }: BufferGeometry) {
   return position === undefined ? 0 : (index ?? position).count / 3;
 }
 
-export function readModel(bytes: ArrayBuffer, format: ModelFormat) {
-  if (format === "stl") {
-    checkStl(bytes);
-  } else {
-    check3mf(bytes);
+const lineFeed = 10;
+const carriageReturn = 13;
+const backslash = 92;
+const face = 102;
+const polyline = 108;
+const point = 112;
+const object = 111;
+const group = 103;
+const usesMaterial = 117;
+const startsPart = new Set([object, group, usesMaterial]);
+const partCost = 100;
+const spaces = /\s/u;
+
+function cornersBuilt(lineStart: number, corners: number) {
+  if (lineStart === face) {
+    return Math.max(0, corners - 2) * 3;
   }
 
-  const model =
-    format === "stl"
-      ? new Group().add(new Mesh(new STLLoader().parse(bytes)))
-      : new ThreeMFLoader(withoutTextures).parse(bytes);
+  if (lineStart === polyline) {
+    return Math.max(0, corners - 1) * 2;
+  }
 
+  return lineStart === point ? Math.max(1, corners) : 0;
+}
+
+function weighObj(text: string) {
+  let drawn = 0;
+  let other = 0;
+  let lineStart = 0;
+  let corners = 0;
+  let inCorner = false;
+
+  const endLine = () => {
+    const built = cornersBuilt(lineStart, corners);
+
+    drawn += built;
+    other += built > 0 || lineStart === 0 ? 0 : startsPart.has(lineStart) ? partCost : 1;
+    lineStart = 0;
+    corners = 0;
+    inCorner = false;
+  };
+
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    const next = text.charCodeAt(index + 1);
+    const continuesAfter = next === carriageReturn ? text.charCodeAt(index + 2) : next;
+
+    if (code === backslash && continuesAfter === lineFeed) {
+      index += next === carriageReturn ? 2 : 1;
+    } else if (code === lineFeed) {
+      endLine();
+    } else if ((code <= 32 || code >= 160) && spaces.test(text.charAt(index))) {
+      inCorner = false;
+    } else if (lineStart === 0) {
+      lineStart = code;
+    } else if (!inCorner) {
+      inCorner = true;
+      corners += 1;
+    }
+  }
+
+  endLine();
+
+  return Math.max(drawn, other);
+}
+
+function readObj(bytes: ArrayBuffer) {
+  const text = new TextDecoder().decode(bytes);
+
+  if (weighObj(text) > mostObjCorners) {
+    throw new ModelTooLarge();
+  }
+
+  const model = new OBJLoader().parse(text);
+  const uncolored = new MeshStandardMaterial({ name: Loader.DEFAULT_MATERIAL_NAME });
+
+  model.traverse((part) => {
+    if (isMesh(part)) {
+      part.material = uncolored;
+    }
+  });
+
+  return model;
+}
+
+function upright(model: Object3D) {
+  model.rotation.x = Math.PI / 2;
+  model.updateMatrixWorld(true);
+
+  return model;
+}
+
+const readers: Record<
+  ModelFormat,
+  (bytes: ArrayBuffer, readBeside: ReadBeside) => Object3D | Promise<Object3D>
+> = {
+  stl: (bytes) => {
+    checkStl(bytes);
+
+    return new Group().add(new Mesh(new STLLoader().parse(bytes)));
+  },
+  "3mf": (bytes) => {
+    check3mf(bytes);
+
+    return new ThreeMFLoader(withoutTextures).parse(bytes);
+  },
+  obj: (bytes) => upright(readObj(bytes)),
+  glb: (bytes, readBeside) => readGltf(bytes, readBeside).then(upright),
+  gltf: (bytes, readBeside) => readGltf(bytes, readBeside).then(upright),
+};
+
+const mostDrawn: Partial<Record<ModelFormat, number>> = { glb: mostTriangles, gltf: mostTriangles };
+
+export async function readModel(bytes: ArrayBuffer, format: ModelFormat, readBeside: ReadBeside) {
+  const model = await readers[format](bytes, readBeside);
   const meshes: Mesh[] = [];
 
   model.traverse((part) => {
-    if (isMesh(part) && part.geometry.getAttribute("position") instanceof BufferAttribute) {
+    if (isMesh(part) && part.geometry.hasAttribute("position")) {
       meshes.push(part);
     }
   });
 
-  if (meshes.every(({ geometry }) => countTriangles(geometry) === 0)) {
+  const triangles = meshes.map(
+    (mesh) => countTriangles(mesh.geometry) * (mesh instanceof InstancedMesh ? mesh.count : 1),
+  );
+
+  if (triangles.reduce((total, count) => total + count, 0) > (mostDrawn[format] ?? Infinity)) {
+    throw new ModelTooLarge();
+  }
+
+  if (triangles.every((count) => count === 0)) {
     throw new Error("The file has no shapes to show.");
   }
 
   return { model, meshes };
 }
+
+export type ReadModel = Awaited<ReturnType<typeof readModel>>;
