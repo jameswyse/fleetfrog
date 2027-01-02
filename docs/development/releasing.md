@@ -22,7 +22,7 @@ The [release workflow](../../.github/workflows/release.yml) runs on every push t
 
 Its **Hub image** check upgrades the last published version, from its public image and Git tag, to the new one, goes back with `undo-upgrade` if the database changed, and upgrades again. The release workflow repeats this before it drafts a release, and when you run it by hand, so a failure stops the release. To run it yourself on Linux, build the agent and the hub image, then run `pnpm test:compose:release <image>`.
 
-Its **Agents on macOS** and **Mac release build** checks wait for the Linux checks and use GitHub's Macs. The Windows agent and mobile workflows don't run on it. To run any of them on the release candidate yourself, start them on its branch. A manual run reports under the same check names on the same commit, and GitHub reads the newest result:
+Its **Agents on macOS** and **Mac release build** checks wait for the Linux checks and use GitHub's Macs. The Windows agent and mobile workflows don't run on it. To run any of them on the release candidate yourself, start them on its branch. GitHub doesn't count a manual run towards the pull request's checks, so read each run's result in the Actions tab before you merge:
 
 ```sh
 gh workflow run ci.yml --ref changeset-release/main -f macos=true
