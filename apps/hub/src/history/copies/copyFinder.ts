@@ -72,6 +72,41 @@ const settleForks = Effect.fnUntraced(function* (owner: UserId) {
           and source.compared_events=source.events and source.events=source.target)`;
 });
 
+const shortQueue = 100;
+
+const readShortQueue = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const queue = yield* sql`select session from history_sessions
+    where owner=${owner} and compared_events<events
+    order by session limit ${shortQueue + 1}`.pipe(Effect.flatMap(decodeWaiting));
+
+  return queue.length > shortQueue ? undefined : queue.map(({ session }) => session);
+});
+
+const isQueued = (
+  sql: SqlClient.SqlClient,
+  queue: ReadonlyArray<typeof SessionId.Type> | undefined,
+) =>
+  queue === undefined
+    ? sql`h.compared_events<h.events`
+    : sql`h.session=any(${queue}::uuid[]) and h.compared_events<h.events`;
+
+export const skipWithoutCopies = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+  const queue = yield* readShortQueue(owner);
+
+  yield* sql`update history_sessions h set compared_events=events
+    where h.owner=${owner} and ${isQueued(sql, queue)} and (
+      h.parent is not null
+      or h.events=h.target and h.copy_of is null
+        and not exists(select 1 from history_sessions o where ${startedTogether(sql)})
+        and (h.source_tool is not null or (h.fork_of is null and not exists(
+          select 1 from history_sessions f where f.owner=h.owner and f.fork_of=h.session)))
+        and not exists(select 1 from history_sessions c where c.owner=h.owner and c.copy_of=h.session)
+    )`;
+});
+
 const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
@@ -83,23 +118,16 @@ const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
       and f.owner=h.owner and f.machine=h.machine and f.source_tool is null
       and f.fork_of=h.session and f.copy_of is null and f.compared_events>0`;
 
-  yield* sql`update history_sessions h set compared_events=events
-    where h.owner=${owner} and h.compared_events<h.events and (
-      h.parent is not null
-      or h.events=h.target and h.copy_of is null
-        and not exists(select 1 from history_sessions o where ${startedTogether(sql)})
-        and (h.source_tool is not null or (h.fork_of is null and not exists(
-          select 1 from history_sessions f where f.owner=h.owner and f.fork_of=h.session)))
-        and not exists(select 1 from history_sessions c where c.owner=h.owner and c.copy_of=h.session)
-    )`;
+  yield* skipWithoutCopies(owner);
   yield* settleForks(owner);
 });
 
-const readWaiting = Effect.fnUntraced(function* (owner: UserId) {
+export const readWaiting = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
+  const queue = yield* readShortQueue(owner);
 
   return yield* sql`select h.session from history_sessions h
-    where h.owner=${owner} and h.compared_events<h.events and ${isSettled(sql, "h")}
+    where h.owner=${owner} and ${isQueued(sql, queue)} and ${isSettled(sql, "h")}
       and not exists(select 1 from history_sessions l
         where l.owner=h.owner and l.session=h.copy_of and l.events<l.target)
     order by h.active_at desc nulls last,h.session`.pipe(Effect.flatMap(decodeWaiting));
