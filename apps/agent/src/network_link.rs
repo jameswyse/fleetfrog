@@ -304,7 +304,7 @@ mod system {
             data.ifmd_data.ifi_baudrate
         };
 
-        (baud_rate < u64::from(u32::MAX)).then_some(baud_rate / BITS_PER_MEGABIT)
+        Some(baud_rate / BITS_PER_MEGABIT)
     }
 
     pub async fn read_link(_virtual_machine: bool) -> Option<NetworkLink> {
