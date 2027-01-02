@@ -83,7 +83,7 @@ This runs formatting, lint, type checks, builds and unit tests. The hub's tests 
 
 If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out two checks. The macOS agent tests run on pull requests to `main`. The installation upgrade test runs on pull requests whose base branch has `tests/compose/orchard.ts`.
 
-A new commit cancels the previous CI run for that pull request. Each push to `main` also replaces the previous push's run. Manual runs and reruns are independent.
+A new commit cancels the previous CI run for that pull request. On `main`, a run in progress finishes and a newer push replaces only a run that is waiting to start. Later pushes wait behind a run that is stuck, so cancel it. Manual runs and reruns are independent.
 
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
