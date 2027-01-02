@@ -78,10 +78,11 @@ for (const file of process.env.WATCHED_WORKFLOWS.split(" ")) {
 const runner = process.env.MAC_RUNNER;
 
 if (runner) {
-  const jobs = ["queued", "in_progress"]
+  const runs = ["queued", "in_progress"]
     .flatMap((status) => api(`actions/runs?status=${status}&per_page=100`).workflow_runs)
-    .filter((run) => run.head_repository?.full_name === repository)
-    .flatMap(jobsOf);
+    .filter((run) => run.head_repository?.full_name === repository);
+
+  const jobs = [...new Map(runs.map((run) => [run.id, run])).values()].flatMap(jobsOf);
 
   report(waitingMacJobs({ jobs, runner, now: Date.now(), ...earlier(waitingTitle) }));
 }

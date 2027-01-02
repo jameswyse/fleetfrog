@@ -3,8 +3,10 @@ const waitLimitMinutes = 20;
 const passed = (run) => run.conclusion === "success";
 const failed = (run) => ["failure", "timed_out", "startup_failure"].includes(run.conclusion);
 
+const neverStarted = (job) => job.conclusion === "cancelled" && job.steps.length === 0;
+
 const stopped = (job) =>
-  job.steps.length > 0 && ["failure", "timed_out", "cancelled"].includes(job.conclusion);
+  ["failure", "timed_out", "cancelled"].includes(job.conclusion) && !neverStarted(job);
 
 const after = (issue, time) => !issue || Date.parse(time) > Date.parse(issue.created_at);
 
@@ -23,7 +25,7 @@ export function failingWorkflow({ workflow, latest, jobs, passing, open, lastRep
 
   const stoppedJobs = jobs.filter(stopped);
 
-  if (jobs.length > 0 && stoppedJobs.length === 0) {
+  if (stoppedJobs.length === 0 && jobs.some(neverStarted)) {
     return undefined;
   }
 
@@ -33,7 +35,7 @@ export function failingWorkflow({ workflow, latest, jobs, passing, open, lastRep
       `[${workflow} run ${latest.run_number}](${latest.html_url}) failed on \`main\` at ${latest.head_sha.slice(0, 9)}.`,
       stoppedJobs.length > 0
         ? `Jobs that didn't pass:\n${stoppedJobs.map((job) => `- ${job.name}`).join("\n")}`
-        : "The run stopped before any job started.",
+        : "The run lists no job that failed.",
       passing
         ? `[Changes since the last passing run](${latest.repository.html_url}/compare/${passing.head_sha}...${latest.head_sha})`
         : "No earlier passing run was found.",
