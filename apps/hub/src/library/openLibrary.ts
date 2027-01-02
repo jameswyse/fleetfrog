@@ -132,7 +132,7 @@ const lastReplacement = (sql: Sql) => sql`(
       select next.replaced_by,step+1 from replacements r
         join library_archives next on next.item_id=r.item
       where next.replaced_by is not null
-    )
+    ) cycle item set looped using seen
     select json_build_object('item',i.id,'title',i.title,'archived',i.in_archive)
     from replacements r join items i on i.id=r.item
     where not i.in_trash order by r.step desc limit 1)`;
