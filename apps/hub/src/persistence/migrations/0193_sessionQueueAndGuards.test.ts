@@ -22,7 +22,7 @@ const neverActive = SessionId.make(randomUUID());
 const counted = SessionId.make(randomUUID());
 
 const upgrade = upgradedTestDatabase(
-  "0192_sessionQueueAndGuards",
+  "0193_sessionQueueAndGuards",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
