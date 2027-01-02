@@ -89,9 +89,9 @@ CI also checks the project invariants and runs [end-to-end tests](end-to-end-tes
 
 GitHub hosts CI by default. Setting the repository's `USE_BOAT` Actions variable to `true` moves the Linux builds and tests to Boat for approved accounts' pull requests and manual runs. Re-running a job uses GitHub's. If Boat can't start a runner, cancel the run and select **Re-run all jobs** to use GitHub's. Pushes to `main` and pull requests from forks always use GitHub's.
 
-Setting the `MAC_RUNNER` Actions variable to another runner's label moves the macOS agent tests and the iOS simulator workflow to that runner. Delete the variable to return them to GitHub's Macs. If a job is already waiting for that runner, cancel the run and select **Re-run all jobs** afterwards. Pull requests from forks, the Mac release build check and the release workflow always use GitHub's.
+Setting the `MAC_RUNNER` Actions variable to another runner's label moves the macOS agent tests and the iOS simulator workflow to that runner. Delete the variable to return them to GitHub's Macs. If a job is already waiting for that runner, cancel the run and select **Re-run all jobs** afterwards. The Mac release build check and the release workflow always use GitHub's. So do pull requests from forks, unless one changes the workflow itself, so read a fork's workflow changes before you approve its run.
 
-Before requesting a Mac, CI checks for a previous macOS test result with the same inputs. When Turbo finds one, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac.
+Before requesting a Mac, CI checks for a previous macOS test result with the same inputs, and whether a pull request changes those inputs at all. When Turbo finds a result, or the inputs match the base branch, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac. The tests wait for the build to pass, and don't run on the Version packages pull request, which changes only versions and changelogs.
 
 The **Windows agent** workflow runs when the agent changes. It tests the [Windows build](../../apps/agent/README.md#try-it-on-windows) and saves the program for x64 and ARM PCs with the run. It isn't required to merge.
 
