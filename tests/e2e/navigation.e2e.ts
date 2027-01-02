@@ -437,7 +437,10 @@ test("[deterministic] an incompatible dashboard reloads at the same place when t
   await browser.setViewport({ width: 390, height: 320 });
   await app.open("/fleet");
   await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
+  const pageTop = () => browser.evaluate<number>("() => Math.round(scrollY)");
   await browser.evaluate("() => scrollTo(0, 150)");
+  const position = await pageTop();
+  expect(position).toBeGreaterThan(0);
   await browser.evaluate(`(() => {
     ${incompatibleFleet}
     hubSocket.close();
@@ -447,7 +450,7 @@ test("[deterministic] an incompatible dashboard reloads at the same place when t
       browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
     )
     .toBe("reload");
-  await expect.poll(() => browser.evaluate<number>("() => Math.round(scrollY)")).toBe(150);
+  await expect.poll(pageTop).toBe(position);
 });
 
 test("[deterministic] Containers remembers Summary separately from Grid across all resource tabs", async ({
