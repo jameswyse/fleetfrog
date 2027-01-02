@@ -137,7 +137,8 @@ jobs:
           PUSHED_ONTO: ${{ github.event.before }}
         run: |
           changed=$(git diff --no-renames --ignore-submodules=none --name-only HEAD^1 HEAD)
-          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|apps/mobile/|(\.changeset/)?[^/]+\.md$)' <<< "$changed"; then
+          elsewhere=$(grep --count --invert-match --extended-regexp '^(docs/|apps/mobile/|(\.changeset/)?[^/]+\.md$)' <<< "$changed" || true)
+          if [ -z "$changed" ] || [ "$elsewhere" != 0 ]; then
             exit 0
           fi
           if [ "$GITHUB_EVENT_NAME" = push ]; then
