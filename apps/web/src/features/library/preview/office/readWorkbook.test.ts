@@ -142,13 +142,13 @@ test("a number rounds to the decimal places its format asks for, however many th
 });
 
 test("a cell with no saved value shows its formula, or nothing", () => {
-  const rows = `<row><c><f>B2*C2</f></c><c t="s"/><c t="b"><v>true</v></c><c t="s"><v></v></c><c><f t="shared" si="0"/></c><c t="str"><f>IF(A9="","",A9*2)</f><v></v></c><c t="str"><f>A1</f><v>kept</v></c></row>`;
+  const rows = `<row><c><f>B2*C2</f></c><c><f>D2*E2</f><v></v></c><c t="s"/><c t="b"><v>true</v></c><c t="s"><v></v></c><c><f t="shared" si="0"/></c><c t="str"><f>IF(A9="","",A9*2)</f><v></v></c><c t="str"><f>A1</f><v>kept</v></c></row>`;
 
   const read = readWorkbook(
     workbookOf({ strings: ["first"], sheets: [{ name: "n".repeat(500), rows }] }),
   ).sheets[0];
 
-  assert.deepEqual(read?.rows, [["=B2*C2", "", "TRUE", "", "", "", "kept"]]);
+  assert.deepEqual(read?.rows, [["=B2*C2", "=D2*E2", "", "TRUE", "", "", "", "kept"]]);
   assert.equal(read?.name.length, 100);
 });
 
@@ -174,6 +174,31 @@ test("a cell far to the right doesn't widen its row past the columns the table s
 
   assert.deepEqual(sheet?.rows, [["1"]]);
   assert.equal(sheet?.columns, 16_384);
+
+  const [styled] = readWorkbook(
+    workbookOf({
+      sheets: [
+        {
+          name: "Styled",
+          rows: `<row><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="CV1" s="0"/><c r="XFD1" s="0"/></row>`,
+        },
+      ],
+    }),
+  ).sheets;
+
+  assert.equal(styled?.columns, 2);
+});
+
+test("an optional decimal place shows only when it's needed, and a tiny number shows without an exponent", () => {
+  const styles = `<numFmts count="1"><numFmt numFmtId="164" formatCode="0.##%"/></numFmts>
+    <cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs>`;
+
+  const rows = `<row><c s="1"><v>0.0047</v></c><c s="1"><v>0.5</v></c><c s="1"><v>0.125</v></c><c><v>5.68E-14</v></c><c><v>-2.5e-7</v></c></row>`;
+
+  assert.deepEqual(
+    readWorkbook(workbookOf({ styles, sheets: [{ name: "Rates", rows }] })).sheets[0]?.rows,
+    [["0.47%", "50%", "12.5%", "0.0000000000000568", "-0.00000025"]],
+  );
 });
 
 test("a long sheet is cut at whole rows, and the sheets after it share what room is left", () => {
