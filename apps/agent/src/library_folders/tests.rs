@@ -322,6 +322,11 @@ fn a_folder_left_out_of_collection_is_refused_however_its_name_is_written() {
         read(&root, "Clients/acme/contract.md", 0, None, &kept).map(|piece| piece.size),
         Err(Problem::Missing)
     );
+    assert_eq!(list(&root, "clients/ACME", 0, &kept), Err(Problem::Missing));
+    assert_eq!(
+        read(&root, "CLIENTS/acme/contract.md", 0, None, &kept).map(|piece| piece.size),
+        Err(Problem::Missing)
+    );
     assert_eq!(
         read(&root, "Clients/acme/contract.md", 0, None, &HashSet::new()).map(|piece| piece.size),
         Ok(5)
