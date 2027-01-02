@@ -87,6 +87,8 @@ A new commit cancels the previous CI run for that pull request. On `main`, a run
 
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
+When a change touches only `docs`, changesets and the Markdown files at the top of the repository, CI checks their formatting and skips everything else. No build or test reads those files.
+
 GitHub hosts CI by default. Setting the repository's `USE_BOAT` Actions variable to `true` moves the Linux builds and tests to Boat for approved accounts' pull requests and manual runs. Re-running a job uses GitHub's. If Boat can't start a runner, cancel the run and select **Re-run all jobs** to use GitHub's. Pushes to `main` and pull requests from forks always use GitHub's.
 
 Setting the `MAC_RUNNER` Actions variable to another runner's label moves the macOS agent tests and the iOS simulator workflow to that runner. Delete the variable to return them to GitHub's Macs. If a job is already waiting for that runner, cancel the run and select **Re-run all jobs** afterwards. The Mac release build check and the release workflow always use GitHub's. So do pull requests from forks, unless one changes the workflow itself, so read a fork's workflow changes before you approve its run.

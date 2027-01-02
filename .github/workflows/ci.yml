@@ -16,6 +16,8 @@ concurrency:
 jobs:
   build:
     name: Build
+    needs: changes
+    if: &when-read ${{ !cancelled() && needs.changes.outputs.unread != 'true' }}
     runs-on: &linux >-
       ${{
         vars.USE_BOAT == 'true' &&
@@ -55,6 +57,8 @@ jobs:
 
   static:
     name: Static checks, Linux agent tests and project invariants
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: *linux
     timeout-minutes: 65
     steps:
@@ -66,17 +70,22 @@ jobs:
           path: .turbo/cache
           key: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
           restore-keys: checks-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
-      - run: pnpm check --concurrency=2
+      - if: needs.changes.outputs.unread == 'true'
+        run: pnpm format:check:root
+      - if: needs.changes.outputs.unread != 'true'
+        run: pnpm check --concurrency=2
         timeout-minutes: 15
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && needs.changes.outputs.unread != 'true' }}
         run: pnpm test:unit --filter=@fleetfrog/agent
         timeout-minutes: 15
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && needs.changes.outputs.unread != 'true' }}
         run: pnpm test:invariants
         timeout-minutes: 30
 
   hub-tests:
     name: Hub tests
+    needs: changes
+    if: *when-read
     runs-on: *linux
     timeout-minutes: 15
     steps:
@@ -88,7 +97,7 @@ jobs:
   other-unit-tests:
     name: Other unit tests
     needs: build
-    if: &after-build ${{ !cancelled() && needs.build.result != 'cancelled' }}
+    if: &after-build ${{ !cancelled() && !contains(fromJSON('["cancelled", "skipped"]'), needs.build.result) }}
     runs-on: *linux
     timeout-minutes: 15
     steps:
@@ -102,16 +111,73 @@ jobs:
 
   verify:
     name: Verify
-    needs: [build, static, hub-tests, other-unit-tests]
+    needs: [changes, build, static, hub-tests, other-unit-tests]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 2
     steps:
-      - run: |
-          test "${{ needs.build.result }}" = success
+      - env:
+          WHEN_READ: ${{ needs.changes.outputs.unread == 'true' && 'skipped' || 'success' }}
+        run: |
+          test "${{ needs.build.result }}" = "$WHEN_READ"
           test "${{ needs.static.result }}" = success
-          test "${{ needs.hub-tests.result }}" = success
-          test "${{ needs.other-unit-tests.result }}" = success
+          test "${{ needs.hub-tests.result }}" = "$WHEN_READ"
+          test "${{ needs.other-unit-tests.result }}" = "$WHEN_READ"
+
+  changes:
+    name: Check what the change touches
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      unread: ${{ steps.tasks.outputs.unread }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: files
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED_ONTO: ${{ github.event.before }}
+        run: |
+          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|\.changeset/|[^/]+\.md$)' <<< "$changed"; then
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$PUSHED_ONTO&per_page=1" --jq '.workflow_runs[0].conclusion')
+            if [ "$(git rev-parse HEAD^1)" != "$PUSHED_ONTO" ] || [ "$earlier" != success ]; then
+              exit 0
+            fi
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            exit 0
+          fi
+          echo "unread=true" >> "$GITHUB_OUTPUT"
+      - if: steps.files.outputs.unread == 'true'
+        uses: *pnpm-setup
+        with:
+          install: false
+      - id: tasks
+        if: steps.files.outputs.unread == 'true'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
+          task_hashes() {
+            pnpm --silent exec turbo run build format:check lint typecheck test:unit test:invariants '//#lint:root' '//#typecheck:tooling' --dry=json |
+              jq --compact-output '[.tasks[] | {taskId, hash}] | sort_by(.taskId)'
+          }
+          merged=$(task_hashes)
+          git checkout --quiet HEAD^1
+          if [ -n "$merged" ] && [ "$merged" != '[]' ] && [ "$(task_hashes)" = "$merged" ]; then
+            echo "unread=true" >> "$GITHUB_OUTPUT"
+          fi
 
   macos-cache:
     name: Check the macOS agent cache
