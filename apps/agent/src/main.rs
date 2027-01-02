@@ -56,6 +56,7 @@ cfg_select! {
         mod inspect;
         mod installed_app;
         mod installed_programs;
+        mod library_folders;
         mod limits;
         mod local_settings;
         #[cfg(test)]

@@ -133,6 +133,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     send: sharing ? ["/Users/demo/Projects"] : [],
     receive: sharing ? ["/Users/demo/Downloads"] : [],
     excluded: ["/Users/demo/Private"],
+    library: machine.spec.key === "macbook" ? ["/Users/kit/Documents"] : [],
   };
 
   let revision = randomUUID();
@@ -142,6 +143,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     repositories: true,
     "t3-projects": hasDemoT3Code(machine.spec.key) && machine.spec.key !== "studio",
     skills: allowsDemoSkills(machine.spec.key),
+    "library-folders": folders.library.length > 0,
   };
 
   const t3Projects = demoT3Projects(startingT3Projects(machine));
@@ -174,6 +176,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       },
     }),
     sendsProjectFiles: true,
+    ...(!old && { readsLibraryFolders: true, libraryFolders: [...folders.library] }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
 
@@ -578,6 +581,15 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
               break;
             }
+
+            case "ShowInLibrary":
+              folders.library = [...new Set([...folders.library, operation.path])].toSorted();
+              permissions["library-folders"] = true;
+              break;
+            case "HideFromLibrary":
+              folders.library = folders.library.filter((p) => p !== operation.path);
+              permissions["library-folders"] = folders.library.length > 0;
+              break;
           }
 
           revision = randomUUID();
@@ -601,6 +613,13 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         }),
       Transfer: ({ requestId, request }) =>
         send(client.ReportTransfer({ requestId, reply: transfer(request) })),
+      ReadLibraryFolder: ({ requestId }) =>
+        send(
+          client.ReportLibraryFolder({
+            requestId,
+            reply: { _tag: "Failed", problem: "NotAllowed" },
+          }),
+        ),
       CreateFolder: ({ requestId, path }) =>
         send(client.ReportFolder({ requestId, outcome: createFolder(machine, path) })),
       T3Projects: ({ requestId, request }) =>

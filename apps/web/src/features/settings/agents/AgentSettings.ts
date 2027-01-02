@@ -57,6 +57,7 @@ const Model = Schema.Struct({
   folders: Schema.Array(FolderList),
   showFolders: Schema.Boolean,
   path: Schema.String,
+  libraryPath: Schema.String,
   notice: Schema.String,
   problem: Schema.String,
 });
@@ -73,6 +74,7 @@ const initial = {
   folders: [],
   showFolders: false,
   path: "",
+  libraryPath: "",
   notice: "",
   problem: "",
 };
@@ -89,6 +91,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedFolders: { target: Target },
   ReceivedFolders: { folders: Schema.Array(FolderList), problem: Schema.String },
   TypedPath: { path: Schema.String },
+  TypedLibraryPath: { path: Schema.String },
 });
 type H = Html.H<typeof Message.Type>;
 
@@ -124,6 +127,10 @@ function isAllowed(machine: Machine, permission: AgentPermission) {
     const allows = permission === "skills" ? machine.allowsSkills : machine.allowsT3Projects;
 
     return capabilities(machine) ? allows === true : allows;
+  }
+
+  if (permission === "library-folders") {
+    return tiers && machine.libraryFolders !== undefined;
   }
 
   return tiers?.includes(permission);
@@ -383,6 +390,10 @@ function warning(op: AgentSetting) {
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
     RemoveTransferFolder: () =>
       "Files stay in place. Removing the last folder turns this permission off.",
+    ShowInLibrary: () =>
+      "Hub admins and their agents can browse, open and copy the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
+    HideFromLibrary: () =>
+      "Files stay on the machine. Copies saved to the Library stay there. Removing the last folder turns this permission off.",
   });
 }
 
@@ -410,6 +421,8 @@ function confirmation(h: H, model: Model, machine: Machine) {
           Exclude: "Exclude folder",
           Include: "Remove exclusion",
           RemoveTransferFolder: "Remove folder",
+          ShowInLibrary: "Show folder in the Library",
+          HideFromLibrary: "Stop showing folder",
         }[op._tag];
 
   return h.div
@@ -446,6 +459,7 @@ const headings = {
   receive: "Receive",
   "t3-projects": "Projects",
   skills: "Install",
+  "library-folders": "Folders",
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
@@ -455,6 +469,7 @@ const groups = [
   ["Files", 2],
   ["T3 Code", 1],
   ["Skills", 1],
+  ["Library", 1],
 ] as const;
 
 const searchRef = Html.ref("Search agents", "input");
@@ -662,10 +677,30 @@ function command(h: H, text: string, key: string) {
   );
 }
 
+const folderHeadings = {
+  excluded: "Excluded from session collection",
+  send: "Send files from",
+  receive: "Receive files in",
+  library: "Shown in the Library",
+};
+
+function editedList(operation: AgentSetting): keyof typeof folderHeadings | null {
+  if (operation._tag === "Permission") {
+    return null;
+  }
+
+  if (operation._tag === "RemoveTransferFolder") {
+    return operation.receive ? "receive" : "send";
+  }
+
+  return operation._tag === "Exclude" || operation._tag === "Include" ? "excluded" : "library";
+}
+
 function folderEditor(h: H, model: Model, m: Machine) {
   const t = target(m);
   const folders = folderList(model, t);
   const exclusion = model.path.trimStart();
+  const shown = model.libraryPath.trimStart();
 
   if (!folders) {
     return h.div
@@ -681,60 +716,86 @@ function folderEditor(h: H, model: Model, m: Machine) {
 
   const review = (operation: AgentSetting) => Message.Reviewed({ operation, targets: [t] });
 
+  const addFolder = (
+    label: string,
+    example: string,
+    value: string,
+    typed: (path: string) => typeof Message.Type,
+    operation: AgentSetting,
+    action: string,
+  ) =>
+    h.div.class("flex flex-wrap gap-2 @max-[26rem]:flex-col").children(
+      h.input
+        .attrs({ "aria-label": label, placeholder: example })
+        .class("min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2")
+        .value(value)
+        .on("input", ({ value: path }) => typed(path)),
+      Button(h, {
+        disabled: !("path" in operation && operation.path.startsWith("/")),
+        onPress: review(operation),
+      }).children(action),
+    );
+
+  const mac = m.info.platform === "darwin";
+
+  const onMachine = (tier: "send" | "receive") => () =>
+    h.div
+      .class("space-y-1")
+      .children(
+        h.p.class("text-ink-muted").children("Add folders on the machine."),
+        command(h, "fleetfrog agent allow " + tier + " <folder>", tier),
+      );
+
+  const adders = {
+    excluded: () =>
+      addFolder(
+        "Folder to exclude",
+        mac ? "/Users/you/Private" : "/home/you/private",
+        model.path,
+        (path) => Message.TypedPath({ path }),
+        { _tag: "Exclude", path: exclusion },
+        "Exclude folder",
+      ),
+    send: onMachine("send"),
+    receive: onMachine("receive"),
+    library: () =>
+      addFolder(
+        "Folder to show in the Library",
+        mac ? "/Users/you/Documents" : "/home/you/documents",
+        model.libraryPath,
+        (path) => Message.TypedLibraryPath({ path }),
+        { _tag: "ShowInLibrary", path: shown },
+        "Show folder",
+      ),
+  };
+
+  const lists = [
+    "excluded",
+    "send",
+    "receive",
+    ...(folders.library ? (["library"] as const) : []),
+  ] as const;
+
   return h.div.class("divide-y divide-line").children(
-    (["excluded", "send", "receive"] as const).map((key) =>
+    lists.map((key) =>
       h.div.class("space-y-3 p-4").children(
-        h.h3
-          .class("font-semibold")
-          .children(
-            key === "excluded"
-              ? "Excluded from session collection"
-              : key === "send"
-                ? "Send files from"
-                : "Receive files in",
-          ),
-        folders[key].map((path) =>
+        h.h3.class("font-semibold").children(folderHeadings[key]),
+        (folders[key] ?? []).map((path) =>
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             h.code.class("wrap-anywhere").children(shownFolder(path)),
             Button(h, {
               onPress: review(
                 key === "excluded"
                   ? { _tag: "Include", path }
-                  : { _tag: "RemoveTransferFolder", path, receive: key === "receive" },
+                  : key === "library"
+                    ? { _tag: "HideFromLibrary", path }
+                    : { _tag: "RemoveTransferFolder", path, receive: key === "receive" },
               ),
             }).children("Remove"),
           ),
         ),
-        key === "excluded"
-          ? h.div.class("flex flex-wrap gap-2 @max-[26rem]:flex-col").children(
-              h.input
-                .attrs({
-                  "aria-label": "Folder to exclude",
-                  placeholder:
-                    m.info.platform === "darwin" ? "/Users/you/Private" : "/home/you/private",
-                })
-                .class("min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2")
-                .value(model.path)
-                .on("input", ({ value }) => Message.TypedPath({ path: value })),
-              Button(h, {
-                disabled: !exclusion.startsWith("/"),
-                onPress: review({ _tag: "Exclude", path: exclusion }),
-              }).children("Exclude folder"),
-            )
-          : h.div
-              .class("space-y-1")
-              .children(
-                h.p.class("text-ink-muted").children("Add folders on the machine."),
-                command(h, "fleetfrog agent allow " + key + " <folder>", key),
-              ),
-        model.review &&
-          model.review.operation._tag !== "Permission" &&
-          (model.review.operation._tag === "RemoveTransferFolder"
-            ? model.review.operation.receive
-              ? "receive"
-              : "send"
-            : "excluded") === key &&
-          confirmation(h, model, m),
+        adders[key](),
+        model.review && editedList(model.review.operation) === key && confirmation(h, model, m),
       ),
     ),
   );
@@ -769,7 +830,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 h.p
                   .class("text-ink-muted")
                   .children(
-                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.",
+                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders, and choose the folders it shows in the Library.",
                   ),
               ),
           !permitted && h.p.children("This agent has no permissions to change."),
@@ -1021,7 +1082,9 @@ export const AgentSettings = Html.component({
       Submitted: ($, { targets, operation }) =>
         $.evolve({ problem: "", notice: "" }).run(Save.make({ targets, operation })),
       Saved: ($, { notice, problem }) => {
-        if (problem && $.model.review?.operation._tag === "Exclude") {
+        const added = $.model.review?.operation._tag;
+
+        if (problem && (added === "Exclude" || added === "ShowInLibrary")) {
           return $.evolve({ problem, review: null });
         }
 
@@ -1034,6 +1097,7 @@ export const AgentSettings = Html.component({
           showFolders: false,
           folders: [],
           path: "",
+          libraryPath: "",
         });
       },
       RequestedFolders: ($, { target: t }) =>
@@ -1046,6 +1110,7 @@ export const AgentSettings = Html.component({
           problem,
         }),
       TypedPath: ($, { path }) => $.evolve({ path }),
+      TypedLibraryPath: ($, { path }) => $.evolve({ libraryPath: path }),
     },
     view: (h, model) => {
       const current = currentFleet(h.queries.fleet);

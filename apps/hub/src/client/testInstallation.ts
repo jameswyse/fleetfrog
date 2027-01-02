@@ -32,6 +32,7 @@ import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentRoutes } from "../agents/agentServer.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { LibraryFolderRequests } from "../agents/libraryFolderRequests.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { checkForAlerts } from "../alerts/keepAlertsCurrent.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
@@ -373,6 +374,7 @@ function* serveInstallation(
     usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
     agents: Context.get(context, AgentSessions),
+    libraryFolders: Context.get(context, LibraryFolderRequests),
     updates: Context.get(context, AgentUpdates),
     checkouts: Context.get(context, CheckoutStore),
     sandboxes: Context.get(context, SandboxConnections),

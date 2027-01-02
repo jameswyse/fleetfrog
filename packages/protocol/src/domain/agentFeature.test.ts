@@ -42,6 +42,7 @@ test("a permission is offered only when the agent keeps permissions and has the 
     "receive",
     "t3-projects",
     "skills",
+    "library-folders",
   ]);
 
   assert.equal(supportsOperation(machine([]), { _tag: "Folders" }), false);

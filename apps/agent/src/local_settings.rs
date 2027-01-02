@@ -1,3 +1,4 @@
+use crate::library_folders::shared::{self, Removal};
 use crate::policy;
 use crate::private_folders::{self, PrivateFolder};
 use crate::protocol::Tier;
@@ -10,6 +11,8 @@ pub enum Change {
     Exclude(PrivateFolder),
     Include { path: String },
     RemoveTransferFolder { path: String, tier: Tier },
+    ShowInLibrary { path: String },
+    HideFromLibrary { path: String },
 }
 
 impl Change {
@@ -22,6 +25,9 @@ impl Change {
             for root in settings.roots(tier) {
                 root.open()?;
             }
+        }
+        if allow && tier == Tier::LibraryFolders && shared::read()?.is_empty() {
+            return Err("Choose a folder to show first.".into());
         }
         Ok(Self::Permission { tier, allow })
     }
@@ -40,6 +46,14 @@ impl Change {
             return Err("Folder not found. Check the path. If the drive is disconnected, run fleetfrog agent deny sessions <folder> on the machine.".into());
         }
         Ok(Self::Exclude(private_folders::named(path)))
+    }
+
+    pub fn show_in_library(path: &str) -> Result<Self, String> {
+        if !path.starts_with('/') || path.contains('\0') || crate::paths::resolve("/", path) != path
+        {
+            return Err("Enter a full folder path on this machine.".into());
+        }
+        Ok(Self::ShowInLibrary { path: path.into() })
     }
 
     pub fn save_locked(self) -> Result<(), String> {
@@ -90,6 +104,17 @@ impl Change {
                 }
                 Ok(())
             }
+            Self::ShowInLibrary { path } => {
+                shared::allow_locked(Some(&path))?;
+                set(Tier::LibraryFolders, true)
+            }
+            Self::HideFromLibrary { path } => match shared::deny_locked(&path)? {
+                Removal::Removed => Ok(()),
+                Removal::Emptied => set(Tier::LibraryFolders, false),
+                Removal::Covered(parent) => Err(format!(
+                    "This folder is also shown through {parent}. Remove that folder first."
+                )),
+            },
         }
     }
 }

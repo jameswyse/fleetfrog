@@ -62,7 +62,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
     return tier === "update" ? updatesItself : feature === null || machine.features[feature];
   });
 
-  const reported = (["t3-projects", "skills"] as const).filter(
+  const reported = (["t3-projects", "skills", "library-folders"] as const).filter(
     (permission) => permissions?.[permission],
   );
 

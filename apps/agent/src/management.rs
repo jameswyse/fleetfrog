@@ -10,7 +10,7 @@ use crate::policy::{self, AgentPolicy};
 use crate::protocol::Tier;
 use crate::{private_folders, transfer::access};
 
-pub const WARNING: &str = "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.";
+pub const WARNING: &str = "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders, and choose the folders it shows in the Library.";
 const LOCAL: &str = "This machine doesn't allow dashboard management.";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -26,6 +26,7 @@ pub struct Folders {
     excluded: Vec<String>,
     send: Vec<String>,
     receive: Vec<String>,
+    library: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -36,6 +37,8 @@ pub enum Operation {
     Exclude { path: String },
     Include { path: String },
     RemoveTransferFolder { path: String, receive: bool },
+    ShowInLibrary { path: String },
+    HideFromLibrary { path: String },
 }
 
 pub fn enabled() -> bool {
@@ -44,7 +47,7 @@ pub fn enabled() -> bool {
 
 #[derive(PartialEq, Eq)]
 struct Version {
-    files: [Option<(u64, i64, i64)>; 3],
+    files: [Option<(u64, i64, i64)>; 4],
     revision: String,
 }
 
@@ -55,6 +58,7 @@ fn revision() -> String {
         policy::policy_path(),
         private_folders::list_path(),
         access::file(),
+        crate::library_folders::shared::file(),
     ]
     .map(|path| {
         std::fs::metadata(path)
@@ -130,6 +134,7 @@ fn folders() -> Result<Folders, String> {
         excluded: private_folders::load().map_err(|e| e.message)?.paths(),
         send: paths(Tier::Send),
         receive: paths(Tier::Receive),
+        library: crate::library_folders::shared::read()?.paths(),
     })
 }
 
@@ -143,6 +148,8 @@ fn change(operation: &Operation) -> Result<Option<Change>, String> {
             path: path.clone(),
             tier: if *receive { Tier::Receive } else { Tier::Send },
         },
+        Operation::ShowInLibrary { path } => Change::show_in_library(path)?,
+        Operation::HideFromLibrary { path } => Change::HideFromLibrary { path: path.clone() },
     }))
 }
 

@@ -63,7 +63,7 @@ pub(super) enum Selection {
     Included(File, Metadata),
 }
 
-pub(super) fn settings(dir: &File) -> io::Result<bool> {
+pub(crate) fn settings(dir: &File) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let config = match std::fs::metadata(crate::config::config_directory()) {
         Ok(m) => m,
@@ -79,7 +79,7 @@ fn regular(dir: &File, name: &str) -> bool {
         .is_ok_and(|m| FileType::from_raw_mode(m.st_mode) == FileType::RegularFile)
 }
 
-pub(super) fn build_folder(parent: &File, name: &str) -> bool {
+pub(crate) fn build_folder(parent: &File, name: &str) -> bool {
     crate::inspect::rebuildable_folder(
         name,
         |marker| open(parent, name).is_ok_and(|dir| regular(&dir, marker)),

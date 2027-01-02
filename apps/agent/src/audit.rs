@@ -81,6 +81,9 @@ pub enum AuditEntry {
     PrivateFoldersChanged {
         folders: Vec<String>,
     },
+    LibraryFoldersChanged {
+        folders: Vec<String>,
+    },
     Paired {
         agent_url: String,
         machine_id: String,

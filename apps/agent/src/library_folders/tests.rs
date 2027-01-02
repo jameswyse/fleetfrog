@@ -1,0 +1,258 @@
+use std::fs;
+use std::os::unix::fs::symlink;
+
+use base64::Engine;
+
+use super::reading::{Problem, left_out, list, read};
+use super::shared::{Removal, SharedFolders};
+use crate::test_support::Sandbox;
+use crate::transfer::access::Root;
+
+fn names(root: &Root, path: &str) -> Vec<String> {
+    list(root, path, 0)
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect()
+}
+
+fn contents(root: &Root, path: &str) -> Result<Vec<u8>, Problem> {
+    read(root, path, 0, None).map(|piece| {
+        base64::engine::general_purpose::STANDARD
+            .decode(piece.bytes)
+            .unwrap()
+    })
+}
+
+#[test]
+fn lists_folders_first_and_leaves_out_hidden_secret_build_and_linked_entries() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("shared/Plans")).unwrap();
+    fs::create_dir_all(home.path("shared/.git")).unwrap();
+    fs::create_dir_all(home.path("shared/node_modules/left-pad")).unwrap();
+    fs::create_dir_all(home.path("outside")).unwrap();
+    fs::write(home.path("shared/package.json"), "{}").unwrap();
+    fs::write(home.path("shared/node_modules/.modules.yaml"), "").unwrap();
+    fs::write(home.path("shared/report.pdf"), "pdf").unwrap();
+    fs::write(home.path("shared/Budget.csv"), "a,b").unwrap();
+    fs::write(home.path("shared/.env"), "TOKEN=1").unwrap();
+    fs::write(home.path("shared/id_ed25519"), "key").unwrap();
+    fs::write(home.path("shared/server.pem"), "key").unwrap();
+    fs::write(home.path("outside/private.txt"), "private").unwrap();
+    symlink(home.path("outside"), home.path("shared/elsewhere")).unwrap();
+    symlink(
+        home.path("outside/private.txt"),
+        home.path("shared/linked.txt"),
+    )
+    .unwrap();
+    let root = Root::new(&home.path("shared")).unwrap();
+
+    let page = list(&root, "", 0).unwrap();
+
+    assert_eq!(
+        page.entries
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry.size))
+            .collect::<Vec<_>>(),
+        [
+            ("Plans", None),
+            ("Budget.csv", Some(3)),
+            ("package.json", Some(2)),
+            ("report.pdf", Some(3)),
+        ]
+    );
+    assert_eq!(page.next, None);
+    assert!(page.entries[0].modified.ends_with('Z'));
+}
+
+#[test]
+fn refuses_every_way_out_of_the_shared_folder() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("shared/Plans")).unwrap();
+    fs::create_dir_all(home.path("shared/.ssh")).unwrap();
+    fs::create_dir_all(home.path("outside")).unwrap();
+    fs::write(home.path("shared/Plans/roadmap.md"), "# Roadmap").unwrap();
+    fs::write(home.path("shared/.ssh/config"), "Host *").unwrap();
+    fs::write(home.path("shared/.env"), "TOKEN=1").unwrap();
+    fs::write(home.path("outside/private.txt"), "private").unwrap();
+    symlink(home.path("outside"), home.path("shared/elsewhere")).unwrap();
+    symlink(
+        home.path("outside/private.txt"),
+        home.path("shared/linked.txt"),
+    )
+    .unwrap();
+    let root = Root::new(&home.path("shared")).unwrap();
+
+    assert_eq!(contents(&root, "Plans/roadmap.md").unwrap(), b"# Roadmap");
+    for path in [
+        "../outside/private.txt",
+        "Plans/../../outside/private.txt",
+        "elsewhere/private.txt",
+        "linked.txt",
+        ".env",
+        ".ssh/config",
+        "Plans",
+        "Plans/missing.md",
+        "",
+    ] {
+        assert_eq!(contents(&root, path), Err(Problem::Missing), "{path}");
+    }
+    for path in ["..", "elsewhere", ".ssh", "Plans/roadmap.md", "/etc"] {
+        assert_eq!(list(&root, path, 0), Err(Problem::Missing), "{path}");
+    }
+}
+
+#[test]
+fn a_folder_swapped_for_a_link_after_sharing_is_not_read() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("shared")).unwrap();
+    fs::create_dir_all(home.path("outside")).unwrap();
+    fs::write(home.path("outside/private.txt"), "private").unwrap();
+    let root = Root::new(&home.path("shared")).unwrap();
+
+    fs::remove_dir(home.path("shared")).unwrap();
+    symlink(home.path("outside"), home.path("shared")).unwrap();
+
+    assert_eq!(list(&root, "", 0), Err(Problem::Missing));
+    assert_eq!(contents(&root, "private.txt"), Err(Problem::Missing));
+}
+
+#[test]
+fn reads_a_file_in_pieces_and_stops_when_it_changes() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("shared")).unwrap();
+    let written: Vec<u8> = (0..super::reading::PIECE_BYTES + 10)
+        .map(|index| (index % 251) as u8)
+        .collect();
+    fs::write(home.path("shared/model.stl"), &written).unwrap();
+    let root = Root::new(&home.path("shared")).unwrap();
+    let decode = |bytes: &str| {
+        base64::engine::general_purpose::STANDARD
+            .decode(bytes)
+            .unwrap()
+    };
+
+    let first = read(&root, "model.stl", 0, None).unwrap();
+    let second = read(
+        &root,
+        "model.stl",
+        super::reading::PIECE_BYTES as u64,
+        Some(&first.stamp),
+    )
+    .unwrap();
+
+    assert_eq!(first.size, written.len() as u64);
+    assert_eq!(
+        [decode(&first.bytes), decode(&second.bytes)].concat(),
+        written
+    );
+
+    fs::write(home.path("shared/model.stl.new"), "replaced").unwrap();
+    fs::rename(
+        home.path("shared/model.stl.new"),
+        home.path("shared/model.stl"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        read(&root, "model.stl", 0, Some(&first.stamp)),
+        Err(Problem::Changed)
+    );
+}
+
+#[test]
+fn pages_a_long_folder() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("shared")).unwrap();
+    for index in 0..501 {
+        fs::write(home.path(&format!("shared/{index:04}.txt")), "").unwrap();
+    }
+    let root = Root::new(&home.path("shared")).unwrap();
+
+    let first = list(&root, "", 0).unwrap();
+    let rest = list(&root, "", first.next.unwrap()).unwrap();
+
+    assert_eq!(first.entries.len(), 500);
+    assert_eq!(names(&root, "")[0], "0000.txt");
+    assert_eq!(rest.entries[0].name, "0500.txt");
+    assert_eq!(rest.next, None);
+}
+
+#[test]
+fn keeps_ordinary_documents_and_leaves_out_names_that_hold_secrets() {
+    for name in ["Report.pdf", "notes.md", "dist", "Photo 1.jpeg", "out"] {
+        assert!(!left_out(name), "{name}");
+    }
+    for name in [
+        ".env",
+        ".git",
+        ".DS_Store",
+        "id_rsa",
+        "server.key",
+        "cert.pem",
+        "credentials.json",
+        "..",
+        "",
+    ] {
+        assert!(left_out(name), "{name}");
+    }
+}
+
+#[test]
+fn a_parent_folder_covers_every_folder_inside_it() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("Projects/site/docs")).unwrap();
+    fs::create_dir_all(home.path("Projects/site-old")).unwrap();
+    fs::create_dir_all(home.path("Music")).unwrap();
+    symlink(home.path("Projects"), home.path("work")).unwrap();
+    let mut shared = SharedFolders::default();
+    shared.allow(&home.path("work")).unwrap();
+
+    let inside = |folder: &str| {
+        shared
+            .covering(&home.path(folder))
+            .map(|found| found.inside)
+    };
+
+    assert_eq!(inside("Projects").as_deref(), Some(""));
+    assert_eq!(inside("Projects/site/docs").as_deref(), Some("site/docs"));
+    assert_eq!(inside("work/site").as_deref(), Some("site"));
+    assert_eq!(inside("Music"), None);
+    assert_eq!(inside("Projects-other"), None);
+    assert_eq!(shared.paths(), [home.path("Projects"), home.path("work")]);
+}
+
+#[test]
+fn removing_a_folder_says_when_a_parent_still_shows_it() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("Projects/site")).unwrap();
+    let mut shared = SharedFolders::default();
+    shared.allow(&home.path("Projects")).unwrap();
+    shared.allow(&home.path("Projects/site")).unwrap();
+
+    assert!(matches!(
+        shared.remove(&home.path("Projects/site")),
+        Ok(Removal::Covered(parent)) if parent == home.path("Projects")
+    ));
+    assert!(shared.remove(&home.path("Music")).is_err());
+    assert!(matches!(
+        shared.remove(&home.path("Projects")),
+        Ok(Removal::Emptied)
+    ));
+    assert!(shared.is_empty());
+}
+
+#[test]
+fn the_home_folder_and_private_settings_cannot_be_shared() {
+    let mut shared = SharedFolders::default();
+
+    assert!(shared.allow("/").is_err());
+    assert!(shared.allow(&crate::paths::home()).is_err());
+    assert!(
+        shared
+            .allow(&crate::paths::join(&crate::paths::home(), ".ssh"))
+            .is_err()
+    );
+    assert!(shared.is_empty());
+}

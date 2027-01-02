@@ -28,7 +28,7 @@ pub(super) fn legacy_path(path: &str) -> bool {
             .is_some_and(|(parents, _)| parents.split('/').any(key_file))
 }
 
-fn secret(part: &str) -> bool {
+pub(crate) fn secret(part: &str) -> bool {
     let lower = part.to_lowercase();
     let name = ["-wal", "-shm", "-journal"]
         .into_iter()
@@ -123,7 +123,7 @@ fn secret(part: &str) -> bool {
         || name.contains("service-account")
 }
 
-pub(super) fn key_file(name: &str) -> bool {
+pub(crate) fn key_file(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("key"))
 }
@@ -188,9 +188,9 @@ impl Root {
         Ok(file)
     }
 
-    pub fn new(path: &str) -> Result<Self, String> {
-        let resolved = fs::canonicalize(path).map_err(|_| UNAVAILABLE)?;
-        let path = resolved.to_str().ok_or(UNAVAILABLE)?;
+    pub fn new(path: &str) -> Result<Self, Refused> {
+        let resolved = fs::canonicalize(path).map_err(|_| Refused::Unavailable)?;
+        let path = resolved.to_str().ok_or(Refused::Unavailable)?;
         let home = paths::home();
         let config = fs::canonicalize(config::config_directory())
             .unwrap_or_else(|_| config::config_directory().into());
@@ -198,18 +198,18 @@ impl Root {
             .strip_prefix(&home)
             .unwrap_or(&resolved)
             .to_str()
-            .ok_or(UNAVAILABLE)?;
+            .ok_or(Refused::Unavailable)?;
         if path == "/"
             || Path::new(&home).starts_with(path)
             || private_root(inside.trim_start_matches('/'))
             || resolved.starts_with(&config)
             || config.starts_with(&resolved)
         {
-            return Err("Choose a dedicated transfer folder outside private settings.".into());
+            return Err(Refused::Private);
         }
-        let m = resolved.metadata().map_err(|_| UNAVAILABLE)?;
+        let m = resolved.metadata().map_err(|_| Refused::Unavailable)?;
         if !m.is_dir() {
-            return Err(UNAVAILABLE.into());
+            return Err(Refused::Unavailable);
         }
         Ok(Self {
             path: path.to_string(),
@@ -217,6 +217,23 @@ impl Root {
             inode: m.ino(),
             share: network_share(path),
         })
+    }
+}
+
+#[derive(Debug)]
+pub enum Refused {
+    Unavailable,
+    Private,
+}
+
+impl From<Refused> for String {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Unavailable => UNAVAILABLE.into(),
+            Refused::Private => {
+                "Choose a dedicated transfer folder outside private settings.".into()
+            }
+        }
     }
 }
 

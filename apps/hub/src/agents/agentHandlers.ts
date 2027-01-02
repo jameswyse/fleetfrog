@@ -36,6 +36,7 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FileTransfers } from "./fileTransfers.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
+import { LibraryFolderRequests } from "./libraryFolderRequests.ts";
 import { beginArchiveDeletion, registerArchive } from "./sharedArchives.ts";
 import { T3ProjectRequests } from "./t3ProjectRequests.ts";
 
@@ -53,6 +54,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const feed = yield* FleetFeed;
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
+    const libraryFolders = yield* LibraryFolderRequests;
     const t3Projects = yield* T3ProjectRequests;
     const transfers = yield* FileTransfers;
     const inspections = yield* InspectionRequests;
@@ -285,6 +287,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) =>
           transfers.answer({ machineId: id, requestId, value: reply }),
         ),
+      ReportLibraryFolder: ({ requestId, reply }) =>
+        CurrentMachine.use(({ id }) => libraryFolders.answer({ machineId: id, requestId, reply })),
       ReportFolder: ({ requestId, outcome }) =>
         CurrentMachine.use(({ id }) => folders.answer({ machineId: id, requestId, outcome })),
       ReportT3Projects: ({ requestId, reply }) =>
