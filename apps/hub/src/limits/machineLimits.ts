@@ -53,7 +53,7 @@ export type OnlineMachines = ReadonlyMap<
   { readonly capabilities: Pick<AgentCapabilities, "refreshesLimits"> }
 >;
 
-const LimitsColumn = JsonColumn(Schema.Array(HeldLimits));
+export const LimitsColumn = JsonColumn(Schema.Array(HeldLimits));
 const encodeLimits = Schema.encodeSync(LimitsColumn);
 
 const decodeMachines = Schema.decodeUnknownEffect(

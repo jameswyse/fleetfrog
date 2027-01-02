@@ -1,0 +1,271 @@
+{
+  "polling_json": [
+    {
+      "idleStatusSeconds": 300,
+      "watchingStatusSeconds": 10,
+      "discoverySeconds": 1800,
+      "githubSeconds": 900
+    }
+  ],
+  "auth_json": [
+    {
+      "passwords": false,
+      "provider": false,
+      "tailscale": false,
+      "gravatar": true,
+      "oidc": null
+    },
+    {
+      "passwords": true,
+      "provider": false,
+      "tailscale": false,
+      "gravatar": false,
+      "oidc": null
+    }
+  ],
+  "open_preferences_json": [
+    {
+      "gridColumns": {
+        "columnOrder": [],
+        "hiddenColumns": []
+      },
+      "repositoryView": "local-work",
+      "localWork": {
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": true,
+        "hiddenColumns": ["branch", "local", "comments"],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": {
+          "by": "updated",
+          "descending": true
+        }
+      },
+      "colorScheme": "system",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": null,
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": true,
+        "hiddenColumns": ["status"],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": {},
+      "projects": {
+        "sort": {
+          "by": "name",
+          "descending": false
+        },
+        "compact": true,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": ["services"],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": ["started", "agent"],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": {
+          "by": "title",
+          "descending": false
+        },
+        "sections": "folder",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": ["size", "machine", "files", "created"],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {},
+      "libraryScripts": false
+    }
+  ],
+  "open_repository_layout_json": [
+    {
+      "sort": "name",
+      "groupByOwner": false,
+      "pinned": [],
+      "groups": [],
+      "collapsed": []
+    }
+  ],
+  "cleanup_json": [
+    {
+      "ignoredBranches": ["master", "main", "develop", "dev", "staging", "uat", "pre-prod", "prod"]
+    }
+  ],
+  "library_json": [
+    {
+      "maximumFileBytes": 2000000000
+    }
+  ],
+  "backup_json": [
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "day",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": null,
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Sunday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "host"
+    }
+  ],
+  "github_json": [
+    {
+      "connections": [
+        {
+          "owner": "orchard",
+          "token": "github_pat_seed",
+          "login": "Gardener"
+        }
+      ],
+      "ignored": ["nursery"]
+    }
+  ],
+  "boat_json": [
+    {
+      "key": "boat_orchardkey"
+    }
+  ],
+  "exe_dev_json": [
+    {
+      "key": "exe1.orchardtoken"
+    }
+  ],
+  "fly_json": [
+    {
+      "key": "fm2_orchardtoken"
+    }
+  ],
+  "tailscale_json": [
+    {
+      "clientSecret": "tskey-client-orchard-madeup",
+      "ignored": ["nOrchard1CNTRL"]
+    }
+  ],
+  "prices_json": [
+    [
+      {
+        "model": "orchard-large",
+        "input": 3,
+        "output": 15,
+        "cacheRead": 0.3,
+        "cacheWrite": 3.75
+      }
+    ]
+  ],
+  "backup_check_json": [
+    {
+      "at": "2026-03-04T05:06:07.000Z",
+      "endpoint": "https://s3.example.test",
+      "bucket": "orchard",
+      "prefix": "garden/",
+      "recipient": null
+    }
+  ],
+  "automation_json": [
+    {
+      "updateAgents": false,
+      "emptyTrashDays": null
+    }
+  ],
+  "runner_prices_json": [
+    [
+      {
+        "runner": {
+          "_tag": "Label",
+          "name": "orchard-large"
+        },
+        "price": 0.02
+      },
+      {
+        "runner": {
+          "_tag": "BuiltIn",
+          "name": "Linux x64"
+        },
+        "price": 0.008
+      }
+    ]
+  ],
+  "backup_folder_json": [
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "day",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    }
+  ],
+  "backup_policy_json": [
+    {
+      "every": "day",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    }
+  ]
+}

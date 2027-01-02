@@ -49,7 +49,7 @@ const readingsKept = { days: 7 };
 
 const CodingAgentsColumn = JsonColumn(Schema.Array(CodingAgentProgram));
 
-const MachineRow = Schema.Struct({
+export const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
   allowed_tiers_json: Schema.NullOr(JsonColumn(Schema.Array(Tier))),
