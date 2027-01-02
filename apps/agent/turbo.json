@@ -26,6 +26,7 @@
         "$TURBO_ROOT$/packages/protocol/src/domain/repositoryIdentity.examples.json",
         "$TURBO_ROOT$/packages/protocol/src/domain/sessionActivity.recorded.json",
         "$TURBO_ROOT$/scripts/agentTestTargets.mjs",
+        "$TURBO_ROOT$/scripts/childProcess.mjs",
         "$TURBO_ROOT$/scripts/release/install.sh",
         "$TURBO_ROOT$/scripts/release/make-disk-image.sh"
       ],
