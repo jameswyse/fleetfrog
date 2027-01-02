@@ -121,6 +121,7 @@ async fn in_use(path: &str) -> Option<bool> {
     use std::os::unix::ffi::OsStrExt;
 
     let root = path.to_owned();
+    let agent = std::process::id().to_string();
     tokio::task::spawn_blocking(move || {
         let vanished_or_private = |error: &std::io::Error| {
             matches!(
@@ -128,7 +129,7 @@ async fn in_use(path: &str) -> Option<bool> {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
             ) || error.raw_os_error() == Some(libc::ESRCH)
         };
-        let inside = |link| match std::fs::read_link(link) {
+        let inside = |link: &Path| match std::fs::read_link(link) {
             Ok(path) => Some(path.starts_with(&root)),
             Err(error) if vanished_or_private(&error) => Some(false),
             Err(_) => None,
@@ -143,7 +144,7 @@ async fn in_use(path: &str) -> Option<bool> {
             {
                 continue;
             }
-            if inside(entry.path().join("cwd"))? || inside(entry.path().join("exe"))? {
+            if inside(&entry.path().join("cwd"))? || inside(&entry.path().join("exe"))? {
                 return Some(true);
             }
             match std::fs::read(entry.path().join("maps")) {
@@ -164,8 +165,13 @@ async fn in_use(path: &str) -> Option<bool> {
                 Err(error) if vanished_or_private(&error) => continue,
                 Err(_) => return None,
             };
+            let agent_itself = entry.file_name().as_encoded_bytes() == agent.as_bytes();
             for file in files {
-                if inside(file.ok()?.path())? {
+                let descriptor = file.ok()?.path();
+                let agents_open_folder = || {
+                    agent_itself && std::fs::metadata(&descriptor).is_ok_and(|open| open.is_dir())
+                };
+                if inside(&descriptor)? && !agents_open_folder() {
                     return Some(true);
                 }
             }
@@ -190,18 +196,30 @@ async fn in_use(path: &str) -> Option<bool> {
             _ => return None,
         }
     }
-    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-F0n"])
+    let agent = std::process::id().to_string();
+    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-F0ftn"])
         .await
         .ok()?;
     let mut readable = false;
-    for dir in output.split(|b| *b == 0).filter_map(|field| {
-        field
-            .strip_prefix(b"n")
-            .filter(|name| name.starts_with(b"/"))
-    }) {
-        readable = true;
-        if Path::new(OsStr::from_bytes(dir)).starts_with(&escaped) {
-            return Some(true);
+    let mut agent_itself = false;
+    let mut descriptor = false;
+    let mut folder = false;
+    for field in output.split(|b| *b == 0) {
+        match field.strip_prefix(b"\n").unwrap_or(field).split_first() {
+            Some((b'p', process)) => agent_itself = process == agent.as_bytes(),
+            Some((b'f', opened_as)) => {
+                descriptor = opened_as.iter().all(u8::is_ascii_digit);
+                folder = false;
+            }
+            Some((b't', kind)) => folder = kind == b"DIR",
+            Some((b'n', name)) if name.starts_with(b"/") => {
+                readable = true;
+                let agents_open_folder = agent_itself && descriptor && folder;
+                if !agents_open_folder && Path::new(OsStr::from_bytes(name)).starts_with(&escaped) {
+                    return Some(true);
+                }
+            }
+            _ => {}
         }
     }
     readable.then_some(false)
@@ -578,5 +596,73 @@ impl CleanupTarget {
             return Err(refuse("This checkout changed during the check."));
         }
         self.before_removal(path, &common).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Stdio;
+
+    use tokio::io::AsyncReadExt;
+
+    use super::in_use;
+    use crate::test_support::Sandbox;
+
+    async fn in_use_once_starting_children_hold_no_copy(path: &str) -> Option<bool> {
+        for _ in 0..4 {
+            if in_use(path).await == Some(false) {
+                return Some(false);
+            }
+        }
+        in_use(path).await
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_agent_has_open_is_not_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let _open = std::fs::File::open(home.path("repo/src")).unwrap();
+
+        assert_eq!(
+            in_use_once_starting_children_hold_no_copy(&home.path("repo")).await,
+            Some(false)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_the_agent_has_open_is_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        std::fs::write(home.path("repo/src/notes"), "open").unwrap();
+        let _open = std::fs::File::open(home.path("repo/src/notes")).unwrap();
+
+        assert_eq!(in_use(&home.path("repo")).await, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_folder_another_process_has_open_is_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let mut holder = tokio::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                r#"exec 3<"$1"; echo open; exec sleep 60"#,
+                "sh",
+                &home.path("repo/src"),
+            ])
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut opened = [0; 5];
+        holder
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut opened)
+            .await
+            .unwrap();
+
+        assert_eq!(in_use(&home.path("repo")).await, Some(true));
     }
 }
