@@ -93,10 +93,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         }),
         menu_bar_visible: menu_bar.visible(),
         link_group: crate::transfer::access::link_group(),
-        reads_library_folders: true,
-        library_folders: crate::library_folders::shared::read()
-            .ok()
-            .map(|shared| shared.paths()),
+        library_folders: crate::library_folders::shared::allowed().map(|shared| shared.paths()),
     }
 }
 

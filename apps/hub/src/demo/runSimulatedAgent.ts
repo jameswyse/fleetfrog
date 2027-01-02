@@ -176,7 +176,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       },
     }),
     sendsProjectFiles: true,
-    ...(!old && { readsLibraryFolders: true, libraryFolders: [...folders.library] }),
+    ...(!old && permissions["library-folders"] && { libraryFolders: [...folders.library] }),
     ...(machine.spec.platform === "darwin" && { menuBarVisible }),
   });
 

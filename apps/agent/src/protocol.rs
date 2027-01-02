@@ -513,8 +513,6 @@ pub struct AgentCapabilities {
     pub menu_bar_visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_group: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub reads_library_folders: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_folders: Option<Vec<String>>,
 }

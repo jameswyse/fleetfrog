@@ -3,7 +3,11 @@ import { shownFolder } from "#/features/settings/agents/shownFolder.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { externalLink, guideLink } from "#/ui/guideLink.ts";
 import { TextField } from "#/ui/TextField.ts";
-import { permissionNames, consequences } from "@fleetfrog/protocol/domain/agentSettings";
+import {
+  permissionNames,
+  consequences,
+  libraryFolderWarnings,
+} from "@fleetfrog/protocol/domain/agentSettings";
 import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { purposeLabels } from "../fleet/PurposeSelect.ts";
@@ -296,20 +300,18 @@ export function settingDetails(review: Review) {
 
     rows.push(["Folder", shownFolder(op.path), "changed"]);
 
-    if (op._tag === "RemoveTransferFolder") {
-      return details(
-        rows,
-        op.receive
-          ? "Stop receiving files here. Existing files stay in place."
-          : "Stop sending files from here. Existing files stay in place.",
-      );
-    }
+    const receives = op._tag === "RemoveTransferFolder" && op.receive;
 
     return details(
       rows,
-      op._tag === "Exclude"
-        ? "Stop collecting sessions here. Existing sessions stay on the hub."
-        : "Past and future sessions here can be sent to the hub.",
+      {
+        RemoveTransferFolder: receives
+          ? "Stop receiving files here. Existing files stay in place."
+          : "Stop sending files from here. Existing files stay in place.",
+        Exclude: "Stop collecting sessions here. Existing sessions stay on the hub.",
+        Include: "Past and future sessions here can be sent to the hub.",
+        ...libraryFolderWarnings,
+      }[op._tag],
     );
   }
 

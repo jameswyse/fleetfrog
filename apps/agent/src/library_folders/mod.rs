@@ -3,6 +3,8 @@ pub mod shared;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::paths;
@@ -78,9 +80,15 @@ async fn read(request: Request) -> Result<Reply, Problem> {
     if kept_private.hold([&asked]) {
         return Err(Problem::Missing);
     }
+    let mut kept = HashSet::new();
+    for folder in kept_private.paths() {
+        let drive = folder.to_string_lossy().into_owned();
+        let found = ask(&drive, move || reading::identity(folder)).await;
+        kept.extend(found.ok().flatten());
+    }
     ask(&place, move || match request {
         Request::List { after, .. } => {
-            reading::list(&covered.root, &inside, after).map(|page| Reply::Listed {
+            reading::list(&covered.root, &inside, after, &kept).map(|page| Reply::Listed {
                 entries: page
                     .entries
                     .into_iter()
@@ -90,7 +98,7 @@ async fn read(request: Request) -> Result<Reply, Problem> {
             })
         }
         Request::Read { offset, stamp, .. } => {
-            reading::read(&covered.root, &inside, offset, stamp.as_deref()).map(|piece| {
+            reading::read(&covered.root, &inside, offset, stamp.as_deref(), &kept).map(|piece| {
                 Reply::Read {
                     bytes: piece.bytes,
                     size: piece.size,

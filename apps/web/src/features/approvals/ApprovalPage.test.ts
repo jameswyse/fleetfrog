@@ -12,6 +12,7 @@ import {
 import { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { ActionOutcome, SkipReason } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { libraryFolderWarnings } from "@fleetfrog/protocol/domain/agentSettings";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { ApprovalAction } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -1175,6 +1176,21 @@ test("an agent exclusion shows every invisible character in the requested path",
   });
 
   assert(seen(review, "\\u{20}/My Work/\\u{200b}notes\\u{9}\\u{20}"));
+});
+
+test("showing a folder in the Library says who can read it, not that sessions are collected", () => {
+  const review = reviewSettings({
+    _tag: "ChangeAgent",
+    input: {
+      machineId: MachineId.make("2b1b0f64-6c36-4f7c-8c39-6d9f3f1ad001"),
+      revision: "current",
+      operation: { _tag: "ShowInLibrary", path: "/home/kit/Garden" },
+    },
+  });
+
+  assert(seen(review, "/home/kit/Garden"));
+  assert(seen(review, libraryFolderWarnings.ShowInLibrary));
+  assert(!seen(review, "Past and future sessions here can be sent to the hub."));
 });
 
 test("deleting a user and revoking a grant have distinct red buttons", () => {

@@ -67,6 +67,13 @@ export const tierNames = {
   management: "Manage permissions from the dashboard",
 } satisfies Record<Tier, string>;
 
+export const libraryFolderWarnings = {
+  ShowInLibrary:
+    "Hub admins and their agents can browse, open and copy the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes. This turns on Show folders in the Library.",
+  HideFromLibrary:
+    "Files stay on the machine. Copies saved to the Library stay there. Removing the last folder turns off Show folders in the Library.",
+};
+
 export const consequences = {
   repositories:
     "Report Git repos and their status to the hub, and the names and sizes of large files and folders. If you've already allowed Git actions or cleaning up repos and package caches, those work again too.",
@@ -146,7 +153,7 @@ export function settingProblem(
   }
 
   if (op._tag === "ShowInLibrary" || op._tag === "HideFromLibrary") {
-    return caps.readsLibraryFolders ? null : "Update the agent first.";
+    return caps.permissions?.["library-folders"] === undefined ? "Update the agent first." : null;
   }
 
   if (op._tag !== "Permission") {
@@ -167,10 +174,6 @@ export function settingProblem(
 
   if (allow && transfer && !(tier === "send" ? caps.settings.hasSend : caps.settings.hasReceive)) {
     return "Add a folder on the machine first.";
-  }
-
-  if (allow && tier === "library-folders" && !caps.libraryFolders?.length) {
-    return "Choose a folder to show first, under Folders.";
   }
 
   if (

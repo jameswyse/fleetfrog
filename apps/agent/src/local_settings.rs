@@ -1,4 +1,4 @@
-use crate::library_folders::shared::{self, Removal};
+use crate::library_folders::shared::{self, Chooser, Removal};
 use crate::policy;
 use crate::private_folders::{self, PrivateFolder};
 use crate::protocol::Tier;
@@ -105,15 +105,12 @@ impl Change {
                 Ok(())
             }
             Self::ShowInLibrary { path } => {
-                shared::allow_locked(Some(&path))?;
+                shared::allow_locked(Some(&path), Chooser::Hub)?;
                 set(Tier::LibraryFolders, true)
             }
             Self::HideFromLibrary { path } => match shared::deny_locked(&path)? {
-                Removal::Removed => Ok(()),
+                Removal::Removed | Removal::StillShown(_) => Ok(()),
                 Removal::Emptied => set(Tier::LibraryFolders, false),
-                Removal::Covered(parent) => Err(format!(
-                    "This folder is also shown through {parent}. Remove that folder first."
-                )),
             },
         }
     }

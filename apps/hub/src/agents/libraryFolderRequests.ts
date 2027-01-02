@@ -44,7 +44,7 @@ export class LibraryFolderRequests extends Context.Service<
         read: Effect.fn("LibraryFolderRequests.read")(function* (machineId, request) {
           const agent = (yield* sessions.online).get(machineId);
 
-          if (agent && !agent.capabilities.readsLibraryFolders) {
+          if (agent && agent.capabilities.permissions?.["library-folders"] === undefined) {
             return { _tag: "Outdated" };
           }
 

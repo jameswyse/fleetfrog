@@ -3,13 +3,15 @@ use std::os::unix::fs::symlink;
 
 use base64::Engine;
 
-use super::reading::{Problem, left_out, list, read};
-use super::shared::{Removal, SharedFolders};
+use std::collections::HashSet;
+
+use super::reading::{Problem, identity, left_out, list, read};
+use super::shared::{Chooser, Removal, SharedFolders};
 use crate::test_support::Sandbox;
 use crate::transfer::access::Root;
 
 fn names(root: &Root, path: &str) -> Vec<String> {
-    list(root, path, 0)
+    list(root, path, 0, &HashSet::new())
         .unwrap()
         .entries
         .into_iter()
@@ -18,7 +20,7 @@ fn names(root: &Root, path: &str) -> Vec<String> {
 }
 
 fn contents(root: &Root, path: &str) -> Result<Vec<u8>, Problem> {
-    read(root, path, 0, None).map(|piece| {
+    read(root, path, 0, None, &HashSet::new()).map(|piece| {
         base64::engine::general_purpose::STANDARD
             .decode(piece.bytes)
             .unwrap()
@@ -48,7 +50,7 @@ fn lists_folders_first_and_leaves_out_hidden_secret_build_and_linked_entries() {
     .unwrap();
     let root = Root::new(&home.path("shared")).unwrap();
 
-    let page = list(&root, "", 0).unwrap();
+    let page = list(&root, "", 0, &HashSet::new()).unwrap();
 
     assert_eq!(
         page.entries
@@ -99,7 +101,11 @@ fn refuses_every_way_out_of_the_shared_folder() {
         assert_eq!(contents(&root, path), Err(Problem::Missing), "{path}");
     }
     for path in ["..", "elsewhere", ".ssh", "Plans/roadmap.md", "/etc"] {
-        assert_eq!(list(&root, path, 0), Err(Problem::Missing), "{path}");
+        assert_eq!(
+            list(&root, path, 0, &HashSet::new()),
+            Err(Problem::Missing),
+            "{path}"
+        );
     }
 }
 
@@ -114,7 +120,7 @@ fn a_folder_swapped_for_a_link_after_sharing_is_not_read() {
     fs::remove_dir(home.path("shared")).unwrap();
     symlink(home.path("outside"), home.path("shared")).unwrap();
 
-    assert_eq!(list(&root, "", 0), Err(Problem::Missing));
+    assert_eq!(list(&root, "", 0, &HashSet::new()), Err(Problem::Missing));
     assert_eq!(contents(&root, "private.txt"), Err(Problem::Missing));
 }
 
@@ -133,12 +139,13 @@ fn reads_a_file_in_pieces_and_stops_when_it_changes() {
             .unwrap()
     };
 
-    let first = read(&root, "model.stl", 0, None).unwrap();
+    let first = read(&root, "model.stl", 0, None, &HashSet::new()).unwrap();
     let second = read(
         &root,
         "model.stl",
         super::reading::PIECE_BYTES as u64,
         Some(&first.stamp),
+        &HashSet::new(),
     )
     .unwrap();
 
@@ -156,7 +163,7 @@ fn reads_a_file_in_pieces_and_stops_when_it_changes() {
     .unwrap();
 
     assert_eq!(
-        read(&root, "model.stl", 0, Some(&first.stamp)),
+        read(&root, "model.stl", 0, Some(&first.stamp), &HashSet::new()),
         Err(Problem::Changed)
     );
 }
@@ -170,8 +177,8 @@ fn pages_a_long_folder() {
     }
     let root = Root::new(&home.path("shared")).unwrap();
 
-    let first = list(&root, "", 0).unwrap();
-    let rest = list(&root, "", first.next.unwrap()).unwrap();
+    let first = list(&root, "", 0, &HashSet::new()).unwrap();
+    let rest = list(&root, "", first.next.unwrap(), &HashSet::new()).unwrap();
 
     assert_eq!(first.entries.len(), 500);
     assert_eq!(names(&root, "")[0], "0000.txt");
@@ -207,7 +214,7 @@ fn a_parent_folder_covers_every_folder_inside_it() {
     fs::create_dir_all(home.path("Music")).unwrap();
     symlink(home.path("Projects"), home.path("work")).unwrap();
     let mut shared = SharedFolders::default();
-    shared.allow(&home.path("work")).unwrap();
+    shared.allow(&home.path("work"), Chooser::Machine).unwrap();
 
     let inside = |folder: &str| {
         shared
@@ -228,13 +235,21 @@ fn removing_a_folder_says_when_a_parent_still_shows_it() {
     let home = Sandbox::new();
     fs::create_dir_all(home.path("Projects/site")).unwrap();
     let mut shared = SharedFolders::default();
-    shared.allow(&home.path("Projects")).unwrap();
-    shared.allow(&home.path("Projects/site")).unwrap();
+    fs::create_dir_all(home.path("Projects/notes")).unwrap();
+    shared
+        .allow(&home.path("Projects"), Chooser::Machine)
+        .unwrap();
+    shared
+        .allow(&home.path("Projects/site"), Chooser::Machine)
+        .unwrap();
 
     assert!(matches!(
         shared.remove(&home.path("Projects/site")),
-        Ok(Removal::Covered(parent)) if parent == home.path("Projects")
+        Ok(Removal::StillShown(parent)) if parent == home.path("Projects")
     ));
+    assert_eq!(shared.paths(), [home.path("Projects")]);
+    assert!(shared.remove(&home.path("Projects/notes")).is_err());
+    assert_eq!(shared.paths(), [home.path("Projects")]);
     assert!(shared.remove(&home.path("Music")).is_err());
     assert!(matches!(
         shared.remove(&home.path("Projects")),
@@ -247,12 +262,86 @@ fn removing_a_folder_says_when_a_parent_still_shows_it() {
 fn the_home_folder_and_private_settings_cannot_be_shared() {
     let mut shared = SharedFolders::default();
 
-    assert!(shared.allow("/").is_err());
-    assert!(shared.allow(&crate::paths::home()).is_err());
+    assert!(shared.allow("/", Chooser::Machine).is_err());
     assert!(
         shared
-            .allow(&crate::paths::join(&crate::paths::home(), ".ssh"))
+            .allow(&crate::paths::home(), Chooser::Machine)
+            .is_err()
+    );
+    assert!(
+        shared
+            .allow(
+                &crate::paths::join(&crate::paths::home(), ".ssh"),
+                Chooser::Machine
+            )
             .is_err()
     );
     assert!(shared.is_empty());
+}
+
+#[test]
+fn the_hub_can_only_choose_folders_inside_the_home_folder() {
+    let outside = Sandbox::new();
+    fs::create_dir(outside.path("scratch")).unwrap();
+    let mut shared = SharedFolders::default();
+
+    assert!(shared.allow("/proc", Chooser::Hub).is_err());
+    assert!(
+        shared
+            .allow(&outside.path("scratch"), Chooser::Hub)
+            .is_err()
+    );
+    assert!(shared.is_empty());
+    assert!(
+        shared
+            .allow(&outside.path("scratch"), Chooser::Machine)
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_folder_left_out_of_collection_is_refused_however_its_name_is_written() {
+    let home = Sandbox::new();
+    fs::create_dir_all(home.path("shared/Clients/acme")).unwrap();
+    fs::create_dir_all(home.path("shared/plans")).unwrap();
+    fs::write(home.path("shared/Clients/acme/contract.md"), "terms").unwrap();
+    let root = Root::new(&home.path("shared")).unwrap();
+    let kept = HashSet::from_iter(identity(home.path("shared/Clients")));
+
+    assert_eq!(
+        list(&root, "", 0, &kept)
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<Vec<_>>(),
+        ["plans"]
+    );
+    assert_eq!(list(&root, "Clients/acme", 0, &kept), Err(Problem::Missing));
+    assert_eq!(
+        read(&root, "Clients/acme/contract.md", 0, None, &kept).map(|piece| piece.size),
+        Err(Problem::Missing)
+    );
+    assert_eq!(
+        read(&root, "Clients/acme/contract.md", 0, None, &HashSet::new()).map(|piece| piece.size),
+        Ok(5)
+    );
+}
+
+#[test]
+fn a_named_pipe_is_never_opened() {
+    let home = Sandbox::new();
+    fs::create_dir(home.path("shared")).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        home.path("shared/queue"),
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
+    let root = Root::new(&home.path("shared")).unwrap();
+
+    assert_eq!(names(&root, ""), Vec::<String>::new());
+    assert_eq!(contents(&root, "queue"), Err(Problem::Missing));
 }

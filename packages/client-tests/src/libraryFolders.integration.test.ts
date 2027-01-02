@@ -130,6 +130,13 @@ test(
       yield* ChildProcess.make(cliPath, ["agent", "run"], { env, stdout: "ignore" });
       yield* shows([shared]);
 
+      const member = (yield* hub.feed.current("user", true)).machines.find(
+        ({ id }) => id === machineId,
+      );
+
+      assert.deepEqual(member?.libraryFolders, []);
+      assert.match(member?.connection, { capabilities: { libraryFolders: [] } });
+
       const listed = yield* list(shared);
       assert.match(listed, {
         _tag: "Listed",
@@ -213,6 +220,9 @@ test(
 
       assert.match(yield* manage({ _tag: "ShowInLibrary", path: folder }), {
         problem: /can't be shown/,
+      });
+      assert.match(yield* manage({ _tag: "ShowInLibrary", path: "/usr/share" }), {
+        problem: /inside the home folder/,
       });
 
       yield* shows([shared, other]);

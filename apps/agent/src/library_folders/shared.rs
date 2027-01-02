@@ -13,6 +13,24 @@ const UNAVAILABLE: &str = "Check that the folder exists and hasn't moved.";
 const PRIVATE: &str = "That folder can't be shown. Choose one that isn't your whole home folder, hidden, or used for keys or settings.";
 pub const NONE_CHOSEN: &str =
     "Choose a folder to show, such as fleetfrog agent allow library-folders ~/Documents.";
+const OUTSIDE_HOME: &str = "Choose a folder inside the home folder. To show another folder, run fleetfrog agent allow library-folders <folder> on the machine.";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Chooser {
+    Machine,
+    Hub,
+}
+
+fn hub_may_choose(path: &str) -> bool {
+    let home = std::fs::canonicalize(paths::home())
+        .ok()
+        .and_then(|home| home.into_os_string().into_string().ok())
+        .unwrap_or_else(paths::home);
+    let app_data = paths::join(&home, "Library");
+    home != "/"
+        && paths::is_within(path, &home)
+        && !(cfg!(target_os = "macos") && paths::is_within(path, &app_data))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 struct SharedFolder {
@@ -34,8 +52,8 @@ pub struct Covered {
 
 pub enum Removal {
     Removed,
+    StillShown(String),
     Emptied,
-    Covered(String),
 }
 
 fn below<'a>(folder: &'a str, parent: &str) -> Option<&'a str> {
@@ -76,11 +94,14 @@ impl SharedFolders {
             })
     }
 
-    pub fn allow(&mut self, folder: &str) -> Result<(), String> {
+    pub fn allow(&mut self, folder: &str, chooser: Chooser) -> Result<(), String> {
         let root = Root::new(folder).map_err(|refused| match refused {
             Refused::Unavailable => UNAVAILABLE,
             Refused::Private => PRIVATE,
         })?;
+        if chooser == Chooser::Hub && !hub_may_choose(&root.path) {
+            return Err(OUTSIDE_HOME.into());
+        }
         let shared = SharedFolder {
             given: (folder != root.path).then(|| folder.to_owned()),
             root,
@@ -101,17 +122,17 @@ impl SharedFolders {
                 && shared.given.as_deref() != Some(folder)
                 && Some(&shared.root.path) != resolved.as_ref()
         });
-        if let Some(parent) = self.covering(resolved.as_deref().unwrap_or(folder)) {
-            return Ok(Removal::Covered(parent.root.path));
+        let removed = self.folders.len() != listed;
+        match self.covering(resolved.as_deref().unwrap_or(folder)) {
+            Some(parent) if removed => Ok(Removal::StillShown(parent.root.path)),
+            Some(parent) => Err(format!(
+                "This folder is shown through {}. Remove that folder instead.",
+                parent.root.path
+            )),
+            None if !removed => Err("That folder isn't in the list of Library folders.".into()),
+            None if self.folders.is_empty() => Ok(Removal::Emptied),
+            None => Ok(Removal::Removed),
         }
-        if self.folders.len() == listed {
-            return Err("That folder isn't in the list of Library folders.".into());
-        }
-        Ok(if self.folders.is_empty() {
-            Removal::Emptied
-        } else {
-            Removal::Removed
-        })
     }
 }
 
@@ -142,11 +163,11 @@ pub fn allowed() -> Option<SharedFolders> {
         .ok()
 }
 
-pub fn allow_locked(folder: Option<&str>) -> Result<(), String> {
+pub fn allow_locked(folder: Option<&str>, chooser: Chooser) -> Result<(), String> {
     let mut folders = read()?;
     match folder {
         Some(folder) => {
-            folders.allow(folder)?;
+            folders.allow(folder, chooser)?;
             save(&folders)
         }
         None if folders.is_empty() => Err(NONE_CHOSEN.into()),
@@ -156,17 +177,14 @@ pub fn allow_locked(folder: Option<&str>) -> Result<(), String> {
 
 pub fn deny_locked(folder: &str) -> Result<Removal, String> {
     let mut folders = read()?;
-    let listed = folders.folders.len();
     let removal = folders.remove(folder)?;
-    if folders.folders.len() != listed {
-        save(&folders)?;
-    }
+    save(&folders)?;
     Ok(removal)
 }
 
 pub fn allow(folder: Option<&str>) -> Result<(), String> {
     let _lock = policy::lock_policy().map_err(|error| error.message)?;
-    allow_locked(folder)
+    allow_locked(folder, Chooser::Machine)
 }
 
 pub fn deny(folder: &str) -> Result<Removal, String> {

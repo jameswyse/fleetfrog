@@ -227,7 +227,6 @@ const capabilities = {
   deletesArchives: true,
   menuBarVisible: true,
   linkGroup: "q7Yt2v0d3yB0mO1kq9Jp5u6rN8sX4wZaCeFgHiLbKjE",
-  readsLibraryFolders: true,
   libraryFolders: [path],
 };
 

@@ -204,7 +204,6 @@ export const AgentCapabilities = Schema.Struct({
   checksCleanup: Schema.optionalKey(Schema.Boolean),
   menuBarVisible: Schema.optionalKey(Schema.Boolean),
   linkGroup: Schema.optionalKey(Schema.String),
-  readsLibraryFolders: Schema.optionalKey(Schema.Boolean),
   libraryFolders: Schema.optionalKey(ReportedList(ReportedText)),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;

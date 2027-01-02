@@ -29,8 +29,6 @@ export const LibraryFolderEntry = Schema.Struct({
 });
 export type LibraryFolderEntry = typeof LibraryFolderEntry.Type;
 
-export const libraryFolderPieceBytes = 256 * 1024;
-
 export const LibraryFolderReply = Schema.TaggedUnion({
   Listed: { entries: ReportedList(LibraryFolderEntry, 500), next: Schema.NullOr(Count) },
   Read: {

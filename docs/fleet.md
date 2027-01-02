@@ -305,7 +305,7 @@ Hub admins and their agents can then browse, open and copy those files. Nothing 
 
 To stop showing a folder, run `fleetfrog agent deny library-folders ~/Documents`. Leave out the folder to turn the permission off and keep the list.
 
-If the machine [allows management](#choose-what-the-hub-can-do), admins can also choose and remove folders from the dashboard.
+If the machine [allows management](#choose-what-the-hub-can-do), admins can also choose folders inside your home folder from **Settings › Agents**, and remove any folder.
 
 ## Choose what the hub can do
 

@@ -18,7 +18,7 @@ const owner = UserId.make(randomUUID());
 const at = "2026-01-01T00:00:00.000Z";
 
 const upgrade = upgradedTestDatabase(
-  "9000_machineLibraryFolders",
+  "0198_machineLibraryFolders",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const [fixture] = demoMachines;

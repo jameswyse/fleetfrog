@@ -26,6 +26,7 @@ import {
   allowsPermission,
   AgentSetting,
   consequences,
+  libraryFolderWarnings,
   permissionNames,
   quotedPermission,
   settingProblem,
@@ -390,10 +391,8 @@ function warning(op: AgentSetting) {
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
     RemoveTransferFolder: () =>
       "Files stay in place. Removing the last folder turns this permission off.",
-    ShowInLibrary: () =>
-      "Hub admins and their agents can browse, open and copy the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
-    HideFromLibrary: () =>
-      "Files stay on the machine. Copies saved to the Library stay there. Removing the last folder turns this permission off.",
+    ShowInLibrary: () => libraryFolderWarnings.ShowInLibrary,
+    HideFromLibrary: () => libraryFolderWarnings.HideFromLibrary,
   });
 }
 
