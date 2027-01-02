@@ -304,7 +304,7 @@ mod system {
             data.ifmd_data.ifi_baudrate
         };
 
-        Some(baud_rate / BITS_PER_MEGABIT)
+        (baud_rate < u64::from(u32::MAX)).then_some(baud_rate / BITS_PER_MEGABIT)
     }
 
     pub async fn read_link(_virtual_machine: bool) -> Option<NetworkLink> {
@@ -332,7 +332,7 @@ mod system {
         MIB_IPINTERFACE_ROW,
     };
     use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusUp, NET_LUID_LH};
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_UNSPEC};
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
 
     use super::{BITS_PER_MEGABIT, LinkType, NetworkLink, megabits_to_bits};
 
@@ -361,7 +361,7 @@ mod system {
     fn default_route_interface() -> Option<MIB_IF_ROW2> {
         let mut table: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
 
-        if unsafe { GetIpForwardTable2(AF_UNSPEC, &mut table) } != NO_ERROR {
+        if unsafe { GetIpForwardTable2(AF_INET, &mut table) } != NO_ERROR {
             return None;
         }
 
@@ -376,16 +376,11 @@ mod system {
             .filter(|route| route.DestinationPrefix.PrefixLength == 0)
             .filter_map(|route| {
                 let interface = interface_of(route.InterfaceLuid)?;
-                let over_ipv6 = unsafe { route.DestinationPrefix.Prefix.si_family } != AF_INET;
 
-                (interface.OperStatus == IfOperStatusUp).then_some((
-                    route_cost(route)?,
-                    over_ipv6,
-                    interface,
-                ))
+                (interface.OperStatus == IfOperStatusUp).then_some((route_cost(route)?, interface))
             })
-            .min_by_key(|(cost, over_ipv6, _)| (*cost, *over_ipv6))
-            .map(|(_, _, interface)| interface);
+            .min_by_key(|(cost, _)| *cost)
+            .map(|(_, interface)| interface);
 
         unsafe { FreeMibTable(table.cast()) };
         interface
