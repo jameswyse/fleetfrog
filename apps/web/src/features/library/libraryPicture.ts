@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CirclePlay, Globe, Layers } from "lucide";
 
@@ -7,9 +8,12 @@ import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, libraryPreviewAddress } from "@fleetfrog/protocol/library/libraryItem";
 
+import { drawListPicture, listFormat, Pictured } from "./drawListPicture.ts";
 import { excerptLines, type ExcerptLine } from "./excerptLines.ts";
 import { showsFileCount } from "./libraryLabels.ts";
 import { kinds } from "./libraryTypes.ts";
+import { ListFormat } from "./preview/model/listPictureRequest.ts";
+import { SaveItemPicture } from "./SaveItemPicture.ts";
 
 import type { LibraryEntry } from "@fleetfrog/protocol/library/libraryEntries";
 
@@ -177,10 +181,50 @@ const Thumbnail = Html.component({
   },
 });
 
+const PictureMessage = UiSchema.TaggedEnum(Pictured);
+
+const ModelPicture = Html.component({
+  name: "LibraryModelPicture",
+  props: Schema.Struct({
+    owner: Schema.String,
+    item: Schema.String,
+    version: Schema.Int,
+    address: Schema.String,
+    format: ListFormat,
+    kind: LibraryKind,
+    size: Schema.String,
+    icon: Schema.optionalKey(Schema.String),
+  }),
+  model: Schema.Null,
+  message: PictureMessage,
+}).make({
+  init: () => null,
+  update: {
+    Pictured: ($, { image }) => {
+      const { owner, item, version } = $.props;
+
+      return $.run(SaveItemPicture.make({ owner, item, version, image }).pipe(Command.asNoop));
+    },
+  },
+  view: (h) => {
+    const { address, format, kind, size, icon } = h.props;
+
+    return h.span
+      .class("contents")
+      .onMount(drawListPicture({ address, format }))
+      .children(fileIcon(h, kind, size, { key: "icon", icon }));
+  },
+});
+
 export function libraryPicture<M>(
   h: Html.H<M>,
   { id, contents, icon }: Pick<LibraryEntry, "id" | "contents" | "icon">,
-  { compact, session, size }: { compact: boolean; session: boolean; size: string },
+  {
+    compact,
+    session,
+    size,
+    drawsFor,
+  }: { compact: boolean; session: boolean; size: string; drawsFor?: string | undefined },
 ) {
   if (session) {
     return fileIcon(h, "session", size);
@@ -207,6 +251,24 @@ export function libraryPicture<M>(
 
   if (!missing && lead?.mediaType.startsWith("image/") && lead.size <= largestThumbnail) {
     return image(libraryFileAddress(id, version, lead.path));
+  }
+
+  const format = drawsFor === undefined || missing || !lead ? undefined : listFormat(lead);
+
+  if (drawsFor !== undefined && lead && format !== undefined) {
+    return ModelPicture(h, {
+      key: `model-${id}-${version}`,
+      props: {
+        owner: drawsFor,
+        item: id,
+        version,
+        address: libraryFileAddress(id, version, lead.path),
+        format,
+        kind,
+        size,
+        ...(icon && { icon }),
+      },
+    });
   }
 
   return fileIcon(h, kind, size, chosen);

@@ -56,6 +56,8 @@ import { FolderPage, Folders, Found, Recent, PrepareFolder, retryTree } from "./
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
+import type { SaveItemPicture } from "../SaveItemPicture.ts";
+
 export const Scope = UiSchema.TaggedEnum({
   Recent: {},
   Root: { projects: Schema.Boolean },
@@ -118,6 +120,7 @@ type Content = View.Content<
   | PrepareFolder
   | MachineIcons
   | ReadTrash
+  | SaveItemPicture
 >;
 
 export const folderSort = ({ sort }: LibraryView) => ({
@@ -644,6 +647,7 @@ export const Collection = Html.component({
         const prepare = (preview: boolean) => Message.Prepare({ id, place, preview });
 
         const title = entryRow(h, entry, {
+          drawsFor: h.props.owner,
           level,
           loading: opening.includes(id),
           warm:
@@ -885,6 +889,7 @@ export const Collection = Html.component({
           { open, toggle: pressed }: { open: boolean; toggle: Message | null },
         ) =>
           entryRow(h, entry, {
+            drawsFor: h.props.owner,
             view,
             area,
             project,
