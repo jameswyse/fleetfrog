@@ -15,19 +15,25 @@ struct InlineLimit: View {
 
 struct CircularLimit: View {
     let row: LimitsBoard.Row
-    let freshness: LimitsBoard.Freshness?
 
     var body: some View {
         Gauge(value: row.reading.left ?? 0, in: 0...100) {
             Text(row.name)
         } currentValueLabel: {
-            VStack(spacing: 0) {
-                AgentMark(tool: row.tool, size: 13)
-                Text(row.percentage).font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                if case .old(let age) = freshness { Text(age).font(.system(size: 8)) }
+            VStack(spacing: -1) {
+                if Brand.of(tool: row.tool) == nil || row.needsName {
+                    Text(row.name).font(.system(size: 9, weight: .semibold)).minimumScaleFactor(0.6)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        AgentMark(tool: row.tool, size: 19)
+                        if let account = row.account { Text(account).font(.system(size: 11, weight: .bold)) }
+                    }
+                }
+                Text(row.percentage).font(.system(size: 13, weight: .semibold)).monospacedDigit()
             }.minimumScaleFactor(0.7).lineLimit(1)
         }
         .gaugeStyle(.accessoryCircularCapacity)
+        .opacity(row.reading.muted ? 0.5 : 1)
         .privacySensitive()
         .spoken(row)
     }

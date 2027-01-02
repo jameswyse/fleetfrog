@@ -48,7 +48,7 @@ private func names(_ board: LimitsBoard) -> [String] { board.main.map(\.name) }
 
 @Test func everyLaterResetChangesTheWidget() {
     let later = PlanLimits(plans: [plan("a", "codex", window(40, resetsIn: 1445), window(40, 300, resetsIn: 6000))])
-    let changes = later.changes(after: now)
+    let changes = later.changes(after: now, most: 1, otherLines: { 11 - $0 })
     #expect(changes.contains(minutes(1445)) && changes.contains(minutes(6000)))
     #expect(LimitsBoard(later, most: 1, at: minutes(1445)).main[0].percentage == "–")
 }
@@ -79,7 +79,7 @@ private func names(_ board: LimitsBoard) -> [String] { board.main.map(\.name) }
     #expect(later.percentage == "–")
     #expect(later.reading.left == nil)
     #expect(later.resetsIn == "Due")
-    #expect(reset.changes(after: now).contains(minutes(30)))
+    #expect(reset.changes(after: now, most: 1, otherLines: { _ in 0 }).contains(minutes(30)))
 }
 
 @Test func widgetsSayHowOldAnOldReadingIs() {
@@ -90,8 +90,61 @@ private func names(_ board: LimitsBoard) -> [String] { board.main.map(\.name) }
     ])
     #expect(LimitsBoard(aged, choosing: ["b"], most: 2, at: now).freshness == .current(minutes(-5)))
     #expect(LimitsBoard(aged, choosing: ["b"], most: 2, at: minutes(15)).freshness == .old("20 min ago"))
-    #expect(aged.changes(after: now).contains(minutes(15)))
+    #expect(aged.changes(after: now, choosing: ["b"], most: 2, otherLines: { _ in 0 }).contains(minutes(15)))
     #expect(LimitsBoard(aged, choosing: ["a"], most: 1, at: minutes(1440)).freshness == .old("1 day ago"))
+}
+
+@Test func aCircleWritesTheNameWhenAMarkAndNumberCannotTellAccountsApart() {
+    let rows = LimitsBoard(limits, choosing: ["a", "b", "c"], most: 3, at: now).main
+    #expect(rows.map(\.account) == [nil, "1", "2"])
+    #expect(rows.map(\.needsName) == [false, false, false])
+    let labelled = ["Work laptop", "Codex 12", "W2", "Codex Work"].enumerated().map { index, label in
+        var named = plan("\(index)", "codex", window(40))
+        named.label = label
+        return named
+    }
+    let named = LimitsBoard(PlanLimits(plans: labelled), most: 4, at: now).main
+    #expect(named.map(\.account) == [nil, "12", nil, nil])
+    #expect(named.map(\.needsName) == [true, false, true, true])
+}
+
+@Test func aWidgetChangesOnlyWhenWhatItShowsDoes() {
+    let paced = PlanLimits.Window(name: nil, resetsAt: timestamp(minutes(700)), minutes: PlanLimits.Window.week, remaining: 40,
+                                  pace: .init(passed: 0.5, difference: 10, runsOutAt: timestamp(minutes(125))))
+    let busy = PlanLimits(plans: [plan("a", "codex", paced, window(60, 300, resetsIn: 215))]
+        + (1...11).map { plan("other\($0)", "claude", age: Double($0) * 1.5, window(50, resetsIn: 300 + Double($0) * 7), window(70, 300, resetsIn: 105)) })
+    let shown = { (date: Date) in
+        LimitsBoard(busy, choosing: ["a"], most: 1, at: date).main.map { [$0.spoken, "\($0.reading.muted)"] }
+    }
+    let small = busy.changes(after: now, choosing: ["a"], most: 1, otherLines: { _ in 0 })
+    #expect([18, 28, 38, 48, 58, 650, 660, 670, 680, 690, 700].map(minutes).allSatisfy(small.contains))
+    #expect(zip([now] + small, small).allSatisfy { shown($0) != shown($1) })
+    #expect(!small.contains(minutes(215)))
+    #expect(busy.changes(after: now, choosing: ["a"], most: 6, otherLines: { 11 - $0 }).contains(minutes(215)))
+    #expect(!small.contains(minutes(105)))
+    #expect(busy.changes(after: now, most: 6, otherLines: { 11 - $0 }).contains(minutes(105)))
+}
+
+@Test func shorterLimitsThatDoNotFitDoNotChangeTheWidget() {
+    let six = PlanLimits(plans: (1...6).map { plan("\($0)", "claude", window(50, resetsIn: 6000), window(70, 300, resetsIn: 95)) })
+    #expect(LimitsBoard(six, most: 6, at: now).others(fittingLines: 5).isEmpty)
+    #expect(!six.changes(after: now, most: 6, otherLines: { 11 - $0 }).contains(minutes(95)))
+    #expect(six.changes(after: now, most: 6, otherLines: { _ in 9 }).contains(minutes(95)))
+}
+
+@Test func aLongDayIsShownInPartsSoTheTimelineStaysSmall() {
+    let busy = PlanLimits(plans: (1...12).map {
+        plan("\($0)", "claude", age: Double($0) * 1.5, window(50, resetsIn: 300 + Double($0) * 37), window(70, 300, resetsIn: 100 + Double($0) * 23))
+    })
+    let changes = busy.changes(after: now, most: 6, otherLines: { 11 - $0 })
+    #expect(changes.count > PlanLimits.mostChanges)
+    let long = busy.schedule(after: now, most: 6, otherLines: { 11 - $0 })
+    #expect(long.dates == [now] + changes.prefix(PlanLimits.mostChanges))
+    #expect(long.reload == changes[PlanLimits.mostChanges / 2])
+    let quiet = PlanLimits(plans: [plan("a", "codex", window(40, resetsIn: 6000))])
+    let short = quiet.schedule(after: now, most: 1, otherLines: { _ in 0 })
+    #expect(short.dates == [now] + quiet.changes(after: now, most: 1, otherLines: { _ in 0 }))
+    #expect(short.reload == minutes(1440))
 }
 
 @Test(arguments: [(0.2, "1 min"), (59.4, "59 min"), (59.6, "1 hour"), (1400, "23 hours"), (1420, "1 day"), (5760, "4 days")])
