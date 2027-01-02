@@ -59,6 +59,7 @@ const untilSeen = (row: Element) =>
   Effect.callback<void>((resume) => {
     const observer = new IntersectionObserver((entries) => {
       if (entries.some(({ isIntersecting }) => isIntersecting)) {
+        observer.disconnect();
         resume(Effect.void);
       }
     });
@@ -69,16 +70,19 @@ const untilSeen = (row: Element) =>
   });
 
 const untilTabShows = Effect.callback<void>((resume) => {
+  const waiting = new AbortController();
+
   const check = () => {
     if (document.visibilityState === "visible") {
+      waiting.abort();
       resume(Effect.void);
     }
   };
 
-  document.addEventListener("visibilitychange", check);
+  document.addEventListener("visibilitychange", check, { signal: waiting.signal });
   check();
 
-  return Effect.sync(() => document.removeEventListener("visibilitychange", check));
+  return Effect.sync(() => waiting.abort());
 });
 
 const drawInWorker = (bytes: ArrayBuffer, format: ListFormat) =>
