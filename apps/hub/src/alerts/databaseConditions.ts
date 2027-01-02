@@ -9,7 +9,7 @@ const SortingRules = Schema.Struct({
   builtWith: Schema.NullOr(Schema.String),
   current: Schema.NullOr(Schema.String),
 });
-export type SortingRules = typeof SortingRules.Type;
+type SortingRules = typeof SortingRules.Type;
 
 const decodeSortingRules = Schema.decodeUnknownEffect(Schema.Tuple([SortingRules]));
 
@@ -24,7 +24,7 @@ export const readSortingRules = Effect.gen(function* () {
 });
 
 export const rebuildGuide =
-  "https://github.com/jameswyse/fleetfrog/blob/main/docs/backups.md#rebuild-the-indexes-when-postgresqls-sorting-rules-change";
+  "https://github.com/jameswyse/fleetfrog/blob/HEAD/docs/backups.md#rebuild-the-indexes-when-postgresqls-sorting-rules-change";
 
 export function databaseAnswers({ builtWith, current }: SortingRules): ReadonlyArray<AlertAnswer> {
   const asked = { condition: "database-indexes-out-of-date", subject: "database" } as const;
@@ -36,7 +36,7 @@ export function databaseAnswers({ builtWith, current }: SortingRules): ReadonlyA
   return [
     holding(asked, {
       title: "The database's indexes are out of date",
-      detail: `PostgreSQL's rules for sorting text changed from ${builtWith} to ${current}, so the hub can miss or duplicate records until you rebuild the indexes`,
+      detail: `PostgreSQL's rules for sorting text changed from version ${builtWith} to ${current}, so the hub can miss or duplicate records until you rebuild the indexes`,
       fixPath: rebuildGuide,
       machineId: null,
     }),

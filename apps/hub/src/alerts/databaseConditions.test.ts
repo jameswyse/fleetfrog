@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { visibleConditions } from "@fleetfrog/protocol/domain/alert";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
@@ -16,10 +17,14 @@ test("indexes built with other sorting rules raise an alert that links to the gu
       state: "holds",
       title: "The database's indexes are out of date",
       detail:
-        "PostgreSQL's rules for sorting text changed from 2.36 to 2.41, so the hub can miss or duplicate records until you rebuild the indexes",
+        "PostgreSQL's rules for sorting text changed from version 2.36 to 2.41, so the hub can miss or duplicate records until you rebuild the indexes",
       fixPath: rebuildGuide,
     },
   ]);
+});
+
+test("the alert shows on a hub with sign-in off", () => {
+  assert(visibleConditions({ signedIn: false }).includes(asked.condition));
 });
 
 test("matching rules, or a database that records no version, raise nothing", () => {

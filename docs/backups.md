@@ -209,8 +209,8 @@ PostgreSQL sorts text by rules that come from its operating system. When a newer
 
 ```sh
 docker compose stop hub
-docker compose exec postgres psql -U fleetfrog -c 'reindex database' -c 'alter database fleetfrog refresh collation version'
-docker compose start hub
+docker compose exec postgres psql -U fleetfrog -v ON_ERROR_STOP=1 -c 'reindex database' -c 'alter database fleetfrog refresh collation version'
+docker compose up -d --wait
 ```
 
-The alert ends by itself once the hub is back. If you use your own database server, run those two statements in the hub's database instead.
+The alert ends by itself once the hub is back. If the rebuild stops with an error, the alert stays until it succeeds. If you use your own database server, run `psql` with the same options on the hub's database, with that database's name in place of the second `fleetfrog`.

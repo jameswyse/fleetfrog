@@ -54,6 +54,7 @@ const conditionsWithoutSignIn: ReadonlyArray<AlertCondition> = [
   "agent-update-failed",
   "checkouts-unavailable",
   "checkout-unreadable",
+  "database-indexes-out-of-date",
 ];
 
 export const visibleConditions = ({

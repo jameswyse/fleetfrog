@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 import { Mount } from "effect/ui";
-import { Bell, BellOff, ChevronRight, Ellipsis, Eye, EyeOff } from "lucide";
+import { ArrowUpRight, Bell, BellOff, ChevronRight, Ellipsis, Eye, EyeOff } from "lucide";
 
 import { dateAndTime, dayAndTime } from "#/ui/dateFormats.ts";
 import { formatMinutes } from "#/ui/formatDuration.ts";
@@ -74,6 +74,7 @@ function alertRow<M, R>(
   cells: View.Children<M, R>,
 ) {
   const name = `font-medium wrap-anywhere ${muted ? "text-ink-muted" : ""}`;
+  const leavesDashboard = /^https?:/u.test(fixPath);
 
   return h.li
     .key(id)
@@ -97,15 +98,22 @@ function alertRow<M, R>(
           h.span.class("sr-only").children(`${levelNames[level]}: `),
           linked
             ? h.a
-                .attr("href", fixPath)
+                .attrs(
+                  leavesDashboard
+                    ? { href: fixPath, target: "_blank", rel: "noreferrer" }
+                    : { href: fixPath },
+                )
                 .class(`${name} group-hover:text-accent-text after:absolute after:inset-0`)
                 .children(
                   title,
-                  Icon(
-                    h,
-                    ChevronRight,
-                    "ms-0.5 inline size-4 align-text-bottom text-ink-muted rtl:-scale-x-100",
-                  ),
+                  leavesDashboard
+                    ? Icon(h, ArrowUpRight, "ms-0.5 inline size-4 align-text-bottom text-ink-muted")
+                    : Icon(
+                        h,
+                        ChevronRight,
+                        "ms-0.5 inline size-4 align-text-bottom text-ink-muted rtl:-scale-x-100",
+                      ),
+                  leavesDashboard && h.span.class("sr-only").children(" (opens in a new tab)"),
                 )
             : h.span.class(name).children(title),
           h.span.class("block text-[0.8125rem] text-ink-muted wrap-anywhere").children(detail),
