@@ -113,6 +113,60 @@ jobs:
           test "${{ needs.hub-tests.result }}" = success
           test "${{ needs.other-unit-tests.result }}" = success
 
+  changes:
+    name: Check what the change touches
+    if: github.event_name == 'push' || github.base_ref == 'main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      unread: ${{ steps.tasks.outputs.unread }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: files
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED_ONTO: ${{ github.event.before }}
+        run: |
+          changed=$(git diff --no-renames --ignore-submodules=none --name-only HEAD^1 HEAD)
+          if [ -z "$changed" ] || grep --quiet --invert-match --extended-regexp '^(docs/|apps/mobile/|(\.changeset/)?[^/]+\.md$)' <<< "$changed"; then
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$PUSHED_ONTO&per_page=1" --jq '.workflow_runs[0].conclusion')
+            if [ "$(git rev-parse HEAD^1)" != "$PUSHED_ONTO" ] || [ "$earlier" != success ]; then
+              exit 0
+            fi
+          fi
+          echo "unread=true" >> "$GITHUB_OUTPUT"
+      - if: steps.files.outputs.unread == 'true'
+        uses: *pnpm-setup
+        with:
+          install: false
+      - id: tasks
+        if: steps.files.outputs.unread == 'true'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
+          task_hashes() {
+            pnpm --silent exec turbo run build format:check lint typecheck test:unit test:invariants '//#lint:root' '//#typecheck:tooling' --dry=json |
+              jq --compact-output '[.tasks[] | {taskId, hash}] | sort_by(.taskId)'
+          }
+          merged=$(task_hashes)
+          git checkout --quiet HEAD^1
+          if [ -n "$merged" ] && [ "$merged" != '[]' ] && [ "$(task_hashes)" = "$merged" ]; then
+            echo "unread=true" >> "$GITHUB_OUTPUT"
+          fi
+
   macos-cache:
     name: Check the macOS agent cache
     if: github.event_name == 'push' || github.base_ref == 'main'
@@ -121,7 +175,7 @@ jobs:
     continue-on-error: true
     outputs:
       status: ${{ steps.agent.outputs.status }}
-      release: ${{ steps.release.outputs.cache-hit }}
+      release: ${{ steps.release.outputs.cache-hit == 'true' || steps.agent.outputs.release == 'true' }}
       release-key: ${{ steps.release.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,17 +206,21 @@ jobs:
           COMPARE_WITH_BASE: ${{ github.event_name == 'pull_request' }}
         run: |
           pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
-          agent_tests() {
-            pnpm --silent test:unit --filter=@fleetfrog/agent --dry=json |
-              jq -r ".tasks[] | select(.taskId == \"@fleetfrog/agent#test:unit\") | $1"
+          agent_task() {
+            pnpm --silent "$1" --filter=@fleetfrog/agent --dry=json |
+              jq -r ".tasks[] | select(.taskId == \"@fleetfrog/agent#$1\") | $2"
           }
-          status=$(agent_tests .cache.status)
-          if [ "$status" != HIT ] && [ "$COMPARE_WITH_BASE" = true ] &&
-            git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml package.json pnpm-lock.yaml pnpm-workspace.yaml; then
-            merged=$(agent_tests .hash)
+          status=$(agent_task test:unit .cache.status)
+          if [ "$COMPARE_WITH_BASE" = true ] &&
+            git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml package.json pnpm-lock.yaml pnpm-workspace.yaml apps/hub/package.json; then
+            tests=$(agent_task test:unit .hash)
+            build=$(agent_task build .hash)
             git checkout --quiet HEAD^1
-            if [ -n "$merged" ] && [ "$(agent_tests .hash)" = "$merged" ]; then
+            if [ "$status" != HIT ] && [ -n "$tests" ] && [ "$(agent_task test:unit .hash)" = "$tests" ]; then
               status=UNCHANGED
+            fi
+            if [ -n "$build" ] && [ "$(agent_task build .hash)" = "$build" ]; then
+              echo "release=true" >> "$GITHUB_OUTPUT"
             fi
           fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
@@ -236,7 +294,7 @@ jobs:
 
   e2e:
     name: Deterministic e2e (${{ matrix.width }}, ${{ matrix.shard }}/3)
-    needs: build
+    needs: [changes, build]
     if: *after-build
     timeout-minutes: 20
     runs-on: *linux
@@ -246,15 +304,26 @@ jobs:
         width: [desktop, phone]
         shard: [1, 2, 3]
     steps:
-      - *checkout
-      - *install
-      - *restore-builds
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: &e2e-reads-the-change needs.changes.outputs.unread != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: *e2e-reads-the-change
+        uses: *pnpm-setup
+        with:
+          cache: true
+      - if: *e2e-reads-the-change
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: *build-cache
+      - if: *e2e-reads-the-change
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --only-shell chromium
-      - run: |
+      - if: *e2e-reads-the-change
+        run: pnpm exec playwright install --only-shell chromium
+      - if: *e2e-reads-the-change
+        run: |
           accounts=(tests/e2e/{approvals,authentication,connectMachine,library,updateScreen}.e2e.ts)
           projects=(tests/e2e/{clientSignIn,commandPalette,projects,sessions}.e2e.ts)
           case ${{ matrix.shard }} in
@@ -284,8 +353,8 @@ jobs:
 
   hub-image:
     name: Hub image
-    needs: build
-    if: *after-build
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.build.result != 'cancelled' && needs.changes.outputs.unread != 'true' }}
     runs-on: *linux
     timeout-minutes: 20
     steps:
