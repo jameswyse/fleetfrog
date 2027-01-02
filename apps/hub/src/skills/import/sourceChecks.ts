@@ -95,8 +95,12 @@ export const dropChecksExcept = Effect.fnUntraced(function* (
 const missingBase =
   "FleetFrog doesn’t have the copy it imported, so it can’t compare this skill with its repository.";
 
-export const readUpdate = Effect.fnUntraced(function* (owner: UserId, item: ImportedItem) {
-  const check = (yield* readChecks(owner)).find((each) => isAt(each, item.source));
+export const readUpdate = Effect.fnUntraced(function* (
+  owner: UserId,
+  item: ImportedItem,
+  checks?: Effect.Success<ReturnType<typeof readChecks>>,
+) {
+  const check = (checks ?? (yield* readChecks(owner))).find((each) => isAt(each, item.source));
   const base = yield* readSource(owner, item.source);
 
   const update =
@@ -109,9 +113,10 @@ export const readUpdate = Effect.fnUntraced(function* (owner: UserId, item: Impo
 
 export const readSkillSources = Effect.fnUntraced(function* (owner: UserId) {
   const sources: SkillSourceCheck[] = [];
+  const checks = yield* readChecks(owner);
 
   for (const item of yield* importedItems(owner)) {
-    const { check, base, update } = yield* readUpdate(owner, item);
+    const { check, base, update } = yield* readUpdate(owner, item, checks);
 
     sources.push({
       name: item.name,

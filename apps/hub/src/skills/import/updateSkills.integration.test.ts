@@ -223,6 +223,7 @@ test(
         assert.equal(yield* mine.text("prune", "SKILL.md"), thickGloves);
 
         yield* apply(client, [{ path: "SKILL.md", text: both }]);
+        assert.equal(yield* reason(client("ApplySkillUpdate", asked)), "ActionChanged");
         assert.match((yield* mine.read).draft, [
           {
             item: {

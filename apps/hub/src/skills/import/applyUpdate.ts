@@ -65,7 +65,7 @@ export const applySkillUpdate = Effect.fn("Skills.applyUpdate")(function* ({
       const { published, draft, original, change, current, base, update } = yield* reviewed(
         owner,
         name,
-      );
+      ).pipe(Effect.catchTag("InvalidAction", () => new ActionChanged()));
 
       if (current.checksum !== checksum || update.source?.commit !== commit) {
         return yield* new ActionChanged();
