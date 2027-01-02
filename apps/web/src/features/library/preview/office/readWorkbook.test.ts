@@ -268,26 +268,27 @@ test("a workbook that defines its own entities, or isn't one, is refused", () =>
   assert.throws(() => readWorkbook(packageOf({ "notes.txt": "Nothing here" })), /no workbook/u);
 });
 
-test("a file that unpacks to more than the page can hold is refused before it's unpacked", () => {
-  const parts = workbookParts({ sheets: [{ name: "Beds", rows: "" }] });
+const emptySheet = () => packageFiles(workbookParts({ sheets: [{ name: "Beds", rows: "" }] }));
 
+test("a file with more parts than the page can hold is refused", () => {
   const many = Object.fromEntries(
     Array.from({ length: 10_001 }, (_, index) => [`xl/media/${index}.bin`, new Uint8Array(0)]),
   );
 
-  assert.throws(
-    () => readWorkbook(zipSync({ ...many, ...packageFiles(parts) })),
-    /^OfficeTooLarge$/u,
-  );
+  assert.throws(() => readWorkbook(zipSync({ ...many, ...emptySheet() })), /^OfficeTooLarge$/u);
+});
 
+test("a part that unpacks to more than the page can hold is refused before it's unpacked", () => {
   const heavy = zipSync({
-    ...packageFiles(parts),
+    ...emptySheet(),
     "xl/worksheets/sheet1.xml": new Uint8Array(100_000_001),
   });
 
   assert.throws(() => readWorkbook(heavy), /^OfficeTooLarge$/u);
+});
 
-  const twice = zipSync({ ...packageFiles(parts), "XL/Workbook.xml": new Uint8Array(0) });
+test("a file that holds two parts with one name is refused", () => {
+  const twice = zipSync({ ...emptySheet(), "XL/Workbook.xml": new Uint8Array(0) });
 
   assert.throws(() => readWorkbook(twice), /two parts/u);
 });
