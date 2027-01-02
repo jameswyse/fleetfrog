@@ -4,7 +4,6 @@ import { Command, UiSchema } from "effect/ui";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { GithubPath } from "@fleetfrog/protocol/domain/github";
 import { GitRef, ImportSkills, RepositorySkills } from "@fleetfrog/protocol/skills/skillImport";
-import { ItemName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { describeFailure } from "./changeSkills.ts";
 import { ReadSkillSet } from "./readSkillSet.ts";
@@ -15,7 +14,7 @@ export const FindOutcome = UiSchema.TaggedEnum({
 });
 
 export const ImportOutcome = UiSchema.TaggedEnum({
-  Imported: { names: Schema.Array(ItemName) },
+  Imported: {},
   Failed: { message: Schema.String },
 });
 
@@ -73,7 +72,7 @@ export class ImportFound extends Command.Service<ImportFound>()("Skills/import",
                 connection.request(
                   (client) =>
                     client("ImportSkills", request).pipe(
-                      Effect.map(({ imported }) => ImportOutcome.Imported({ names: imported })),
+                      Effect.as(ImportOutcome.Imported()),
                       Effect.catchTag("InvalidAction", ({ reason }) =>
                         Effect.succeed(ImportOutcome.Failed({ message: reason })),
                       ),

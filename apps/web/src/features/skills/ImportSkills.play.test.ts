@@ -69,6 +69,9 @@ test(
 
       assert.contains(said(play), "4 skills found in orchard/tools at main · 1a2b3c4");
       yield* play
+        .expect(Locator.and(Locator.tag("p"), Locator.text("4 skills found in")))
+        .toBeFocused();
+      yield* play
         .expect(HtmlLocator.role("link", { name: "main · 1a2b3c4" }))
         .toHaveAttribute("href", `https://github.com/orchard/tools/tree/${commit}`);
       yield* play.expect(box(/^mulch/u)).toBeDisabled();
@@ -127,7 +130,12 @@ test(
       yield* play.submit(field("Repository"));
       assert.contains(said(play), "Enter a GitHub repository as owner/name, or paste its address.");
       assert.contains(said(play), "Enter one branch, tag or commit, without spaces.");
+      yield* play.expect(field("Repository")).toBeFocused();
       assert.deepEqual(finds, []);
+
+      yield* play.type(field("Repository"), "orchard/cellar");
+      yield* play.submit(field("Repository"));
+      yield* play.expect(field(/^Branch, tag or commit/u)).toBeFocused();
 
       yield* play.type(field("Repository"), "orchard/cellar");
       yield* play.type(field(/^Branch, tag or commit/u), "");
@@ -145,6 +153,7 @@ test(
       assert.equal(Locator.all(play.root.container, box(/./u)).length, 0);
 
       yield* play.click(button("Change repository"));
+      yield* play.expect(field("Repository")).toBeFocused();
       yield* play.type(field("Repository"), "orchard/one");
       yield* play.type(field(/^Branch, tag or commit/u), "v2");
       yield* play.submit(field("Repository"));

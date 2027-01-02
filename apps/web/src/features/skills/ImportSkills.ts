@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
 import { Checklist } from "#/ui/Checklist.ts";
@@ -31,6 +31,14 @@ const Message = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({ Closed: {} });
 
 const isRef = Schema.is(GitRef);
+
+const repositoryField = Html.ref("Repository to import from", "input");
+const refField = Html.ref("Branch, tag or commit to import", "input");
+const summary = Html.ref("Skills found", "p");
+
+const focusRepository = HtmlCommand.focus(repositoryField, () => Component.noop);
+const focusRef = HtmlCommand.focus(refField, () => Component.noop);
+const focusSummary = HtmlCommand.focus(summary, () => Component.noop);
 
 const matches = ({ name, path, description }: FoundSkill, search: string) =>
   [name, path, description ?? ""].some((text) =>
@@ -80,7 +88,7 @@ export const ImportSkills = Html.component({
                 : null,
             refProblem:
               ref !== "" && !isRef(ref) ? "Enter one branch, tag or commit, without spaces." : null,
-          });
+          }).run(repository === null ? focusRepository : focusRef);
         }
 
         return $.evolve({ problem: null }).run(
@@ -102,7 +110,7 @@ export const ImportSkills = Html.component({
               found,
               search: "",
               chosen: importable.length === 1 ? importable.map(({ path }) => path) : [],
-            });
+            }).run(focusSummary);
           },
           Failed: ({ message }) => $.evolve({ problem: message }),
         }),
@@ -112,7 +120,7 @@ export const ImportSkills = Html.component({
           problem: null,
           chosen: (paths) => [...paths.filter((each) => each !== path), ...(chosen ? [path] : [])],
         }),
-      WentBack: ($) => $.evolve({ found: null, problem: null, chosen: [] }),
+      WentBack: ($) => $.evolve({ found: null, problem: null, chosen: [] }).run(focusRepository),
       Submitted: ($) => {
         const { found, chosen } = $.model;
         const [first, ...others] = chosen;
@@ -153,6 +161,11 @@ export const ImportSkills = Html.component({
       const alert =
         problem !== null && h.p.attr("role", "alert").class("text-danger").children(problem);
 
+      const progress = h.p
+        .attr("role", "status")
+        .class("sr-only")
+        .children(finding ? "Looking for skills…" : importing && "Importing…");
+
       const frame = (
         content: Parameters<typeof Dialog<typeof Message.Type, never>>[1]["content"],
       ) =>
@@ -169,6 +182,7 @@ export const ImportSkills = Html.component({
       if (found === null) {
         return frame([
           h.form
+            .key("find")
             .attr("novalidate", "")
             .on("submit", () => (finding ? undefined : Message.Asked()), { preventDefault: true })
             .class("space-y-4 text-sm")
@@ -179,7 +193,9 @@ export const ImportSkills = Html.component({
                 value: repository,
                 hint: "A GitHub repository, such as orchard/tools, or its address.",
                 error: repositoryProblem ?? undefined,
-                element: h.input.attrs({ autocomplete: "off", autofocus: "", spellcheck: "false" }),
+                element: h.input
+                  .ref(repositoryField)
+                  .attrs({ autocomplete: "off", autofocus: "", spellcheck: "false" }),
                 onUpdate: (value) => Message.TypedRepository({ repository: value }),
               }),
               TextField(h, {
@@ -188,18 +204,20 @@ export const ImportSkills = Html.component({
                 value: ref,
                 hint: "Leave empty to use the default branch.",
                 error: refProblem ?? undefined,
-                element: h.input.attrs({ autocomplete: "off", spellcheck: "false" }),
+                element: h.input.ref(refField).attrs({ autocomplete: "off", spellcheck: "false" }),
                 onUpdate: (value) => Message.TypedRef({ ref: value }),
               }),
               alert,
-              h.div
-                .class("flex flex-wrap justify-end gap-2")
-                .children(
-                  Button(h, { disabled: finding, onPress: Message.Closed() }).children("Cancel"),
-                  Button(h, { tone: "primary", type: "submit", disabled: finding }).children(
-                    finding ? "Looking…" : "Find skills",
-                  ),
-                ),
+              progress,
+              h.div.class("flex flex-wrap justify-end gap-2").children(
+                Button(h, { disabled: finding, onPress: Message.Closed() }).children("Cancel"),
+                Button(h, {
+                  tone: "primary",
+                  type: "submit",
+                  disabled: finding,
+                  focusableWhenDisabled: true,
+                }).children(finding ? "Looking…" : "Find skills"),
+              ),
             ),
         ]);
       }
@@ -214,31 +232,36 @@ export const ImportSkills = Html.component({
 
       return frame([
         h.form
+          .key("choose")
           .attr("novalidate", "")
           .on("submit", () => (importing ? undefined : Message.Submitted()), {
             preventDefault: true,
           })
           .class("space-y-4 text-sm")
           .children(
-            h.p.children(
-              found.skills.length === 0
-                ? "No skills found in "
-                : `${plural(found.skills.length, "skill")} found in `,
-              h.span.attr("dir", "ltr").class("font-medium").children(found.repository),
-              " at ",
-              h.a
-                .attrs({
-                  href: sourceAddress({ ...found, path: "" }),
-                  target: "_blank",
-                  rel: "noreferrer",
-                  dir: "ltr",
-                })
-                .class(textLink)
-                .children(`${found.ref} · ${found.commit.slice(0, 7)}`),
-              found.skills.length === 0
-                ? ". A skill is a folder with a SKILL.md file."
-                : ". Choose the ones to copy into the draft.",
-            ),
+            h.p
+              .ref(summary)
+              .attr("tabindex", "-1")
+              .class("outline-none")
+              .children(
+                found.skills.length === 0
+                  ? "No skills found in "
+                  : `${plural(found.skills.length, "skill")} found in `,
+                h.span.attr("dir", "ltr").class("font-medium").children(found.repository),
+                " at ",
+                h.a
+                  .attrs({
+                    href: sourceAddress({ ...found, path: "" }),
+                    target: "_blank",
+                    rel: "noreferrer",
+                    dir: "ltr",
+                  })
+                  .class(textLink)
+                  .children(`${found.ref} · ${found.commit.slice(0, 7)}`),
+                found.skills.length === 0
+                  ? ". A skill is a folder with a SKILL.md file."
+                  : ". Choose the ones to copy into the draft.",
+              ),
             found.skills.length > 0 &&
               Checklist(h, {
                 searchLabel: "Search found skills",
@@ -282,6 +305,7 @@ export const ImportSkills = Html.component({
                 }),
               }),
             alert,
+            progress,
             h.div.class("flex flex-wrap items-center justify-end gap-2").children(
               Button(h, { disabled: importing, onPress: Message.WentBack() }).children(
                 "Change repository",
@@ -292,6 +316,7 @@ export const ImportSkills = Html.component({
                 tone: "primary",
                 type: "submit",
                 disabled: importing || chosen.length === 0,
+                focusableWhenDisabled: importing,
               }).children(
                 importing
                   ? "Importing…"
