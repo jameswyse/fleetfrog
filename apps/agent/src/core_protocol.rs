@@ -82,6 +82,36 @@ pub struct NetworkSpeed {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkType {
+    Ethernet,
+    Wifi,
+    Cellular,
+    Virtual,
+    Vpn,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkLink {
+    #[serde(rename = "type")]
+    pub link_type: LinkType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bits_per_second: Option<u64>,
+}
+
+impl NetworkLink {
+    pub fn of(link_type: LinkType) -> Self {
+        Self {
+            link_type,
+            bits_per_second: None,
+        }
+    }
+}
+
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveUsage {
@@ -103,6 +133,8 @@ pub struct LiveUsage {
 pub struct SystemUsage {
     #[serde(flatten)]
     pub live: LiveUsage,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_link: Option<NetworkLink>,
     pub disks: Vec<Disk>,
     pub sampled_at: Utc,
 }
