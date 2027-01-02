@@ -201,7 +201,9 @@ export const ItemViewer = Html.component({
     const other = file === undefined ? null : otherView(file, { showsText: showsSource });
 
     const otherRow =
-      file === undefined ? null : otherFirstRow(file, { showsText: showsSource, firstRowIsData });
+      file === undefined
+        ? null
+        : otherFirstRow(file, { showsText: showsSource, firstRowIsData, place: "chat" });
 
     const addressed = (shown: ShownFile) => ({
       ...shown,

@@ -1,0 +1,24 @@
+export const largestOfficeFile = 50_000_000;
+export const largestUnpacked = 400_000_000;
+export const largestPart = 100_000_000;
+export const mostParts = 10_000;
+export const mostRelationships = 10_000;
+export const deepestTag = 256;
+export const longestToken = 1_000_000;
+export const mostNodesInPiece = 100_000;
+export const mostTextInPiece = 2_000_000;
+export const longestText = 32_767;
+export const mostSharedStrings = 2_000_000;
+export const mostSharedText = 20_000_000;
+export const mostCellFormats = 65_536;
+export const mostSheets = 100;
+export const longestSheetName = 100;
+export const mostSheetsCounted = 1000;
+export const mostSheetCells = 100_000;
+export const mostSheetText = 2_000_000;
+export const mostWorkbookCells = 200_000;
+export const mostWorkbookText = 5_000_000;
+export const longestDownload = "1 minute";
+export const longestReading = "15 seconds";
+
+export const officeTooLarge = new Error("OfficeTooLarge");

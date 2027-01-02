@@ -328,7 +328,7 @@ export const FilePreview = Html.component({
       const firstRowIsData = firstRowIsDataIn === file.path;
 
       const otherRow = available
-        ? otherFirstRow(file, { showsText: showsSource, firstRowIsData })
+        ? otherFirstRow(file, { showsText: showsSource, firstRowIsData, place: "dashboard" })
         : null;
 
       const position = images.findIndex((image) => image.path === file.path);

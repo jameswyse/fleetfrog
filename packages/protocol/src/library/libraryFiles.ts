@@ -149,6 +149,7 @@ const mediaTypes = new Map([
   ["wav", "audio/wav"],
   ["webm", "video/webm"],
   ["webp", "image/webp"],
+  ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
   ["xml", "application/xml"],
   ["yaml", "application/yaml"],
   ["yml", "application/yaml"],

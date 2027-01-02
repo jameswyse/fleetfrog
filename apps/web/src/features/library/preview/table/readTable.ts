@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { mostColumns } from "./mostColumns.ts";
+
 export const SavedTable = Schema.Struct({
   headings: Schema.Array(Schema.String),
   rows: Schema.Array(Schema.Array(Schema.String)),
@@ -10,8 +12,6 @@ export type SavedTable = typeof SavedTable.Type;
 
 export const TableSort = Schema.Struct({ column: Schema.Int, ascending: Schema.Boolean });
 export type TableSort = typeof TableSort.Type;
-
-export const mostColumns = 200;
 
 function recordsIn(text: string, separator: string) {
   const records: Array<Array<string>> = [];
@@ -77,6 +77,8 @@ function recordsIn(text: string, separator: string) {
 }
 
 const isFilled = (cell: string) => cell.trim() !== "";
+const errors = new Set(["#N/A", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#NULL!"]);
+const isCounted = (cell: string) => isFilled(cell) && !errors.has(cell.trim());
 
 const writtenNumber = /^([-+]?)[$€£¥]?(\d{1,3}(?:,\d{3})+|\d*)(\.\d+)?%?$/u;
 
@@ -88,19 +90,27 @@ function numberIn(cell: string) {
 
 export function tableOf(
   records: ReadonlyArray<ReadonlyArray<string>>,
-  { firstRowIsData }: { readonly firstRowIsData: boolean },
+  {
+    firstRowIsData,
+    columns: known = 0,
+  }: { readonly firstRowIsData: boolean; readonly columns?: number },
 ): SavedTable {
   const [first = [], ...rest] = records;
   const titles = firstRowIsData ? [] : first;
   const rows = firstRowIsData ? records : rest;
-  const columns = rows.reduce((widest, row) => Math.max(widest, row.length), titles.length);
+
+  const columns = rows.reduce(
+    (widest, row) => Math.max(widest, row.length),
+    Math.max(known, titles.length),
+  );
+
   const width = Math.min(columns, mostColumns);
   const filled = Array.from({ length: width }, () => 0);
   const numbers = Array.from({ length: width }, () => 0);
 
   for (const row of rows) {
     for (const [column, cell] of row.slice(0, width).entries()) {
-      if (isFilled(cell)) {
+      if (isCounted(cell)) {
         filled[column] = (filled[column] ?? 0) + 1;
         numbers[column] = (numbers[column] ?? 0) + (Number.isNaN(numberIn(cell)) ? 0 : 1);
       }
@@ -147,8 +157,9 @@ export function sortRows({ rows, numeric }: SavedTable, sort: TableSort | null) 
 
   const keyed = rows.map((row) => {
     const cell = row[column] ?? "";
+    const value = isNumeric ? numberIn(cell) : 0;
 
-    return { row, cell, isEmpty: !isFilled(cell), value: isNumeric ? numberIn(cell) : 0 };
+    return { row, cell, isEmpty: !isFilled(cell) || Number.isNaN(value), value };
   });
 
   const byValue = (left: (typeof keyed)[number], right: (typeof keyed)[number]) => {

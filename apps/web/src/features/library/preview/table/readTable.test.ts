@@ -86,6 +86,17 @@ test("a column of numbers sorts by value and other columns as words, with empty 
   ]);
 
   assert.deepEqual(readTable("Part\n1E9\n2E3\n0x1F\n", csv).numeric, [false]);
+
+  const owed = readTable("Owed\n-2\n#N/A\n-10\n12.5\n#DIV/0!\n12.25\n", csv);
+
+  assert.deepEqual(sortRows(owed, { column: 0, ascending: true }).flat(), [
+    "-10",
+    "-2",
+    "12.25",
+    "12.5",
+    "#N/A",
+    "#DIV/0!",
+  ]);
 });
 
 test("a file without headings keeps its first row as data, which then sorts with the rest", () => {
