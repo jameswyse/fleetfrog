@@ -121,8 +121,8 @@ async fn in_use(path: &str) -> Option<bool> {
     use std::os::unix::ffi::OsStrExt;
 
     let root = path.to_owned();
-    let agent = std::process::id().to_string();
     tokio::task::spawn_blocking(move || {
+        let agent = std::fs::read_link("/proc/self").ok();
         let vanished_or_private = |error: &std::io::Error| {
             matches!(
                 error.kind(),
@@ -165,11 +165,15 @@ async fn in_use(path: &str) -> Option<bool> {
                 Err(error) if vanished_or_private(&error) => continue,
                 Err(_) => return None,
             };
-            let agent_itself = entry.file_name().as_encoded_bytes() == agent.as_bytes();
+            let agent_itself = agent.as_deref() == Some(Path::new(&entry.file_name()));
             for file in files {
                 let descriptor = file.ok()?.path();
                 let agents_open_folder = || {
-                    agent_itself && std::fs::metadata(&descriptor).is_ok_and(|open| open.is_dir())
+                    agent_itself
+                        && match std::fs::metadata(&descriptor) {
+                            Ok(open) => open.is_dir(),
+                            Err(closed) => closed.kind() == std::io::ErrorKind::NotFound,
+                        }
                 };
                 if inside(&descriptor)? && !agents_open_folder() {
                     return Some(true);
@@ -208,7 +212,7 @@ async fn in_use(path: &str) -> Option<bool> {
         match field.strip_prefix(b"\n").unwrap_or(field).split_first() {
             Some((b'p', process)) => agent_itself = process == agent.as_bytes(),
             Some((b'f', opened_as)) => {
-                descriptor = opened_as.iter().all(u8::is_ascii_digit);
+                descriptor = !opened_as.is_empty() && opened_as.iter().all(u8::is_ascii_digit);
                 folder = false;
             }
             Some((b't', kind)) => folder = kind == b"DIR",
@@ -608,25 +612,41 @@ mod tests {
     use super::in_use;
     use crate::test_support::Sandbox;
 
-    async fn in_use_once_starting_children_hold_no_copy(path: &str) -> Option<bool> {
-        for _ in 0..4 {
-            if in_use(path).await == Some(false) {
-                return Some(false);
-            }
-        }
-        in_use(path).await
-    }
-
     #[tokio::test]
     async fn a_folder_the_agent_has_open_is_not_in_use() {
         let home = Sandbox::new();
         std::fs::create_dir_all(home.path("repo/src")).unwrap();
         let _open = std::fs::File::open(home.path("repo/src")).unwrap();
 
-        assert_eq!(
-            in_use_once_starting_children_hold_no_copy(&home.path("repo")).await,
-            Some(false)
-        );
+        assert_eq!(in_use(&home.path("repo")).await, Some(false));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_folder_the_agent_closes_during_the_check_is_not_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let folder = home.path("repo/src");
+        let checked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let walk = std::thread::spawn({
+            let checked = checked.clone();
+            move || {
+                while !checked.load(std::sync::atomic::Ordering::Relaxed) {
+                    drop(std::fs::File::open(&folder).unwrap());
+                }
+            }
+        });
+
+        let mut refused = 0;
+        for _ in 0..100 {
+            if in_use(&home.path("repo")).await != Some(false) {
+                refused += 1;
+            }
+        }
+        checked.store(true, std::sync::atomic::Ordering::Relaxed);
+        walk.join().unwrap();
+
+        assert_eq!(refused, 0);
     }
 
     #[tokio::test]
