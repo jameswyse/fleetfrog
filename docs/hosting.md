@@ -64,6 +64,36 @@ Pass through the `FleetFrog-Expires-At` and `FleetFrog-Sign-In` response headers
 
 To disconnect a lost phone or tablet, open your profile in the dashboard and remove it under **Connected devices**. This ends the app's access to this hub. The browser keeps its own sign-in.
 
+## Send notifications to an iPhone or iPad
+
+The hub can send notifications directly to Apple if you have a push key for the team that signs the app. The app uses the bundle ID `dev.fleetfrog.app`. A key from another team won't work with a TestFlight build. Leave these settings out to keep notifications off.
+
+Keep the private `.p8` file outside the hub's data directory and source control. Give the hub's user (UID 1000) read access. Beside `compose.yaml`, add a `compose.override.yaml` like this, using the path to your file.
+
+```yaml
+services:
+  hub:
+    secrets:
+      - apple_push
+    environment:
+      FLEETFROG_APNS_KEY_FILE: /run/secrets/apple_push
+      FLEETFROG_APNS_KEY_ID: ${FLEETFROG_APNS_KEY_ID}
+      FLEETFROG_APNS_TEAM_ID: ${FLEETFROG_APNS_TEAM_ID}
+secrets:
+  apple_push:
+    file: /etc/fleetfrog/apple-push.p8
+```
+
+Set the key ID and team ID in the stack's environment or its private `.env` file. Run `docker compose up -d`. Allow outbound HTTPS to `api.push.apple.com` for TestFlight and releases, or `api.sandbox.push.apple.com` for development builds. The key must support that environment. You don't need to expose the hub to the internet.
+
+Then [turn notifications on in the app](mobile.md). Apple receives the device token and notification. Approvals omit request details. A reset can name the provider and limit. To review a request, the phone still needs a connection to the hub and a browser sign-in.
+
+Approvals wait two minutes, or ten minutes if the request is open in a browser. Each kind of notification has its own limit of three a day. Between 9 pm and 8 am in the device's last reported time zone, the hub holds notifications until morning and groups each kind that still applies.
+
+Apple can hold a notification for up to an hour while your device is offline. The hub asks Apple to drop it sooner if quiet hours start, your sign-in expires or the request or reset expires. A notification already with Apple can still arrive after someone handles a request or you sign out. If the hub can't connect or Apple rejects a notification, the hub tries again after 15 minutes while the item still applies. If the connection drops after sending, the hub skips the retry to avoid duplicates.
+
+A Mac has its own switches. Turn off reset notifications on one device if you only want them on the other.
+
 ## Choose how machines connect
 
 The FleetFrog agent on each machine connects to port 7421 at the host name you open the dashboard with. It doesn't go through the dashboard's proxy.
