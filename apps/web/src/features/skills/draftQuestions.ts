@@ -36,16 +36,23 @@ const editsDeleted = (subject: string) =>
 const onceRemoved =
   "Once you publish, machines that allow skills delete their copy, unless it was edited there.";
 
-export const discardQuestion = (name: ItemName, loss: Loss) => ({
-  title: loss === "everything" ? `Discard ${name}?` : `Discard the draft changes to ${name}?`,
-  body: {
-    nothing: "The draft goes back to the published version of it. Other draft changes stay.",
-    edits: `${editsDeleted(name)} The published version stays, and so do other draft changes.`,
-    everything: `${neverPublished(name)} Other draft changes stay.`,
-  }[loss],
-  cancel: "Keep changes",
-  confirm: "Discard changes",
-});
+export const discardQuestion = (name: ItemName, loss: Loss) =>
+  loss === "nothing"
+    ? {
+        title: `Keep ${name} in the set?`,
+        body: "It’s no longer removed in the draft. Other draft changes stay.",
+        cancel: "Cancel",
+        confirm: "Keep in the set",
+      }
+    : {
+        title: loss === "everything" ? `Discard ${name}?` : `Discard the draft changes to ${name}?`,
+        body:
+          loss === "everything"
+            ? `${neverPublished(name)} Other draft changes stay.`
+            : `${editsDeleted(name)} The published version stays, and so do other draft changes.`,
+        cancel: "Keep changes",
+        confirm: "Discard changes",
+      };
 
 export const removeQuestion = (name: ItemName, loss: Loss) => ({
   title: `Remove ${name} from the set?`,

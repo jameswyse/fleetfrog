@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -40,9 +40,22 @@ const Message = UiSchema.TaggedEnum({
   AskedToLeave: { leaving: Leaving },
   Stayed: {},
   Discarded: {},
+  CouldLeave: {},
 });
 
 const Events = UiSchema.TaggedEnum({ Closed: {} });
+
+class NavigationUnblocked extends Command.Service<NavigationUnblocked>()(
+  "SkillEditor/navigationUnblocked",
+  { args: {} },
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Router.Router,
+      (router) => () => Effect.yieldNow.pipe(Effect.repeat({ while: () => router.blocked() })),
+    ),
+  );
+}
 
 const Form = Schema.Struct({ marked: Schema.Boolean, newline: Schema.String });
 
@@ -174,7 +187,10 @@ export const SkillEditor = Html.component({
       },
       Finished: ($, { outcome }) =>
         EditOutcome.match(outcome, {
-          Saved: () => $.evolve({ saving: false, left: true }).emit(Events.Closed()),
+          Saved: () =>
+            $.evolve({ left: true }).run(
+              Command.map(NavigationUnblocked.make({}), () => Message.CouldLeave()),
+            ),
           Overtaken: () => $.evolve({ saving: false, overtaken: true }),
           Failed: ({ message }) => $.evolve({ saving: false, problem: message }),
         }),
@@ -210,6 +226,7 @@ export const SkillEditor = Html.component({
           ? $.evolve({ left: true }).emit(Events.Closed())
           : $.evolve({ leaving });
       },
+      CouldLeave: ($) => $.evolve({ saving: false }).emit(Events.Closed()),
       Stayed: ($) => $.evolve({ leaving: null }),
       Discarded: ($) => {
         const { leaving } = $.model;
@@ -440,4 +457,11 @@ export const SkillEditor = Html.component({
         );
     },
   })
-  .pipe(Component.provide([ReadSkillFile.layer, DraftPreview.layer, EditSkill.layer]));
+  .pipe(
+    Component.provide([
+      ReadSkillFile.layer,
+      DraftPreview.layer,
+      EditSkill.layer,
+      NavigationUnblocked.layer,
+    ]),
+  );

@@ -141,10 +141,11 @@ test(
       yield* play.expect(region("prune")).toExist();
 
       yield* play.click(button("Discard the changes to prune"));
+      yield* play.expect(Locator.text("Keep prune in the set?")).toExist();
       yield* play
-        .expect(Locator.text("The draft goes back to the published version of it."))
+        .expect(Locator.text("It’s no longer removed in the draft. Other draft changes stay."))
         .toExist();
-      yield* play.click(button("Discard changes"));
+      yield* play.click(button("Keep in the set"));
       assert.equal(edits.at(-1)?.checksum, null);
       yield* play.expect(Locator.text("No draft changes")).toExist();
       yield* play.expect(link("Browse set")).toHaveAttribute("href", "/skills");

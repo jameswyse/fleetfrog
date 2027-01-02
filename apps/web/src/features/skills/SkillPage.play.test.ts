@@ -516,7 +516,8 @@ test(
       yield* play.expect(has("Spread it thickly.")).toExist();
 
       yield* play.click(button("Keep it in the set"));
-      yield* play.click(inDialog("Discard changes"));
+      yield* play.expect(has("Keep mulch in the set?")).toExist();
+      yield* play.click(inDialog("Keep in the set"));
       assert.deepEqual(edits, [
         { name: "mulch", checksum: mulch.checksum, edit: { _tag: "RemoveItem" } },
         { name: "mulch", checksum: null, edit: { _tag: "DiscardChange" } },
