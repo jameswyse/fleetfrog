@@ -223,6 +223,24 @@ mod mac_tools {
         }
     }
 
+    pub fn media_megabits(ifconfig: &str) -> Option<u64> {
+        let media = ifconfig
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("media:"))?;
+        let active = media
+            .split_once('(')
+            .map_or(media, |(_, active)| active)
+            .trim_start();
+        let digits = active.bytes().take_while(u8::is_ascii_digit).count();
+        let speed: u64 = active[..digits].parse().ok()?;
+
+        if active[digits..].starts_with(['G', 'g']) {
+            speed.checked_mul(1000)
+        } else {
+            Some(speed)
+        }
+    }
+
     pub fn link(link_type: LinkType, megabits: Option<u64>) -> NetworkLink {
         NetworkLink {
             link_type,
@@ -238,9 +256,11 @@ mod system {
     use std::ffi::CString;
     use std::time::Duration;
 
-    use super::mac_tools::{default_route_interface, is_tunnel, link, link_type};
+    use super::mac_tools::{default_route_interface, is_tunnel, link, link_type, media_megabits};
     use super::{BITS_PER_MEGABIT, LinkType, NetworkLink};
     use crate::process::run_tool;
+
+    const MOST_THE_KERNEL_REPORTS: u64 = u32::MAX as u64 / BITS_PER_MEGABIT;
 
     const LONGEST_WAIT: Duration = Duration::from_secs(5);
 
@@ -268,7 +288,24 @@ mod system {
         result == 0 && present != 0
     }
 
-    fn megabits(interface: &str) -> Option<u64> {
+    async fn megabits(interface: &str) -> Option<u64> {
+        let reported = kernel_megabits(interface)?;
+
+        if reported < MOST_THE_KERNEL_REPORTS {
+            return Some(reported);
+        }
+
+        let media = output_of("/sbin/ifconfig", &[interface]).await;
+
+        Some(
+            media
+                .as_deref()
+                .and_then(media_megabits)
+                .unwrap_or(reported),
+        )
+    }
+
+    fn kernel_megabits(interface: &str) -> Option<u64> {
         let name = CString::new(interface).ok()?;
         let index = unsafe { libc::if_nametoindex(name.as_ptr()) };
 
@@ -304,7 +341,7 @@ mod system {
             data.ifmd_data.ifi_baudrate
         };
 
-        (baud_rate < u64::from(u32::MAX)).then_some(baud_rate / BITS_PER_MEGABIT)
+        Some(baud_rate / BITS_PER_MEGABIT)
     }
 
     pub async fn read_link(_virtual_machine: bool) -> Option<NetworkLink> {
@@ -318,7 +355,7 @@ mod system {
         let ports = output_of("/usr/sbin/networksetup", &["-listallhardwareports"]).await?;
         let link_type = link_type(&ports, interface, runs_in_virtual_machine())?;
 
-        Some(link(link_type, megabits(interface)))
+        Some(link(link_type, megabits(interface).await))
     }
 }
 
@@ -665,7 +702,9 @@ mod tests {
 
     mod mac {
         use super::*;
-        use crate::network_link::mac_tools::{default_route_interface, is_tunnel, link, link_type};
+        use crate::network_link::mac_tools::{
+            default_route_interface, is_tunnel, link, link_type, media_megabits,
+        };
 
         const ROUTE: &str = "   route to: default\n\
             destination: default\n       mask: default\n    gateway: 192.0.2.1\n  interface: en7\n      \
@@ -707,6 +746,30 @@ mod tests {
 
             for other in ["en0", "bridge0", "ppp0", "utun", "tunnel0"] {
                 assert!(!is_tunnel(other));
+            }
+        }
+
+        #[test]
+        fn reads_the_speed_of_the_active_media() {
+            let interface = |media: &str| {
+                format!("en0: flags=8863<UP,RUNNING> mtu 1500\n\t{media}\n\tstatus: active\n")
+            };
+
+            for (media, megabits) in [
+                ("media: autoselect (10Gbase-T <full-duplex>)", Some(10_000)),
+                ("media: autoselect (5000Base-T <full-duplex>)", Some(5000)),
+                (
+                    "media: autoselect (2500Base-T <full-duplex,flow-control>)",
+                    Some(2500),
+                ),
+                ("media: autoselect (1000baseT <full-duplex>)", Some(1000)),
+                ("media: 25GBase-SR (25GBase-SR <full-duplex>)", Some(25_000)),
+                ("media: 10Gbase-T <full-duplex>", Some(10_000)),
+                ("media: autoselect (none)", None),
+                ("media: autoselect", None),
+                ("ether 00:00:5e:00:53:01", None),
+            ] {
+                assert_eq!(media_megabits(&interface(media)), megabits, "{media}");
             }
         }
 
