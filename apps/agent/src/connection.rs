@@ -105,10 +105,11 @@ async fn run_session(
         let client = client.clone();
         let reader = usage_reader.clone();
         let mut reports = session.usage_reports();
+        let virtual_machine = info.system.hypervisor.is_some();
 
         tokio::spawn(async move {
             loop {
-                let report = reports.complete(reader.read().await).await;
+                let report = reports.complete(reader.read(virtual_machine).await).await;
 
                 if let Err(error) = client.call(report).await {
                     log::warning("Could not report system usage", error);

@@ -6,6 +6,7 @@ use crate::cpu_temperature::read_cpu_celsius;
 use crate::cpu_usage::{SystemTicks, read_load_average, read_ticks};
 use crate::disks::read_disks;
 use crate::memory_usage::read_memory_used;
+use crate::network_link::read_link;
 use crate::network_usage::{Interfaces, read_interfaces, speed_between};
 use crate::time::Utc;
 
@@ -86,9 +87,10 @@ pub struct UsageReader {
 }
 
 impl UsageReader {
-    pub async fn read(&self) -> SystemUsage {
+    pub async fn read(&self, virtual_machine: bool) -> SystemUsage {
         SystemUsage {
             live: self.live.read().await,
+            network_link: read_link(virtual_machine).await,
             disks: read_disks().await,
             sampled_at: Utc::now(),
         }

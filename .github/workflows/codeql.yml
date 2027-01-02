@@ -1,0 +1,68 @@
+name: CodeQL
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/codeql.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  due:
+    name: Check when main was last scanned
+    if: >-
+      ${{
+        github.event_name != 'workflow_run' ||
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion != 'cancelled'
+      }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions:
+      security-events: read
+    outputs:
+      scan: ${{ steps.last.outputs.scan }}
+    steps:
+      - id: last
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/code-scanning/analyses?ref=refs/heads/main&per_page=1" --jq '.[0].created_at // empty' || true)
+            if [ -n "$last" ] && [ $(($(date +%s) - $(date --date="$last" +%s))) -lt 72000 ]; then
+              exit 0
+            fi
+          fi
+          echo "scan=true" >> "$GITHUB_OUTPUT"
+
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    needs: due
+    if: needs.due.outputs.scan == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

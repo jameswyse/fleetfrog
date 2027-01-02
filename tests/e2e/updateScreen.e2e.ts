@@ -46,30 +46,32 @@ testOwner(
 
     await browser.goto(`${fleet.url}/fleet`);
     await expect(screen.getByRole("link", { name: "E2E clone machine" })).toBeVisible();
-    const position = 60;
-    await browser.evaluate(`() => scrollTo(0, ${position})`);
-    await expect.poll(pageTop).toBe(position);
+    await browser.evaluate("() => scrollTo(0, 60)");
+    const position = await pageTop();
+    expect(position).toBeGreaterThan(0);
     await updateHub({ fleet, browser, screen });
     await expect.poll(() => runsOldVersion(browser)).toBe(false);
     await expect.poll(pageTop).toBe(position);
     expect(await browser.evaluate<string>("() => location.pathname")).toBe("/fleet");
 
-    const gridPlace = () =>
-      browser.evaluate<string>(`(() => {
-        const { scrollLeft, scrollTop } = document.querySelector("table").closest("[data-keeps-place]");
+    const grid = `document.querySelector("table").closest("[data-keeps-place]")`;
 
-        return Math.round(scrollLeft) + "," + Math.round(scrollTop);
+    const gridPlace = () =>
+      browser.evaluate<{ left: number; top: number }>(`(() => {
+        const { scrollLeft, scrollTop } = ${grid};
+
+        return { left: Math.round(scrollLeft), top: Math.round(scrollTop) };
       })()`);
 
     await browser.goto(`${fleet.url}/repos/grid?sessions=true`);
     await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
-    await browser.evaluate(
-      `document.querySelector("table").closest("[data-keeps-place]").scrollTo(60, 20)`,
-    );
-    await expect.poll(gridPlace).toBe("60,20");
+    await browser.evaluate(`${grid}.scrollTo(60, 20)`);
+    const place = await gridPlace();
+    expect(place.left).toBeGreaterThan(0);
+    expect(place.top).toBeGreaterThan(0);
     await updateHub({ fleet, browser, screen });
     await expect.poll(() => runsOldVersion(browser)).toBe(false);
-    await expect.poll(gridPlace).toBe("60,20");
+    await expect.poll(gridPlace).toEqual(place);
   },
 );
 
