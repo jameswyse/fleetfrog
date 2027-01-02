@@ -431,14 +431,14 @@ private struct WorkSearch: ViewModifier {
     }
 }
 
-private struct AgentSessions: View {
+struct AgentSessions: View {
     let hub: Hub
     let recent: [Recent.Session]
 
     var body: some View {
         Group {
             if !recent.isEmpty {
-                Section("Recent sessions") {
+                Section {
                     ForEach(recent) { item in
                         NavigationLink {
                             SessionScreen(hub: hub, session: item)
@@ -451,6 +451,8 @@ private struct AgentSessions: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Recent sessions").font(.headline).foregroundStyle(Color.ink).textCase(nil)
                 }.listRowBackground(Color.card)
             }
         }

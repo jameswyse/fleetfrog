@@ -104,6 +104,7 @@ struct HubScreen: View {
                     if value != lastWidgetRequest {
                         accountOpen = false
                         lastWidgetRequest = value
+                        UserDefaults.standard.set(UsageView.limits.rawValue, forKey: UsageView.key)
                         tab = Work.usage.rawValue
                     }
                 }
@@ -188,8 +189,11 @@ struct HubScreen: View {
         AppTabs(hasLibrary: libraryHubs.contains(hub.origin), selection: $tab) {
             FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil)
         } work: { work in
-            WorkScreen(hub: hub, work: work, reconnect: reconnect)
-                .id(work == .usage ? widgetRefresh : 0)
+            if work == .usage {
+                UsageScreen(hub: hub, reconnect: reconnect).id(widgetRefresh)
+            } else {
+                WorkScreen(hub: hub, work: work, reconnect: reconnect)
+            }
         } library: {
             LibraryScreen(hub: hub, reconnect: reconnect)
         }

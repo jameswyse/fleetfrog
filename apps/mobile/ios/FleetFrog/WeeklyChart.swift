@@ -3,28 +3,16 @@ import SwiftUI
 
 struct AgentMark: View {
     let tool: String
-    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
-        let names = ["codex": "openai", "claude-code": "anthropic", "deepseek": "deepseek", "grok-build": "xai", "pi": "pi", "opencode": "opencode", "kimi-code": "kimi", "antigravity": "google", "zcode": "zai"]
-        if let mark = names[tool] {
-            Art("agent_" + mark + (scheme == .dark ? "_night" : "_day"))
-                .frame(width: 25, height: 25)
+        if let brand = Brand.of(tool: tool), let mark = Art.image("agent_\(brand)_day") {
+            Image(uiImage: mark).renderingMode(.template).resizable().scaledToFit()
+                .foregroundStyle(Self.color(tool)).frame(width: 25, height: 25).accessibilityHidden(true)
         }
     }
 
     static func color(_ tool: String?) -> Color {
-        switch tool {
-        case "codex": .pond(0x048568, 0x3fc8a1)
-        case "claude-code": .pond(0xc85a35, 0xd97757)
-        case "grok-build": .ink
-        case "deepseek": .linkBlue
-        case "antigravity": .pond(0xa52a69, 0xee8fbb)
-        case "opencode": .pond(0x895c2a, 0xe5b675)
-        case "pi": .pond(0x00869b, 0x62d6e6)
-        case "kimi-code": .pond(0x657322, 0xb8ca64)
-        case "zcode": .pond(0xa13730, 0xec857d)
-        default: .group("violet")
-        }
+        .series(Brand.of(tool: tool)?.shades.first ?? .chart1)
     }
 }
 
