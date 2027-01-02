@@ -60,6 +60,7 @@ test("[deterministic] the top menu fits on one line and stays in place while act
     browser.evaluate<{
       fits: boolean;
       running: boolean;
+      settings: boolean;
       links: ReadonlyArray<{ left: number; top: number }>;
     }>(`(() => {
       const bar = document.querySelector("header > div");
@@ -69,6 +70,7 @@ test("[deterministic] the top menu fits on one line and stays in place while act
         running: [...bar.querySelectorAll("a")].some((link) =>
           link.textContent.startsWith("Actions: "),
         ),
+        settings: bar.querySelector("a[aria-label='Settings']").offsetWidth > 0,
         links: [...bar.querySelectorAll("nav a")]
           .filter((link) => link.offsetWidth > 0)
           .map((link) => {
@@ -80,9 +82,14 @@ test("[deterministic] the top menu fits on one line and stays in place while act
     })()`);
 
   const linesOfLinks = async () => {
-    const { fits, links } = await bar();
+    const { fits, links, settings } = await bar();
 
-    return { fits, links: links.length, lines: new Set(links.map(({ top }) => top)).size };
+    return {
+      fits,
+      links: links.length,
+      lines: new Set(links.map(({ top }) => top)).size,
+      settings,
+    };
   };
 
   try {
@@ -91,12 +98,12 @@ test("[deterministic] the top menu fits on one line and stays in place while act
     for (const width of [320, 768]) {
       await browser.setViewport({ width, height: 844 });
       await expect(screen.getByRole("button", { name: "Repos, menu" })).toBeVisible();
-      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 0, lines: 0 });
+      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 0, lines: 0, settings: false });
     }
 
     for (const width of [1600, 1280, 1024, 1023, 1007, 820]) {
       await browser.setViewport({ width, height: 844 });
-      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 11, lines: 1 });
+      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 10, lines: 1, settings: true });
     }
 
     const idle = await bar();

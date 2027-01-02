@@ -296,7 +296,7 @@ export const AppShell = Html.component({
                       }),
                       h.div
                         .class(
-                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 md:max-lg:min-w-40 md:max-lg:justify-end lg:gap-x-2 xl:gap-x-4",
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 md:gap-x-0 md:max-lg:min-w-51 md:max-lg:justify-end lg:gap-x-2 xl:gap-x-4",
                         )
                         .children(
                           CommandPalette(h, {
