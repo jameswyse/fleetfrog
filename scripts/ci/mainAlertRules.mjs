@@ -37,7 +37,8 @@ export function failingWorkflow({ workflow, latest, jobs, passing, open, lastRep
       passing
         ? `[Changes since the last passing run](${latest.repository.html_url}/compare/${passing.head_sha}...${latest.head_sha})`
         : "No earlier passing run was found.",
-      "Close this issue once `main` is fixed. While it is open, no new issue is opened for this workflow.",
+      "Close this issue once `main` is fixed. While it is open, later failures of this workflow open no new issue.",
+      "A job that never got a runner doesn't count as a failure.",
     ].join("\n\n"),
   };
 }
@@ -68,7 +69,7 @@ export function waitingMacJobs({ jobs, runner, now, open, lastReported }) {
       `No job is running on the \`${runner}\` runner, and these have waited more than ${waitLimitMinutes} minutes for it:`,
       waiting.map((job) => `- [${job.name}](${job.html_url}), ${minutes(job)} minutes`).join("\n"),
       "To return them to GitHub's Macs, remove the `MAC_RUNNER` Actions variable, then cancel each waiting run and select **Re-run all jobs**.",
-      "Close this issue once jobs are running again. While it is open, no new one is opened.",
+      "Close this issue once jobs are running again. While it is open, later waits open no new issue.",
     ].join("\n\n"),
   };
 }
