@@ -63,7 +63,7 @@ function figures<M>(h: Html.H<M>, options: FigureOptions) {
     stopped && Icon(h, Pause, "size-3.5 shrink-0"),
     h.span
       .attr("aria-hidden", "true")
-      .class("min-w-0")
+      .class("min-w-0 self-baseline")
       .children(
         reading === "network"
           ? networkFigures(h, values, compact)
