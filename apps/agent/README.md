@@ -49,7 +49,7 @@ To build it on Windows, install Rust and the Visual Studio C++ build tools. In t
 
 Add a crate with `pnpm add crate:<name>` in this folder. pnpm writes `Cargo.toml` and `Cargo.lock`, applies the workspace's minimum release age, and links the crates from its store into `.pnpm/`, which `.cargo/config.toml` points Cargo at.
 
-Run `pnpm test:unit` in this folder to test the agent. The tests create temporary Git repositories and use sample GitHub responses. They need no GitHub login. Run `pnpm verify` at the repository root to check the whole workspace.
+Run `pnpm test:unit` in this folder to test the agent. The tests create temporary Git repositories and use sample GitHub responses. They need no GitHub login. Run `pnpm test:unit --filter=@fleetfrog/client-tests` at the repository root to test the CLI and MCP against a hub.
 
 ## Runtime behaviour
 

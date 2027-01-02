@@ -85,12 +85,11 @@ Import `Component` from `effect/ui` and `Html` and `HtmlCommand` from `effect/ui
 
 Read `pnpm --filter @fleetfrog/web exec ubq guide` before adding tests. Use a Story for updates, an HtmlScene for controls and focus commands, and an HtmlPlay with test layers for effects. See [ClientEditor.test.ts](src/features/settings/clients/ClientEditor.test.ts) and [routes.test.ts](src/app/routes.test.ts).
 
+Run the test files that cover the code you changed and the browser test files for the screens you changed. CI runs every test at desktop and phone widths.
+
 ```sh
 pnpm --filter @fleetfrog/web test:unit src/app/routes.test.ts
-pnpm build --filter=@fleetfrog/web
-FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
 pnpm test:e2e tests/e2e/navigation.e2e.ts tests/e2e/authentication.e2e.ts
-pnpm verify
 ```
 
 Check the page at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
