@@ -2460,9 +2460,20 @@ testOwner(
         return Math.round(heading.top - scroller.getBoundingClientRect().top - scroller.clientTop);
       })()`);
 
+    const scrolledDown = () =>
+      browser.evaluate<number>(
+        `document.querySelector("table").closest("[data-link-scroller]").scrollTop`,
+      );
+
     await expect.poll(headingBelowTop).toBe(0);
     await screen.getByRole("button", { name: "Litres" }).click();
     await expect(screen.getByRole("row").nth(1)).toContainText("Bed 120");
+    await expect.poll(scrolledDown).toBe(0);
+    await screen.getByRole("button", { name: "Use the first row as data" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Column 3" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(122);
+    await screen.getByRole("button", { name: "Use the first row as headings" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Litres" })).toBeVisible();
     await screen.getByRole("button", { name: "Show the text" }).click();
     await expect(screen.getByText('Bed 1,"Gate, north side",120', { exact: false })).toBeVisible();
   },

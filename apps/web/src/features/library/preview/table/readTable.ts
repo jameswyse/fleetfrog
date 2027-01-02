@@ -78,23 +78,22 @@ function recordsIn(text: string, separator: string) {
 
 const isFilled = (cell: string) => cell.trim() !== "";
 
-const writtenNumber = /^([-+]?)[$€£¥]?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%?$/u;
+const writtenNumber = /^([-+]?)[$€£¥]?(\d{1,3}(?:,\d{3})+|\d*)(\.\d+)?%?$/u;
 
 function numberIn(cell: string) {
   const [, sign = "", whole = "", fraction = ""] = writtenNumber.exec(cell.trim()) ?? [];
 
-  return whole === "" ? Number.NaN : Number(sign + whole.replaceAll(",", "") + fraction);
+  return whole + fraction === "" ? Number.NaN : Number(sign + whole.replaceAll(",", "") + fraction);
 }
 
-export function readTable(
-  text: string,
-  { separator, cut }: { readonly separator: string; readonly cut: boolean },
+export function tableOf(
+  records: ReadonlyArray<ReadonlyArray<string>>,
+  { firstRowIsData }: { readonly firstRowIsData: boolean },
 ): SavedTable {
-  const { records, unfinished } = recordsIn(text, separator);
-  const isCutShort = cut && records.length > 0;
-  const whole = unfinished === null || isCutShort ? records : [...records, unfinished];
-  const [first = [], ...rows] = whole;
-  const columns = rows.reduce((widest, row) => Math.max(widest, row.length), first.length);
+  const [first = [], ...rest] = records;
+  const titles = firstRowIsData ? [] : first;
+  const rows = firstRowIsData ? records : rest;
+  const columns = rows.reduce((widest, row) => Math.max(widest, row.length), titles.length);
   const width = Math.min(columns, mostColumns);
   const filled = Array.from({ length: width }, () => 0);
   const numbers = Array.from({ length: width }, () => 0);
@@ -109,11 +108,31 @@ export function readTable(
   }
 
   return {
-    headings: filled.map((_, column) => first[column] ?? ""),
+    headings: filled.map((_, column) => titles[column] ?? ""),
     rows,
     numeric: filled.map((count, column) => count > 0 && count === numbers[column]),
     columns,
   };
+}
+
+export function readTable(
+  text: string,
+  {
+    separator,
+    cut,
+    firstRowIsData = false,
+  }: {
+    readonly separator: string;
+    readonly cut: boolean;
+    readonly firstRowIsData?: boolean;
+  },
+) {
+  const { records, unfinished } = recordsIn(text, separator);
+  const isCutShort = cut && records.length > 0;
+
+  return tableOf(unfinished === null || isCutShort ? records : [...records, unfinished], {
+    firstRowIsData,
+  });
 }
 
 const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
