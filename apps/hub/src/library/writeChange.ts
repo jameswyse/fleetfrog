@@ -475,7 +475,7 @@ const writeFolder = Effect.fnUntraced(function* (
         and after.path=before.path
       join library_versions old on old.id=before.file_version_id
       join library_versions new on new.id=after.file_version_id and new.sha256=old.sha256
-        and (after.path !~* '[.](html?|gltf)$' or ${contentsIn(sql`was.id`)}=${contentsIn(sql`${id}::uuid`)})
+        and (after.path !~* '[.](html?|gltf|glb)$' or ${contentsIn(sql`was.id`)}=${contentsIn(sql`${id}::uuid`)})
     where was.item_id=${folder.id} order by was.number desc limit 1`;
 
   return yield* sql`select item_id as item,id,number from library_versions where id=${id}`.pipe(

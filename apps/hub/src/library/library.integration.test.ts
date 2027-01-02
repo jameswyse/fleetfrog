@@ -700,21 +700,24 @@ test(
 );
 
 test(
-  "a glTF model doesn't keep its picture in a new version when a file it reads changes",
+  "a glTF or GLB model doesn't keep its picture in a new version when a file it reads changes",
   liveEffect(() =>
     Effect.gen(function* () {
       const { dashboard, save } = yield* librarySetup;
-      const pump = { "pump.gltf": '{"buffers":[{"uri":"pump.bin"}]}', "pump.bin": "one" };
-      const { item } = yield* save(pump);
       const image = { mediaType: "image/png", data: png } as const;
-      yield* dashboard("SaveLibraryPreview", { item, version: 1, image });
 
-      yield* save(
-        { ...pump, "pump.bin": "two" },
-        { to: { _tag: "Version", item, expectedVersion: 1 } },
-      );
+      for (const model of ["pump.gltf", "pump.glb"]) {
+        const pump = { [model]: '{"buffers":[{"uri":"pump.bin"}]}', "pump.bin": "one" };
+        const { item } = yield* save(pump);
+        yield* dashboard("SaveLibraryPreview", { item, version: 1, image });
 
-      assert.equal((yield* dashboard("LibraryItem", { item })).shown.preview, false);
+        yield* save(
+          { ...pump, "pump.bin": "two" },
+          { to: { _tag: "Version", item, expectedVersion: 1 } },
+        );
+
+        assert.equal((yield* dashboard("LibraryItem", { item })).shown.preview, false);
+      }
     }),
   ),
 );
