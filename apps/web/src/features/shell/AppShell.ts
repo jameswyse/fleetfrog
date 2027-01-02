@@ -29,7 +29,7 @@ import { SearchText } from "../sessions/sessionQueries.ts";
 import { BatchResults } from "./BatchResults.ts";
 import { HubStatus } from "./HubStatus.ts";
 import { LateFailures } from "./LateFailures.ts";
-import { MainNavigation } from "./MainNavigation.ts";
+import { MainNavigation, SettingsLink } from "./MainNavigation.ts";
 import { NameOptions } from "./NameOptions.ts";
 import { ReloadNotice } from "./ReloadNotice.ts";
 import { SettingsSidebar } from "./SettingsSidebar.ts";
@@ -319,6 +319,7 @@ export const AppShell = Html.component({
                               admin: user?.role !== "user",
                             },
                           }),
+                          SettingsLink(h, { route, account: user?.role ?? "Open" }),
                           active > 0 &&
                             h.a
                               .attr("href", AppRoute.Running.href())

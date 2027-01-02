@@ -7,6 +7,7 @@ import {
   mainNavigation,
   openCheckout,
   openPage,
+  openSettingsStart,
   stateFilter,
 } from "./testFleet.ts";
 
@@ -111,7 +112,7 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await openPage(screen, "Repos");
   await expect(filters).toBeVisible();
   await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeFocused();
-  await openPage(screen, "Settings");
+  await openSettingsStart(screen);
   await expect(screen.getByRole("heading", { name: "FleetFrog", exact: true })).toBeFocused();
   await expect(screen.getByText("PostgreSQL", { exact: true })).toBeVisible();
   const settings = screen.getByRole("navigation", { name: "Settings", exact: true });

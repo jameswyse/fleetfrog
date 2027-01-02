@@ -103,8 +103,21 @@ export async function openPage(screen: Screen, name: string) {
   await (await mainNavigation(screen)).getByRole("link", { name, exact: true }).click();
 }
 
+export async function openSettingsStart(screen: Screen) {
+  const banner = screen.getByRole("banner");
+  const icon = banner.getByRole("link", { name: "Settings", exact: true });
+
+  await expect(banner).toBeVisible();
+
+  if (await icon.isVisible()) {
+    await icon.click();
+  } else {
+    await openPage(screen, "Settings");
+  }
+}
+
 export async function openSettings(screen: Screen, name: string) {
-  await openPage(screen, "Settings");
+  await openSettingsStart(screen);
   await (await settingsNavigation(screen)).getByRole("link", { name, exact: true }).click();
 }
 
