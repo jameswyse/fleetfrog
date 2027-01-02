@@ -1,6 +1,6 @@
 export type CellFormat =
   | { readonly shows: "number"; readonly decimals?: number }
-  | { readonly shows: "percent"; readonly decimals: number }
+  | { readonly shows: "percent"; readonly decimals: number; readonly spare: number }
   | { readonly shows: "elapsed"; readonly seconds: boolean }
   | {
       readonly shows: "date";
@@ -60,7 +60,10 @@ export function formatOf(code: string): CellFormat {
   }
 
   if (positive.includes("%")) {
-    return { shows: "percent", decimals: decimalsIn(/\.(0+)/u.exec(positive)?.[1]) };
+    const [, places = "", optional = ""] = /\.(0*)([#?]*)/u.exec(positive) ?? [];
+    const decimals = decimalsIn(places + optional);
+
+    return { shows: "percent", decimals, spare: decimals - decimalsIn(places) };
   }
 
   const fixed = fixedNumber.exec(positive.replaceAll(aroundNumber, ""));
@@ -107,13 +110,30 @@ function shownElapsed(days: number, seconds: boolean) {
 }
 
 const smallestWritten = 1e-6;
+const mostPlaces = 100;
+
+function withoutSpareZeros(written: string, spare: number) {
+  let end = written.length;
+
+  for (let dropped = 0; dropped < spare && written[end - 1] === "0"; dropped += 1) {
+    end -= 1;
+  }
+
+  return written.slice(0, written[end - 1] === "." ? end - 1 : end);
+}
+
 const mostDigits = 1e15;
 
 function shownPlain(value: number, decimals: number | undefined) {
   const written = Number(value.toPrecision(15));
 
   if (decimals === undefined) {
-    return String(written);
+    const plain = String(written);
+    const places = 14 - Math.floor(Math.log10(Math.abs(written)));
+
+    return plain.includes("e-") && places <= mostPlaces
+      ? written.toFixed(places).replace(/0+$/u, "")
+      : plain;
   }
 
   const size = Math.abs(written);
@@ -138,7 +158,7 @@ export function shownNumber(
   }
 
   if (format.shows === "percent") {
-    return `${shownPlain(value * 100, format.decimals)}%`;
+    return `${withoutSpareZeros(shownPlain(value * 100, format.decimals), format.spare)}%`;
   }
 
   if (format.shows === "number" || value < 0 || value > lastSerial) {

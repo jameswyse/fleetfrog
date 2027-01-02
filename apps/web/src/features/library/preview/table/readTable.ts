@@ -77,6 +77,8 @@ function recordsIn(text: string, separator: string) {
 }
 
 const isFilled = (cell: string) => cell.trim() !== "";
+const errors = new Set(["#N/A", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#NULL!"]);
+const isCounted = (cell: string) => isFilled(cell) && !errors.has(cell.trim());
 
 const writtenNumber = /^([-+]?)[$€£¥]?(\d{1,3}(?:,\d{3})+|\d*)(\.\d+)?%?$/u;
 
@@ -108,7 +110,7 @@ export function tableOf(
 
   for (const row of rows) {
     for (const [column, cell] of row.slice(0, width).entries()) {
-      if (isFilled(cell)) {
+      if (isCounted(cell)) {
         filled[column] = (filled[column] ?? 0) + 1;
         numbers[column] = (numbers[column] ?? 0) + (Number.isNaN(numberIn(cell)) ? 0 : 1);
       }
@@ -155,8 +157,9 @@ export function sortRows({ rows, numeric }: SavedTable, sort: TableSort | null) 
 
   const keyed = rows.map((row) => {
     const cell = row[column] ?? "";
+    const value = isNumeric ? numberIn(cell) : 0;
 
-    return { row, cell, isEmpty: !isFilled(cell), value: isNumeric ? numberIn(cell) : 0 };
+    return { row, cell, isEmpty: !isFilled(cell) || Number.isNaN(value), value };
   });
 
   const byValue = (left: (typeof keyed)[number], right: (typeof keyed)[number]) => {

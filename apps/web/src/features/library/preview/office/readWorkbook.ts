@@ -104,7 +104,8 @@ function shownCell(cell: XmlElement, { strings, formats, from1904 }: Workings) {
   const stored = saved?.text ?? "";
 
   if (stored === "" && type !== "inlineStr") {
-    const formula = saved === undefined ? (childNamed(cell, "x:f")?.text ?? "") : "";
+    const isBlankResult = saved !== undefined && type === "str";
+    const formula = isBlankResult ? "" : (childNamed(cell, "x:f")?.text ?? "");
 
     return formula === "" ? "" : `=${formula}`;
   }
@@ -148,6 +149,10 @@ function readSheet(part: Uint8Array, workings: Workings, left: Budget) {
 
       next = column + 1;
 
+      if (column < mostColumns ? shown !== "" : cell.children.length > 0) {
+        columns = Math.max(columns, next);
+      }
+
       if (shown !== "") {
         while (row.length < column) {
           row.push("");
@@ -157,8 +162,6 @@ function readSheet(part: Uint8Array, workings: Workings, left: Budget) {
         text += shown.length;
       }
     }
-
-    columns = Math.max(columns, next);
 
     if (row.length === 0) {
       return true;
