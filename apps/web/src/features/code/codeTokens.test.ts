@@ -1,6 +1,6 @@
 import { assert, test } from "ubqtest";
 
-import { codeColours, editColours } from "./codeTokens.ts";
+import { codeColours, editColours, fileColours } from "./codeTokens.ts";
 
 import type { EditedLine } from "../diff/editedLines.ts";
 
@@ -75,4 +75,16 @@ test("a comment left open in one part of a patch doesn't colour the next part", 
 
 test("a file of an unknown type is left plain", () => {
   assert.deepEqual(colouredIn("notes.pond", ["added", "const low = 1;"]), []);
+});
+
+test("a saved file is coloured by its extension, or by its name when it has none", () => {
+  const colouredWords = (code: string, path: string) =>
+    fileColours(code, path).map(({ from, to, colour }) => [code.slice(from, to), colour]);
+
+  assert.deepEqual(colouredWords("import os  # pump", "tools/Pump.PY"), [
+    ["import", "keyword"],
+    ["# pump", "comment"],
+  ]);
+  assert.deepEqual(colouredWords("FROM alpine", "Dockerfile"), [["FROM", "keyword"]]);
+  assert.deepEqual(colouredWords("import os  # pump", "notes.txt"), []);
 });

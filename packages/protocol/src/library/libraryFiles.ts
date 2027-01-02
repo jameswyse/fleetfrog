@@ -71,9 +71,47 @@ export const LibraryFile = Schema.Struct({
 });
 export type LibraryFile = typeof LibraryFile.Type;
 
+const codeTypes = new Map([
+  ["bash", "text/x-shellscript"],
+  ["c", "text/x-c"],
+  ["cc", "text/x-c++"],
+  ["cpp", "text/x-c++"],
+  ["cs", "text/x-csharp"],
+  ["cts", "text/x-typescript"],
+  ["diff", "text/x-diff"],
+  ["go", "text/x-go"],
+  ["h", "text/x-c"],
+  ["hpp", "text/x-c++"],
+  ["java", "text/x-java"],
+  ["kt", "text/x-kotlin"],
+  ["kts", "text/x-kotlin"],
+  ["lua", "text/x-lua"],
+  ["mts", "text/x-typescript"],
+  ["patch", "text/x-diff"],
+  ["php", "text/x-php"],
+  ["pl", "text/x-perl"],
+  ["py", "text/x-python"],
+  ["rb", "text/x-ruby"],
+  ["rs", "text/x-rust"],
+  ["scss", "text/x-scss"],
+  ["sh", "text/x-shellscript"],
+  ["sql", "text/x-sql"],
+  ["swift", "text/x-swift"],
+  ["ts", "text/x-typescript"],
+  ["tsx", "text/x-typescript"],
+  ["zsh", "text/x-shellscript"],
+]);
+
+const codeNames = new Map([
+  ["dockerfile", "text/x-dockerfile"],
+  ["makefile", "text/x-makefile"],
+]);
+
 const mediaTypes = new Map([
+  ...codeTypes,
   ["3mf", "model/3mf"],
   ["avif", "image/avif"],
+  ["cjs", "text/javascript"],
   ["css", "text/css"],
   ["csv", "text/csv"],
   ["gif", "image/gif"],
@@ -85,6 +123,7 @@ const mediaTypes = new Map([
   ["jpg", "image/jpeg"],
   ["js", "text/javascript"],
   ["json", "application/json"],
+  ["jsx", "text/javascript"],
   ["log", "text/plain"],
   ["m4v", "video/mp4"],
   ["markdown", "text/markdown"],
@@ -110,9 +149,10 @@ const mediaTypes = new Map([
 ]);
 
 export function mediaTypeOf(path: string) {
-  const extension = /\.([^./]+)$/u.exec(path)?.[1]?.toLowerCase() ?? "";
+  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+  const extension = /\.([^.]+)$/u.exec(name)?.[1] ?? "";
 
-  return mediaTypes.get(extension) ?? "application/octet-stream";
+  return mediaTypes.get(extension) ?? codeNames.get(name) ?? "application/octet-stream";
 }
 
 const textTypes = new Set([
@@ -123,7 +163,13 @@ const textTypes = new Set([
   "image/svg+xml",
 ]);
 
-const sourceTypes = new Set(["text/css", "text/javascript", "image/svg+xml"]);
+const sourceTypes = new Set([
+  "text/css",
+  "text/javascript",
+  "image/svg+xml",
+  ...codeTypes.values(),
+  ...codeNames.values(),
+]);
 
 export const isText = (mediaType: string) =>
   mediaType.startsWith("text/") || textTypes.has(mediaType);

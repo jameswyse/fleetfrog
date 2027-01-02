@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { assert, test } from "ubqtest";
 
-import { FilePath, FilesToSave, kindOf, leadOf, mediaTypeOf } from "./libraryFiles.ts";
+import { FilePath, FilesToSave, isText, kindOf, leadOf, mediaTypeOf } from "./libraryFiles.ts";
 
 const isPath = Schema.is(FilePath);
 const isManifest = Schema.is(FilesToSave);
@@ -79,4 +79,17 @@ test("names an item's kind and the file that stands for it", () => {
   assert.deepEqual(kindAndLead("app.js", "index.html"), ["website", "index.html"]);
   assert.deepEqual(kindAndLead("report.html"), ["document", "report.html"]);
   assert.deepEqual(kindAndLead("backup.zip"), ["file", "backup.zip"]);
+});
+
+test("code is text that stays a file, whatever case its name is in", () => {
+  for (const path of ["sync.ts", "tools/Sync.PY", "deploy.sh", "Dockerfile", "build/makefile"]) {
+    const mediaType = mediaTypeOf(path);
+
+    assert.match(mediaType, /^text\/x-/u, path);
+    assert.equal(isText(mediaType), true, path);
+    assert.equal(kindOf([{ path, mediaType }]), "file", path);
+  }
+
+  assert.equal(mediaTypeOf("notes.dockerfile"), "application/octet-stream");
+  assert.equal(mediaTypeOf("ts"), "application/octet-stream");
 });
