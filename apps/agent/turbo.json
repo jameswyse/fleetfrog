@@ -25,9 +25,11 @@
         "$TURBO_ROOT$/packages/protocol/src/domain/history.recorded.json",
         "$TURBO_ROOT$/packages/protocol/src/domain/repositoryIdentity.examples.json",
         "$TURBO_ROOT$/packages/protocol/src/domain/sessionActivity.recorded.json",
+        "$TURBO_ROOT$/scripts/agentTestTargets.mjs",
         "$TURBO_ROOT$/scripts/release/install.sh",
         "$TURBO_ROOT$/scripts/release/make-disk-image.sh"
-      ]
+      ],
+      "passThroughEnv": ["$TURBO_EXTENDS$", "AGENT_TEST_TARGETS_AT_ONCE"]
     },
     "typecheck": {
       "inputs": [

@@ -202,6 +202,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with: *macos-tests
       - run: pnpm test:unit --filter=@fleetfrog/agent
+        env:
+          AGENT_TEST_TARGETS_AT_ONCE: ${{ runner.environment == 'self-hosted' && 4 || '' }}
 
   macos-release:
     name: Mac release build
