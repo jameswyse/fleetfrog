@@ -1,4 +1,4 @@
-import { AppWindow, CodeXml, Table, Text } from "lucide";
+import { AppWindow, CodeXml, PanelTop, Rows4, Table, Text } from "lucide";
 
 import { previewKind } from "./previewKind.ts";
 
@@ -26,4 +26,20 @@ export function otherView(
   }
 
   return views[kind][showsText ? "shown" : "text"];
+}
+
+const firstRows = {
+  data: { label: "Use the first row as data", icon: Rows4 },
+  headings: { label: "Use the first row as headings", icon: PanelTop },
+} as const;
+
+export function otherFirstRow(
+  file: Pick<ShownFile, "mediaType" | "size" | "missing">,
+  { showsText, firstRowIsData }: { readonly showsText: boolean; readonly firstRowIsData: boolean },
+) {
+  if (file.missing || showsText || previewKind(file) !== "table") {
+    return null;
+  }
+
+  return firstRows[firstRowIsData ? "headings" : "data"];
 }

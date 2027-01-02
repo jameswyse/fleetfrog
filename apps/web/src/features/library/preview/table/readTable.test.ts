@@ -87,3 +87,29 @@ test("a column of numbers sorts by value and other columns as words, with empty 
 
   assert.deepEqual(readTable("Part\n1E9\n2E3\n0x1F\n", csv).numeric, [false]);
 });
+
+test("a file without headings keeps its first row as data, which then sorts with the rest", () => {
+  const people = readTable("alice,30\nbob,20\n", { ...csv, firstRowIsData: true });
+
+  assert.deepEqual(people.headings, ["", ""]);
+  assert.deepEqual(people.numeric, [false, true]);
+  assert.deepEqual(sortRows(people, { column: 1, ascending: true }), [
+    ["bob", "20"],
+    ["alice", "30"],
+  ]);
+  assert.deepEqual(readTable("alice,30\nbob,20\n", csv).rows, [["bob", "20"]]);
+  assert.deepEqual(readTable("", { ...csv, firstRowIsData: true }).headings, []);
+});
+
+test("a decimal written without its leading zero sorts as a number", () => {
+  const shares = readTable("Share\n.5\n.12\n0.25\n-.75\n", csv);
+
+  assert.deepEqual(shares.numeric, [true]);
+  assert.deepEqual(sortRows(shares, { column: 0, ascending: true }), [
+    ["-.75"],
+    [".12"],
+    ["0.25"],
+    [".5"],
+  ]);
+  assert.deepEqual(readTable("Mark\n.\n-\n$\n", csv).numeric, [false]);
+});

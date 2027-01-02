@@ -56,6 +56,7 @@ export const FileView = Html.component({
     icon: Schema.optionalKey(Schema.String),
     file: PreviewFile,
     showsSource: Schema.Boolean,
+    firstRowIsData: Schema.Boolean,
     files: Schema.Array(PreviewFile),
     place: PreviewPlace,
     standaloneFrom: Schema.optionalKey(Schema.String),
@@ -86,6 +87,7 @@ export const FileView = Html.component({
       icon,
       file,
       showsSource,
+      firstRowIsData,
       files,
       place,
       pageScrolls,
@@ -211,7 +213,7 @@ export const FileView = Html.component({
         case "table":
           return TablePreview(h, {
             key: file.path,
-            props: { file, place, ...(standaloneFrom && { standaloneFrom }) },
+            props: { file, firstRowIsData, place, ...(standaloneFrom && { standaloneFrom }) },
             onEmit: {
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),

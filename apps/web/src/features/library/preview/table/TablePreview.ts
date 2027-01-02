@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -10,6 +10,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 
+import { linkScroller } from "../../../markdown/followLinks.ts";
 import { cutNotice } from "../cutNotice.ts";
 import { measureHeight } from "../measureHeight.ts";
 import { PreviewFile } from "../previewFile.ts";
@@ -20,6 +21,7 @@ import { readTable, SavedTable, sortRows, TableSort } from "./readTable.ts";
 
 const Message = UiSchema.TaggedEnum({
   Read: { text: Schema.String },
+  ChangedFirstRow: {},
   Sorted: { column: Schema.Int },
   ShowedMore: {},
   Failed: {},
@@ -39,6 +41,22 @@ const Shown = Schema.Struct({
   rows: SavedTable.fields.rows,
 });
 
+function shownFrom(
+  text: string,
+  { file, firstRowIsData }: { readonly file: PreviewFile; readonly firstRowIsData: boolean },
+  kept: TableSort | null,
+) {
+  const table = readTable(text, {
+    separator: file.mediaType === "text/tab-separated-values" ? "\t" : ",",
+    cut: file.size > shownTextBytes,
+    firstRowIsData,
+  });
+
+  const sort = kept !== null && kept.column < table.headings.length ? kept : null;
+
+  return { shown: { text, table, rows: sortRows(table, sort) }, sort };
+}
+
 const cellsAtATime = 20_000;
 
 const rowsAtATime = ({ headings }: SavedTable) =>
@@ -51,6 +69,21 @@ const nextSort = (sort: TableSort | null, column: number): TableSort | null => {
 
   return sort.ascending ? { column, ascending: false } : null;
 };
+
+const startFromTop = Mount.make(
+  "Library/tableStartFromTop",
+  { args: { sort: Schema.NullOr(TableSort) } },
+  (table: HTMLElement, _sorted, changes) =>
+    Stream.runForEach(Stream.drop(changes, 1), () =>
+      Effect.sync(() => {
+        const scroller = table.closest(`[${linkScroller}]`);
+
+        if (scroller !== null) {
+          scroller.scrollTop = 0;
+        }
+      }),
+    ).pipe(Effect.as(Component.noop)),
+);
 
 const cellClass = "border-b border-line px-3 first:ps-4 last:pe-4 sm:first:ps-5 sm:last:pe-5 ";
 
@@ -66,6 +99,7 @@ export const TablePreview = Html.component({
   name: "TablePreview",
   props: Schema.Struct({
     file: PreviewFile,
+    firstRowIsData: Schema.Boolean,
     place: PreviewPlace,
     standaloneFrom: Schema.optionalKey(Schema.String),
   }),
@@ -91,20 +125,14 @@ export const TablePreview = Html.component({
 })
   .make({
     init: () => ({ shown: null, sort: null, batches: 1 }),
+    onPropsChange: ({ firstRowIsData }, previous) =>
+      firstRowIsData === previous.firstRowIsData ? undefined : Message.ChangedFirstRow(),
     update: {
-      Read: ($, { text }) => {
-        const { file } = $.props;
-
-        const table = readTable(text, {
-          separator: file.mediaType === "text/tab-separated-values" ? "\t" : ",",
-          cut: file.size > shownTextBytes,
-        });
-
-        const kept = $.model.sort;
-        const sort = kept !== null && kept.column < table.headings.length ? kept : null;
-
-        return $.evolve({ shown: { text, table, rows: sortRows(table, sort) }, sort });
-      },
+      Read: ($, { text }) => $.evolve(shownFrom(text, $.props, $.model.sort)),
+      ChangedFirstRow: ($) =>
+        $.model.shown === null
+          ? $.model
+          : $.evolve({ ...shownFrom($.model.shown.text, $.props, $.model.sort), batches: 1 }),
       Sorted: ($, { column }) => {
         const { shown } = $.model;
         const sort = nextSort($.model.sort, column);
@@ -147,6 +175,7 @@ export const TablePreview = Html.component({
             headings.length === 0
               ? previewEmpty(h)
               : h.table
+                  .onMount(startFromTop({ sort }))
                   .class("min-w-full border-separate border-spacing-0 bg-surface text-[0.8125rem]")
                   .children(
                     h.thead.children(
