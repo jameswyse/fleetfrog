@@ -2468,6 +2468,52 @@ testOwner(
   },
 );
 
+function wavOfSeconds(seconds: number) {
+  const rate = 8000;
+  const samples = rate * seconds;
+  const wav = Buffer.alloc(44 + samples, 128);
+
+  wav.write("RIFF", 0, "latin1");
+  wav.writeUInt32LE(36 + samples, 4);
+  wav.write("WAVEfmt ", 8, "latin1");
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36, "latin1");
+  wav.writeUInt32LE(samples, 40);
+
+  return wav;
+}
+
+testOwner(
+  "[deterministic] a saved recording plays on its page, and one the browser can't read says so",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump hum", { "pump-hum.wav": wavOfSeconds(2) });
+
+    await expect
+      .poll(() => browser.evaluate<number>(`document.querySelector("audio")?.duration ?? 0`))
+      .toBe(2);
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(
+          `(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(document.querySelector("audio").getBoundingClientRect())`,
+        ),
+      )
+      .toBe(true);
+    await browser.evaluate(`document.querySelector("audio").currentTime = 1.5`);
+    await expect
+      .poll(() => browser.evaluate<number>(`document.querySelector("audio").currentTime`))
+      .toBe(1.5);
+
+    await addItem({ fleet, browser, screen }, "Broken chime", { "chime.mp3": "not a recording" });
+    await expect(screen.getByText("This file couldn’t be played.", { exact: false })).toBeVisible();
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 

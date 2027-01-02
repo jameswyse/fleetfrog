@@ -2,6 +2,7 @@ import { isText, type LibraryFile } from "@fleetfrog/protocol/library/libraryFil
 import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
 export type PreviewKind =
+  | "audio"
   | "image"
   | "video"
   | "pdf"
@@ -25,6 +26,10 @@ export function previewKind({
 
   if (videoTypes.has(mediaType)) {
     return "video";
+  }
+
+  if (mediaType.startsWith("audio/")) {
+    return "audio";
   }
 
   if (mediaType === "application/pdf") {

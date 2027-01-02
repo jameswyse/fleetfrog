@@ -39,7 +39,7 @@ export function servedType(path: string) {
 }
 
 const shownInBrowser = (mediaType: string) =>
-  /^(?:image|video)\//u.test(mediaType) || mediaType === "application/pdf";
+  /^(?:audio|image|video)\//u.test(mediaType) || mediaType === "application/pdf";
 
 export const opensByLink = (mediaType: string) =>
   mediaType !== "image/svg+xml" && (isText(mediaType) || mediaType.startsWith("image/"));
