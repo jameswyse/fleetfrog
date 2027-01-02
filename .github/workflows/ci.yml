@@ -196,7 +196,9 @@ jobs:
               sh -s -- -y --no-modify-path --default-toolchain none
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
-      - *install
+      - uses: *pnpm-setup
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with: *macos-tests
       - run: pnpm test:unit --filter=@fleetfrog/agent
