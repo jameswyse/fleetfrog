@@ -13,6 +13,7 @@ import {
   offline,
   statsOnly,
 } from "#/features/fleet/testFleet.ts";
+import { libraryFolderWarnings } from "@fleetfrog/protocol/domain/agentSettings";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AgentSettings } from "./AgentSettings.ts";
@@ -116,23 +117,47 @@ test(
 );
 
 test(
-  "an admin chooses a folder to show in the Library from the dashboard",
+  "an admin chooses a folder inside the home folder to show in the Library",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, answerWith, sent } = yield* open(true);
       yield* play.click(button("Folders"));
-      yield* answerWith(["/home/kit/Garden"]);
+      yield* answerWith(["/Users/dev/Garden"]);
       yield* play.expect(Locator.text("Shown in the Library")).toExist();
-      yield* play.expect(Locator.text("/home/kit/Garden")).toExist();
+      yield* play.expect(Locator.text("/Users/dev/Garden")).toExist();
 
       const folder = HtmlLocator.role("textbox", { name: "Folder to show in the Library" });
-      yield* play.type(folder, "/home/kit/Shed");
+      yield* play.type(folder, "/Users/dev/Shed");
       yield* play.click(button("Show folder"));
+      yield* play
+        .expect(
+          Locator.text(`${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOn}`),
+        )
+        .toExist();
       yield* play.click(button("Show folder in the Library"));
       assert.match((yield* Queue.take(sent)).payload, {
         revision: "current",
-        operation: { _tag: "ShowInLibrary", path: "/home/kit/Shed" },
+        operation: { _tag: "ShowInLibrary", path: "/Users/dev/Shed" },
       });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a folder outside the home folder gets the command to run on the machine instead",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerWith, sent } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answerWith([]);
+      const folder = HtmlLocator.role("textbox", { name: "Folder to show in the Library" });
+      yield* play.type(folder, "/srv/team files");
+      yield* play
+        .expect(Locator.text("fleetfrog agent allow library-folders '/srv/team files'"))
+        .toExist();
+      assert.equal(yield* Queue.size(sent), 0);
+      yield* play.type(folder, "team files");
+      yield* play.expect(Locator.text("Enter the folder's full path.")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

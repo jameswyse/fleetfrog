@@ -310,7 +310,8 @@ export function settingDetails(review: Review) {
           : "Stop sending files from here. Existing files stay in place.",
         Exclude: "Stop collecting sessions here. Existing sessions stay on the hub.",
         Include: "Past and future sessions here can be sent to the hub.",
-        ...libraryFolderWarnings,
+        ShowInLibrary: `${libraryFolderWarnings.ShowInLibrary} If Show folders in the Library is off, this turns it on.`,
+        HideFromLibrary: `${libraryFolderWarnings.HideFromLibrary} ${libraryFolderWarnings.lastTurnsOff}`,
       }[op._tag],
     );
   }

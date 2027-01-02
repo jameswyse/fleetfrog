@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronRight, LockKeyhole, Minus, SlidersHorizontal }
 
 import { AppRoute } from "#/app/routes.ts";
 import { AgentUpdate } from "#/features/fleet/AgentUpdate.ts";
+import { shellWord } from "#/features/settings/agents/shellWord.ts";
 import { shownFolder } from "#/features/settings/agents/shownFolder.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
@@ -378,12 +379,16 @@ function turnOffWarning(tier: AgentPermission) {
     return "Transfers stop at the next file. Completed files and the folder list stay in place.";
   }
 
+  if (tier === "library-folders") {
+    return "Its folders leave the Library until you turn this on again. The folder list stays in place.";
+  }
+
   return tier === "repositories"
     ? "Its repos leave the dashboard, including any in the Trash, until you turn this on again. Work already running may finish."
     : "The agent will refuse new requests. Work already running may finish.";
 }
 
-function warning(op: AgentSetting) {
+function warning(op: AgentSetting, machine?: Machine, folders?: AgentFolders) {
   return AgentSetting.match(op, {
     Permission: ({ allow, tier }) => (allow ? consequences[tier] : turnOffWarning(tier)),
     Include: () => "Past and future sessions from this folder can be sent to the hub.",
@@ -391,8 +396,14 @@ function warning(op: AgentSetting) {
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
     RemoveTransferFolder: () =>
       "Files stay in place. Removing the last folder turns this permission off.",
-    ShowInLibrary: () => libraryFolderWarnings.ShowInLibrary,
-    HideFromLibrary: () => libraryFolderWarnings.HideFromLibrary,
+    ShowInLibrary: () =>
+      machine && isAllowed(machine, "library-folders")
+        ? libraryFolderWarnings.ShowInLibrary
+        : `${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOn}`,
+    HideFromLibrary: () =>
+      folders?.library?.length === 1
+        ? `${libraryFolderWarnings.HideFromLibrary} ${libraryFolderWarnings.lastTurnsOff}`
+        : libraryFolderWarnings.HideFromLibrary,
   });
 }
 
@@ -432,7 +443,9 @@ function confirmation(h: H, model: Model, machine: Machine) {
     .children(
       h.strong.children(title + " on " + machineLabel(machine) + "?"),
       "path" in op && h.code.class("block").children(shownFolder(op.path)),
-      h.p.children(stale ? "Settings changed. Review this change again." : warning(op)),
+      h.p.children(
+        stale ? "Settings changed. Review this change again." : warning(op, machine, folders),
+      ),
       roots?.map((path) => h.code.class("block").children(shownFolder(path))),
       h.div.class("flex flex-wrap justify-end gap-2").children(
         Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
@@ -715,6 +728,9 @@ function folderEditor(h: H, model: Model, m: Machine) {
 
   const review = (operation: AgentSetting) => Message.Reviewed({ operation, targets: [t] });
 
+  const home = m.info.homeDirectory.replace(/\/+$/, "");
+  const insideHome = shown.startsWith(home + "/");
+
   const addFolder = (
     label: string,
     example: string,
@@ -722,6 +738,7 @@ function folderEditor(h: H, model: Model, m: Machine) {
     typed: (path: string) => typeof Message.Type,
     operation: AgentSetting,
     action: string,
+    choosable = true,
   ) =>
     h.div.class("flex flex-wrap gap-2 @max-[26rem]:flex-col").children(
       h.input
@@ -730,7 +747,7 @@ function folderEditor(h: H, model: Model, m: Machine) {
         .value(value)
         .on("input", ({ value: path }) => typed(path)),
       Button(h, {
-        disabled: !("path" in operation && operation.path.startsWith("/")),
+        disabled: !(choosable && "path" in operation && operation.path.startsWith("/")),
         onPress: review(operation),
       }).children(action),
     );
@@ -757,7 +774,7 @@ function folderEditor(h: H, model: Model, m: Machine) {
       ),
     send: onMachine("send"),
     receive: onMachine("receive"),
-    library: () =>
+    library: () => [
       addFolder(
         "Folder to show in the Library",
         mac ? "/Users/you/Documents" : "/home/you/documents",
@@ -765,7 +782,22 @@ function folderEditor(h: H, model: Model, m: Machine) {
         (path) => Message.TypedLibraryPath({ path }),
         { _tag: "ShowInLibrary", path: shown },
         "Show folder",
+        insideHome,
       ),
+      shown !== "" && !shown.startsWith("/") && h.p.children("Enter the folder's full path."),
+      shown.startsWith("/") &&
+        !insideHome &&
+        h.div
+          .class("space-y-1")
+          .children(
+            h.p.children(
+              "From here you can show folders inside ",
+              h.code.children(shownFolder(home)),
+              ". To show this one, run this on the machine.",
+            ),
+            command(h, "fleetfrog agent allow library-folders " + shellWord(shown), "library"),
+          ),
+    ],
   };
 
   const lists = [

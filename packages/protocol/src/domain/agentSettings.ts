@@ -69,9 +69,10 @@ export const tierNames = {
 
 export const libraryFolderWarnings = {
   ShowInLibrary:
-    "Hub admins and their agents can browse, open and copy the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes. This turns on Show folders in the Library.",
-  HideFromLibrary:
-    "Files stay on the machine. Copies saved to the Library stay there. Removing the last folder turns off Show folders in the Library.",
+    "Hub admins and their agents can browse, open and copy the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
+  HideFromLibrary: "Files stay on the machine. Copies saved to the Library stay there.",
+  turnsOn: "This turns on Show folders in the Library.",
+  lastTurnsOff: "Removing the last folder turns off Show folders in the Library.",
 };
 
 export const consequences = {

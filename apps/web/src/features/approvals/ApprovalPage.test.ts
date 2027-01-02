@@ -1189,7 +1189,12 @@ test("showing a folder in the Library says who can read it, not that sessions ar
   });
 
   assert(seen(review, "/home/kit/Garden"));
-  assert(seen(review, libraryFolderWarnings.ShowInLibrary));
+  assert(
+    seen(
+      review,
+      `${libraryFolderWarnings.ShowInLibrary} If Show folders in the Library is off, this turns it on.`,
+    ),
+  );
   assert(!seen(review, "Past and future sessions here can be sent to the hub."));
 });
 
