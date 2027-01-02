@@ -9,6 +9,7 @@ struct FleetScreen: View {
     @FocusState private var typing: Bool
     @FocusState private var browsing: Bool
     let reconnect: () -> Void
+    @Binding var showRequests: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Namespace private var zoom
     @State private var search = ""
@@ -98,6 +99,9 @@ struct FleetScreen: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
+        .task(id: showRequests) {
+            if showRequests { await refresh() }
+        }
         .task(id: phase) {
             var discover = true
             while phase == .active && !Task.isCancelled {
@@ -128,9 +132,9 @@ struct FleetScreen: View {
                         Text("Sandboxes" + ((sandboxProblem == nil && problem == nil ? sandboxReport?.count : nil).map { " \($0)" } ?? "")).tag(true)
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: sandboxes) { _, _ in
+                    .onChange(of: sandboxes) { _, showing in
                         search = ""
-                        selection = nil
+                        if showing || selection != .requests { selection = nil }
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -462,6 +466,13 @@ struct FleetScreen: View {
             loaded = .now
             fleet = snapshot
             problem = nil
+            if showRequests {
+                showRequests = false
+                if !snapshot.requests.isEmpty {
+                    sandboxes = false
+                    selection = .requests
+                }
+            }
             if selection == .requests && snapshot.requests.isEmpty { selection = nil }
             if selection == .alerts && snapshot.alerts.isEmpty { selection = nil }
             if discover || features == nil {
@@ -503,6 +514,7 @@ struct FleetScreen: View {
             if (error as? HubError) == .expired {
                 expire()
             }
+            showRequests = false
             problem = error.localizedDescription
         }
     }
