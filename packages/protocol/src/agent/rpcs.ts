@@ -15,6 +15,7 @@ import { CleanupTarget, DiskUseResult } from "../domain/diskUse.ts";
 import { TransferCommand, TransferReply } from "../domain/fileTransfer.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
+import { LibraryFolderReply, LibraryFolderRequest } from "../domain/libraryFolder.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { LiveUsage, ReportedMachineInfo } from "../domain/machine.ts";
 import { CacheStamp, PackageCacheResult, PackageTool } from "../domain/packageCaches.ts";
@@ -120,6 +121,7 @@ export const HubCommand = Schema.TaggedUnion({
     operation: AgentOperation,
   },
   Transfer: { requestId: Schema.String, request: TransferCommand },
+  ReadLibraryFolder: { requestId: Schema.String, request: LibraryFolderRequest },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   T3Projects: { requestId: Schema.String, request: T3ProjectsRequest },
   Inspect: {
@@ -187,6 +189,9 @@ export class AgentRpcs extends RpcGroup.make(
     payload: { requestId: Schema.String, ...AgentSettingsResult.fields },
   }),
   Rpc.make("ReportTransfer", { payload: { requestId: Schema.String, reply: TransferReply } }),
+  Rpc.make("ReportLibraryFolder", {
+    payload: { requestId: Schema.String, reply: LibraryFolderReply },
+  }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportT3Projects", {
     payload: { requestId: Schema.String, reply: T3ProjectsReply },

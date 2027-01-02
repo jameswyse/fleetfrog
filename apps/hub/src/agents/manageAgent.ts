@@ -80,6 +80,8 @@ export const manageAgent = Effect.gen(function* () {
         Exclude: () => "exclude a folder from session collection",
         RemoveTransferFolder: ({ receive }) =>
           receive ? "remove a receive folder" : "remove a send folder",
+        ShowInLibrary: () => "show a folder in the Library",
+        HideFromLibrary: () => "stop showing a folder in the Library",
       });
 
       yield* audit.record(

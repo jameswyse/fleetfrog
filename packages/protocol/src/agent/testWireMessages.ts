@@ -199,10 +199,10 @@ const historyTools = [
 ];
 
 const capabilities = {
-  settings: { revision: "one", hasSend: true, hasReceive: true },
+  settings: { revision: "one", hasSend: true, hasReceive: true, hasLibrary: true },
   historyTools,
   allowedTiers: tiers,
-  permissions: { repositories: true, "t3-projects": true, skills: true },
+  permissions: { repositories: true, "t3-projects": true, skills: true, "library-folders": true },
   policyReadable: true,
   updatesItself: true,
   refreshesLimits: true,
@@ -227,12 +227,18 @@ const capabilities = {
   deletesArchives: true,
   menuBarVisible: true,
   linkGroup: "q7Yt2v0d3yB0mO1kq9Jp5u6rN8sX4wZaCeFgHiLbKjE",
+  libraryFolders: [path],
 };
 
 const unreadablePolicy = {
   ...capabilities,
   allowedTiers: [],
-  permissions: { repositories: false, "t3-projects": false, skills: false },
+  permissions: {
+    repositories: false,
+    "t3-projects": false,
+    skills: false,
+    "library-folders": false,
+  },
   policyReadable: false,
 };
 
@@ -451,13 +457,25 @@ const stream = [
     tag("Cancel", { id }),
   ].map((request) => tag("Transfer", { requestId, request })),
   ...[
+    tag("List", { folder: path, path: "", after: 0 }),
+    tag("List", { folder: path, path: "plans", after: 500 }),
+    tag("Read", { folder: path, path: "plans/roadmap.md", offset: 0 }),
+    tag("Read", { folder: path, path: "plans/roadmap.md", offset: 262_144, stamp: "7-9-1-2-3-4" }),
+  ].map((request) => tag("ReadLibraryFolder", { requestId, request })),
+  ...[
     tag("Folders", {}),
-    ...["repositories", "t3-projects", "skills", ...tiers.filter((t) => t !== "management")].map(
-      (tier) => tag("Permission", { tier, allow: true }),
-    ),
+    ...[
+      "repositories",
+      "t3-projects",
+      "skills",
+      "library-folders",
+      ...tiers.filter((t) => t !== "management"),
+    ].map((tier) => tag("Permission", { tier, allow: true })),
     tag("Exclude", { path }),
     tag("Include", { path }),
     tag("RemoveTransferFolder", { path, receive: false }),
+    tag("ShowInLibrary", { path }),
+    tag("HideFromLibrary", { path }),
   ].map((operation) =>
     tag("AgentSettings", { requestId, revision: "one", actor: "admin", operation }),
   ),
@@ -947,7 +965,11 @@ export const wireMessages = {
   RegisterArchive: rpc([{ runId, record: sharedRecord }], [true, false]),
   ReportAction,
   ReportAgentSettings: rpc([
-    { requestId, problem: null, folders: { excluded: [path], send: [path], receive: [path] } },
+    {
+      requestId,
+      problem: null,
+      folders: { excluded: [path], send: [path], receive: [path], library: [path] },
+    },
     { requestId, problem: message, folders: null },
   ]),
   ReportTransfer: rpc(
@@ -971,6 +993,27 @@ export const wireMessages = {
       tag("Complete"),
       tag("Cancelled"),
       tag("Failed", { message }),
+    ].map((reply) => ({ requestId, reply })),
+  ),
+  ReportLibraryFolder: rpc(
+    [
+      tag("Listed", {
+        entries: [
+          { name: "plans", size: null, modified: "2026-01-01T00:00:00.000Z" },
+          { name: "roadmap.md", size: 16, modified: "2026-01-01T00:00:00.000Z" },
+        ],
+        next: null,
+      }),
+      tag("Listed", { entries: [], next: 500 }),
+      tag("Read", {
+        bytes: "IyBSb2FkbWFw",
+        size: 9,
+        modified: "2026-01-01T00:00:00.000Z",
+        stamp: "7-9-1-2-3-4",
+      }),
+      ...["NotAllowed", "NotShared", "Missing", "Unreadable", "TooMany", "Changed", "Busy"].map(
+        (problem) => tag("Failed", { problem }),
+      ),
     ].map((reply) => ({ requestId, reply })),
   ),
   ReportFolder: rpc(

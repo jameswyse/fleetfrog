@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { ActionChanged, InvalidAction } from "@fleetfrog/protocol/dashboard/clientActions";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { supports, supportsOperation } from "@fleetfrog/protocol/domain/agentFeature";
-import { settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
+import { foldersOpenedBy, settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
 import { distinguishingPrefix } from "@fleetfrog/protocol/domain/distinguishingPrefix";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -263,26 +263,26 @@ export const adminSettings = Effect.gen(function* () {
           const facts = [host, machine.pairedAt, expected, operation];
           const target = machineId + "/" + revisionOf("ChangeAgent", change.input);
 
-          if (
-            !problem &&
-            !lock &&
-            operation._tag === "Permission" &&
-            operation.allow &&
-            (operation.tier === "send" || operation.tier === "receive")
-          ) {
+          const opened = problem || lock ? undefined : foldersOpenedBy(operation, caps);
+
+          if (opened) {
             const folders = yield* manage(
               { machineId, revision: expected, operation: { _tag: "Folders" } },
               owner,
             );
 
-            const transferFolders = folders.folders?.[operation.tier].map(showUnseen) ?? [];
+            const transferFolders = (folders.folders?.[opened.list] ?? [])
+              .filter((path) => path !== opened.added)
+              .map(showUnseen);
 
             return result(
               target,
               version,
               { host, transferFolders },
               folders.problem ??
-                (transferFolders.length ? null : "Add a folder on the machine first."),
+                (transferFolders.length || opened.added
+                  ? null
+                  : "Add a folder on the machine first."),
               facts,
             );
           }

@@ -7,16 +7,24 @@ export const AgentPermission = Schema.Literals([
   ...Tier.literals.filter((tier) => tier !== "management"),
   "t3-projects",
   "skills",
+  "library-folders",
 ]);
 export type AgentPermission = typeof AgentPermission.Type;
 
-export const ReportedPermission = Schema.Literals(["repositories", "t3-projects", "skills"]);
+export const ReportedPermission = Schema.Literals([
+  "repositories",
+  "t3-projects",
+  "skills",
+  "library-folders",
+]);
+
 export const isReportedPermission = Schema.is(ReportedPermission);
 
 export const AgentFolders = Schema.Struct({
   excluded: Schema.Array(Schema.String),
   send: Schema.Array(Schema.String),
   receive: Schema.Array(Schema.String),
+  library: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type AgentFolders = typeof AgentFolders.Type;
 
@@ -25,6 +33,8 @@ export const AgentSetting = Schema.TaggedUnion({
   Exclude: { path: Schema.NonEmptyString },
   Include: { path: Schema.NonEmptyString },
   RemoveTransferFolder: { path: Schema.NonEmptyString, receive: Schema.Boolean },
+  ShowInLibrary: { path: Schema.NonEmptyString },
+  HideFromLibrary: { path: Schema.NonEmptyString },
 });
 export type AgentSetting = typeof AgentSetting.Type;
 export const AgentOperation = Schema.Union([AgentSetting, Schema.TaggedStruct("Folders", {})]);
@@ -49,12 +59,23 @@ export const permissionNames = {
   receive: "Receive files",
   "t3-projects": "Sync projects to T3 Code",
   skills: "Install skills and instructions",
+  "library-folders": "Show folders in the Library",
 } satisfies Record<AgentPermission, string>;
 
 export const tierNames = {
   ...permissionNames,
   management: "Manage permissions from the dashboard",
 } satisfies Record<Tier, string>;
+
+export const libraryFolderWarnings = {
+  ShowInLibrary:
+    "Hub admins and their agents can read the files in this folder. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
+  HideFromLibrary: "Files stay on the machine. Copies saved to the Library stay there.",
+  turnsOn: "This turns on Show folders in the Library.",
+  turnsOnSaved:
+    "This turns on Show folders in the Library, which also shows its saved folders again.",
+  lastTurnsOff: "Removing the last folder turns off Show folders in the Library.",
+};
 
 export const consequences = {
   repositories:
@@ -78,6 +99,8 @@ export const consequences = {
     "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them.",
   skills:
     "Keep the skills, AGENTS.md and CLAUDE.md you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them.",
+  "library-folders":
+    "Let hub admins and their agents read the files in the folders you choose. Hidden files, keys and build folders are left out, and nothing on the machine changes.",
 } satisfies Record<AgentPermission, string>;
 
 export function quotedPermission(tier: AgentPermission) {
@@ -92,6 +115,8 @@ export function changeSummary(change: AgentSetting) {
     Exclude: () => "Excluded a folder from session collection",
     RemoveTransferFolder: ({ receive }) =>
       receive ? "Removed a receive folder" : "Removed a send folder",
+    ShowInLibrary: () => "Showed a folder in the Library",
+    HideFromLibrary: () => "Stopped showing a folder in the Library",
   });
 }
 
@@ -103,6 +128,27 @@ export function allowsPermission(caps: AgentCapabilities, permission: AgentPermi
   return isReportedPermission(permission)
     ? caps.permissions?.[permission] === true
     : caps.allowedTiers.includes(permission);
+}
+
+export function foldersOpenedBy(
+  op: AgentOperation,
+  caps: AgentCapabilities | undefined,
+): { list: "send" | "receive" | "library"; added?: string } | undefined {
+  if (op._tag === "ShowInLibrary") {
+    return caps && !allowsPermission(caps, "library-folders")
+      ? { list: "library", added: op.path }
+      : undefined;
+  }
+
+  if (op._tag !== "Permission" || !op.allow) {
+    return undefined;
+  }
+
+  if (op.tier === "library-folders") {
+    return { list: "library" };
+  }
+
+  return op.tier === "send" || op.tier === "receive" ? { list: op.tier } : undefined;
 }
 
 export function settingProblem(
@@ -130,6 +176,10 @@ export function settingProblem(
     return "Run fleetfrog agent allow management on the machine first.";
   }
 
+  if (op._tag === "ShowInLibrary" || op._tag === "HideFromLibrary") {
+    return caps.permissions?.["library-folders"] === undefined ? "Update the agent first." : null;
+  }
+
   if (op._tag !== "Permission") {
     return null;
   }
@@ -148,6 +198,10 @@ export function settingProblem(
 
   if (allow && transfer && !(tier === "send" ? caps.settings.hasSend : caps.settings.hasReceive)) {
     return "Add a folder on the machine first.";
+  }
+
+  if (allow && tier === "library-folders" && !caps.settings.hasLibrary) {
+    return "Choose a folder to show first, under Folders.";
   }
 
   if (

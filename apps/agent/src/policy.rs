@@ -404,7 +404,8 @@ mod tests {
                 Tier::Receive,
                 Tier::Management,
                 Tier::T3Projects,
-                Tier::Skills
+                Tier::Skills,
+                Tier::LibraryFolders
             ]
         );
         assert!(read.incomplete);
@@ -413,7 +414,7 @@ mod tests {
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","t3-projects","skills","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["repositories","cleanup","update","sessions","containers","container-control","container-cleanup","send","receive","management","t3-projects","skills","library-folders","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -448,7 +449,8 @@ mod tests {
                 Tier::Receive,
                 Tier::Management,
                 Tier::T3Projects,
-                Tier::Skills
+                Tier::Skills,
+                Tier::LibraryFolders
             ]
         );
         assert!(read.incomplete);
@@ -490,7 +492,8 @@ mod tests {
                     Tier::Receive,
                     Tier::Management,
                     Tier::T3Projects,
-                    Tier::Skills
+                    Tier::Skills,
+                    Tier::LibraryFolders
                 ]
             );
             assert!(read.incomplete);
@@ -509,7 +512,8 @@ mod tests {
                 Tier::ContainerCleanup,
                 Tier::Management,
                 Tier::T3Projects,
-                Tier::Skills
+                Tier::Skills,
+                Tier::LibraryFolders
             ]
         );
         assert!(!read.policy.allows(Tier::ContainerCleanup));
@@ -530,7 +534,8 @@ mod tests {
                 Tier::Receive,
                 Tier::Management,
                 Tier::T3Projects,
-                Tier::Skills
+                Tier::Skills,
+                Tier::LibraryFolders
             ]
         );
         assert_eq!(

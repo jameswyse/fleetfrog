@@ -372,6 +372,7 @@ export class AgentSessions extends Context.Service<
                         "menuBarVisible",
                         "settings",
                         "permissions",
+                        "libraryFolders",
                       ]),
                       ...Struct.pick(capabilities, [
                         "settings",
@@ -379,6 +380,7 @@ export class AgentSessions extends Context.Service<
                         "permissions",
                         "policyReadable",
                         "menuBarVisible",
+                        "libraryFolders",
                       ]),
                     },
                   }),

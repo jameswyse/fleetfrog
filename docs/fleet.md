@@ -295,9 +295,23 @@ The hub relays encrypted data in memory. It sees machine names, paths, file size
 
 Anyone with the code, including someone controlling a linked machine, can impersonate any of them. Unlinking a machine doesn't cancel its copy of the code. If a machine is lost or sold, first remove it in **Fleet**. Then, or if someone else sees the code, run `fleetfrog agent files --new` on a machine you trust and link the others again with the new code. Existing folder permissions stay in place.
 
+## Show folders in the Library
+
+To let the hub read a folder's files, choose the folder on the machine. It covers every folder inside it, so one parent folder is usually enough.
+
+```sh
+fleetfrog agent allow library-folders ~/Documents
+```
+
+The hub can then read those files for its admins and their agents. Nothing on the machine changes. FleetFrog leaves out names that start with a dot, key and credential files, recognised build folders such as `node_modules`, symbolic links, folders on another disk and folders you've [left out of session collection](sessions.md). You can't choose your whole home folder.
+
+To stop showing a folder, run `fleetfrog agent deny library-folders ~/Documents`. Leave out the folder to turn the permission off and keep the list.
+
+If the machine [allows management](#choose-what-the-hub-can-do), admins can also choose folders inside your home folder from **Settings › Agents**, and remove any folder.
+
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions, syncing projects to T3 Code and installing skills are off by default. **Clean up repos and package caches** is on by default.
+You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions, syncing projects to T3 Code, installing skills and showing folders in the Library are off by default. **Clean up repos and package caches** is on by default.
 
 | Permission                                | In commands         | What it allows                                                                                                                                                                                             |
 | ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -313,6 +327,7 @@ You decide what the hub can ask each computer's agent to do. The three container
 | **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                                            |
 | **Sync projects to T3 Code**              | `t3-projects`       | Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask                                                                                                                       |
 | **Install skills and instructions**       | `skills`            | Keep the [skills](skills.md), `AGENTS.md` and `CLAUDE.md` you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them.                               |
+| **Show folders in the Library**           | `library-folders`   | Let hub admins and their agents read the files in the folders you choose                                                                                                                                   |
 | **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                                                       |
 
 Measuring and cleaning package caches require both **Show repos** and **Clean up repos and package caches**.
@@ -321,7 +336,7 @@ Pruning the pnpm store can break package links in untracked projects or projects
 
 pnpm deletes entire registry metadata folders when it prunes the store. If FleetFrog finds files it doesn't recognise there, it skips pruning. Check the folder it names and move any work you keep there out of the cache before scanning again.
 
-Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
+Management starts off. Only the computer can turn it on, during pairing, in the Mac menu bar or with `fleetfrog agent allow management`. Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders, and choose the folders it shows in the Library. A compromised hub could turn permissions back on. To stop it, run `fleetfrog agent deny management`.
 
 In **Settings › Agents**, a signed-in admin can change permissions, session exclusions and transfer settings on connected machines that allow management. Only the machine can add transfer folders. Turning off a transfer direction keeps the folders for next time. Removing the last folder turns that direction off.
 

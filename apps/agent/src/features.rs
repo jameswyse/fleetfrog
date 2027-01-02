@@ -55,10 +55,16 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
             repositories: allowed_tiers.contains(&Tier::Repositories),
             t3_projects: allowed_tiers.contains(&Tier::T3Projects),
             skills: allowed_tiers.contains(&Tier::Skills),
+            library_folders: allowed_tiers.contains(&Tier::LibraryFolders),
         },
         allowed_tiers: allowed_tiers
             .into_iter()
-            .filter(|tier| !matches!(tier, Tier::Repositories | Tier::T3Projects | Tier::Skills))
+            .filter(|tier| {
+                !matches!(
+                    tier,
+                    Tier::Repositories | Tier::T3Projects | Tier::Skills | Tier::LibraryFolders
+                )
+            })
             .collect(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
@@ -87,6 +93,7 @@ fn read_capabilities(menu_bar: &MenuBar) -> AgentCapabilities {
         }),
         menu_bar_visible: menu_bar.visible(),
         link_group: crate::transfer::access::link_group(),
+        library_folders: crate::library_folders::shared::allowed().map(|shared| shared.paths()),
     }
 }
 
@@ -683,6 +690,21 @@ impl Session {
                         .await
                     {
                         log::warning("Could not report a transfer", error);
+                    }
+                }));
+            }
+            HubCommand::ReadLibraryFolder {
+                request_id,
+                request,
+            } => {
+                let client = self.client.clone();
+                self.track(tokio::spawn(async move {
+                    let reply = crate::library_folders::answer(request).await;
+                    if let Err(error) = client
+                        .call(AgentRequest::ReportLibraryFolder { request_id, reply })
+                        .await
+                    {
+                        log::warning("Could not report a Library folder", error);
                     }
                 }));
             }

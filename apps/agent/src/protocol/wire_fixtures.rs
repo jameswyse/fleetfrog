@@ -274,10 +274,18 @@ fn rust_variants_have_examples() {
         .iter()
         .cloned()
         .partition(|message| message["_tag"] == "T3Projects");
-    let (transfers, actions): (Vec<_>, Vec<_>) = commands_with_actions
+    let (transfers, commands_with_actions): (Vec<_>, Vec<_>) = commands_with_actions
         .iter()
         .cloned()
         .partition(|message| message["_tag"] == "Transfer");
+    let (library_folders, actions): (Vec<_>, Vec<_>) = commands_with_actions
+        .iter()
+        .cloned()
+        .partition(|message| message["_tag"] == "ReadLibraryFolder");
+    covered::<crate::library_folders::Request>(&library_folders, "request._tag");
+    let library_replies = &MESSAGES["ReportLibraryFolder"].payload;
+    covered::<crate::library_folders::Reply>(library_replies, "reply._tag");
+    covered::<crate::library_folders::Problem>(library_replies, "reply.problem");
     covered::<ActionRequest>(&actions, "request._tag");
     covered::<projects::Request>(&t3_projects, "request._tag");
     covered::<projects::Target>(&t3_projects, "request.changes.project._tag");
@@ -309,7 +317,15 @@ fn rust_variants_have_examples() {
     covered::<HistoryTool>(&[json!({"tools":HistoryTool::ALL})], "tools");
     covered::<HistoryTool>(connect, "capabilities.historyTools");
     let mut permissions = strings_at(connect, "capabilities.allowedTiers");
-    permissions.extend([Tier::Repositories, Tier::T3Projects, Tier::Skills].map(Tier::as_str));
+    permissions.extend(
+        [
+            Tier::Repositories,
+            Tier::T3Projects,
+            Tier::Skills,
+            Tier::LibraryFolders,
+        ]
+        .map(Tier::as_str),
+    );
     assert_eq!(permissions, variants::<Tier>("").iter().copied().collect());
 
     covered::<crate::skills::State>(&MESSAGES["ReportSkills"].payload, "report.items.state._tag");

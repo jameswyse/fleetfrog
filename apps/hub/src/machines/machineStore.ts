@@ -75,6 +75,7 @@ export const MachineRow = Schema.Struct({
   allows_repositories: Schema.Boolean,
   allows_t3_projects: Schema.NullOr(Schema.Boolean),
   allows_skills: Schema.NullOr(Schema.Boolean),
+  library_folders: Schema.NullOr(Schema.Array(Schema.String)),
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
   coding_agents_json: Schema.NullOr(CodingAgentsColumn),
@@ -97,6 +98,7 @@ export interface MachineRecord {
   readonly allowsRepositories: boolean;
   readonly allowsT3Projects: boolean | null;
   readonly allowsSkills: boolean | null;
+  readonly libraryFolders: ReadonlyArray<string> | null;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -219,7 +221,7 @@ export class MachineStore extends Context.Service<
       id: MachineId,
       reported: Pick<
         AgentCapabilities,
-        "allowedTiers" | "linkGroup" | "permissions" | "policyReadable"
+        "allowedTiers" | "libraryFolders" | "linkGroup" | "permissions" | "policyReadable"
       >,
     ) => Effect.Effect<{ readonly repositoriesChanged: boolean }, StorageError>;
     readonly linkedTo: (id: MachineId) => Effect.Effect<readonly MachineRecord[], StorageError>;
@@ -366,6 +368,7 @@ export class MachineStore extends Context.Service<
                 allowsRepositories: row.allows_repositories,
                 allowsT3Projects: row.allows_t3_projects,
                 allowsSkills: row.allows_skills,
+                libraryFolders: row.library_folders,
                 discoveryRoots: row.discovery_roots_json,
                 archiveFolder: row.archive_folder,
                 rootStatuses: row.root_statuses_json,
@@ -469,7 +472,7 @@ export class MachineStore extends Context.Service<
         }),
         recordPermissions: Effect.fn("MachineStore.recordPermissions")(function* (
           id,
-          { allowedTiers, linkGroup = null, permissions, policyReadable },
+          { allowedTiers, libraryFolders = [], linkGroup = null, permissions, policyReadable },
         ) {
           yield* sql`update machines set link_group=${linkGroup}
             where id=${id} and link_group is distinct from ${linkGroup}`;
@@ -486,6 +489,7 @@ export class MachineStore extends Context.Service<
           yield* sql`update machines set allowed_tiers_json=${JSON.stringify(allowedTiers)},
               allows_t3_projects=${permissions?.["t3-projects"] ?? null},
               allows_skills=${permissions?.skills ?? null},
+              library_folders=${permissions?.["library-folders"] ? [...libraryFolders] : null},
               coding_agents_json=case when ${hidesPrograms} then '[]' else coding_agents_json end,
               t3_code_version=case when ${hidesPrograms} then null else t3_code_version end
             where id=${id}`;

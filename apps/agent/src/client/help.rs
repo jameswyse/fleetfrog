@@ -538,7 +538,7 @@ pub fn show(args: &[String], json: bool) -> io::Result<()> {
                         for tier in Tier::ALL {
                             text.push_str(&format!("  {:<19}{}\n", tier.as_str(), tier.name()));
                         }
-                        text.push_str("\nUse a folder with sessions, send or receive. See fleetfrog agent files --help for setup options.\n");
+                        text.push_str("\nUse a folder with sessions, send, receive or library-folders. See fleetfrog agent files --help for setup options.\n");
                     }
                     if name == "pair" {
                         text.push_str(

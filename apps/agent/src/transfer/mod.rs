@@ -10,6 +10,7 @@ use crate::{
     protocol::Tier,
 };
 use folders::{Entry, Folder, Manifest, Omissions, Plan};
+pub(crate) use folders::{build_folder, settings_folder};
 use identity::Identity;
 use serde::{Deserialize, Serialize};
 use std::{

@@ -8,6 +8,7 @@ use rustix::fs::{
 };
 pub use selection::Omissions;
 use selection::{Selection, inspect, unreadable};
+pub(crate) use selection::{build_folder, settings as settings_folder};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, FileTimes, Metadata, Permissions},

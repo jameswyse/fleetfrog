@@ -170,11 +170,17 @@ const ReportedPermissions = Schema.Struct({
   repositories: Schema.optionalKey(Schema.Boolean),
   "t3-projects": Schema.optionalKey(Schema.Boolean),
   skills: Schema.optionalKey(Schema.Boolean),
+  "library-folders": Schema.optionalKey(Schema.Boolean),
 });
 
 export const AgentCapabilities = Schema.Struct({
   settings: Schema.optionalKey(
-    Schema.Struct({ revision: Schema.String, hasSend: Schema.Boolean, hasReceive: Schema.Boolean }),
+    Schema.Struct({
+      revision: Schema.String,
+      hasSend: Schema.Boolean,
+      hasReceive: Schema.Boolean,
+      hasLibrary: Schema.optionalKey(Schema.Boolean),
+    }),
   ),
   historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
   allowedTiers: Schema.Array(Tier),
@@ -203,6 +209,7 @@ export const AgentCapabilities = Schema.Struct({
   checksCleanup: Schema.optionalKey(Schema.Boolean),
   menuBarVisible: Schema.optionalKey(Schema.Boolean),
   linkGroup: Schema.optionalKey(Schema.String),
+  libraryFolders: Schema.optionalKey(ReportedList(ReportedText)),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
 

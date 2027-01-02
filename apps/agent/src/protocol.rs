@@ -25,10 +25,12 @@ pub enum Tier {
     #[serde(rename = "t3-projects")]
     T3Projects,
     Skills,
+    #[serde(rename = "library-folders")]
+    LibraryFolders,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 13] = [
+    pub const ALL: [Tier; 14] = [
         Tier::Repositories,
         Tier::Git,
         Tier::Cleanup,
@@ -42,6 +44,7 @@ impl Tier {
         Tier::Management,
         Tier::T3Projects,
         Tier::Skills,
+        Tier::LibraryFolders,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Tier {
             Tier::Management => "management",
             Tier::T3Projects => "t3-projects",
             Tier::Skills => "skills",
+            Tier::LibraryFolders => "library-folders",
         }
     }
 
@@ -77,6 +81,7 @@ impl Tier {
             Tier::Management => "Manage permissions from the dashboard",
             Tier::T3Projects => "Sync projects to T3 Code",
             Tier::Skills => "Install skills and instructions",
+            Tier::LibraryFolders => "Show folders in the Library",
         }
     }
 
@@ -112,13 +117,16 @@ impl Tier {
                 "Let your other linked machines write or replace files in the folders you choose."
             }
             Tier::Management => {
-                "Hub admins can change these permissions, including allowing repo and container clean-up. They can also see and change excluded and shared folders."
+                "Hub admins can change these permissions, including allowing repo and container clean-up. They can also see and change excluded and shared folders, and choose the folders shown in the Library."
             }
             Tier::T3Projects => {
                 "Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask. Threads and files are kept. The hub chooses each project's folders, and T3 Code's agents can read and change all of them."
             }
             Tier::Skills => {
                 "Keep the skills, AGENTS.md and CLAUDE.md you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them."
+            }
+            Tier::LibraryFolders => {
+                "Let hub admins and their agents read the files in the folders you choose. Hidden files, keys and build folders are left out, and nothing on the machine changes."
             }
         }
     }
@@ -136,7 +144,8 @@ impl Tier {
             | Tier::Receive
             | Tier::Management
             | Tier::T3Projects
-            | Tier::Skills => false,
+            | Tier::Skills
+            | Tier::LibraryFolders => false,
         }
     }
 
@@ -458,6 +467,9 @@ pub struct ReportedPermissions {
     pub t3_projects: bool,
     #[cfg_attr(test, serde(default))]
     pub skills: bool,
+    #[serde(rename = "library-folders")]
+    #[cfg_attr(test, serde(default))]
+    pub library_folders: bool,
 }
 
 #[cfg_attr(test, derive(Deserialize))]
@@ -501,6 +513,8 @@ pub struct AgentCapabilities {
     pub menu_bar_visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_folders: Option<Vec<String>>,
 }
 
 // Checkouts.
@@ -1248,6 +1262,10 @@ pub enum HubCommand {
         request_id: String,
         request: crate::transfer::Request,
     },
+    ReadLibraryFolder {
+        request_id: String,
+        request: crate::library_folders::Request,
+    },
     CreateFolder {
         request_id: String,
         path: String,
@@ -1819,6 +1837,10 @@ pub enum AgentRequest {
     ReportTransfer {
         request_id: String,
         reply: crate::transfer::Reply,
+    },
+    ReportLibraryFolder {
+        request_id: String,
+        reply: crate::library_folders::Reply,
     },
     ReportFolder {
         request_id: String,

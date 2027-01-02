@@ -5,6 +5,7 @@ import { ArrowLeft, Check, ChevronRight, LockKeyhole, Minus, SlidersHorizontal }
 
 import { AppRoute } from "#/app/routes.ts";
 import { AgentUpdate } from "#/features/fleet/AgentUpdate.ts";
+import { shellWord } from "#/features/settings/agents/shellWord.ts";
 import { shownFolder } from "#/features/settings/agents/shownFolder.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
@@ -26,6 +27,8 @@ import {
   allowsPermission,
   AgentSetting,
   consequences,
+  foldersOpenedBy,
+  libraryFolderWarnings,
   permissionNames,
   quotedPermission,
   settingProblem,
@@ -57,6 +60,7 @@ const Model = Schema.Struct({
   folders: Schema.Array(FolderList),
   showFolders: Schema.Boolean,
   path: Schema.String,
+  libraryPath: Schema.String,
   notice: Schema.String,
   problem: Schema.String,
 });
@@ -73,6 +77,7 @@ const initial = {
   folders: [],
   showFolders: false,
   path: "",
+  libraryPath: "",
   notice: "",
   problem: "",
 };
@@ -89,6 +94,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedFolders: { target: Target },
   ReceivedFolders: { folders: Schema.Array(FolderList), problem: Schema.String },
   TypedPath: { path: Schema.String },
+  TypedLibraryPath: { path: Schema.String },
 });
 type H = Html.H<typeof Message.Type>;
 
@@ -126,6 +132,10 @@ function isAllowed(machine: Machine, permission: AgentPermission) {
     return capabilities(machine) ? allows === true : allows;
   }
 
+  if (permission === "library-folders") {
+    return tiers && machine.libraryFolders !== undefined;
+  }
+
   return tiers?.includes(permission);
 }
 
@@ -134,7 +144,17 @@ const transfer = (tier: AgentPermission) => tier === "send" || tier === "receive
 const permission = (tier: AgentPermission, allow: boolean) =>
   AgentSetting.cases.Permission.make({ tier, allow });
 
-const transferOn = (op: AgentSetting) => op._tag === "Permission" && op.allow && transfer(op.tier);
+const needsFolders = (tier: AgentPermission) => transfer(tier) || tier === "library-folders";
+
+const opensFolders = (op: AgentSetting) =>
+  op._tag === "Permission" && op.allow && needsFolders(op.tier);
+
+function openedFolders(folders: AgentFolders | undefined, op: AgentSetting, machine?: Machine) {
+  const opened = foldersOpenedBy(op, machine && capabilities(machine));
+
+  return opened && folders?.[opened.list]?.filter((path) => path !== opened.added);
+}
+
 const same = (a: Target, b: Target) => a.machineId === b.machineId && a.revision === b.revision;
 const folderList = (model: Model, t: Target) => model.folders.find((f) => same(f, t))?.folders;
 const verb = (allow: boolean) => (allow ? "Turn on" : "Turn off");
@@ -370,12 +390,16 @@ function turnOffWarning(tier: AgentPermission) {
     return "Transfers stop at the next file. Completed files and the folder list stay in place.";
   }
 
+  if (tier === "library-folders") {
+    return "Its folders leave the Library until you turn this on again. The folder list stays in place.";
+  }
+
   return tier === "repositories"
     ? "Its repos leave the dashboard, including any in the Trash, until you turn this on again. Work already running may finish."
     : "The agent will refuse new requests. Work already running may finish.";
 }
 
-function warning(op: AgentSetting) {
+function warning(op: AgentSetting, machine?: Machine, folders?: AgentFolders) {
   return AgentSetting.match(op, {
     Permission: ({ allow, tier }) => (allow ? consequences[tier] : turnOffWarning(tier)),
     Include: () => "Past and future sessions from this folder can be sent to the hub.",
@@ -383,6 +407,19 @@ function warning(op: AgentSetting) {
       "Stop sending sessions from this folder. Sessions already collected stay on the hub.",
     RemoveTransferFolder: () =>
       "Files stay in place. Removing the last folder turns this permission off.",
+    ShowInLibrary: () => {
+      if (!foldersOpenedBy(op, machine && capabilities(machine))) {
+        return libraryFolderWarnings.ShowInLibrary;
+      }
+
+      const saved = openedFolders(folders, op, machine)?.length;
+
+      return `${libraryFolderWarnings.ShowInLibrary} ${saved ? libraryFolderWarnings.turnsOnSaved : libraryFolderWarnings.turnsOn}`;
+    },
+    HideFromLibrary: () =>
+      folders?.library?.length === 1
+        ? `${libraryFolderWarnings.HideFromLibrary} ${libraryFolderWarnings.lastTurnsOff}`
+        : libraryFolderWarnings.HideFromLibrary,
   });
 }
 
@@ -398,10 +435,7 @@ function confirmation(h: H, model: Model, machine: Machine) {
   const stale = !review.targets.some((r) => same(t, r));
   const folders = folderList(model, t);
 
-  const roots =
-    op._tag === "Permission" && op.allow && (op.tier === "send" || op.tier === "receive")
-      ? folders?.[op.tier]
-      : undefined;
+  const roots = openedFolders(folders, op, machine);
 
   const title =
     op._tag === "Permission"
@@ -410,6 +444,8 @@ function confirmation(h: H, model: Model, machine: Machine) {
           Exclude: "Exclude folder",
           Include: "Remove exclusion",
           RemoveTransferFolder: "Remove folder",
+          ShowInLibrary: "Show folder in the Library",
+          HideFromLibrary: "Stop showing folder",
         }[op._tag];
 
   return h.div
@@ -420,13 +456,15 @@ function confirmation(h: H, model: Model, machine: Machine) {
     .children(
       h.strong.children(title + " on " + machineLabel(machine) + "?"),
       "path" in op && h.code.class("block").children(shownFolder(op.path)),
-      h.p.children(stale ? "Settings changed. Review this change again." : warning(op)),
+      h.p.children(
+        stale ? "Settings changed. Review this change again." : warning(op, machine, folders),
+      ),
       roots?.map((path) => h.code.class("block").children(shownFolder(path))),
       h.div.class("flex flex-wrap justify-end gap-2").children(
         Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
         Button(h, {
           tone: "primary",
-          disabled: stale || h.isRunning(Save) || (transferOn(op) && !roots?.length),
+          disabled: stale || h.isRunning(Save) || (opensFolders(op) && !roots?.length),
           onPress: Message.Submitted(review),
         }).children(op._tag === "Permission" ? verb(op.allow) : title),
       ),
@@ -446,6 +484,7 @@ const headings = {
   receive: "Receive",
   "t3-projects": "Projects",
   skills: "Install",
+  "library-folders": "Folders",
 } satisfies Record<AgentPermission, string>;
 
 const groups = [
@@ -455,6 +494,7 @@ const groups = [
   ["Files", 2],
   ["T3 Code", 1],
   ["Skills", 1],
+  ["Library", 1],
 ] as const;
 
 const searchRef = Html.ref("Search agents", "input");
@@ -662,10 +702,30 @@ function command(h: H, text: string, key: string) {
   );
 }
 
+const folderHeadings = {
+  excluded: "Excluded from session collection",
+  send: "Send files from",
+  receive: "Receive files in",
+  library: "Shown in the Library",
+};
+
+function editedList(operation: AgentSetting): keyof typeof folderHeadings | null {
+  if (operation._tag === "Permission") {
+    return null;
+  }
+
+  if (operation._tag === "RemoveTransferFolder") {
+    return operation.receive ? "receive" : "send";
+  }
+
+  return operation._tag === "Exclude" || operation._tag === "Include" ? "excluded" : "library";
+}
+
 function folderEditor(h: H, model: Model, m: Machine) {
   const t = target(m);
   const folders = folderList(model, t);
   const exclusion = model.path.trimStart();
+  const shown = model.libraryPath.trimStart();
 
   if (!folders) {
     return h.div
@@ -681,60 +741,105 @@ function folderEditor(h: H, model: Model, m: Machine) {
 
   const review = (operation: AgentSetting) => Message.Reviewed({ operation, targets: [t] });
 
-  return h.div.class("divide-y divide-line").children(
-    (["excluded", "send", "receive"] as const).map((key) =>
-      h.div.class("space-y-3 p-4").children(
-        h.h3
-          .class("font-semibold")
+  const home = m.info.homeDirectory.replace(/\/+$/, "");
+  const insideHome = shown.startsWith(home + "/");
+
+  const addFolder = (
+    label: string,
+    example: string,
+    value: string,
+    typed: (path: string) => typeof Message.Type,
+    operation: AgentSetting,
+    action: string,
+    choosable = true,
+  ) =>
+    h.div.class("flex flex-wrap gap-2 @max-[26rem]:flex-col").children(
+      h.input
+        .attrs({ "aria-label": label, placeholder: example })
+        .class("min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2")
+        .value(value)
+        .on("input", ({ value: path }) => typed(path)),
+      Button(h, {
+        disabled: !(choosable && "path" in operation && operation.path.startsWith("/")),
+        onPress: review(operation),
+      }).children(action),
+    );
+
+  const mac = m.info.platform === "darwin";
+
+  const onMachine = (tier: "send" | "receive") => () =>
+    h.div
+      .class("space-y-1")
+      .children(
+        h.p.class("text-ink-muted").children("Add folders on the machine."),
+        command(h, "fleetfrog agent allow " + tier + " <folder>", tier),
+      );
+
+  const adders = {
+    excluded: () =>
+      addFolder(
+        "Folder to exclude",
+        mac ? "/Users/you/Private" : "/home/you/private",
+        model.path,
+        (path) => Message.TypedPath({ path }),
+        { _tag: "Exclude", path: exclusion },
+        "Exclude folder",
+      ),
+    send: onMachine("send"),
+    receive: onMachine("receive"),
+    library: () => [
+      addFolder(
+        "Folder to show in the Library",
+        mac ? "/Users/you/Documents" : "/home/you/documents",
+        model.libraryPath,
+        (path) => Message.TypedLibraryPath({ path }),
+        { _tag: "ShowInLibrary", path: shown },
+        "Show folder",
+        insideHome,
+      ),
+      shown !== "" && !shown.startsWith("/") && h.p.children("Enter the folder's full path."),
+      shown.startsWith("/") &&
+        !insideHome &&
+        h.div
+          .class("space-y-1")
           .children(
-            key === "excluded"
-              ? "Excluded from session collection"
-              : key === "send"
-                ? "Send files from"
-                : "Receive files in",
+            h.p.children(
+              "From here you can show folders inside ",
+              h.code.children(shownFolder(home)),
+              ". To show this one, run this on the machine.",
+            ),
+            command(h, "fleetfrog agent allow library-folders " + shellWord(shown), "library"),
           ),
-        folders[key].map((path) =>
+    ],
+  };
+
+  const lists = [
+    "excluded",
+    "send",
+    "receive",
+    ...(folders.library ? (["library"] as const) : []),
+  ] as const;
+
+  return h.div.class("divide-y divide-line").children(
+    lists.map((key) =>
+      h.div.class("space-y-3 p-4").children(
+        h.h3.class("font-semibold").children(folderHeadings[key]),
+        (folders[key] ?? []).map((path) =>
           h.div.class("flex flex-wrap items-center justify-between gap-2").children(
             h.code.class("wrap-anywhere").children(shownFolder(path)),
             Button(h, {
               onPress: review(
                 key === "excluded"
                   ? { _tag: "Include", path }
-                  : { _tag: "RemoveTransferFolder", path, receive: key === "receive" },
+                  : key === "library"
+                    ? { _tag: "HideFromLibrary", path }
+                    : { _tag: "RemoveTransferFolder", path, receive: key === "receive" },
               ),
             }).children("Remove"),
           ),
         ),
-        key === "excluded"
-          ? h.div.class("flex flex-wrap gap-2 @max-[26rem]:flex-col").children(
-              h.input
-                .attrs({
-                  "aria-label": "Folder to exclude",
-                  placeholder:
-                    m.info.platform === "darwin" ? "/Users/you/Private" : "/home/you/private",
-                })
-                .class("min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2")
-                .value(model.path)
-                .on("input", ({ value }) => Message.TypedPath({ path: value })),
-              Button(h, {
-                disabled: !exclusion.startsWith("/"),
-                onPress: review({ _tag: "Exclude", path: exclusion }),
-              }).children("Exclude folder"),
-            )
-          : h.div
-              .class("space-y-1")
-              .children(
-                h.p.class("text-ink-muted").children("Add folders on the machine."),
-                command(h, "fleetfrog agent allow " + key + " <folder>", key),
-              ),
-        model.review &&
-          model.review.operation._tag !== "Permission" &&
-          (model.review.operation._tag === "RemoveTransferFolder"
-            ? model.review.operation.receive
-              ? "receive"
-              : "send"
-            : "excluded") === key &&
-          confirmation(h, model, m),
+        adders[key](),
+        model.review && editedList(model.review.operation) === key && confirmation(h, model, m),
       ),
     ),
   );
@@ -769,7 +874,7 @@ function agentDetail(h: H, model: Model, fleet: Fleet, id: MachineId, admin: boo
                 h.p
                   .class("text-ink-muted")
                   .children(
-                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders.",
+                    "Hub admins can turn permissions on or off, including ones that delete work or Docker volumes. They can also see and change this machine's excluded and shared folders, and choose the folders it shows in the Library.",
                   ),
               ),
           !permitted && h.p.children("This agent has no permissions to change."),
@@ -882,10 +987,11 @@ function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: Agen
   const choices = rows.flatMap(({ why, t }) => (why ? [] : [t]));
   const targets = choices.filter((t) => selected.some((s) => same(t, s)));
   const all = targets.length === choices.length;
-  const needsFolders = transfer(tier) && allow;
 
   const notReady =
-    needsFolders && transfer(tier) && targets.some((t) => !folderList(model, t)?.[tier].length);
+    allow &&
+    needsFolders(tier) &&
+    targets.some((t) => !openedFolders(folderList(model, t), op)?.length);
 
   return SettingsSection(h, {
     title: permissionNames[tier],
@@ -921,7 +1027,7 @@ function bulkChange(h: H, model: Model, machines: readonly Machine[], tier: Agen
 
         const checked = targets.some((s) => same(t, s));
         const next = checked ? targets.filter((s) => !same(t, s)) : [...targets, t];
-        const roots = transfer(tier) && allow ? folderList(model, t)?.[tier] : undefined;
+        const roots = openedFolders(folderList(model, t), op);
 
         return [
           h.label
@@ -988,7 +1094,7 @@ export const AgentSettings = Html.component({
       ChosePermission: ($, { bulk, allow }) => {
         const next = $.set({ ...initial, bulk, allow, choosing: !bulk });
 
-        if (!bulk || !allow || !transfer(bulk)) {
+        if (!bulk || !allow || !needsFolders(bulk)) {
           return next;
         }
 
@@ -1004,7 +1110,7 @@ export const AgentSettings = Html.component({
         const next = $.evolve({ selected });
         const { bulk, allow } = $.model;
 
-        if (!bulk || !allow || !transfer(bulk)) {
+        if (!bulk || !allow || !needsFolders(bulk)) {
           return next;
         }
 
@@ -1015,13 +1121,15 @@ export const AgentSettings = Html.component({
       Reviewed: ($, { targets, operation }) => {
         const next = $.evolve({ review: { targets, operation }, problem: "", notice: "" });
 
-        return transferOn(operation) ? next.run(ReadFolders.make({ targets })) : next;
+        return opensFolders(operation) ? next.run(ReadFolders.make({ targets })) : next;
       },
       Cancelled: ($) => $.evolve({ review: null, problem: "" }),
       Submitted: ($, { targets, operation }) =>
         $.evolve({ problem: "", notice: "" }).run(Save.make({ targets, operation })),
       Saved: ($, { notice, problem }) => {
-        if (problem && $.model.review?.operation._tag === "Exclude") {
+        const added = $.model.review?.operation._tag;
+
+        if (problem && (added === "Exclude" || added === "ShowInLibrary")) {
           return $.evolve({ problem, review: null });
         }
 
@@ -1034,6 +1142,7 @@ export const AgentSettings = Html.component({
           showFolders: false,
           folders: [],
           path: "",
+          libraryPath: "",
         });
       },
       RequestedFolders: ($, { target: t }) =>
@@ -1046,6 +1155,7 @@ export const AgentSettings = Html.component({
           problem,
         }),
       TypedPath: ($, { path }) => $.evolve({ path }),
+      TypedLibraryPath: ($, { path }) => $.evolve({ libraryPath: path }),
     },
     view: (h, model) => {
       const current = currentFleet(h.queries.fleet);

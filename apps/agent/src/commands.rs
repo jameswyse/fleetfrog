@@ -11,18 +11,18 @@ use crate::pairing::PairingInvite;
 use crate::pairing::browser::Hub;
 use crate::protocol::Tier;
 use crate::{
-    cancel, client, config, connection, installed_app, instance, log, management, pairing, paths,
-    policy, private_folders, report_failure, runtime, service, transfer, update, usage_error,
-    version,
+    cancel, client, config, connection, installed_app, instance, library_folders, log, management,
+    pairing, paths, policy, private_folders, report_failure, runtime, service, transfer, update,
+    usage_error, version,
 };
 
 fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
     match value {
         None => Err(usage_error(
-            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects, skills or management.",
+            "Missing the tier: repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects, skills, library-folders or management.",
         )),
         Some(value) => Tier::parse(value).ok_or_else(|| {
-            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects, skills or management.")
+            usage_error("Unknown tier. Expected repositories, git, cleanup, update, sessions, containers, container-control, container-cleanup, send, receive, t3-projects, skills, library-folders or management.")
         }),
     }
 }
@@ -459,6 +459,20 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
                 Ok(transfer::access::Change::SetTier) => {}
             }
         }
+        (Tier::LibraryFolders, rest) if allow || !rest.is_empty() => {
+            let folder = match rest {
+                [] => None,
+                [path] => match full_path(path) {
+                    Ok(path) => Some(path),
+                    Err(code) => return code,
+                },
+                _ => return usage_error("Choose one folder at a time."),
+            };
+            match show_in_library(folder.as_deref(), allow, json) {
+                Ok(()) => {}
+                Err(code) => return code,
+            }
+        }
         (_, []) => {}
         (Tier::Sessions, [folder]) if !folder.starts_with('-') => {
             return match full_path(folder) {
@@ -524,8 +538,50 @@ fn set_tier(arguments: &[String], allow: bool, json: bool) -> ExitCode {
             if allow && tier == Tier::Sessions {
                 print_private_folders();
             }
+            if allow
+                && tier == Tier::LibraryFolders
+                && let Ok(shared) = library_folders::shared::read()
+            {
+                println!(
+                    "Folders shown in the Library: {}",
+                    shared.paths().join(", ")
+                );
+            }
 
             ExitCode::SUCCESS
+        }
+    }
+}
+
+fn show_in_library(folder: Option<&str>, allow: bool, json: bool) -> Result<(), ExitCode> {
+    use library_folders::shared::{self, Removal};
+
+    let Some(folder) = folder.filter(|_| !allow) else {
+        return shared::allow(folder).map_err(|message| report_failure(&message));
+    };
+    match shared::deny(folder).map_err(|message| report_failure(&message))? {
+        Removal::Emptied => Ok(()),
+        Removal::Removed => Err(if json {
+            client::output_line(json!({"folder":folder,"allowed":false}))
+        } else {
+            println!("Removed the folder from the Library.");
+            ExitCode::SUCCESS
+        }),
+        Removal::Covered(parent) => {
+            let command = format!(
+                "fleetfrog agent deny library-folders {}",
+                client::shell_word(&parent)
+            );
+            if json {
+                let _ = client::output_line(
+                    json!({"folder":folder,"allowed":true,"parent":parent,"command":command}),
+                );
+                return Err(ExitCode::FAILURE);
+            }
+            Err(report_failure(&format!(
+                "The folder is still shown through {}. To stop showing that folder, run `{command}`.",
+                client::clean(&parent)
+            )))
         }
     }
 }

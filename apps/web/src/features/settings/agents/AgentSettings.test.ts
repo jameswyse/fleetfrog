@@ -13,6 +13,7 @@ import {
   offline,
   statsOnly,
 } from "#/features/fleet/testFleet.ts";
+import { libraryFolderWarnings } from "@fleetfrog/protocol/domain/agentSettings";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AgentSettings } from "./AgentSettings.ts";
@@ -52,10 +53,17 @@ const open = Effect.fnUntraced(function* (detail: boolean) {
     Effect.provide(yield* Layer.build(hub)),
   );
 
-  const answer = Effect.gen(function* () {
+  const answerWith = Effect.fnUntraced(function* (library?: ReadonlyArray<string>) {
     const request = yield* Queue.take(sent);
     assert.match(request.payload, { machineId: machine.id, operation: { _tag: "Folders" } });
-    const folders = { send: ["/out"], receive: ["/in"], excluded: ["/work\u200b "] };
+
+    const folders = {
+      send: ["/out"],
+      receive: ["/in"],
+      excluded: ["/work\u200b "],
+      ...(library && { library }),
+    };
+
     yield* write({
       _tag: "Exit",
       clientId: 0,
@@ -65,7 +73,7 @@ const open = Effect.fnUntraced(function* (detail: boolean) {
     yield* TestHost.settle;
   });
 
-  return { play, refresh, sent, answer };
+  return { play, refresh, sent, answer: answerWith(), answerWith };
 });
 
 test(
@@ -104,6 +112,87 @@ test(
       assert(paths().includes("/work\\u{200b}\\u{20}"));
       yield* play.click(button("Cancel"));
       assert(!paths().includes("/work\\u{20}"));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an admin chooses a folder inside the home folder to show in the Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerWith, sent } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answerWith(["/Users/dev/Garden"]);
+      yield* play.expect(Locator.text("Shown in the Library")).toExist();
+      yield* play.expect(Locator.text("/Users/dev/Garden")).toExist();
+
+      const folder = HtmlLocator.role("textbox", { name: "Folder to show in the Library" });
+      yield* play.type(folder, "/Users/dev/Shed");
+      yield* play.click(button("Show folder"));
+      yield* play
+        .expect(
+          Locator.text(
+            `${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOnSaved}`,
+          ),
+        )
+        .toExist();
+      assert.equal(play.root.all(Locator.text("/Users/dev/Garden")).length, 2);
+      yield* play.click(button("Show folder in the Library"));
+      assert.match((yield* Queue.take(sent)).payload, {
+        revision: "current",
+        operation: { _tag: "ShowInLibrary", path: "/Users/dev/Shed" },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "showing the first folder in the Library says it turns the permission on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerWith } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answerWith([]);
+      const folder = HtmlLocator.role("textbox", { name: "Folder to show in the Library" });
+      yield* play.type(folder, "/Users/dev/Shed");
+      yield* play.click(button("Show folder"));
+      yield* play
+        .expect(
+          Locator.text(`${libraryFolderWarnings.ShowInLibrary} ${libraryFolderWarnings.turnsOn}`),
+        )
+        .toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a folder outside the home folder gets the command to run on the machine instead",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerWith, sent } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answerWith([]);
+      const folder = HtmlLocator.role("textbox", { name: "Folder to show in the Library" });
+      yield* play.type(folder, "/srv/team files");
+      yield* play
+        .expect(Locator.text("fleetfrog agent allow library-folders '/srv/team files'"))
+        .toExist();
+      assert.equal(yield* Queue.size(sent), 0);
+      yield* play.type(folder, "team files");
+      yield* play.expect(Locator.text("Enter the folder's full path.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an agent that can't show folders in the Library has no list for them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* open(true);
+      yield* play.click(button("Folders"));
+      yield* answer;
+      yield* play.expect(Locator.text("Excluded from session collection")).toExist();
+      assert.equal(play.root.query(Locator.text("Shown in the Library")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -43,6 +43,7 @@ const record: MachineRecord = {
   allowsRepositories: true,
   allowsT3Projects: null,
   allowsSkills: null,
+  libraryFolders: null,
   sessionCollection: [],
   t3CodeVersion: null,
   codingAgents: null,
