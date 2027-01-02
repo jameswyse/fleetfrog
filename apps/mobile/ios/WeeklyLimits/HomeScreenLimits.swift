@@ -89,9 +89,10 @@ struct LimitsTable: View {
 
 struct WideLimits: View {
     let board: LimitsBoard
+    let otherLines: Int
 
     var body: some View {
-        let others = board.others(fittingLines: 9)
+        let others = board.others(fittingLines: otherLines)
         let columns = LimitColumns(main: board.main, others: others.flatMap(\.rows))
         HStack(alignment: .top, spacing: 32) {
             LimitsColumn(title: nil, freshness: others.isEmpty ? board.freshness : nil, rows: board.main, groups: [], columns: columns)

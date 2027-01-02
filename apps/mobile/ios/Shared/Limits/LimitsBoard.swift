@@ -82,8 +82,8 @@ struct LimitsBoard {
         }
     }
 
-    func drawn(shorterLimits: Bool) -> [AnyHashable?] {
-        (main + (shorterLimits ? others.flatMap(\.rows) : [])).flatMap(\.drawn) + [freshness]
+    func drawn(otherLines: (Int) -> Int) -> [AnyHashable?] {
+        (main + others(fittingLines: otherLines(main.count)).flatMap(\.rows)).flatMap(\.drawn) + [freshness]
     }
 
     private static func freshness(of plans: [PlanLimits.Plan], at now: Date) -> Freshness? {
@@ -115,13 +115,14 @@ struct LimitsBoard {
 extension PlanLimits {
     static let mostChanges = 60
 
-    func schedule(after now: Date, choosing ids: [String] = [], most: Int, shorterLimits: Bool) -> (dates: [Date], reload: Date) {
-        let changes = changes(after: now, choosing: ids, most: most, shorterLimits: shorterLimits)
+    func schedule(after now: Date, choosing ids: [String] = [], most: Int, otherLines: (Int) -> Int) -> (dates: [Date], reload: Date) {
+        let changes = changes(after: now, choosing: ids, most: most, otherLines: otherLines)
         let tomorrow = now.addingTimeInterval(86400)
-        return ([now] + changes.prefix(Self.mostChanges), min(changes.dropFirst(Self.mostChanges).first ?? tomorrow, tomorrow))
+        let reload = changes.count > Self.mostChanges ? changes[Self.mostChanges / 2] : tomorrow
+        return ([now] + changes.prefix(Self.mostChanges), min(reload, tomorrow))
     }
 
-    func changes(after now: Date, choosing ids: [String] = [], most: Int, shorterLimits: Bool) -> [Date] {
+    func changes(after now: Date, choosing ids: [String] = [], most: Int, otherLines: (Int) -> Int) -> [Date] {
         let end = now.addingTimeInterval(86400)
         let halfHours = (1...48).map { now.addingTimeInterval(Double($0) * 1800) }
         let resets = plans.flatMap(\.windows).compactMap { instant($0.resetsAt) }
@@ -129,7 +130,7 @@ extension PlanLimits {
         let ages = plans.compactMap { instant($0.readAt) }.flatMap { read in
             ([20, 30, 40, 50] + (1...24).map { $0 * 60 }).map { read.addingTimeInterval(Double($0) * 60) }
         }
-        let drawn = { LimitsBoard(self, choosing: ids, most: most, at: $0).drawn(shorterLimits: shorterLimits) }
+        func drawn(_ date: Date) -> [AnyHashable?] { LimitsBoard(self, choosing: ids, most: most, at: date).drawn(otherLines: otherLines) }
         var shown = drawn(now)
         return Set((halfHours + lastHours + ages).filter { $0 <= end } + resets).filter { $0 > now }.sorted().filter { date in
             let next = drawn(date)

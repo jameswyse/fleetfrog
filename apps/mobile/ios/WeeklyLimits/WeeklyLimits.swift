@@ -20,9 +20,19 @@ struct LimitsTimeline: AppIntentTimelineProvider {
         let now = Date.now
         let limits = SavedLimits.read()
         let schedule = limits.schedule(after: now, choosing: choice.chosen, most: ChooseLimits.most(in: context.family),
-                                       shorterLimits: [.systemLarge, .systemExtraLarge].contains(context.family))
+                                       otherLines: context.family.otherLines)
         return Timeline(entries: schedule.dates.map { LimitsEntry(date: $0, limits: limits, chosen: choice.chosen) },
                         policy: limits.plans.isEmpty ? .never : .after(schedule.reload))
+    }
+}
+
+extension WidgetFamily {
+    func otherLines(after main: Int) -> Int {
+        switch self {
+        case .systemLarge: 11 - main
+        case .systemExtraLarge: 9
+        default: 0
+        }
     }
 }
 
@@ -36,12 +46,11 @@ struct LimitsWidgetView: View {
             if let first = board.main.first {
                 switch family {
                 case .systemSmall: SmallLimit(row: first)
-                case .systemMedium: LimitsTable(board: board, otherLines: 0)
-                case .systemLarge: LimitsTable(board: board, otherLines: 11 - board.main.count)
+                case .systemMedium, .systemLarge: LimitsTable(board: board, otherLines: family.otherLines(after: board.main.count))
                 case .accessoryInline: InlineLimit(row: first, freshness: board.freshness)
                 case .accessoryCircular: CircularLimit(row: first)
                 case .accessoryRectangular: RectangularLimits(board: board)
-                default: WideLimits(board: board)
+                default: WideLimits(board: board, otherLines: family.otherLines(after: board.main.count))
                 }
             } else {
                 NoLimits(signedOut: entry.limits.plans.isEmpty)
