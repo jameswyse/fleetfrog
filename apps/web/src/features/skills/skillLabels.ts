@@ -1,10 +1,18 @@
-import { BookOpen, GitBranch, Pencil, Trash2, UserRound } from "lucide";
+import {
+  BookOpen,
+  CircleArrowUp,
+  GitBranch,
+  Pencil,
+  Trash2,
+  TriangleAlert,
+  UserRound,
+} from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { isInstructionFile } from "@fleetfrog/protocol/skills/skillSet";
 
-import { isRemoved } from "./listedSkills.ts";
+import { hasUpdate, isRemoved } from "./listedSkills.ts";
 
 import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
@@ -37,6 +45,12 @@ export const readBy = (name: ItemName) =>
 
 export const editorOf = ({ editedBy }: { readonly editedBy: string | null }) => editedBy ?? "you";
 
+const mark = <M>(h: Html.H<M>, icon: IconNode, tone: string, label: string) =>
+  h.span
+    .attr("title", label)
+    .class("inline-flex", tone)
+    .children(Icon(h, icon, "size-3.5"), h.span.class("sr-only").children(label));
+
 export function skillStatus<M>(h: Html.H<M>, skill: ListedSkill) {
   const status = h.span.class("inline-flex items-center gap-1.5 whitespace-nowrap");
 
@@ -44,9 +58,29 @@ export function skillStatus<M>(h: Html.H<M>, skill: ListedSkill) {
     return status.class("font-medium text-danger").children(Icon(h, Trash2, "size-3.5"), "Removed");
   }
 
-  return skill.change
-    ? status.class("font-medium text-sync").children(Icon(h, Pencil, "size-3.5"), "Draft")
-    : status.class("text-ink-muted").children("Published");
+  if (skill.change) {
+    return status
+      .class("font-medium text-sync")
+      .children(
+        Icon(h, Pencil, "size-3.5"),
+        "Draft",
+        hasUpdate(skill) && mark(h, CircleArrowUp, "text-accent-text", "Update available"),
+      );
+  }
+
+  if (hasUpdate(skill)) {
+    return status
+      .class("font-medium text-accent-text")
+      .children(Icon(h, CircleArrowUp, "size-3.5"), "Update");
+  }
+
+  return status
+    .class("text-ink-muted")
+    .children(
+      "Published",
+      (skill.check?.failure ?? null) !== null &&
+        mark(h, TriangleAlert, "text-warning-text", "Can’t check for updates"),
+    );
 }
 
 const link =
@@ -63,6 +97,12 @@ export const sourceAddress = ({ repository, commit, path }: Omit<SkillSource, "r
     /\/$/u,
     "",
   );
+
+export const commitAddress = ({ repository, commit }: Pick<SkillSource, "repository" | "commit">) =>
+  `https://github.com/${repository}/commit/${commit}`;
+
+export const compareAddress = (repository: string, from: string, to: string) =>
+  `https://github.com/${repository}/compare/${from}...${to}`;
 
 export const publishLink = <M>(h: Html.H<M>, changes: number) =>
   changes === 0

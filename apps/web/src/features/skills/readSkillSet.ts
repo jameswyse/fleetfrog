@@ -6,6 +6,7 @@ import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { OwnedMachineSkills } from "@fleetfrog/protocol/skills/installedSkills";
 import { SkillSet, SkillVersionContents, VersionNumber } from "@fleetfrog/protocol/skills/skillSet";
+import { SkillSources } from "@fleetfrog/protocol/skills/skillUpdate";
 
 const options = {
   error: ClientError,
@@ -22,6 +23,20 @@ export class ReadSkillSet extends Query.Service<ReadSkillSet>()("Skills/set", {
     Effect.flatMap(OwnerClient, (api) =>
       stayRefused(({ owner }: { readonly owner: string }) =>
         api.request(owner, (client) => client("ReadSkills", {})),
+      ),
+    ),
+  );
+}
+
+export class ReadSkillSources extends Query.Service<ReadSkillSources>()("Skills/sources", {
+  ...options,
+  args: { owner: Schema.String },
+  success: SkillSources,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.flatMap(OwnerClient, (api) =>
+      stayRefused(({ owner }: { readonly owner: string }) =>
+        api.request(owner, (client) => client("ReadSkillSources", {})),
       ),
     ),
   );
@@ -63,6 +78,7 @@ export class ReadSkillVersion extends Query.Service<ReadSkillVersion>()("Skills/
 export const refreshSkills = Command.make("Skills/refresh", {}, () =>
   Effect.all([
     ReadSkillSet.invalidate(),
+    ReadSkillSources.invalidate(),
     ReadMachineSkills.invalidate(),
     ReadSkillVersion.invalidate(),
   ]).pipe(Effect.as(Component.noop)),

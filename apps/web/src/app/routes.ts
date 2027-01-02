@@ -392,6 +392,10 @@ export const AppRoute = Route.union({
     },
   }),
   SkillEdit: Route.make("/skills/set/:name/edit/*", { params: { name: ItemName } }),
+  SkillUpdate: Route.make("/skills/set/:name/update", {
+    params: { name: ItemName },
+    search: comparison,
+  }),
   Insights: Route.make("/insights", { search: insightSearch }),
   Usage: Route.make("/usage", {
     search: {
@@ -540,6 +544,7 @@ export const titles = {
   SkillsVersion: "Skill version",
   Skill: "Skill",
   SkillEdit: "Edit skill",
+  SkillUpdate: "Skill update",
   Usage: "Usage",
   Limits: "Limits",
   Insights: "Insights",

@@ -36,6 +36,12 @@ import {
   type SkillSource,
   type SkillVersionContents,
 } from "@fleetfrog/protocol/skills/skillSet";
+import {
+  ApplySkillUpdate,
+  planUpdate,
+  ReadSkillUpdate,
+  type SkillSources,
+} from "@fleetfrog/protocol/skills/skillUpdate";
 
 import { fleet, live, machine, unconfirmedHub } from "../fleet/testFleet.ts";
 import { SkillsPage, SkillsPageRoute } from "./SkillsPage.ts";
@@ -62,6 +68,10 @@ const Request = Schema.Union([
   request("RestoreSkills", RestoreSkills),
   request("FindRepositorySkills", FindRepositorySkills),
   request("ImportSkills", ImportSkills),
+  request("ReadSkillSources", Schema.Struct({})),
+  request("CheckSkillSources", Schema.Struct({})),
+  request("ReadSkillUpdate", ReadSkillUpdate),
+  request("ApplySkillUpdate", ApplySkillUpdate),
 ]).pipe(Schema.toTaggedUnion("tag"));
 type Request = typeof Request.Type;
 
@@ -249,6 +259,14 @@ interface Options {
   readonly refused?: ReadonlyArray<readonly [Tag, Refusal]>;
   readonly holding?: Tag;
   readonly repositories?: readonly RepositorySkills[];
+  readonly updates?: readonly SourceUpdate[];
+  readonly arriving?: readonly SourceUpdate[];
+  readonly unchecked?: ReadonlyArray<readonly [ItemName, string]>;
+}
+
+interface SourceUpdate {
+  readonly base: SkillItem;
+  readonly update: SkillItem;
 }
 
 export const openSkills = Effect.fnUntraced(function* (
@@ -262,6 +280,9 @@ export const openSkills = Effect.fnUntraced(function* (
     refused = [],
     holding,
     repositories = [],
+    updates = [],
+    arriving = [],
+    unchecked = [],
   }: Options = {},
 ) {
   const set = yield* Ref.make(initial);
@@ -271,6 +292,41 @@ export const openSkills = Effect.fnUntraced(function* (
   const restores: RestoreSkills[] = [];
   const finds: FindRepositorySkills[] = [];
   const imports: ImportSkills[] = [];
+  const applied: ApplySkillUpdate[] = [];
+  const pending = new Map(updates.map((each) => [each.update.name, each]));
+  const failures = new Map(unchecked);
+  let checks = 0;
+
+  const sourcesOf = (current: SkillSet): SkillSources => ({
+    sources: [
+      ...new Set([...(current.published?.items ?? []), ...current.draft].map(({ name }) => name)),
+    ].flatMap((name) => {
+      const item = currentItem(current, name);
+      const newer = pending.get(name)?.update.source?.commit;
+
+      return item?.source
+        ? [
+            {
+              name,
+              source: item.source,
+              checkedAt: at,
+              failure: failures.get(name) ?? null,
+              update: newer !== undefined && newer !== item.source.commit ? newer : null,
+            },
+          ]
+        : [];
+    }),
+  });
+
+  const updateFor = (current: SkillSet, name: ItemName) => {
+    const item = currentItem(current, name);
+    const found = pending.get(name);
+
+    return item?.source && found && found.update.source?.commit !== item.source.commit
+      ? Effect.succeed({ current: item, ...found })
+      : Effect.fail(new InvalidAction({ reason: `${name} has no update to review.` }));
+  };
+
   const filesRead: string[] = [];
   yield* TestClock.setTime(DateTime.toEpochMillis(at));
   const answering = yield* Latch.make(holding === undefined);
@@ -318,6 +374,10 @@ export const openSkills = Effect.fnUntraced(function* (
       finds.push(asked.payload);
     } else if (asked.tag === "ImportSkills") {
       imports.push(asked.payload);
+    } else if (asked.tag === "ApplySkillUpdate") {
+      applied.push(asked.payload);
+    } else if (asked.tag === "CheckSkillSources") {
+      checks += 1;
     }
   };
 
@@ -439,6 +499,52 @@ export const openSkills = Effect.fnUntraced(function* (
         return { imported: items.map(({ name }) => name) };
       }
 
+      case "ReadSkillSources":
+        return sourcesOf(current);
+
+      case "CheckSkillSources": {
+        for (const each of arriving) {
+          pending.set(each.update.name, each);
+        }
+
+        return sourcesOf(current);
+      }
+
+      case "ReadSkillUpdate":
+        return yield* updateFor(current, asked.payload.name);
+
+      case "ApplySkillUpdate": {
+        const { name, checksum, commit, choices } = asked.payload;
+        const found = yield* updateFor(current, name);
+
+        if (found.current.checksum !== checksum || found.update.source?.commit !== commit) {
+          return yield* new ActionChanged();
+        }
+
+        const { files, conflicts } = planUpdate(found.base, found.current, found.update);
+
+        const chosen = conflicts.flatMap(({ path, mine, theirs, executable }) => {
+          const choice = choices.find((each) => each.path === path);
+
+          if (choice === undefined) {
+            return [];
+          }
+
+          return "take" in choice
+            ? [{ mine, theirs }[choice.take]].filter((file) => file !== null)
+            : [keep(path, choice.contents, executable ?? false)];
+        });
+
+        const item = itemWith(found.update, [...files, ...chosen]);
+
+        yield* Ref.set(set, {
+          ...current,
+          draft: [...current.draft.filter((each) => each.name !== name), draftOf(name, item)],
+        });
+
+        return { checksum: item.checksum };
+      }
+
       default: {
         const _exhaustive: never = asked;
 
@@ -527,6 +633,8 @@ export const openSkills = Effect.fnUntraced(function* (
     restores,
     finds,
     imports,
+    applied,
+    checks: () => checks,
     filesRead,
     follow: (name: string | RegExp) =>
       visit(String(play.root.get(HtmlLocator.role("link", { name })).attrs?.href)),
