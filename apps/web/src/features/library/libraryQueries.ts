@@ -23,6 +23,7 @@ import {
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { refreshTree } from "./browse/treeQueries.ts";
 import { ReadDocument } from "./preview/markdown/ReadDocument.ts";
+import { ReadOfficeFile } from "./preview/office/ReadOfficeFile.ts";
 import { OpenPage } from "./preview/page/OpenPage.ts";
 import { ReadText } from "./preview/ReadText.ts";
 
@@ -192,6 +193,7 @@ export const refreshItem = Command.make("Library/refreshItem", {}, () =>
     ReadStatus.invalidate(),
     ReadText.invalidate(),
     ReadDocument.invalidate(),
+    ReadOfficeFile.invalidate(),
     OpenPage.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
 );

@@ -2,6 +2,7 @@ import { isText, type LibraryFile } from "@fleetfrog/protocol/library/libraryFil
 import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
 import type { ModelFormat } from "./model/readModel.ts";
+import type { PreviewPlace } from "./previewPlace.ts";
 
 export type PreviewKind =
   | "audio"
@@ -12,6 +13,8 @@ export type PreviewKind =
   | "page"
   | "markdown"
   | "table"
+  | "workbook"
+  | "word"
   | "text"
   | "none";
 
@@ -28,10 +31,15 @@ const modelFormats = new Map<string, ModelFormat>([
 
 export const modelFormat = (mediaType: string) => modelFormats.get(mediaType);
 
-export function previewKind({
-  mediaType,
-  size,
-}: Pick<LibraryFile, "mediaType" | "size">): PreviewKind {
+const officeKinds = new Map<string, PreviewKind>([
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "workbook"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "word"],
+]);
+
+export function previewKind(
+  { mediaType, size }: Pick<LibraryFile, "mediaType" | "size">,
+  place: typeof PreviewPlace.Type = "dashboard",
+): PreviewKind {
   if (mediaType.startsWith("image/")) {
     return "image";
   }
@@ -64,5 +72,9 @@ export function previewKind({
     return "table";
   }
 
-  return isText(mediaType) ? "text" : "none";
+  if (isText(mediaType)) {
+    return "text";
+  }
+
+  return (place === "dashboard" ? officeKinds.get(mediaType) : undefined) ?? "none";
 }

@@ -22,11 +22,13 @@
     "@noble/hashes": "2.5.1",
     "@speed-highlight/core": "2.2.3",
     "effect": "catalog:",
+    "fflate": "0.8.4",
     "lucide": "1.94.0",
     "markdown-it-emoji": "3.1.0",
     "mermaid": "13.0.0",
     "node-diff3": "4.0.0",
     "pdfjs-dist": "6.5.438",
+    "sax": "2.0.1",
     "temml": "0.14.1",
     "three": "0.188.0",
     "yaml": "2.9.1"

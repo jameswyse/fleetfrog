@@ -408,6 +408,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       lucide:
         specifier: 1.94.0
         version: 1.94.0
@@ -423,6 +426,9 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      sax:
+        specifier: 2.0.1
+        version: 2.0.1
       temml:
         specifier: 0.14.1
         version: 0.14.1
@@ -4008,6 +4014,10 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
+  sax@2.0.1:
+    resolution: {integrity: sha512-3EGFTcmUfMSr5kv7XkRjsSAGgSza416ZQltLa777RtdT3vQeOO9FIisJzqe/u9dE3/MgFUg9uG5j7T+rHnJrvA==}
+    engines: {node: '>=22'}
+
   semver@7.8.6:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
@@ -6853,6 +6863,8 @@ snapshots:
       '@rolldown/binding-wasm32-wasi': 1.5.1
       '@rolldown/binding-win32-arm64-msvc': 1.5.1
       '@rolldown/binding-win32-x64-msvc': 1.5.1
+
+  sax@2.0.1: {}
 
   semver@7.8.6: {}
 

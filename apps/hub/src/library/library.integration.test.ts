@@ -932,6 +932,8 @@ test(
         "sync.py": script,
         "chime.mp3": script,
         "unknown.xhtml": script,
+        "orders.xlsx": script,
+        "guide.docx": script,
         'quote".bin': "bytes",
       });
 
@@ -944,6 +946,8 @@ test(
         "sync.py": ["text/plain; charset=utf-8", "inline"],
         "chime.mp3": ["audio/mpeg", "inline"],
         "unknown.xhtml": ["application/octet-stream", "attachment"],
+        "orders.xlsx": ["application/octet-stream", "attachment"],
+        "guide.docx": ["application/octet-stream", "attachment"],
         'quote".bin': ["application/octet-stream", "attachment"],
       } as const;
 
