@@ -1,7 +1,7 @@
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { Operation } from "@fleetfrog/protocol/domain/checkout";
-import type { MachineKind, Platform } from "@fleetfrog/protocol/domain/machine";
+import type { MachineKind, NetworkLink, Platform } from "@fleetfrog/protocol/domain/machine";
 import type { MachineFeatures, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 
@@ -39,6 +39,7 @@ export interface DemoMachine {
     readonly growthGiBPerDay?: number;
   }>;
   readonly memoryUsedGiB: number;
+  readonly networkLink: NetworkLink;
   readonly load: number;
   readonly bootedDaysAgo: number;
   readonly pairedDaysAgo: number;
@@ -159,6 +160,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
         growthGiBPerDay: 5.5,
       },
     ],
+    networkLink: { type: "wifi" },
     load: 3.2,
     bootedDaysAgo: 6,
     pairedDaysAgo: 142,
@@ -202,6 +204,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
         growthGiBPerDay: -9,
       },
     ],
+    networkLink: { type: "ethernet", bitsPerSecond: 10e9 },
     load: 5.8,
     bootedDaysAgo: 23,
     pairedDaysAgo: 131,
@@ -230,6 +233,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
       { name: "/", totalGiB: 1863, freeGiB: 940 },
       { name: "/mnt/models", totalGiB: 3726, freeGiB: 1890 },
     ],
+    networkLink: { type: "ethernet", bitsPerSecond: 2.5e9 },
     load: 2.4,
     bootedDaysAgo: 11,
     pairedDaysAgo: 128,
@@ -259,6 +263,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
       { name: "backups", totalGiB: 1862, freeGiB: 84, growthGiBPerDay: 4.6 },
       { name: "tank", totalGiB: 21_600, freeGiB: 8440 },
     ],
+    networkLink: { type: "virtual" },
     load: 0.9,
     bootedDaysAgo: 64,
     pairedDaysAgo: 97,
@@ -284,6 +289,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     memoryGiB: 32,
     memoryUsedGiB: 12,
     disks: [{ name: "/", totalGiB: 320, freeGiB: 141 }],
+    networkLink: { type: "virtual" },
     load: 1.3,
     bootedDaysAgo: 18,
     pairedDaysAgo: 54,
@@ -312,6 +318,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
       { name: "/", totalGiB: 464, freeGiB: 402 },
       { name: "tank", totalGiB: 44_700, freeGiB: 17_320, growthGiBPerDay: 38 },
     ],
+    networkLink: { type: "ethernet", bitsPerSecond: 1e9 },
     load: 0.7,
     bootedDaysAgo: 88,
     pairedDaysAgo: 41,
@@ -337,6 +344,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     memoryGiB: 4,
     memoryUsedGiB: 1.6,
     disks: [{ name: "/", totalGiB: 32, freeGiB: 21 }],
+    networkLink: { type: "virtual" },
     load: 0.2,
     bootedDaysAgo: 64,
     pairedDaysAgo: 38,
@@ -362,6 +370,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     memoryGiB: 4,
     memoryUsedGiB: 1.4,
     disks: [{ name: "/", totalGiB: 32, freeGiB: 23 }],
+    networkLink: { type: "virtual" },
     load: 0.1,
     bootedDaysAgo: 18,
     pairedDaysAgo: 36,

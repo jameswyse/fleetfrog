@@ -115,6 +115,12 @@ struct Hub: Codable, Identifiable, Hashable {
         return nil
     }
 
+    func answer(_ path: String, body: Data? = nil) async -> (status: Int, data: Data)? {
+        guard let (data, response) = try? await reply(path, body: body),
+              let http = response as? HTTPURLResponse else { return nil }
+        return (http.statusCode, data)
+    }
+
     private func post(_ path: String, body: Data?) async throws -> Data {
         let (data, response) = try await reply(path, body: body)
         try check(response, path: path)
@@ -205,14 +211,16 @@ private final class DirectRequests: NSObject, URLSessionTaskDelegate {
 }
 
 enum HubKeychain {
-    private static var query: [String: Any] {
+    static let signedIn = "hubs"
+
+    private static func query(_ list: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "dev.fleetfrog.app",
-         kSecAttrAccount as String: "hubs"]
+         kSecAttrAccount as String: list]
     }
 
-    static func load() throws -> [Hub] {
-        var search = query
+    static func load(_ list: String = signedIn) throws -> [Hub] {
+        var search = query(list)
         search[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(search as CFDictionary, &result)
@@ -223,7 +231,10 @@ enum HubKeychain {
         }
     }
 
-    static func save(_ hubs: [Hub]) throws {
+    static func save(_ hubs: [Hub]) throws { try save(hubs, in: signedIn) }
+
+    static func save(_ hubs: [Hub], in list: String) throws {
+        let query = query(list)
         let values: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(hubs),
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
@@ -262,10 +273,11 @@ struct SignIn {
 
     func start() async throws -> URL {
         let data = try await hub.request("")
-        guard (try? JSONDecoder().decode(MobileVersion.self, from: data))?.version == 1
+        guard let version = try? JSONDecoder().decode(MobileVersion.self, from: data), version.version == 1
         else { throw HubError.version }
         let challenge = Self.encode(SHA256.hash(data: Data(verifier.utf8)))
-        return try hub.url("/mobile/connect?challenge=\(challenge)&state=\(state)")
+        let notifications = version.features?.contains("notifications") == true ? "&notifications=1" : ""
+        return try hub.url("/mobile/connect?challenge=\(challenge)&state=\(state)" + notifications)
     }
 
     func complete(_ url: URL) async throws -> Hub {

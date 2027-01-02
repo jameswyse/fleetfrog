@@ -1,7 +1,7 @@
 import { DateTime, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
-import { maximumDisks } from "../domain/machine.ts";
+import { knownLinkType, maximumDisks } from "../domain/machine.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
 
 const decode = Schema.decodeUnknownSync(Schema.toCodecJson(ReportedUsage));
@@ -37,4 +37,16 @@ test("keeps the first disks of a machine that reports more than a machine could 
   const usage = decode({ ...readings, disks, sampledAt });
 
   assert.deepEqual(usage.disks, disks.slice(0, maximumDisks));
+});
+
+test("keeps a kind of network link that a newer agent reports", () => {
+  const read = (networkLink: unknown) => decode({ ...readings, disks: [], networkLink, sampledAt });
+
+  const wired = read({ type: "ethernet", bitsPerSecond: 2_500_000_000 }).networkLink;
+  const newer = read({ type: "satellite", beams: 3 }).networkLink;
+
+  assert.deepEqual(wired, { type: "ethernet", bitsPerSecond: 2_500_000_000 });
+  assert.deepEqual(newer, { type: "satellite" });
+  assert.equal(wired && knownLinkType(wired), "ethernet");
+  assert.equal(newer && knownLinkType(newer), null);
 });

@@ -8,6 +8,8 @@ The app can read machines, alerts, requests, usage, plan limits, session convers
 
 On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. In Library, Projects and Pull requests, tap the button beside the frog to fit more rows on the screen. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
 
+On iPhone and iPad, a hub that [sends notifications](hosting.md#send-notifications-to-an-iphone-or-ipad) can tell you when a request is waiting for you or a plan limit has reset. Tap the frog and turn on **Approvals** or **Limit resets**. If the app asks you to connect again, select the notifications checkbox in the browser. Tap a notification to open the waiting requests or Limits. Each hub has its own switches.
+
 To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. On iPhone and iPad, touching and holding a file also shows a preview. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
 
 Open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
@@ -40,4 +42,4 @@ In a pull request, open a session under Local work to read where the agent left 
 
 Open **Repos** from a project to compare branches and uncommitted changes across machines. Open it from a machine to see just the copies on that machine. In a long list, tap the page number to jump to another page.
 
-To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. Its session on the hub lasts until it expires.
+To revoke access from a lost device, open your profile in the dashboard and disconnect it under Connected devices. Signing out in the app ends that connection. The browser keeps its own sign-in. If the hub is offline, you can remove it from the device. On iPhone and iPad, the app ends that connection the next time it reaches the hub. On Android, it lasts until it expires.
