@@ -7,6 +7,7 @@ import { buildName } from "@fleetfrog/protocol/domain/buildName";
 import { disksForTotal, type Disk } from "@fleetfrog/protocol/domain/disk";
 
 import { FactTable } from "./FactTable.ts";
+import { currentLink } from "./networkLink.ts";
 import {
   describeProcessorCount,
   formatDiskSize,
@@ -150,6 +151,7 @@ export function MachineFacts<M, R>(
         ["Memory", system && formatMemory(system.memoryBytes)],
         [disks.length > 1 ? "Disks" : "Disk", disks.length > 0 && describeDisks(disks)],
         ["Operating system", system && `${system.os}, ${system.architecture}`],
+        ["Network", currentLink(machine)?.description],
       ]),
       machine.tailscale !== null &&
         FactTable(
