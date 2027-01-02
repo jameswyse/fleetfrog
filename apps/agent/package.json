@@ -1,6 +1,6 @@
 {
   "name": "@fleetfrog/agent",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "The FleetFrog agent for Linux and macOS, with an experimental Windows build.",
   "license": "MIT",

@@ -1,5 +1,21 @@
 # @fleetfrog/agent
 
+## 2.2.0
+
+### Minor Changes
+
+- Install the Mac app from the command line. On a Mac, the install command now puts FleetFrog in Applications and links the `fleetfrog` command to it, which needs macOS 14 or later. Agents installed without the app keep updating but no longer show a menu bar. ([#990](https://github.com/jameswyse/fleetfrog/pull/990))
+- Show how each machine is connected, such as Ethernet or Wi-Fi, as an icon beside its network speed on Fleet. Hover over it for the speed of a wired link, which is also on the machine's page. Machines show it once their agent is updated. ([#1047](https://github.com/jameswyse/fleetfrog/pull/1047))
+- Add a **Show folders in the Library** permission, which is off by default. Choose folders with `fleetfrog agent allow library-folders <folder>`, or in **Settings › Agents** on machines that allow management, to let hub admins and their agents read the files in them. ([#1055](https://github.com/jameswyse/fleetfrog/pull/1055))
+- Let a coding agent edit your skills draft. Turn on **Allow editing the skills draft** for a client under **Settings › Clients**, and it can add, edit and remove skills and instruction files with the `skills-write`, `skills-remove` and `skills-discard` tools or `fleetfrog skills`. It can ask you to publish but can't publish: the request shows every changed file, and you choose which changes to include. ([#1005](https://github.com/jameswyse/fleetfrog/pull/1005))
+- Add an **Install skills and instructions** permission, which is off by default. It keeps the skills, `AGENTS.md` and `CLAUDE.md` you publish in FleetFrog up to date on a machine. ([#995](https://github.com/jameswyse/fleetfrog/pull/995))
+
+### Patch Changes
+
+- List recent resets together at the end of `fleetfrog limits`, newest first, as on the Limits page. ([#988](https://github.com/jameswyse/fleetfrog/pull/988))
+- On a Mac, cleaning up a folder no longer fails with "A process is using this folder" when the only thing using it is FleetFrog measuring disk use. ([#1030](https://github.com/jameswyse/fleetfrog/pull/1030))
+- Name the clones on the same machine that borrow Git history from a repo before you archive it. Those clones break when the repo moves, and work again if you unarchive it. ([#987](https://github.com/jameswyse/fleetfrog/pull/987))
+
 ## 2.1.0
 
 ### Minor Changes

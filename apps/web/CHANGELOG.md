@@ -1,5 +1,34 @@
 # @fleetfrog/web
 
+## 2.2.0
+
+### Minor Changes
+
+- Open Word documents (`.docx`) saved to the Library on their page, with their headings, lists, tables, links and pictures. The page layout isn't kept. ([#1026](https://github.com/jameswyse/fleetfrog/pull/1026))
+- Open CSV and TSV files as a table in the Library. The headings stay in view while you scroll, and you can select one to sort by that column. A long file shows up to 500 rows at a time, and a button switches to the file’s text. ([#1007](https://github.com/jameswyse/fleetfrog/pull/1007))
+- Add **Skills**, where you keep your skills, `AGENTS.md` and `CLAUDE.md` on the hub. Edit them in a draft, publish the whole set as a version, and see which machines have installed it. ([#1000](https://github.com/jameswyse/fleetfrog/pull/1000))
+- Show how each machine is connected, such as Ethernet or Wi-Fi, as an icon beside its network speed on Fleet. Hover over it for the speed of a wired link, which is also on the machine's page. Machines show it once their agent is updated. ([#1047](https://github.com/jameswyse/fleetfrog/pull/1047))
+- Update imported skills. FleetFrog checks each imported skill's repository about once a day and marks the skill **Update** when its files there have changed. Open the skill, choose **Review update** to read the changes, then **Add update to draft**. FleetFrog combines your own edits with the update, and you choose what to keep where you and the repository changed the same lines or the same file that isn't text. ([#1035](https://github.com/jameswyse/fleetfrog/pull/1035))
+- Add a **Show folders in the Library** permission, which is off by default. Choose folders with `fleetfrog agent allow library-folders <folder>`, or in **Settings › Agents** on machines that allow management, to let hub admins and their agents read the files in them. ([#1055](https://github.com/jameswyse/fleetfrog/pull/1055))
+- Let a coding agent edit your skills draft. Turn on **Allow editing the skills draft** for a client under **Settings › Clients**, and it can add, edit and remove skills and instruction files with the `skills-write`, `skills-remove` and `skills-discard` tools or `fleetfrog skills`. It can ask you to publish but can't publish: the request shows every changed file, and you choose which changes to include. ([#1005](https://github.com/jameswyse/fleetfrog/pull/1005))
+- Show a 3D model's picture in Library lists without opening it first. A desktop browser draws STL, OBJ and GLB models of up to 25 MB the first time a list shows them, and again for each new version. Other models, phones and browsers set to save data keep the icon until you open the model. ([#1010](https://github.com/jameswyse/fleetfrog/pull/1010))
+- Play audio in the Library. MP3, M4A, WAV, Ogg and FLAC files now have a player on their page, where your browser supports the format. ([#1008](https://github.com/jameswyse/fleetfrog/pull/1008))
+- Add an **Install skills and instructions** permission, which is off by default. It keeps the skills, `AGENTS.md` and `CLAUDE.md` you publish in FleetFrog up to date on a machine. ([#995](https://github.com/jameswyse/fleetfrog/pull/995))
+- Import skills from a GitHub repository. On **Skills**, choose **Add**, then **Import from GitHub**, enter a repository and tick the skills to copy into your draft. Each one records the repository and commit it came from. ([#1020](https://github.com/jameswyse/fleetfrog/pull/1020))
+- Open OBJ, GLB and glTF models in the Library. They use the same viewer as STL and 3MF files, and show their shape and plain colours without textures. Save a glTF file in one folder with the files it names. Files packed with Draco or Meshopt compression don't open yet. ([#1009](https://github.com/jameswyse/fleetfrog/pull/1009))
+- Show whether a Library item is the latest version beside its title, and move its versions from the sidebar to a History button. ([#948](https://github.com/jameswyse/fleetfrog/pull/948))
+- Read code in the Library. Scripts and source files in common languages, such as Python, TypeScript, Go, Rust and shell, now open as text with coloured syntax, including ones you saved earlier. Search also finds words inside the code files you save from now on. ([#1006](https://github.com/jameswyse/fleetfrog/pull/1006))
+- Open Excel workbooks (`.xlsx`) saved to the Library as tables on their page, one sheet at a time. Formulas show the result saved in the file, or the formula itself when the file holds none, and dates, times and percentages show as written values. ([#1025](https://github.com/jameswyse/fleetfrog/pull/1025))
+
+### Patch Changes
+
+- Show a file's description beside it in the Library, and tidy its actions. Archiving and moving to the Trash are now under More actions. ([#989](https://github.com/jameswyse/fleetfrog/pull/989))
+- Settings is now an icon on the right of the top bar, beside the alerts bell, instead of a link. On a narrow screen it stays in the menu. ([#1036](https://github.com/jameswyse/fleetfrog/pull/1036))
+- Go back to the first row when you sort a table in the Library, and sort decimals written without a leading zero, such as `.5`, as numbers. A new button beside the table treats the first row as data, for a file with no headings. ([#1024](https://github.com/jameswyse/fleetfrog/pull/1024))
+- Sort the Library's grids from the toolbar, inside folders too, and drop the list heading above them. ([#991](https://github.com/jameswyse/fleetfrog/pull/991))
+- Name the clones on the same machine that borrow Git history from a repo before you archive it. Those clones break when the repo moves, and work again if you unarchive it. ([#987](https://github.com/jameswyse/fleetfrog/pull/987))
+- When you restore something from an archived folder, say that the folder stays archived instead of calling it unavailable. ([#985](https://github.com/jameswyse/fleetfrog/pull/985))
+
 ## 2.1.0
 
 ### Minor Changes
