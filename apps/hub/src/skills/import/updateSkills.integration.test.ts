@@ -8,12 +8,14 @@ import { chosen, reason, skill, withRepositories } from "./testImportHub.ts";
 import { archiveOf, type TestRepository } from "./testSkillRepository.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { SkillSources } from "@fleetfrog/protocol/skills/skillUpdate";
 
 const first = "1".repeat(40);
 const second = "2".repeat(40);
 const third = "3".repeat(40);
 const fourth = "4".repeat(40);
 const fifth = "5".repeat(40);
+const sixth = "6".repeat(40);
 
 const winter = skill("prune", "Cut in winter.\nSharpen the blade.\nWear gloves.");
 const lateWinter = skill("prune", "Cut in late winter.\nSharpen the blade.\nWear gloves.");
@@ -45,6 +47,7 @@ const orchard = async () => {
       [third]: third,
       [fourth]: fourth,
       [fifth]: fifth,
+      [sixth]: sixth,
     },
     archives: {
       [first]: await archiveOf(original),
@@ -52,6 +55,10 @@ const orchard = async () => {
       [third]: await archiveOf(revised),
       [fourth]: await archiveOf(frosted),
       [fifth]: await archiveOf({ "README.md": "Moved away.\n" }),
+      [sixth]: await archiveOf({
+        ...frosted,
+        "skills/prune/lost.md": { link: `${"x".repeat(120)}\u0000y` },
+      }),
     },
   };
 
@@ -72,6 +79,8 @@ const checked = (client: Client) =>
       update,
     })),
   );
+
+const updates = ({ sources }: SkillSources) => sources.map(({ update }) => update);
 
 const apply = Effect.fnUntraced(function* (
   client: Client,
@@ -248,6 +257,72 @@ test(
 );
 
 test(
+  "a file both sides added keeps whether the chosen copy can run",
+  liveEffect(() =>
+    withRepositories(orchard, ({ client, mine, repositories }) =>
+      Effect.gen(function* () {
+        const { refs } = repositories["orchard/tools"];
+
+        yield* bring(client);
+        yield* mine.edit("prune", write({ "cut.sh": "echo mine\n" }));
+
+        refs["main"] = third;
+        yield* checked(client);
+
+        assert.equal(
+          yield* reason(apply(client, [{ path: "cut.sh", text: "echo both\n" }])),
+          "Keep your copy of cut.sh or take the repository’s. Only one of them can run, so they can’t be combined.",
+        );
+
+        yield* apply(client, [{ path: "cut.sh", take: "theirs" }]);
+        assert.equal(yield* mine.text("prune", "cut.sh"), "#!/bin/sh\n");
+        assert.match((yield* mine.read).draft, [
+          { item: { files: [{}, { path: "cut.sh", executable: true }, {}, {}] } },
+        ]);
+      }),
+    ),
+  ),
+);
+
+test(
+  "an update outlasts a removal that is discarded, and a discarded import leaves no check behind",
+  liveEffect(() =>
+    withRepositories(orchard, ({ client, mine, repositories, checkOldest, checks }) =>
+      Effect.gen(function* () {
+        const { refs } = repositories["orchard/tools"];
+
+        yield* bring(client);
+        yield* mine.edit("prune", { _tag: "DiscardChange" });
+        assert.equal(yield* checks, 1);
+
+        yield* checkOldest;
+        assert.equal(yield* checks, 0);
+
+        yield* bring(client);
+        yield* mine.publish();
+
+        refs["main"] = third;
+        yield* checked(client);
+
+        yield* mine.edit("prune", { _tag: "RemoveItem" });
+        yield* checkOldest;
+        assert.deepEqual(yield* checked(client), []);
+
+        yield* mine.edit("prune", { _tag: "DiscardChange" });
+        assert.deepEqual(yield* client("ReadSkillSources", {}).pipe(Effect.map(updates)), [third]);
+
+        yield* mine.edit("prune", { _tag: "RemoveItem" });
+        yield* mine.publish();
+        assert.equal(yield* checks, 1);
+
+        yield* checkOldest;
+        assert.equal(yield* checks, 0);
+      }),
+    ),
+  ),
+);
+
+test(
   "a source that can't be checked says why, and the copy it has still works",
   liveEffect(() =>
     withRepositories(orchard, ({ client, mine, repositories, limited }) =>
@@ -295,6 +370,15 @@ test(
         assert.deepEqual(
           yield* checked(client),
           found("orchard/tools has no branch, tag or commit called main.", fourth),
+        );
+
+        refs["main"] = sixth;
+        assert.deepEqual(
+          yield* checked(client),
+          found(
+            `The newer copy can’t be used. skills/prune/lost.md links to skills/prune/${"x".repeat(120)}y, which isn’t in the repository.`,
+            fourth,
+          ),
         );
 
         assert.equal(yield* mine.text("prune", "SKILL.md"), winter);

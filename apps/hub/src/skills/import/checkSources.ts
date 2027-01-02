@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schedule, Schema } from "effect";
+import { Cause, DateTime, Effect, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
@@ -16,7 +16,7 @@ import {
   readContents,
   readSource,
 } from "../skillStorage.ts";
-import { openRepository, type Importer } from "./githubArchive.ts";
+import { openRepository } from "./githubArchive.ts";
 import { oneAtATime, readSkills, where } from "./importSkills.ts";
 import {
   dropChecksExcept,
@@ -25,6 +25,7 @@ import {
   readChecks,
   readSkillSources,
   saveCheck,
+  trackedItems,
   type ImportedItem,
 } from "./sourceChecks.ts";
 
@@ -76,13 +77,22 @@ const keepCopy = Effect.fnUntraced(function* (
   return yield* keepSource(owner, { ...copy, source });
 });
 
+const decodeRoles = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ role: Role })));
+
 export const checkRepository = Effect.fn("Skills.checkSource")(function* (
-  importer: Importer,
+  owner: UserId,
   repository: string,
   ref: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { owner } = importer;
+
+  const [importer] = yield* sql`select role from users where id=${owner}`.pipe(
+    Effect.flatMap(decodeRoles),
+  );
+
+  if (!importer) {
+    return;
+  }
 
   const comesFromHere = ({ source }: ImportedItem) =>
     source.repository === repository && source.ref === ref;
@@ -94,7 +104,7 @@ export const checkRepository = Effect.fn("Skills.checkSource")(function* (
   }
 
   const found = yield* Effect.gen(function* () {
-    const opened = yield* openRepository(importer, repository);
+    const opened = yield* openRepository({ owner, role: importer.role }, repository);
     const commit = yield* opened.commitOf(ref);
     const checks = yield* readChecks(owner);
     let held = true;
@@ -154,23 +164,21 @@ export const checkRepository = Effect.fn("Skills.checkSource")(function* (
 }, oneAtATime);
 
 export const checkSkillSources = Effect.fn("Skills.checkSources")(function* () {
-  const importer = yield* skillsPublisher;
+  const { owner } = yield* skillsPublisher;
   const places = new Map<string, ImportedItem["source"]>();
 
-  for (const { source } of yield* importedItems(importer.owner)) {
+  for (const { source } of yield* importedItems(owner)) {
     places.set(JSON.stringify([source.repository, source.ref]), source);
   }
 
   for (const { repository, ref } of places.values()) {
-    yield* checkRepository(importer, repository, ref);
+    yield* checkRepository(owner, repository, ref);
   }
 
-  return yield* readSkillSources(importer.owner);
+  return yield* readSkillSources(owner);
 });
 
-const decodeImporters = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ owner: UserId, role: Role })),
-);
+const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
 const aDay = 24 * 60 * 60 * 1000;
 
@@ -180,38 +188,39 @@ const tidyChecks = Effect.fnUntraced(function* (owner: UserId) {
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* lockSkills(owner);
-      const items = yield* importedItems(owner);
 
-      if ((yield* dropChecksExcept(owner, items)) > 0) {
+      if ((yield* dropChecksExcept(owner, yield* trackedItems(owner))) > 0) {
         yield* dropReplacedContents(owner, null);
       }
 
-      return items;
+      return yield* importedItems(owner);
     }),
   );
 });
 
-const checkOldestSource = Effect.gen(function* () {
+const unfinished = "FleetFrog couldn’t finish checking this repository.";
+
+export const checkOldestSource = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const due = DateTime.toEpochMillis(yield* DateTime.now) - aDay;
 
-  const importers = yield* sql`select distinct s.owner,u.role from skill_sources s
-    join users u on u.id=s.owner`.pipe(Effect.flatMap(decodeImporters));
+  const owners = yield* sql`select owner from skill_sources
+    union select owner from skill_source_checks`.pipe(Effect.flatMap(decodeOwners));
 
   const waiting: Array<{
-    readonly importer: Importer;
+    readonly owner: UserId;
     readonly source: ImportedItem["source"];
     readonly checked: number;
   }> = [];
 
-  for (const importer of importers) {
-    const items = yield* tidyChecks(importer.owner);
-    const checks = yield* readChecks(importer.owner);
+  for (const { owner } of owners) {
+    const items = yield* tidyChecks(owner);
+    const checks = yield* readChecks(owner);
 
     for (const { source } of items) {
       const at = checks.find((each) => isAt(each, source))?.checkedAt;
 
-      waiting.push({ importer, source, checked: at ? DateTime.toEpochMillis(at) : 0 });
+      waiting.push({ owner, source, checked: at ? DateTime.toEpochMillis(at) : 0 });
     }
   }
 
@@ -220,7 +229,13 @@ const checkOldestSource = Effect.gen(function* () {
     .toSorted((a, b) => a.checked - b.checked);
 
   if (next) {
-    yield* checkRepository(next.importer, next.source.repository, next.source.ref);
+    yield* checkRepository(next.owner, next.source.repository, next.source.ref).pipe(
+      Effect.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.ignore(saveCheck(next.owner, next.source, { failure: unfinished })),
+      ),
+    );
   }
 });
 

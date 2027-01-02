@@ -81,6 +81,40 @@ test("whether a file can run is combined on its own, apart from what the file ho
   );
 });
 
+test("a change to whether a file can run isn't lost when the other side removes the file", () => {
+  assert.deepEqual(
+    planned(
+      [file("mine.sh", "a"), file("theirs.sh", "a", true)],
+      [file("mine.sh", "a", true)],
+      [file("theirs.sh", "a", false)],
+    ),
+    {
+      files: [],
+      conflicts: [
+        ["mine.sh", "a", "a", null, true],
+        ["theirs.sh", "a", null, "a", false],
+      ],
+    },
+  );
+});
+
+test("a file both sides added waits for a choice when only one copy can run", () => {
+  assert.deepEqual(
+    planned(
+      [],
+      [file("cut.sh", "a"), file("same.sh", "c", true), file("both.sh", "d", true)],
+      [file("cut.sh", "b", true), file("same.sh", "c"), file("both.sh", "d", true)],
+    ),
+    {
+      files: [["both.sh", "d", true]],
+      conflicts: [
+        ["cut.sh", null, "a", "b", null],
+        ["same.sh", null, "c", "c", null],
+      ],
+    },
+  );
+});
+
 test("two sets of files are the same when every path, checksum and run flag matches", () => {
   const files = [file("SKILL.md", "a"), file("run.sh", "b", true)];
 

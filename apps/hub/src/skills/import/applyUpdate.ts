@@ -81,14 +81,20 @@ export const applySkillUpdate = Effect.fn("Skills.applyUpdate")(function* ({
           return yield* refuse(`Choose what to keep for ${path}.`);
         }
 
-        const kept =
-          "take" in choice
-            ? { mine, theirs }[choice.take]
-            : { path, ...(yield* keepContents(owner, choice.contents)) };
+        if ("take" in choice) {
+          const kept = { mine, theirs }[choice.take];
 
-        if (kept) {
-          files.push({ ...kept, executable });
+          files.push(...(kept ? [{ ...kept, executable: executable ?? kept.executable }] : []));
+          continue;
         }
+
+        if (executable === null) {
+          return yield* refuse(
+            `Keep your copy of ${path} or take the repository’s. Only one of them can run, so they can’t be combined.`,
+          );
+        }
+
+        files.push({ path, ...(yield* keepContents(owner, choice.contents)), executable });
       }
 
       const item = yield* buildItem({ name, source: update.source, files }, (file) =>

@@ -27,6 +27,8 @@ export const withRepositories = <A, E, R, Repositories extends Record<string, Te
       readonly connect: Effect.Effect<unknown, { readonly _tag: string }>;
       readonly demoted: Effect.Effect<Client, { readonly _tag: string }, Scope.Scope>;
       readonly repositories: Repositories;
+      readonly checkOldest: Effect.Effect<unknown, { readonly _tag: string }>;
+      readonly checks: Effect.Effect<number, { readonly _tag: string }>;
     } & Pick<ReturnType<typeof testSkillRepositories>, "requests" | "limited">,
   ) => Effect.Effect<A, E, R>,
   role: "admin" | "user" = "admin",
@@ -83,6 +85,8 @@ export const withRepositories = <A, E, R, Repositories extends Record<string, Te
         connect,
         demoted,
         repositories,
+        checkOldest: hub.checkOldestSkillSource,
+        checks: Effect.map(hub.sql`select 1 from skill_source_checks`, ({ length }) => length),
         requests: stub.requests,
         limited: stub.limited,
       });

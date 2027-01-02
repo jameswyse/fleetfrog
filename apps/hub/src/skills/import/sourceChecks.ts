@@ -27,15 +27,25 @@ const decodeChecks = Schema.decodeUnknownEffect(
   ),
 );
 
+const longestFailure = 1_000;
+
 export const isAt = (one: Place, other: Place) =>
   one.repository === other.repository && one.path === other.path && one.ref === other.ref;
+
+const imported = (items: ReadonlyArray<SkillItem | null>) =>
+  items.flatMap((item) => (item?.source ? [{ ...item, source: item.source }] : []));
 
 export const importedItems = Effect.fnUntraced(function* (owner: UserId) {
   const published = (yield* readPublished(owner))?.items ?? [];
 
-  return draftedItems(published, yield* readDraft(owner)).flatMap((item) =>
-    item.source ? [{ ...item, source: item.source }] : [],
-  );
+  return imported(draftedItems(published, yield* readDraft(owner)));
+});
+
+export const trackedItems = Effect.fnUntraced(function* (owner: UserId) {
+  const published = (yield* readPublished(owner))?.items ?? [];
+  const drafted = (yield* readDraft(owner)).map(({ item }) => item);
+
+  return imported([...published, ...drafted]);
 });
 
 export const readChecks = Effect.fnUntraced(function* (owner: UserId) {
@@ -52,13 +62,16 @@ export const saveCheck = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
+  const failure =
+    "failure" in found ? found.failure.replaceAll("\u0000", "").slice(0, longestFailure) : null;
+
   yield* "commit" in found
     ? sql`insert into skill_source_checks(owner,repository,path,ref,commit_id)
         values (${owner},${repository},${path},${ref},${found.commit})
         on conflict (owner,repository,path,ref) do update
           set commit_id=excluded.commit_id,failure=null,checked_at=now()`
     : sql`insert into skill_source_checks(owner,repository,path,ref,failure)
-        values (${owner},${repository},${path},${ref},${found.failure})
+        values (${owner},${repository},${path},${ref},${failure})
         on conflict (owner,repository,path,ref) do update
           set failure=excluded.failure,checked_at=now()`;
 });

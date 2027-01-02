@@ -59,7 +59,7 @@ export interface UpdateConflict {
   readonly base: SkillFile | null;
   readonly mine: SkillFile | null;
   readonly theirs: SkillFile | null;
-  readonly executable: boolean;
+  readonly executable: boolean | null;
 }
 
 export interface UpdatePlan {
@@ -69,7 +69,7 @@ export interface UpdatePlan {
 
 const differs = Symbol("differs");
 
-const combine = <A>(base: A, mine: A, theirs: A) => {
+const combine = <A>(base: A | null, mine: A, theirs: A) => {
   if (mine === base) {
     return theirs;
   }
@@ -79,13 +79,17 @@ const combine = <A>(base: A, mine: A, theirs: A) => {
 
 const byPath = ({ files }: Files) => new Map(files.map((file) => [file.path, file]));
 
-export const hasSameFiles = (one: Files, other: Files) =>
-  one.files.length === other.files.length &&
-  one.files.every((file) => {
-    const match = byPath(other).get(file.path);
+const isSame = (one: SkillFile | null, other: SkillFile | null) =>
+  one?.checksum === other?.checksum && one?.executable === other?.executable;
 
-    return match?.checksum === file.checksum && match.executable === file.executable;
-  });
+export function hasSameFiles(one: Files, other: Files) {
+  const others = byPath(other);
+
+  return (
+    one.files.length === other.files.length &&
+    one.files.every((file) => isSame(file, others.get(file.path) ?? null))
+  );
+}
 
 export function planUpdate(base: Files, mine: Files, theirs: Files): UpdatePlan {
   const [was, own, incoming] = [byPath(base), byPath(mine), byPath(theirs)];
@@ -93,41 +97,37 @@ export function planUpdate(base: Files, mine: Files, theirs: Files): UpdatePlan 
   const conflicts: UpdateConflict[] = [];
 
   for (const path of [...new Set([...was.keys(), ...own.keys(), ...incoming.keys()])].toSorted()) {
-    const [before, kept, sent] = [was.get(path), own.get(path), incoming.get(path)].map(
-      (file) => file ?? null,
-    );
+    const before = was.get(path) ?? null;
+    const kept = own.get(path) ?? null;
+    const sent = incoming.get(path) ?? null;
 
-    const flag = combine(
-      before?.executable ?? null,
-      kept?.executable ?? null,
-      sent?.executable ?? null,
-    );
+    const settled = isSame(kept, before)
+      ? { file: sent }
+      : isSame(sent, before) || isSame(sent, kept)
+        ? { file: kept }
+        : null;
 
-    const executable =
-      flag === differs || flag === null ? (kept?.executable ?? sent?.executable ?? false) : flag;
-
-    const checksum = combine(
-      before?.checksum ?? null,
-      kept?.checksum ?? null,
-      sent?.checksum ?? null,
-    );
-
-    if (checksum === differs) {
-      conflicts.push({
-        path,
-        base: before ?? null,
-        mine: kept ?? null,
-        theirs: sent ?? null,
-        executable,
-      });
+    if (settled) {
+      files.push(...(settled.file ? [settled.file] : []));
       continue;
     }
 
-    const chosen = [kept, sent].find((file) => file && file.checksum === checksum);
+    const conflict = { path, base: before, mine: kept, theirs: sent };
 
-    if (chosen) {
-      files.push({ ...chosen, executable });
+    if (!kept || !sent) {
+      conflicts.push({ ...conflict, executable: (kept ?? sent)?.executable ?? false });
+      continue;
     }
+
+    const checksum = combine(before?.checksum ?? null, kept.checksum, sent.checksum);
+    const executable = combine(before?.executable ?? null, kept.executable, sent.executable);
+
+    if (checksum === differs || executable === differs) {
+      conflicts.push({ ...conflict, executable: executable === differs ? null : executable });
+      continue;
+    }
+
+    files.push({ ...(checksum === kept.checksum ? kept : sent), executable });
   }
 
   return { files, conflicts };
