@@ -10,9 +10,10 @@ export const ComparedReading = LimitsReading.mapFields(
 export type ComparedReading = typeof ComparedReading.Type;
 
 const day = Duration.toMinutes(Duration.days(1));
-const timeWobble = Duration.minutes(5);
+export const timeWobble = Duration.minutes(5);
 const smallestDrop = 5;
 const largestShareLeft = 1 / 3;
+const longestShareUseStaysUncleared = 1 / 24;
 
 export const lastsADay = ({ minutes }: Pick<LimitWindow, "minutes">) =>
   minutes === null || minutes >= day;
@@ -46,8 +47,8 @@ interface WindowReading {
   readonly readAt: DateTime.Utc;
 }
 
-function noticeReset(before: WindowReading, after: WindowReading) {
-  const { usedPercent, resetsAt: dueAt } = before.window;
+function noticeReset(before: WindowReading, after: WindowReading, spentSaved: boolean) {
+  const { minutes, usedPercent, resetsAt: dueAt } = before.window;
   const { usedPercent: usedSince, resetsAt: nextDueAt } = after.window;
   const drop = usedPercent - usedSince;
 
@@ -58,7 +59,7 @@ function noticeReset(before: WindowReading, after: WindowReading) {
   const dropped = drop >= smallestDrop && usedSince < usedPercent * largestShareLeft;
 
   if (dueAt === null) {
-    return dropped ? "unknown" : null;
+    return dropped ? ({ kind: "unknown", dueAt } as const) : null;
   }
 
   const wasDue = DateTime.isGreaterThanOrEqualTo(after.readAt, dueAt);
@@ -82,7 +83,23 @@ function noticeReset(before: WindowReading, after: WindowReading) {
     isWellAfter(dueAt, after.readAt) ||
     (startedSince && nextStart !== null && isWellAfter(dueAt, nextStart));
 
-  return wasEarly ? "early" : "scheduled";
+  if (!wasEarly) {
+    return { kind: "scheduled", dueAt } as const;
+  }
+
+  const clearedUseOfLastPeriod =
+    !startedSince &&
+    !spentSaved &&
+    lastStart !== null &&
+    minutes !== null &&
+    DateTime.isLessThanOrEqualTo(
+      before.readAt,
+      DateTime.add(lastStart, { minutes: minutes * longestShareUseStaysUncleared }),
+    );
+
+  return clearedUseOfLastPeriod
+    ? ({ kind: "scheduled", dueAt: lastStart } as const)
+    : ({ kind: "early", dueAt } as const);
 }
 
 export function noticeResets(before: ComparedReading, after: ComparedReading) {
@@ -95,12 +112,16 @@ export function noticeResets(before: ComparedReading, after: ComparedReading) {
   return before.windows.flatMap((window) => {
     const next = onlyMatch(after.windows, window);
 
-    const timing =
+    const reset =
       next &&
       onlyMatch(before.windows, window) &&
-      noticeReset({ window, readAt: before.readAt }, { window: next, readAt: after.readAt });
+      noticeReset(
+        { window, readAt: before.readAt },
+        { window: next, readAt: after.readAt },
+        spentSaved,
+      );
 
-    if (!timing || !(lastsADay(window) || timing === "early")) {
+    if (!reset || !(lastsADay(window) || reset.kind === "early")) {
       return [];
     }
 
@@ -108,8 +129,8 @@ export function noticeResets(before: ComparedReading, after: ComparedReading) {
       {
         plan: before.plan,
         ...Struct.pick(window, ["name", "minutes", "usedPercent"]),
-        kind: spentSaved && timing !== "scheduled" ? "saved" : timing,
-        dueAt: window.resetsAt,
+        kind: spentSaved && reset.kind !== "scheduled" ? "saved" : reset.kind,
+        dueAt: reset.dueAt,
         lastReadAt: before.readAt,
         noticedAt: after.readAt,
       } as const,
