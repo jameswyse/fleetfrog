@@ -19,6 +19,7 @@ const SavingData = Schema.Struct({
 
 const oneAtATime = Semaphore.makeUnsafe(1);
 const drawings = new Map<string, Fiber.Fiber<UploadedImage | null>>();
+const longestDownload = "1 minute";
 const longestDrawing = "15 seconds";
 const unfinished = (address: string) => `fleetfrog.libraryPicture.unfinished:${address}`;
 
@@ -82,16 +83,22 @@ const untilTabShows = Effect.callback<void>((resume) => {
 
 const drawInWorker = (bytes: ArrayBuffer, format: ListFormat) =>
   Effect.acquireUseRelease(
-    Effect.sync(
-      () =>
+    Effect.try({
+      try: () =>
         new Worker(new URL("./preview/model/listPictureWorker.ts", import.meta.url), {
           type: "module",
         }),
-    ),
+      catch: () => null,
+    }),
     (worker) =>
       Effect.callback<unknown, ErrorEvent>((resume) => {
         worker.addEventListener("message", ({ data }) => resume(Effect.succeed(data)));
-        worker.addEventListener("error", (cause) => resume(Effect.fail(cause)));
+
+        worker.addEventListener("error", (cause) => {
+          cause.preventDefault();
+          resume(Effect.fail(cause));
+        });
+
         worker.postMessage({ bytes, format }, [bytes]);
       }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullOr(UploadedImage))),
@@ -117,7 +124,10 @@ const draw = (address: string, format: ListFormat) =>
             return response.arrayBuffer();
           },
           catch: () => null,
-        });
+        }).pipe(
+          Effect.timeout(longestDownload),
+          Effect.mapError(() => null),
+        );
 
         yield* whenStorageAllows(() => localStorage.setItem(unfinished(address), ""), undefined);
         const image = yield* drawInWorker(bytes, format).pipe(Effect.mapError(() => null));
@@ -156,6 +166,7 @@ export const drawListPicture = Mount.makeStream(
         const image = yield* Fiber.join(drawing);
 
         if (image !== null) {
+          drawings.delete(address);
           Queue.offerUnsafe(queue, { _tag: "Pictured", image });
         }
       }),
