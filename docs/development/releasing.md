@@ -18,9 +18,18 @@ Use `major` for breaking changes, `minor` for new features and `patch` for fixes
 
 ## Releasing a version
 
-The [release workflow](../../.github/workflows/release.yml) runs on every push to `main`. While changesets are pending, it keeps a pull request named "chore(release): version packages" up to date. That pull request runs [`scripts/release/version.sh`](../../scripts/release/version.sh). The script runs `pnpm changeset version`, which bumps every package and writes the changes into each package's `CHANGELOG.md`. [`@changesets/changelog-github`](https://github.com/changesets/changesets/tree/main/packages/changelog-github) ends each entry with a link to the pull request that added its changeset, or to the commit when it was pushed straight to `main`. It looks them up with the release app's token, so `pnpm changeset version` fails locally without a `GITHUB_TOKEN` in the environment or in a `.env` file. The script then sets the hub image's tag in `compose.yaml` to the new major version and runs `pnpm screenshots`, so the screenshots in the README and on the website, and the website's social preview image, show the interface being released.
+The [release workflow](../../.github/workflows/release.yml) runs on every push to `main`. While changesets are pending, it keeps a pull request named "chore(release): version packages" up to date. That pull request runs [`scripts/release/version.sh`](../../scripts/release/version.sh). The script runs `pnpm changeset version`, which bumps every package and writes the changes into each package's `CHANGELOG.md`. [`@changesets/changelog-github`](https://github.com/changesets/changesets/tree/main/packages/changelog-github) ends each entry with a link to the pull request that added its changeset, or to the commit when it was pushed straight to `main`. It looks them up with the release app's token, so `pnpm changeset version` fails locally without a `GITHUB_TOKEN` in the environment or in a `.env` file. The script then sets the hub image's tag in `compose.yaml` to the new major version and runs `pnpm screenshots`, so the screenshots in the README and on the website, and the website's social preview image, show the interface being released. If the screenshots can't be taken, the pull request keeps the previous ones and the workflow run fails, so re-run it if it is the newest run on `main` and the browser failed to install, or fix [`tools/demo/screenshots.ts`](../../tools/demo/screenshots.ts) before you merge it.
 
 Its **Hub image** check upgrades the last published version, from its public image and Git tag, to the new one, goes back with `undo-upgrade` if the database changed, and upgrades again. The release workflow repeats this before it drafts a release, and when you run it by hand, so a failure stops the release. To run it yourself on Linux, build the agent and the hub image, then run `pnpm test:compose:release <image>`.
+
+Its **Agents on macOS** and **Mac release build** checks wait for the Linux checks and use GitHub's Macs. The Windows agent and mobile workflows don't run on it. To run any of them on the release candidate yourself, start them on its branch. GitHub doesn't count a manual run towards the pull request's checks, so read each run's result in the Actions tab before you merge:
+
+```sh
+gh workflow run ci.yml --ref changeset-release/main -f macos=true
+gh workflow run agent-windows.yml --ref changeset-release/main
+gh workflow run mobile-ios.yml --ref changeset-release/main
+gh workflow run mobile-android.yml --ref changeset-release/main
+```
 
 Before you merge it for a minor or major release, hunt for bugs in the release candidate, one theme at a time: deleting and moving files, access and privacy, and the release's main feature, used as a person would use it.
 

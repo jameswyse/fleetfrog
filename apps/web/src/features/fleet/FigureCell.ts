@@ -4,6 +4,7 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { currentValues } from "./fleetView.ts";
+import { currentLink } from "./networkLink.ts";
 import { missingReading, notUpdating, unreadNote } from "./ReadingCell.ts";
 import { networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
 import { readingFormat } from "./readingScale.ts";
@@ -32,22 +33,48 @@ function networkFigures<M>(h: Html.H<M>, speeds: ReadonlyArray<number>, compact:
     );
 }
 
-export function FigureCell<M>(
-  h: Html.H<M>,
-  options: {
-    readonly stored: Machine;
-    readonly fahrenheit: boolean;
-    readonly machine: Machine;
-    readonly reading: "network" | "temperature";
-    readonly compact: boolean;
-    readonly stopped: boolean;
-  },
-) {
+type FigureOptions = {
+  readonly stored: Machine;
+  readonly fahrenheit: boolean;
+  readonly machine: Machine;
+  readonly reading: "network" | "temperature";
+  readonly compact: boolean;
+  readonly stopped: boolean;
+};
+
+function figures<M>(h: Html.H<M>, options: FigureOptions) {
   const { stored, machine, reading, compact, stopped } = options;
   const format = readingFormat(reading, options);
   const values = currentValues(machine, reading);
   const [value] = values;
   const storedValues = currentValues(stored, reading);
+
+  if (value === undefined) {
+    return [missingReading(h, unreadNote(machine))];
+  }
+
+  return [
+    h.span
+      .class("sr-only")
+      .children(
+        (storedValues.length === 0 ? "no reading" : format.describe(storedValues)) +
+          (stopped ? `, ${notUpdating.toLowerCase()}` : ""),
+      ),
+    stopped && Icon(h, Pause, "size-3.5 shrink-0"),
+    h.span
+      .attr("aria-hidden", "true")
+      .class("min-w-0 self-baseline")
+      .children(
+        reading === "network"
+          ? networkFigures(h, values, compact)
+          : h.span.class("font-semibold @machines:text-[0.9375rem]").children(format.value(value)),
+      ),
+  ];
+}
+
+export function FigureCell<M>(h: Html.H<M>, options: FigureOptions) {
+  const { machine, reading, stopped } = options;
+  const link = reading === "network" ? currentLink(machine) : null;
 
   return h.span
     .key(reading)
@@ -63,28 +90,16 @@ export function FigureCell<M>(
       h.span
         .class("text-ink-muted @max-md:sr-only @machines:sr-only")
         .children(readingLabels[reading] + " "),
-      value === undefined
-        ? missingReading(h, unreadNote(machine))
-        : h.span
-            .class("flex min-w-0 items-center gap-1 " + (stopped ? "text-ink-muted" : ""))
+      h.span.class("flex min-w-0 items-center gap-1 " + (stopped ? "text-ink-muted" : "")).children(
+        link !== null &&
+          h.span
+            .attr("title", link.description)
+            .class("me-1 text-ink-muted")
             .children(
-              h.span
-                .class("sr-only")
-                .children(
-                  (storedValues.length === 0 ? "no reading" : format.describe(storedValues)) +
-                    (stopped ? `, ${notUpdating.toLowerCase()}` : ""),
-                ),
-              stopped && Icon(h, Pause, "size-3.5 shrink-0"),
-              h.span
-                .attr("aria-hidden", "true")
-                .class("min-w-0")
-                .children(
-                  reading === "network"
-                    ? networkFigures(h, values, compact)
-                    : h.span
-                        .class("font-semibold @machines:text-[0.9375rem]")
-                        .children(format.value(value)),
-                ),
+              Icon(h, link.icon, "size-4"),
+              h.span.class("sr-only").children(`${link.description}, `),
             ),
+        figures(h, options),
+      ),
     );
 }

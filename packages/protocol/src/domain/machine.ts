@@ -63,6 +63,20 @@ export const NetworkSpeed = Schema.Struct({
 });
 export type NetworkSpeed = typeof NetworkSpeed.Type;
 
+export const LinkType = Schema.Literals(["ethernet", "wifi", "cellular", "virtual", "vpn"]);
+export type LinkType = typeof LinkType.Type;
+
+export const NetworkLink = Schema.Struct({
+  type: ReportedText,
+  bitsPerSecond: Schema.optionalKey(Amount),
+});
+export type NetworkLink = typeof NetworkLink.Type;
+
+const isLinkType = Schema.is(LinkType);
+
+export const knownLinkType = ({ type }: NetworkLink): LinkType | null =>
+  isLinkType(type) ? type : null;
+
 export const maximumDisks = 100;
 
 export const SystemUsage = Schema.Struct({
@@ -71,13 +85,14 @@ export const SystemUsage = Schema.Struct({
   memoryUsedBytes: Schema.NullOr(Amount),
   loadAverage: Schema.optionalKey(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
   networkSpeed: Schema.optionalKey(NetworkSpeed),
+  networkLink: Schema.optionalKey(NetworkLink),
   cpuCelsius: Schema.optionalKey(Schema.Finite),
   gpuUsedShare: Schema.optionalKey(Share),
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;
 
-export const LiveUsage = SystemUsage.mapFields(Struct.omit(["disks", "sampledAt"]));
+export const LiveUsage = SystemUsage.mapFields(Struct.omit(["disks", "sampledAt", "networkLink"]));
 export type LiveUsage = typeof LiveUsage.Type;
 
 const AgentRuntime = Schema.Literals(["node", "rust"]);

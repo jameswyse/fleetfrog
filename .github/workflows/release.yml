@@ -59,6 +59,12 @@ jobs:
           if [ "$released" = false ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check the site pictures were taken
+        run: |
+          if [ -e "$RUNNER_TEMP/site-pictures-failed" ]; then
+            echo "::error::The site pictures couldn't be taken, so the Version packages pull request keeps the previous ones. Read the Version step's log: if the browser failed to install and this is the newest run on main, re-run the job, and otherwise fix tools/demo/screenshots.ts before releasing."
+            exit 1
+          fi
 
   agent:
     name: Agent for ${{ matrix.target }}
@@ -97,6 +103,13 @@ jobs:
           cargo build --release --locked --target ${{ matrix.target }}
           cp target/${{ matrix.target }}/release/fleetfrog ${{ matrix.asset }}
           test "$(./${{ matrix.asset }} --version)" = "$(jq -r .version ../hub/package.json)"
+      - if: runner.os == 'macOS'
+        working-directory: apps/agent
+        run: |
+          xcrun otool -l ${{ matrix.asset }} | grep -E 'minos 11\.0$'
+          libraries=$(xcrun dyld_info -linked_dylibs ${{ matrix.asset }})
+          grep -E 'weak.*libswift_Concurrency' <<< "$libraries"
+          grep -E 'weak.*libswiftObservation' <<< "$libraries"
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

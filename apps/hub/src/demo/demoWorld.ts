@@ -747,6 +747,7 @@ export function sampleUsage(
       receivedBytesPerSecond: Math.round(latestLoad * (1.4 + wobble(5) + 0.3 * wobble(41)) * 1e6),
       sentBytesPerSecond: Math.round(latestLoad * (0.4 + 0.3 * wobble(13)) * 1e6),
     },
+    networkLink: spec.networkLink,
     ...(spec.hypervisor === null && {
       ...(spec.key === "macbook" && {
         gpuUsedShare: shift ? (build ? 0.47 : 0.04) + 0.19 * random(14) : 0.01,
@@ -758,7 +759,13 @@ export function sampleUsage(
 }
 
 export function sampleLiveUsage(spec: DemoMachine, now: DateTime.Utc): LiveUsage {
-  const { disks: _disks, sampledAt: _sampledAt, ...usage } = sampleUsage(spec, now);
+  const {
+    disks: _disks,
+    sampledAt: _sampledAt,
+    networkLink: _networkLink,
+    ...usage
+  } = sampleUsage(spec, now);
+
   const seconds = DateTime.toEpochMillis(now) / 1000;
 
   const flicker = 1 + 0.18 * Math.sin(seconds / 3.1 + spec.load) + 0.12 * Math.sin(seconds / 1.7);

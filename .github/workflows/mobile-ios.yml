@@ -10,15 +10,18 @@ on:
       - "apps/web/src/ui/agentNames.ts"
       - "apps/web/src/ui/iconLibrary.ts"
       - "apps/web/package.json"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   simulator:
+    if: github.head_ref != 'changeset-release/main'
     runs-on: >-
       ${{
-        github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.event_name == 'workflow_dispatch' ||
+        github.event.pull_request.head.repo.full_name == github.repository) &&
         vars.MAC_RUNNER || 'macos-26'
       }}
     timeout-minutes: 15

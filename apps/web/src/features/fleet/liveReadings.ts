@@ -97,9 +97,12 @@ export function withLiveReading(machine: Machine, live: ShownReading | null): Ma
     return machine;
   }
 
-  const { disks, sampledAt } = machine.usage;
+  const { disks, sampledAt, networkLink } = machine.usage;
 
-  return { ...machine, usage: { ...live.usage, disks, sampledAt } };
+  return {
+    ...machine,
+    usage: { ...live.usage, disks, sampledAt, ...(networkLink && { networkLink }) },
+  };
 }
 
 export function describeLiveReading(

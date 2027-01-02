@@ -137,6 +137,7 @@
       baseConfigurationReference = A00000000000000000000016;
       buildSettings = {
         APPLICATION_EXTENSION_API_ONLY = YES;
+        CODE_SIGN_ENTITLEMENTS = WeeklyLimits.entitlements;
         INFOPLIST_FILE = WidgetInfo.plist;
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
         INFOPLIST_KEY_UILaunchScreen_Generation = NO;
@@ -151,6 +152,7 @@
       baseConfigurationReference = A00000000000000000000016;
       buildSettings = {
         APPLICATION_EXTENSION_API_ONLY = YES;
+        CODE_SIGN_ENTITLEMENTS = WeeklyLimits.entitlements;
         INFOPLIST_FILE = WidgetInfo.plist;
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
         INFOPLIST_KEY_UILaunchScreen_Generation = NO;

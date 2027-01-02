@@ -4,6 +4,8 @@ Fleet lists your computers and shows whether they're online, how busy and full t
 
 While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by them uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
 
+The icon beside a machine's network speed shows how it reaches the network: Ethernet, Wi-Fi, mobile data, a VPN, or the virtual adapter of a virtual machine or container. Hover over it to see the speed of a wired link, which is also under **System** on the machine's page. The agent reports only the type and speed, and checks them once a minute.
+
 Choose Fahrenheit in your account preferences to change the units on Fleet and machine charts. You can chart GPU use for the last hour, day or week if macOS or the Linux driver reports it. On Linux, the agent skips GPUs that can go to sleep between tasks. With several GPUs, you see the busiest one the agent can read.
 
 You can search and sort the list, and organise machines into groups. Press `/` to search Fleet, Projects or Sessions. Escape clears the search, then a second Escape closes it. On a phone, tap outside the search field to use Filters without clearing your search. Choose **Filters** to narrow the machine list by connection or group.
@@ -86,7 +88,7 @@ If the hub's address starts with `http://`, use a pairing code instead, or add `
 
 ### Add a Windows PC
 
-Windows support is an experiment. The agent reports the PC's details and its CPU, memory and disk use, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11.
+Windows support is an experiment. The agent reports the PC's details, its CPU, memory and disk use and how it's connected, and nothing about repos or sessions. It needs 64-bit Windows 10 or 11.
 
 1. In the dashboard, choose **Add machine** and create a pairing code.
 2. Within 10 minutes, open PowerShell on the PC and run the Windows command. It downloads the agent and installs it.

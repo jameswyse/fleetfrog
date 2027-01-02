@@ -3,6 +3,11 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the agent's tests and release build on macOS
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -71,7 +76,25 @@ jobs:
       - if: ${{ !cancelled() }}
         run: pnpm test:unit --filter=@fleetfrog/agent
         timeout-minutes: 15
-      - if: ${{ !cancelled() }}
+      - id: invariants
+        if: ${{ !cancelled() && github.base_ref == 'main' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          inputs() {
+            pnpm --silent exec turbo run test:invariants --dry=json --cwd "$1" |
+              jq --raw-output '.tasks[] | select(.command != "<NONEXISTENT>") | .hash'
+            jq --compact-output .devEngines "$1/package.json"
+          }
+          git fetch --quiet --depth=1 origin "$BASE"
+          git -c core.hooksPath=/dev/null worktree add --quiet --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          changed=$(inputs .)
+          if [ -n "$changed" ] && [ "$(inputs "$RUNNER_TEMP/base")" = "$changed" ]; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !cancelled() && steps.invariants.outputs.unchanged != 'true' }}
         run: pnpm test:invariants
         timeout-minutes: 30
 
@@ -134,19 +157,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PUSHED_ONTO: ${{ github.event.before }}
         run: |
-          changed=$(git diff --no-renames --ignore-submodules=none --name-only HEAD^1 HEAD)
+          base=$(git rev-parse HEAD^1)
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+            git fetch --quiet --depth=1 origin "$base"
+          fi
+          changed=$(git diff --no-renames --ignore-submodules=none --name-only "$base" HEAD)
           elsewhere=$(grep --count --invert-match --extended-regexp '^(docs/|apps/mobile/|(\.changeset/)?[^/]+\.md$)' <<< "$changed" || true)
           if [ -z "$changed" ] || [ "$elsewhere" != 0 ]; then
             exit 0
           fi
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$PUSHED_ONTO&per_page=1" --jq '.workflow_runs[0].conclusion')
-            if [ "$(git rev-parse HEAD^1)" != "$PUSHED_ONTO" ] || [ "$earlier" != success ]; then
-              exit 0
-            fi
-          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "unread=true" >> "$GITHUB_OUTPUT"
       - if: steps.files.outputs.unread == 'true'
         uses: *pnpm-setup
@@ -156,6 +178,8 @@ jobs:
         if: steps.files.outputs.unread == 'true'
         timeout-minutes: 3
         shell: bash
+        env:
+          BASE: ${{ steps.files.outputs.base }}
         run: |
           pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
           task_hashes() {
@@ -163,26 +187,31 @@ jobs:
               jq --compact-output '[.tasks[] | {taskId, hash}] | sort_by(.taskId)'
           }
           merged=$(task_hashes)
-          git checkout --quiet HEAD^1
+          git checkout --quiet "$BASE"
           if [ -n "$merged" ] && [ "$merged" != '[]' ] && [ "$(task_hashes)" = "$merged" ]; then
             echo "unread=true" >> "$GITHUB_OUTPUT"
           fi
 
   macos-cache:
     name: Check the macOS agent cache
-    if: github.event_name == 'push' || github.base_ref == 'main'
+    if: >-
+      ${{
+        github.ref == 'refs/heads/main' ||
+        inputs.macos ||
+        github.head_ref == 'changeset-release/main' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     continue-on-error: true
     outputs:
       status: ${{ steps.agent.outputs.status }}
-      release: ${{ steps.release.outputs.cache-hit == 'true' || steps.agent.outputs.release == 'true' }}
+      release: ${{ steps.release.outputs.cache-hit }}
       release-key: ${{ steps.release.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
       - id: release
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -195,55 +224,32 @@ jobs:
           path: .turbo/cache
           key: agent-macos-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-${{ github.sha }}
           restore-keys: agent-macos-${{ hashFiles('.github/workflows/ci.yml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}-
-      - if: steps.restore.outputs.cache-matched-key || github.event_name == 'pull_request'
+      - if: steps.restore.outputs.cache-matched-key
         uses: *pnpm-setup
         with:
           install: false
       - id: agent
-        if: steps.restore.outputs.cache-matched-key || github.event_name == 'pull_request'
+        if: steps.restore.outputs.cache-matched-key
         timeout-minutes: 3
         shell: bash
-        env:
-          COMPARE_WITH_BASE: ${{ github.event_name == 'pull_request' }}
         run: |
           pnpm install --filter '@fleetfrog/monorepo>turbo' --frozen-lockfile --ignore-scripts
-          agent_task() {
-            pnpm --silent "$1" --filter=@fleetfrog/agent --dry=json |
-              jq -r ".tasks[] | select(.taskId == \"@fleetfrog/agent#$1\") | $2"
-          }
-          status=$(agent_task test:unit .cache.status)
-          if [ "$COMPARE_WITH_BASE" = true ] &&
-            git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml package.json pnpm-lock.yaml pnpm-workspace.yaml apps/hub/package.json; then
-            tests=$(agent_task test:unit .hash)
-            build=$(agent_task build .hash)
-            git checkout --quiet HEAD^1
-            if [ "$status" != HIT ] && [ -n "$tests" ] && [ "$(agent_task test:unit .hash)" = "$tests" ]; then
-              status=UNCHANGED
-            fi
-            if [ -n "$build" ] && [ "$(agent_task build .hash)" = "$build" ]; then
-              echo "release=true" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+          status=$(pnpm --silent test:unit --filter=@fleetfrog/agent --dry=json |
+            jq -r '.tasks[] | select(.taskId == "@fleetfrog/agent#test:unit") | .cache.status')
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
   agents-macos:
     name: Agents on macOS
-    needs: [macos-cache, build]
+    needs: [macos-cache, verify]
     if: >-
       ${{
         !cancelled() &&
-        needs.build.result == 'success' &&
+        needs.verify.result == 'success' &&
         needs.macos-cache.result != 'skipped' &&
         needs.macos-cache.result != 'cancelled' &&
-        !contains(fromJSON('["HIT", "UNCHANGED"]'), needs.macos-cache.outputs.status) &&
-        !(github.head_ref == 'changeset-release/main' &&
-          github.event.pull_request.head.repo.full_name == github.repository)
+        needs.macos-cache.outputs.status != 'HIT'
       }}
-    runs-on: >-
-      ${{
-        (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-        vars.MAC_RUNNER || 'macos-15'
-      }}
+    runs-on: ${{ github.event_name != 'pull_request' && vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - *checkout
@@ -266,8 +272,16 @@ jobs:
 
   macos-release:
     name: Mac release build
-    needs: macos-cache
-    if: ${{ !cancelled() && needs.macos-cache.result != 'skipped' && needs.macos-cache.outputs.release != 'true' }}
+    needs: [macos-cache, verify]
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.verify.result == 'success' &&
+        (github.event_name == 'pull_request' || inputs.macos) &&
+        needs.macos-cache.result != 'skipped' &&
+        needs.macos-cache.result != 'cancelled' &&
+        needs.macos-cache.outputs.release != 'true'
+      }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -301,6 +315,7 @@ jobs:
     runs-on: *linux
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'push' && 1 || 6 }}
       matrix:
         width: [desktop, phone]
         shard: [1, 2, 3]
@@ -373,7 +388,7 @@ jobs:
       - *restore-builds
       - run: pnpm build --filter=@fleetfrog/agent
       - run: pnpm test:compose fleetfrog-hub:test
-      - if: github.head_ref == 'changeset-release/main'
+      - if: (github.head_ref || github.ref_name) == 'changeset-release/main'
         run: pnpm test:compose:release fleetfrog-hub:test
       - if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
