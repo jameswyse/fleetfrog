@@ -298,8 +298,8 @@ jobs:
 
   e2e:
     name: Deterministic e2e (${{ matrix.width }}, ${{ matrix.shard }}/3)
-    needs: build
-    if: *after-build
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.build.result != 'cancelled' }}
     timeout-minutes: 20
     runs-on: *linux
     strategy:
@@ -308,15 +308,26 @@ jobs:
         width: [desktop, phone]
         shard: [1, 2, 3]
     steps:
-      - *checkout
-      - *install
-      - *restore-builds
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: &e2e-reads-the-change needs.changes.outputs.unread != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: *e2e-reads-the-change
+        uses: *pnpm-setup
+        with:
+          cache: true
+      - if: *e2e-reads-the-change
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with: *build-cache
+      - if: *e2e-reads-the-change
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --only-shell chromium
-      - run: |
+      - if: *e2e-reads-the-change
+        run: pnpm exec playwright install --only-shell chromium
+      - if: *e2e-reads-the-change
+        run: |
           accounts=(tests/e2e/{approvals,authentication,connectMachine,library,updateScreen}.e2e.ts)
           projects=(tests/e2e/{clientSignIn,commandPalette,projects,sessions}.e2e.ts)
           case ${{ matrix.shard }} in
