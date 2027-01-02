@@ -6,7 +6,6 @@ import { ToastProvider } from "effect/ui/kit";
 import { ArrowLeft } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -72,6 +71,9 @@ function describeFile({ mine, theirs, executable }: ConflictReview, side: Side) 
     .join(" · ");
 }
 
+const settled = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
+  !result.waiting && AsyncResult.isSuccess(result) ? result.value : null;
+
 export const SkillUpdatePage = Html.component({
   name: "SkillUpdatePage",
   props: Schema.Struct({ owner: Schema.String, route: UpdateRoute }),
@@ -110,7 +112,7 @@ export const SkillUpdatePage = Html.component({
           kept: { ...$.model.kept, files: { ...$.model.kept.files, [path]: take } },
         }),
       Applied: ($) => {
-        const review = loadedValue($.queries.review);
+        const review = settled($.queries.review);
         const commit = review?.update.source?.commit;
 
         if (!review || commit === undefined) {
@@ -153,7 +155,7 @@ export const SkillUpdatePage = Html.component({
       const { owner, route } = h.props;
       const { name } = route.params;
       const isFormatted = route.search.view === "formatted";
-      const review = loadedValue(h.queries.review);
+      const review = settled(h.queries.review);
       const applying = h.isRunning(ApplyUpdate);
 
       const back = h.a
@@ -201,7 +203,7 @@ export const SkillUpdatePage = Html.component({
         return h.div.class("space-y-3").children(
           back,
           heading(),
-          AsyncResult.isSuccess(h.queries.review)
+          AsyncResult.isSuccess(h.queries.review) && !h.queries.review.waiting
             ? h.div.class(emptyPanel).children(
                 h.h2.class("font-medium text-ink").children(`There’s no update for ${name}`),
                 h.p.children(

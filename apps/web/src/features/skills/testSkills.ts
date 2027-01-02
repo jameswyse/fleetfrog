@@ -518,7 +518,10 @@ export const openSkills = Effect.fnUntraced(function* (
 
       case "ApplySkillUpdate": {
         const { name, checksum, commit, choices } = asked.payload;
-        const found = yield* updateFor(current, name);
+
+        const found = yield* Effect.catchTag(updateFor(current, name), "InvalidAction", () =>
+          Effect.fail(new ActionChanged()),
+        );
 
         if (found.current.checksum !== checksum || found.update.source?.commit !== commit) {
           return yield* new ActionChanged();

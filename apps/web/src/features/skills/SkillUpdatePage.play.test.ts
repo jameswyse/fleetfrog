@@ -5,6 +5,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -229,6 +230,60 @@ test(
       assert.equal(address(), "/skills/set/graft/update");
       yield* play.expect(HtmlLocator.role("alert")).toHaveText(/so nothing was added/u);
       yield* play.expect(has("example/orchard-skills · ccccccc → eeeeeee")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choices made for an update that changed can't be sent for the one that replaced it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const newest = skillItem(
+        "graft",
+        [
+          skillFile("SKILL.md", steps("Cut straight.", "Seal it.")),
+          skillFile("notes.md", "Spring.\n"),
+          skillFile("seeds.md", "Newer seeds.\n"),
+        ],
+        { ...orchardSkills, commit: "e".repeat(40) },
+      );
+
+      const opened = yield* openSkills(
+        reviewing,
+        { ...published, draft: [draftOf("graft", edited)] },
+        { updates },
+      );
+
+      const { play, arrive, applied, hold, release, refuse, accept } = opened;
+      const add = button("Add update to draft");
+      const choice = HtmlLocator.role("radio");
+
+      yield* play.change(radio("The repository’s", "SKILL.md"), { checked: true });
+      yield* play.change(radio("Yours", "seeds.md"), { checked: true });
+      yield* arrive({ base, update: newest });
+      yield* hold("ReadSkillUpdate");
+      yield* play.click(add);
+
+      assert.equal(applied.length, 1);
+      yield* play.expect(choice).toBeAbsent();
+      yield* play.expect(add).toBeAbsent();
+
+      refuse("ReadSkillUpdate", new StorageUnavailable());
+      yield* release;
+      yield* play.expect(choice).toBeAbsent();
+      yield* play.expect(add).toBeAbsent();
+
+      accept("ReadSkillUpdate");
+      yield* play.click(button("Try again"));
+      yield* play.expect(has("example/orchard-skills · ccccccc → eeeeeee")).toExist();
+      yield* play.expect(add).toHaveAttribute("aria-disabled", "true");
+      yield* play.click(add);
+      yield* play.expectIgnored();
+      assert.equal(applied.length, 1);
+      assert.deepEqual(
+        (yield* opened.draft).map(({ item }) => item?.checksum),
+        [edited.checksum],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
