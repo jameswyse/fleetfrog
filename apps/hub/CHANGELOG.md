@@ -1,5 +1,28 @@
 # @fleetfrog/hub
 
+## 2.2.0
+
+### Minor Changes
+
+- Update imported skills. FleetFrog checks each imported skill's repository about once a day and marks the skill **Update** when its files there have changed. Open the skill, choose **Review update** to read the changes, then **Add update to draft**. FleetFrog combines your own edits with the update, and you choose what to keep where you and the repository changed the same lines or the same file that isn't text. ([#1035](https://github.com/jameswyse/fleetfrog/pull/1035))
+- Keep skills, `AGENTS.md` and `CLAUDE.md` on the hub as published versions with one draft. A client that can read **All projects**, including one you connected earlier, can read them and their unpublished changes. ([#994](https://github.com/jameswyse/fleetfrog/pull/994))
+- Let a coding agent edit your skills draft. Turn on **Allow editing the skills draft** for a client under **Settings › Clients**, and it can add, edit and remove skills and instruction files with the `skills-write`, `skills-remove` and `skills-discard` tools or `fleetfrog skills`. It can ask you to publish but can't publish: the request shows every changed file, and you choose which changes to include. ([#1005](https://github.com/jameswyse/fleetfrog/pull/1005))
+- Import skills from a GitHub repository. On **Skills**, choose **Add**, then **Import from GitHub**, enter a repository and tick the skills to copy into your draft. Each one records the repository and commit it came from. ([#1020](https://github.com/jameswyse/fleetfrog/pull/1020))
+- Alert when the database's indexes are out of date. PostgreSQL sorts text by rules from its operating system, and a newer image can change them under indexes that were built with the old ones. The alert links to the steps that rebuild them, and `compose.yaml` now names the PostgreSQL image's Debian release so new installs don't move to another by themselves. To do the same on an existing install, change `postgres:18` to `postgres:18-trixie` in your `compose.yaml`. ([#1013](https://github.com/jameswyse/fleetfrog/pull/1013))
+
+### Patch Changes
+
+- Sync the other projects to T3 Code when one has changed since you opened the page. FleetFrog used to skip the whole computer. ([#984](https://github.com/jameswyse/fleetfrog/pull/984))
+- Stop the database writing temporary files to disk each time a long session's tool calls are prepared or a much-copied session's threads are matched. A hub with long sessions now writes far less to its disk. ([#1004](https://github.com/jameswyse/fleetfrog/pull/1004))
+- Correct Antigravity resets that Usage already lists as early when they came on time. The upgrade records them as due when their period began. ([#1033](https://github.com/jameswyse/fleetfrog/pull/1033))
+- Stop calling a reset early when the provider clears the use hours after the limit's new period began. Usage listed Antigravity's weekly reset as "7 days early", and the Mac menu bar and phone notification called it a nice surprise. ([#1032](https://github.com/jameswyse/fleetfrog/pull/1032))
+- Stop reading every session from the database every two seconds while a session's upload is unfinished. The hub now uses less CPU while idle. ([#1037](https://github.com/jameswyse/fleetfrog/pull/1037))
+- Leave a file alone when the Library's record of it points outside the Library's folder. A damaged database could otherwise make the hourly clean-up delete other files. Archived items recorded as replacing each other no longer stall the Library. ([#1001](https://github.com/jameswyse/fleetfrog/pull/1001))
+- Stop reading every session from the database every two seconds while nothing is waiting to be counted or described. An idle hub now does far less database work. ([#1003](https://github.com/jameswyse/fleetfrog/pull/1003))
+- Name the clones on the same machine that borrow Git history from a repo before you archive it. Those clones break when the repo moves, and work again if you unarchive it. ([#987](https://github.com/jameswyse/fleetfrog/pull/987))
+- In the iPhone, iPad and Android apps, list pinned files and folders first, then other folders, then other files. ([#985](https://github.com/jameswyse/fleetfrog/pull/985))
+- A session whose log was deleted from the computer before FleetFrog collected all of it now shows as Ended short, and the hub stops waiting for the rest. ([#1054](https://github.com/jameswyse/fleetfrog/pull/1054))
+
 ## 2.1.0
 
 ### Minor Changes
