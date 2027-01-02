@@ -115,6 +115,7 @@ const mediaTypes = new Map([
   ["css", "text/css"],
   ["csv", "text/csv"],
   ["flac", "audio/flac"],
+  ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
   ["gif", "image/gif"],
   ["glb", "model/gltf-binary"],
   ["gltf", "model/gltf+json"],

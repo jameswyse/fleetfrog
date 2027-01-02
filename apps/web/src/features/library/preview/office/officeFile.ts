@@ -1,8 +1,9 @@
 import { Schema } from "effect";
 
+import { SavedWordDocument } from "./savedWordDocument.ts";
 import { SavedWorkbook } from "./savedWorkbook.ts";
 
-export const OfficeFormat = Schema.Literals(["xlsx"]);
+export const OfficeFormat = Schema.Literals(["xlsx", "docx"]);
 export type OfficeFormat = typeof OfficeFormat.Type;
 
 export interface OfficeRequest {
@@ -12,6 +13,7 @@ export interface OfficeRequest {
 
 export const OfficeFile = Schema.TaggedUnion({
   Workbook: SavedWorkbook.fields,
+  Document: SavedWordDocument.fields,
   TooLarge: {},
   Unreadable: {},
 });

@@ -2,7 +2,7 @@ import { parser, type QualifiedTag } from "sax";
 
 import {
   deepestTag,
-  longestText,
+  longestCell,
   longestToken,
   mostNodesInPiece,
   mostTextInPiece,
@@ -22,6 +22,18 @@ const prefixes = new Map([
   ["http://purl.oclc.org/ooxml/officeDocument/relationships", "r"],
   ["http://schemas.openxmlformats.org/spreadsheetml/2006/main", "x"],
   ["http://purl.oclc.org/ooxml/spreadsheetml/main", "x"],
+  ["http://schemas.openxmlformats.org/wordprocessingml/2006/main", "w"],
+  ["http://purl.oclc.org/ooxml/wordprocessingml/main", "w"],
+  ["http://schemas.openxmlformats.org/drawingml/2006/main", "a"],
+  ["http://purl.oclc.org/ooxml/drawingml/main", "a"],
+  ["http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing", "wp"],
+  ["http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing", "wp"],
+  ["http://schemas.openxmlformats.org/drawingml/2006/picture", "pic"],
+  ["http://purl.oclc.org/ooxml/drawingml/picture", "pic"],
+  ["http://schemas.openxmlformats.org/markup-compatibility/2006", "mc"],
+  ["http://schemas.microsoft.com/office/word/2010/wordprocessingShape", "wps"],
+  ["http://schemas.microsoft.com/office/word/2010/wordprocessingGroup", "wpg"],
+  ["urn:schemas-microsoft-com:vml", "v"],
 ]);
 
 interface Reading {
@@ -43,10 +55,23 @@ function nameIn({ uri, local }: { readonly uri: string; readonly local: string }
   return prefix === undefined ? null : `${prefix}:${local}`;
 }
 
+const nothing: ReadonlySet<string> = new Set();
+
 export function eachElement(
   bytes: Uint8Array,
   path: ReadonlyArray<string>,
   visit: (element: XmlElement) => boolean,
+  {
+    unread = nothing,
+    longestText = longestCell,
+    mostNodes = mostNodesInPiece,
+    visitCut,
+  }: {
+    readonly unread?: ReadonlySet<string>;
+    readonly longestText?: number;
+    readonly mostNodes?: number;
+    readonly visitCut?: (started: XmlElement) => void;
+  } = {},
 ) {
   const reader = parser(true, {
     xmlns: true,
@@ -67,6 +92,28 @@ export function eachElement(
     reading.failure = failure;
   };
 
+  const finishWith = (visited: () => boolean) => {
+    try {
+      reading.finished = !visited();
+    } catch (cause) {
+      stop(cause instanceof Error ? cause : new Error("The file couldn't be read.", { cause }));
+    }
+  };
+
+  const stopTooLarge = () => {
+    const started = open[ancestors.length];
+
+    if (visitCut === undefined || !isElement(started)) {
+      stop(officeTooLarge);
+    } else {
+      finishWith(() => {
+        visitCut(started);
+
+        return false;
+      });
+    }
+  };
+
   const addText = (text: string) => {
     const element = open.at(-1);
 
@@ -80,7 +127,7 @@ export function eachElement(
     piece.characters += added.length;
 
     if (piece.characters > mostTextInPiece) {
-      stop(officeTooLarge);
+      stopTooLarge();
     }
   };
 
@@ -102,7 +149,7 @@ export function eachElement(
     const starts =
       open.length === ancestors.length && follows && (wanted === "*" || wanted === name);
 
-    if (name === null || !(starts || isElement(parent))) {
+    if (name === null || unread.has(name) || !(starts || isElement(parent))) {
       open.push(null);
 
       return;
@@ -130,8 +177,8 @@ export function eachElement(
     open.push(element);
     piece.nodes += 1;
 
-    if (piece.nodes > mostNodesInPiece) {
-      stop(officeTooLarge);
+    if (piece.nodes > mostNodes) {
+      stopTooLarge();
     }
   };
 
@@ -142,11 +189,7 @@ export function eachElement(
       return;
     }
 
-    try {
-      reading.finished = !visit(closed);
-    } catch (cause) {
-      stop(cause instanceof Error ? cause : new Error("The file couldn't be read.", { cause }));
-    }
+    finishWith(() => visit(closed));
   };
 
   Object.assign(reader, {

@@ -16,6 +16,7 @@ import { kinds } from "../libraryTypes.ts";
 import { ShownTicks } from "./markdown/MarkdownDocument.ts";
 import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
+import { WordPreview } from "./office/WordPreview.ts";
 import { WorkbookPreview } from "./office/WorkbookPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { PreviewFile } from "./previewFile.ts";
@@ -234,6 +235,20 @@ export const FileView = Html.component({
               ...(standaloneFrom && { standaloneFrom }),
             },
             onEmit: { Retried: () => Message.Retried() },
+          });
+        case "word":
+          return WordPreview(h, {
+            key: file.path,
+            props: {
+              file,
+              kind,
+              ...(icon && { icon }),
+              ...(standaloneFrom && { standaloneFrom }),
+            },
+            onEmit: {
+              Read: ({ headings }) => Message.ReadHeadings({ path: file.path, headings }),
+              Retried: () => Message.Retried(),
+            },
           });
         case "text":
           return TextPreview(h, {

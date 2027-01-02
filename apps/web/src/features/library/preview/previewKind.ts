@@ -14,6 +14,7 @@ export type PreviewKind =
   | "markdown"
   | "table"
   | "workbook"
+  | "word"
   | "text"
   | "none";
 
@@ -30,7 +31,10 @@ const modelFormats = new Map<string, ModelFormat>([
 
 export const modelFormat = (mediaType: string) => modelFormats.get(mediaType);
 
-const workbookType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const officeKinds = new Map<string, PreviewKind>([
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "workbook"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "word"],
+]);
 
 export function previewKind(
   { mediaType, size }: Pick<LibraryFile, "mediaType" | "size">,
@@ -68,9 +72,9 @@ export function previewKind(
     return "table";
   }
 
-  if (mediaType === workbookType && place === "dashboard") {
-    return "workbook";
+  if (isText(mediaType)) {
+    return "text";
   }
 
-  return isText(mediaType) ? "text" : "none";
+  return (place === "dashboard" ? officeKinds.get(mediaType) : undefined) ?? "none";
 }
