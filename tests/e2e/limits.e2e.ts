@@ -61,9 +61,12 @@ test("[deterministic] the top menu fits on one line and stays in place while act
       fits: boolean;
       running: boolean;
       settings: boolean;
+      hidden: number;
       links: ReadonlyArray<{ left: number; top: number }>;
     }>(`(() => {
       const bar = document.querySelector("header > div");
+      const links = [...bar.querySelectorAll("nav a")];
+      const shown = links.filter((link) => link.offsetWidth > 0);
 
       return {
         fits: bar.scrollWidth <= bar.clientWidth,
@@ -71,22 +74,22 @@ test("[deterministic] the top menu fits on one line and stays in place while act
           link.textContent.startsWith("Actions: "),
         ),
         settings: bar.querySelector("a[aria-label='Settings']").offsetWidth > 0,
-        links: [...bar.querySelectorAll("nav a")]
-          .filter((link) => link.offsetWidth > 0)
-          .map((link) => {
-            const { left, top } = link.getBoundingClientRect();
+        hidden: links.length - shown.length,
+        links: shown.map((link) => {
+          const { left, top } = link.getBoundingClientRect();
 
-            return { left, top };
-          }),
+          return { left, top };
+        }),
       };
     })()`);
 
   const linesOfLinks = async () => {
-    const { fits, links, settings } = await bar();
+    const { fits, hidden, links, settings } = await bar();
+    const shown = hidden === 0 ? "all" : "some";
 
     return {
       fits,
-      links: links.length,
+      links: links.length === 0 ? "none" : shown,
       lines: new Set(links.map(({ top }) => top)).size,
       settings,
     };
@@ -98,12 +101,22 @@ test("[deterministic] the top menu fits on one line and stays in place while act
     for (const width of [320, 768]) {
       await browser.setViewport({ width, height: 844 });
       await expect(screen.getByRole("button", { name: "Repos, menu" })).toBeVisible();
-      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 0, lines: 0, settings: false });
+      await expect.poll(linesOfLinks).toEqual({
+        fits: true,
+        links: "none",
+        lines: 0,
+        settings: false,
+      });
     }
 
     for (const width of [1600, 1280, 1024, 1023, 1007, 820]) {
       await browser.setViewport({ width, height: 844 });
-      await expect.poll(linesOfLinks).toEqual({ fits: true, links: 10, lines: 1, settings: true });
+      await expect.poll(linesOfLinks).toEqual({
+        fits: true,
+        links: "all",
+        lines: 1,
+        settings: true,
+      });
     }
 
     const idle = await bar();
