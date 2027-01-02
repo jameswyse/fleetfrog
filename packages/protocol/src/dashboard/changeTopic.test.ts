@@ -32,6 +32,7 @@ test("open pages hear about every request except the agreed ones", () => {
     "Event",
     "FailedCalls",
     "FindNames",
+    "FindRepositorySkills",
     "Guide",
     "InsightOverview",
     "Insights",

@@ -177,7 +177,7 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
     return yield* refuse("The demo can’t read from GitHub.");
   }
 
-  const token = yield* tokenFor(user, asked);
+  const token = role === "admin" ? yield* tokenFor(user, asked) : null;
   const owner = asked.split("/")[0] ?? asked;
 
   const send = (request: HttpClientRequest.HttpClientRequest) =>

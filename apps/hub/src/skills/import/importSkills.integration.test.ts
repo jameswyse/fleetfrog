@@ -1,9 +1,10 @@
-import { Effect } from "effect";
+import { Effect, type Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { makeClient, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
+import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { installation } from "../../client/testInstallation.ts";
@@ -47,6 +48,7 @@ const withRepositories = <A, E, R>(
       readonly mine: ReturnType<typeof skillsFor>;
       readonly agent: Client;
       readonly connect: Effect.Effect<unknown, { readonly _tag: string }>;
+      readonly demoted: Effect.Effect<Client, { readonly _tag: string }, Scope.Scope>;
     } & Pick<ReturnType<typeof testSkillRepositories>, "requests" | "limited">,
   ) => Effect.Effect<A, E, R>,
   role: "admin" | "user" = "admin",
@@ -71,11 +73,35 @@ const withRepositories = <A, E, R>(
         { headers: { cookie } },
       );
 
+      const demoted = Effect.gen(function* () {
+        const email = Email.make("owner@example.test");
+
+        const { id: userId } = yield* Effect.flatMap(
+          hub.users.findByEmail(email),
+          Effect.fromOption,
+        );
+
+        yield* hub.signIn("keeper");
+        yield* hub.users.update({
+          userId,
+          email,
+          displayName: "owner",
+          role: "user",
+          actorId: null,
+        });
+
+        return yield* makeClient({
+          url: hub.url,
+          headers: { cookie: `${hub.sessions.cookie}=${yield* hub.sessions.start(userId)}` },
+        });
+      });
+
       return yield* body({
         client,
         mine: skillsFor(client),
         agent: grant.client,
         connect,
+        demoted,
         requests: stub.requests,
         limited: stub.limited,
       });
@@ -337,6 +363,47 @@ test(
           );
         }),
       "user",
+    ),
+  ),
+);
+
+test(
+  "an admin who saved a token and is no longer an admin can't read a private repository with it",
+  liveEffect(() =>
+    withRepositories(
+      async () => ({
+        "orchard/cellar": { ...(await tools()), token },
+        "meadow/tools": await tools(),
+      }),
+      ({ client, connect, demoted, requests }) =>
+        Effect.gen(function* () {
+          yield* connect;
+          const found = yield* client("FindRepositorySkills", { repository: "orchard/cellar" });
+          const later = yield* demoted;
+          const sentBefore = requests.length;
+
+          const refusal =
+            "GitHub has no public repository called orchard/cellar. Only an admin can import from a private one.";
+
+          assert.equal(
+            yield* reason(later("FindRepositorySkills", { repository: "orchard/cellar" })),
+            refusal,
+          );
+          assert.equal(
+            yield* reason(later("ImportSkills", chosen(found, "skills/graft"))),
+            refusal,
+          );
+
+          const open = yield* later("FindRepositorySkills", { repository: "meadow/tools" });
+
+          assert.deepEqual(yield* later("ImportSkills", chosen(open, "skills/graft")), {
+            imported: ["graft"],
+          });
+          assert.deepEqual(
+            [...new Set(requests.slice(sentBefore).map(({ token: sent }) => sent))],
+            [null],
+          );
+        }),
     ),
   ),
 );
