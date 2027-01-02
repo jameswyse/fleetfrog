@@ -21,17 +21,18 @@ import {
 } from "../skillStorage.ts";
 import { openRepository, type Importer } from "./githubArchive.ts";
 import { keptToFind, skillsInArchive } from "./skillsInArchive.ts";
+import { saveCheck } from "./sourceChecks.ts";
 
 import type { FindRepositorySkills, ImportSkills } from "@fleetfrog/protocol/skills/skillImport";
 import type { SkillFile, SkillItem } from "@fleetfrog/protocol/skills/skillSet";
 
 import type { ArchiveFile, ArchiveSkill } from "./skillsInArchive.ts";
 
-const oneAtATime = Semaphore.withPermit(Semaphore.makeUnsafe(1));
+export const oneAtATime = Semaphore.withPermit(Semaphore.makeUnsafe(1));
 
 type Repository = Effect.Success<ReturnType<typeof openRepository>>;
 
-const readSkills = Effect.fnUntraced(function* (
+export const readSkills = Effect.fnUntraced(function* (
   { repository, read }: Repository,
   commit: string,
   needed: (skill: ArchiveSkill) => readonly ArchiveFile[],
@@ -81,7 +82,7 @@ export const findRepositorySkills = Effect.fn("Skills.findInRepository")(functio
   };
 }, oneAtATime);
 
-const where = (repository: string, folder: string) =>
+export const where = (repository: string, folder: string) =>
   folder === "" ? `the top of ${repository}` : `${folder} in ${repository}`;
 
 const chosenSkills = Effect.fnUntraced(function* (
@@ -177,6 +178,7 @@ export const importSkills = Effect.fn("Skills.import")(function* (input: ImportS
         );
 
         yield* keepSource(owner, { ...item, source });
+        yield* saveCheck(owner, source, { commit: source.commit });
         yield* saveDraft(owner, { name: item.name, item, editedBy: null });
         imported.push(item);
       }
