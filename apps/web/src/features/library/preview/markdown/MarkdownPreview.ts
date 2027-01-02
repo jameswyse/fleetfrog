@@ -13,6 +13,7 @@ import { measureHeight } from "../measureHeight.ts";
 import { PreviewFile } from "../previewFile.ts";
 import { previewEmpty, previewFailure, previewLoading } from "../previewNotice.ts";
 import { PreviewPlace } from "../previewPlace.ts";
+import { readingColumn } from "./documentViews.ts";
 import { MarkdownDocument, ShownTicks } from "./MarkdownDocument.ts";
 import { SavedDocument } from "./prepareDocument.ts";
 import { ReadDocument } from "./ReadDocument.ts";
@@ -95,9 +96,7 @@ export const MarkdownPreview = Html.component({
           : h.div
               .attr("data-printed-document", "")
               .onMount(measureHeight().pipe(Mount.map((height) => Message.Measured({ height }))))
-              .class(
-                "mx-auto max-w-3xl space-y-4 px-5 py-6 max-xs:px-3 text-[0.9375rem] leading-relaxed sm:px-8",
-              )
+              .class(readingColumn)
               .children(
                 MarkdownDocument(h, {
                   props: { saved: shown, path: file.path, place, ticks, isDraft: false },

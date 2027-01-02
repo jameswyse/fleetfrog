@@ -93,6 +93,10 @@ Setting the `MAC_RUNNER` Actions variable to another runner's label moves the ma
 
 Before requesting a Mac, CI checks for a previous macOS test result with the same inputs, and whether a pull request changes those inputs at all. When Turbo finds a result, or the inputs match the base branch, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac. The tests wait for the build to pass, and don't run on the Version packages pull request, which changes nothing in the agent but its version and changelog.
 
+The **Mac release build** check is skipped the same way when a pull request changes none of what the agent's build reads.
+
+When a pull request to `main`, or a merge into it, changes only `docs`, `apps/mobile`, changesets and the Markdown files at the top of the repository, CI skips the end-to-end tests and the **Hub image** check, which read none of those files. The six end-to-end checks still report as passed. If CI can't tell what a change touches, it runs everything.
+
 The **Windows agent** workflow runs when the agent changes. It tests the [Windows build](../../apps/agent/README.md#try-it-on-windows) and saves the program for x64 and ARM PCs with the run. It isn't required to merge.
 
 When CI, the release workflow or the Windows agent workflow fails on `main`, the **Main alerts** workflow opens an issue labelled `main-alert` and assigns it to the repository's owner. Close the issue once `main` is fixed, because no new one is opened for that workflow while it is open. `AGENTS.md` tells agents to check for these issues when they start work, fix the cause and close them. It also opens one when jobs have waited more than 20 minutes for the `MAC_RUNNER` runner and none is running there.

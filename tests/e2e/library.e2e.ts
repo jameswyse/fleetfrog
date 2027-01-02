@@ -9,6 +9,17 @@ import { expect } from "e2e";
 import { Predicate } from "effect";
 import { chromium } from "playwright";
 
+import {
+  numbered,
+  paragraph,
+  run,
+  styled,
+  wordOf,
+} from "../../apps/web/src/features/library/preview/office/wordSamples.ts";
+import {
+  rowsOf,
+  workbookOf,
+} from "../../apps/web/src/features/library/preview/office/workbookSamples.ts";
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { owner } from "../../tools/e2e/environment.ts";
 import { fleetDirectory, fleetReportDirectory } from "../../tools/e2e/fleetDirectory.ts";
@@ -2460,11 +2471,131 @@ testOwner(
         return Math.round(heading.top - scroller.getBoundingClientRect().top - scroller.clientTop);
       })()`);
 
+    const scrolledDown = () =>
+      browser.evaluate<number>(
+        `document.querySelector("table").closest("[data-link-scroller]").scrollTop`,
+      );
+
     await expect.poll(headingBelowTop).toBe(0);
     await screen.getByRole("button", { name: "Litres" }).click();
     await expect(screen.getByRole("row").nth(1)).toContainText("Bed 120");
+    await expect.poll(scrolledDown).toBe(0);
+    await screen.getByRole("button", { name: "Use the first row as data" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Column 3" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(122);
+    await screen.getByRole("button", { name: "Use the first row as headings" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Litres" })).toBeVisible();
     await screen.getByRole("button", { name: "Show the text" }).click();
     await expect(screen.getByText('Bed 1,"Gate, north side",120', { exact: false })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a spreadsheet opens as tables, one sheet at a time, and one that can't be read says so",
+  async ({ fleet, browser, screen }) => {
+    const beds = Array.from({ length: 620 }, (_, index) => [
+      `Bed ${index + 1}`,
+      "North field",
+      String(620 - index),
+    ]);
+
+    await addItem({ fleet, browser, screen }, "Planting plan", {
+      "planting.xlsx": workbookOf({
+        sheets: [
+          { name: "Beds", rows: rowsOf([["Bed", "Field", "Seedlings"], ...beds]) },
+          { name: "Prices", rows: rowsOf([["Tray of 12", "18.5"]]) },
+          { name: "Workings", rows: rowsOf([["Margin", "0.4"]]), state: "hidden" },
+        ],
+      }),
+    });
+
+    const sheets = screen.getByRole("tablist", { name: "Sheets" });
+
+    await expect(sheets.getByRole("tab")).toHaveCount(2);
+    await expect(screen.getByRole("columnheader", { name: "Seedlings" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(501);
+    await screen.getByRole("button", { name: "Show more rows" }).click();
+    await expect(screen.getByRole("row")).toHaveCount(621);
+    await screen.getByRole("button", { name: "Seedlings" }).click();
+    await expect(screen.getByRole("row").nth(1)).toContainText("Bed 620");
+    await sheets.getByRole("tab", { name: "Prices" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Tray of 12" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(1);
+    await screen.getByRole("button", { name: "Use the first row as data" }).click();
+    await expect(screen.getByRole("cell", { name: "18.5" })).toBeVisible();
+    await sheets.getByRole("tab", { name: "Beds" }).click();
+    await expect(screen.getByRole("cell", { name: "Seedlings" })).toBeVisible();
+
+    await addItem({ fleet, browser, screen }, "Torn plan", { "torn.xlsx": "not a spreadsheet" });
+    await expect(
+      screen.getByText("This file couldn’t be shown. Download it to open it."),
+    ).toBeVisible();
+    await expect(link(screen, "Download")).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a Word document opens as a document with its headings, lists, tables, links and pictures",
+  async ({ fleet, browser, screen }) => {
+    const row = (...cells: ReadonlyArray<string>) =>
+      `<w:tr>${cells.map((cell) => `<w:tc>${paragraph(cell)}</w:tc>`).join("")}</w:tr>`;
+
+    const picture = `<w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="952500"/><wp:docPr id="1" name="pond" descr="The pond from the jetty"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="pond"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+
+    await addItem({ fleet, browser, screen }, "Pond guide", {
+      "pond-guide.docx": wordOf({
+        styles: `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>`,
+        lists: `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
+        links: [
+          { id: "notes", type: "hyperlink", target: "https://example.com/pond", outside: true },
+          { id: "script", type: "hyperlink", target: "javascript:alert(1)", outside: true },
+          { id: "pond", type: "image", target: "media/pond.png" },
+        ],
+        files: { "word/media/pond.png": dot },
+        body: [
+          paragraph("Before you start", styled("Heading1")),
+          paragraph(
+            run("Bring ") +
+              run("waders", "<w:b/>") +
+              run(" and read the ") +
+              `<w:hyperlink r:id="notes">${run("pond notes")}</w:hyperlink>` +
+              run(", not the ") +
+              `<w:hyperlink r:id="script">${run("old notes")}</w:hyperlink>`,
+          ),
+          paragraph("Count the frogs", numbered(1)),
+          paragraph("Lock the shed", numbered(1)),
+          `<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>${paragraph("Week")}</w:tc><w:tc>${paragraph("Frogs")}</w:tc></w:tr>${row("One", "14")}</w:tbl>`,
+          paragraph(picture),
+        ].join(""),
+      }),
+    });
+
+    await expect(screen.getByRole("heading", { name: "Before you start" })).toBeVisible();
+    await expect
+      .poll(() => browser.evaluate<string>(`document.querySelector("strong")?.textContent ?? ""`))
+      .toBe("waders");
+    await expect(screen.getByRole("link", { name: "pond notes" })).toHaveAttribute(
+      "href",
+      "https://example.com/pond",
+    );
+    await expect(screen.getByText("old notes", { exact: false })).toBeVisible();
+    await expect(screen.getByRole("link", { name: "old notes" })).toHaveCount(0);
+    await expect(screen.getByRole("listitem").filter({ hasText: "Lock the shed" })).toBeVisible();
+    await expect(screen.getByRole("columnheader", { name: "Frogs" })).toBeVisible();
+    await expect(screen.getByRole("cell", { name: "14" })).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate<number>(
+          `document.querySelector('img[alt="The pond from the jetty"]')?.naturalWidth ?? 0`,
+        ),
+      )
+      .toBe(1);
+    await expect(link(screen, "Download")).toBeVisible();
+
+    await addItem({ fleet, browser, screen }, "Torn guide", { "torn.docx": "not a document" });
+    await expect(
+      screen.getByText("This file couldn’t be shown. Download it to open it."),
+    ).toBeVisible();
   },
 );
 

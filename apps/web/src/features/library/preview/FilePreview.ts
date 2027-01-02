@@ -22,7 +22,7 @@ import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
-import { otherView } from "./otherView.ts";
+import { otherFirstRow, otherView } from "./otherView.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
@@ -40,6 +40,7 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
   ShowedSource: { path: Schema.String },
   ShowedPage: {},
+  ChangedFirstRow: { dataIn: Schema.NullOr(Schema.String) },
   ChangedScreen: { filled: Schema.Boolean },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
   Shown: { path: Schema.String, version: Schema.Int, freshly: Schema.Boolean },
@@ -180,6 +181,7 @@ export const FilePreview = Html.component({
   model: Schema.Struct({
     filled: Schema.Boolean,
     sourceOf: Schema.NullOr(Schema.String),
+    firstRowIsDataIn: Schema.NullOr(Schema.String),
     outline: Schema.Struct({
       path: Schema.NullOr(Schema.String),
       headings: Schema.Array(DocumentHeading),
@@ -202,6 +204,7 @@ export const FilePreview = Html.component({
     init: ($) => ({
       filled: false,
       sourceOf: null,
+      firstRowIsDataIn: null,
       outline: { path: null, headings: [], open: false },
       followed: followFiles(new Map(), $.props),
       updated: false,
@@ -223,6 +226,7 @@ export const FilePreview = Html.component({
       Retried: ($) => $.run(refreshItem.make({})),
       ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
       ShowedPage: ($) => $.evolve({ sourceOf: null, changedIn: null }),
+      ChangedFirstRow: ($, { dataIn }) => $.evolve({ firstRowIsDataIn: dataIn }),
       ChangedScreen: ($, { filled }) => $.evolve({ filled }),
       ReadHeadings: ($, { path, headings }) =>
         $.evolve({
@@ -284,7 +288,16 @@ export const FilePreview = Html.component({
         ),
     ],
     view: (h, model) => {
-      const { filled, sourceOf, outline, followed, updated, announced, changedIn } = model;
+      const {
+        filled,
+        sourceOf,
+        firstRowIsDataIn,
+        outline,
+        followed,
+        updated,
+        announced,
+        changedIn,
+      } = model;
 
       const {
         item,
@@ -312,6 +325,12 @@ export const FilePreview = Html.component({
         available && files.length === 1 && !file.missing && previewKind(file) === "audio";
 
       const other = available ? otherView(file, { showsText: showsSource }) : null;
+      const firstRowIsData = firstRowIsDataIn === file.path;
+
+      const otherRow = available
+        ? otherFirstRow(file, { showsText: showsSource, firstRowIsData, place: "dashboard" })
+        : null;
+
       const position = images.findIndex((image) => image.path === file.path);
 
       const shownProps = { ...h.props, path: file.path };
@@ -390,6 +409,16 @@ export const FilePreview = Html.component({
                     triggerClass: barButton,
                   }),
                 h.slots.actions,
+                otherRow !== null &&
+                  h.button
+                    .key("first-row")
+                    .attrs({ type: "button", "aria-label": otherRow.label, title: otherRow.label })
+                    .on(
+                      "click",
+                      Message.ChangedFirstRow({ dataIn: firstRowIsData ? null : file.path }),
+                    )
+                    .class(barButton)
+                    .children(Icon(h, otherRow.icon)),
                 other !== null &&
                   h.button
                     .key("source")
@@ -441,6 +470,7 @@ export const FilePreview = Html.component({
                   ...(icon && { icon }),
                   file,
                   showsSource,
+                  firstRowIsData,
                   files,
                   place: "dashboard",
                   ...(standaloneFrom && { standaloneFrom }),

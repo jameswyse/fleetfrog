@@ -28,7 +28,12 @@ const headingSizes = {
 
 const linkClass = "text-accent-text underline underline-offset-2";
 
-function picture<M>(
+export const readingPage =
+  "space-y-4 px-5 py-6 max-xs:px-3 text-[0.9375rem] leading-relaxed sm:px-8";
+
+export const readingColumn = `mx-auto max-w-3xl ${readingPage}`;
+
+export function picture<M>(
   h: Html.H<M>,
   { source, alt, size }: { source: string; alt: string; size: PictureSize | undefined },
 ) {
@@ -44,7 +49,7 @@ function picture<M>(
 
 export function documentViews<M>(
   highlighter: Highlighter,
-  { headings, pictures, files }: SavedDocument,
+  { headings, pictures, files }: Pick<SavedDocument, "headings" | "pictures" | "files">,
   {
     path,
     linksHeadings,
