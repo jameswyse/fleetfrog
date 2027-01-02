@@ -112,7 +112,7 @@ const keepDraft = Effect.fnUntraced(function* (
     const now = itemNamed(after, name);
 
     const moved =
-      item && was && now
+      item && was && now && JSON.stringify(item.source) === JSON.stringify(was.source)
         ? yield* buildItem(moveEdits(was, item, now), ({ checksum }) =>
             readContents(owner, checksum),
           ).pipe(Effect.catchTag("InvalidAction", () => Effect.succeed(item)))

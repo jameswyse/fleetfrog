@@ -38,10 +38,20 @@ test("a file that only became executable is a change without new contents", () =
   assert(files.every((file) => !hasNewContents(file)));
 });
 
-test("files machines can run come first, then the main file, then the rest by path", () => {
+test("files machines can run come first, then other scripts, programs and archives, then the main file", () => {
   const another = skillFile("assets/bed.txt", "Bed\n");
-  const item = skillItem("mulch", [notes, entry, another, script]);
-  const expected = ["scripts/spread.sh", "SKILL.md", "assets/bed.txt", "references/notes.md"];
+  const tool = skillFile("tools/turn.py", "print('turn')\n");
+  const seeds = skillFile("assets/seeds.ZIP", "seeds");
+  const item = skillItem("mulch", [notes, entry, another, script, tool, seeds]);
+
+  const expected = [
+    "scripts/spread.sh",
+    "assets/seeds.ZIP",
+    "tools/turn.py",
+    "SKILL.md",
+    "assets/bed.txt",
+    "references/notes.md",
+  ];
 
   assert.deepEqual(pathsOf(compareItem("mulch", null, item)), expected);
   assert.deepEqual(pathsOf(compareItem("mulch", item, null)), expected);

@@ -6,7 +6,7 @@ import type { MergeInput } from "./mergeText.ts";
 
 export const Choice = Schema.Literals(["draft", "latest"]);
 
-const Parts = Schema.Array(
+export const Parts = Schema.Array(
   Schema.Union([
     Schema.String,
     Schema.Struct({

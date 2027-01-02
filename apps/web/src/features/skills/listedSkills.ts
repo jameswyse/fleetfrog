@@ -7,6 +7,7 @@ import {
   SkillItem,
   SkillVersion,
 } from "@fleetfrog/protocol/skills/skillSet";
+import { SkillSourceCheck } from "@fleetfrog/protocol/skills/skillUpdate";
 
 import { SkillGroup, type SkillFilter, type SkillSort } from "./skillFilters.ts";
 
@@ -21,6 +22,7 @@ export const ListedSkill = Schema.Struct({
   change: Schema.NullOr(DraftChange),
   lastVersion: Schema.NullOr(SkillVersion),
   loads: Schema.NullOr(Schema.Int),
+  check: Schema.NullOr(SkillSourceCheck),
 });
 export type ListedSkill = typeof ListedSkill.Type;
 
@@ -37,12 +39,15 @@ export const sizeOf = ({ files }: SkillItem) => files.reduce((total, { size }) =
 
 export const isRemoved = ({ change }: ListedSkill) => change?.item === null;
 
+export const hasUpdate = ({ check }: ListedSkill) => (check?.update ?? null) !== null;
+
 const groupOf = ({ name, source }: SkillItem): SkillGroup =>
   isInstructionFile(name) ? "instructions" : source ? "imported" : "yours";
 
 export function listSkills(
   { published, draft, versions }: SkillSet,
   insights: readonly SkillInsight[] | null,
+  sources: readonly SkillSourceCheck[] | null = null,
 ): readonly ListedSkill[] {
   const before = new Map(published?.items.map((item) => [item.name, item]));
   const changes = new Map(draft.map((change) => [change.name, change]));
@@ -62,6 +67,7 @@ export function listSkills(
             published: before.get(name) ?? null,
             lastVersion: versions.find(({ changed }) => changed.includes(name)) ?? null,
             loads: insights && !isInstructionFile(name) ? (loads.get(name) ?? 0) : null,
+            check: sources?.find((each) => each.name === name) ?? null,
           },
         ]
       : [];
@@ -73,6 +79,8 @@ export const passesFilter = (skill: ListedSkill, filter: SkillFilter | undefined
     case "yours":
     case "imported":
       return skill.group === filter;
+    case "updates":
+      return hasUpdate(skill);
     case "unused":
       return skill.loads === 0;
     case "draft":

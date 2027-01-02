@@ -98,6 +98,10 @@ test("every Skills page has an address that opens it again with its choices", ()
       AppRoute.SkillEdit({ params: { name: "mulch", "*": "references/how to.md" } }),
       "/skills/set/mulch/edit/references/how%20to.md",
     ],
+    [
+      AppRoute.SkillUpdate({ params: { name: "mulch" }, search: { view: "formatted" } }),
+      "/skills/set/mulch/update?view=formatted",
+    ],
   ] as const) {
     assert.equal(AppRoute.print(route), url);
     assert.deepEqual(parse(url), route);
@@ -122,6 +126,7 @@ test("only people who sign in can open Skills, and a signed-out link returns to 
     "/skills/versions",
     "/skills/versions/2",
     "/skills/set/mulch?file=references%2Fnotes.md",
+    "/skills/set/mulch/update",
   ]) {
     for (const role of ["admin", "user"] as const) {
       assert.equal(redirectFor(parse(path), role), null);

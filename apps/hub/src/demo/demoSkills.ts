@@ -103,7 +103,7 @@ const demoData = (reference: boolean): DemoSkill => ({
   ],
 });
 
-const frontendPolish: DemoSkill = {
+const frontendPolish: DemoSkill & { readonly source: SkillSource } = {
   name: "frontend-polish",
   source: {
     repository: "lilypad-labs/agent-skills",
@@ -119,6 +119,26 @@ const frontendPolish: DemoSkill = {
         "Use when finishing an interface, from spacing and alignment to focus states and empty states.",
         "# Frontend polish\n\nCheck spacing and alignment at each breakpoint, then keyboard focus, then every empty and error state.",
       ),
+    },
+  ],
+};
+
+export const frontendPolishUpdate: DemoSkill & { readonly source: SkillSource } = {
+  name: "frontend-polish",
+  source: { ...frontendPolish.source, commit: "9b7e02c4d1a6f38e5c0b2d47a9e1f63c8d05b7a2" },
+  files: [
+    {
+      path: "SKILL.md",
+      text: skill(
+        "frontend-polish",
+        "Use when finishing an interface, from spacing and alignment to focus states and empty states.",
+        "# Frontend polish\n\nCheck spacing and alignment at each breakpoint, then keyboard focus, then every empty and error state.\n\nRun `scripts/contrast.sh` on each new colour pair before you finish.",
+      ),
+    },
+    {
+      path: "scripts/contrast.sh",
+      executable: true,
+      text: '#!/bin/sh\nset -eu\n\nnpx --yes contrast-check "$1" "$2"\n',
     },
   ],
 };

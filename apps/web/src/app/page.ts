@@ -308,6 +308,7 @@ export function page<M>(
     SkillsVersion: skills,
     Skill: skills,
     SkillEdit: skills,
+    SkillUpdate: skills,
     History: () => null,
     RetiredActivity: () => null,
     RetiredRunning: () => null,

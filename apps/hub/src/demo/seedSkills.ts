@@ -1,11 +1,18 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { saveCheck } from "../skills/import/sourceChecks.ts";
 import { sendToMachines } from "../skills/machineSkills.ts";
 import { buildItem, setChecksum } from "../skills/skillItem.ts";
-import { keepContents, readVersions, saveDraft, saveVersion } from "../skills/skillStorage.ts";
+import {
+  keepContents,
+  keepSource,
+  readVersions,
+  saveDraft,
+  saveVersion,
+} from "../skills/skillStorage.ts";
 import { demoClientId, demoClientName } from "./demoClient.ts";
-import { demoSkillDraft, demoSkillVersions } from "./demoSkills.ts";
+import { demoSkillDraft, demoSkillVersions, frontendPolishUpdate } from "./demoSkills.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { uuidFrom } from "./demoWorld.ts";
 
@@ -54,6 +61,10 @@ export const seedSkills = Effect.gen(function* () {
     const items = yield* Effect.forEach(wanted, (item) => keepItem(owner, item));
     const number = index + 1;
 
+    yield* Effect.forEach(items, (item) =>
+      item.source ? keepSource(owner, { ...item, source: item.source }) : Effect.void,
+    );
+
     yield* saveVersion(owner, {
       number,
       checksum: setChecksum(items),
@@ -67,6 +78,10 @@ export const seedSkills = Effect.gen(function* () {
 
     published = items;
   }
+
+  const update = yield* keepItem(owner, frontendPolishUpdate);
+  yield* keepSource(owner, { ...update, source: frontendPolishUpdate.source });
+  yield* saveCheck(owner, frontendPolishUpdate.source, frontendPolishUpdate.source);
 
   yield* Effect.forEach(demoSkillDraft, (change) =>
     Effect.flatMap(keepItem(owner, change), (item) =>

@@ -2,10 +2,14 @@ import { Effect } from "effect";
 
 import { CurrentCaller, Denied, SkillRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { snapshot } from "../persistence/transaction.ts";
 import { editDraft } from "./editDraft.ts";
+import { applySkillUpdate, readSkillUpdate } from "./import/applyUpdate.ts";
+import { checkSkillSources } from "./import/checkSources.ts";
 import { findRepositorySkills, importSkills } from "./import/importSkills.ts";
+import { readSkillSources } from "./import/sourceChecks.ts";
 import { readMachineSkills } from "./machineSkills.ts";
 import { publishSkills, restoreSkills } from "./publishSkills.ts";
 import { requestSkillsPublish, waitingPublishRequests } from "./requestSkillsPublish.ts";
@@ -40,6 +44,11 @@ export const SkillHandlers = SkillRpcs.toLayer({
   RestoreSkills: (input) => restoreSkills(input).pipe(rpcStorage),
   FindRepositorySkills: (input) => findRepositorySkills(input).pipe(rpcStorage),
   ImportSkills: (input) => importSkills(input).pipe(rpcStorage),
+  ReadSkillSources: () =>
+    Effect.flatMap(requireOwner, ({ owner }) => readSkillSources(owner)).pipe(snapshot),
+  CheckSkillSources: () => checkSkillSources().pipe(rpcStorage),
+  ReadSkillUpdate: ({ name }) => readSkillUpdate(name).pipe(snapshot),
+  ApplySkillUpdate: (input) => applySkillUpdate(input).pipe(rpcStorage),
   RequestSkillsPublish: (input) =>
     Effect.gen(function* () {
       const caller = yield* CurrentCaller;

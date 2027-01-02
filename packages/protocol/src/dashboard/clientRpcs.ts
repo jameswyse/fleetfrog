@@ -146,6 +146,13 @@ import {
   SkillVersion,
   SkillVersionContents,
 } from "../skills/skillSet.ts";
+import {
+  AppliedSkillUpdate,
+  ApplySkillUpdate,
+  ReadSkillUpdate,
+  SkillSources,
+  SkillUpdate,
+} from "../skills/skillUpdate.ts";
 import { Changes } from "./changeTopic.ts";
 import {
   ActionsPage,
@@ -805,6 +812,20 @@ export const SkillRpcs = RpcGroup.make(
     payload: ImportSkills,
     success: ImportReceipt,
     error: InvalidAction,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("ReadSkillSources", { payload: {}, success: SkillSources }),
+  Rpc.make("CheckSkillSources", { payload: {}, success: SkillSources }).annotate(Changes, [
+    "skills",
+  ]),
+  Rpc.make("ReadSkillUpdate", {
+    payload: ReadSkillUpdate,
+    success: SkillUpdate,
+    error: InvalidAction,
+  }),
+  Rpc.make("ApplySkillUpdate", {
+    payload: ApplySkillUpdate,
+    success: AppliedSkillUpdate,
+    error: skillsChanged,
   }).annotate(Changes, ["skills"]),
   Rpc.make("RequestSkillsPublish", {
     payload: AskToPublish,
