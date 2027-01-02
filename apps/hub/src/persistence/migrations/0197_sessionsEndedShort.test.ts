@@ -15,7 +15,7 @@ const short = SessionId.make(randomUUID());
 const whole = SessionId.make(randomUUID());
 
 const upgrade = upgradedTestDatabase(
-  "9000_sessionsEndedShort",
+  "0197_sessionsEndedShort",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
