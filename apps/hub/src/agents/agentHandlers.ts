@@ -29,6 +29,7 @@ import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PackageCacheQueries } from "../machines/packageCaches.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { recordMachineSkills, skillContentsFor, skillListFor } from "../skills/machineSkills.ts";
 import { checkedRelease, waitingForRelease } from "./agentRelease.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
@@ -202,6 +203,22 @@ export const AgentHandlers = AgentRpcs.toLayer(
             .recordCodingAgents({ machineId: id, programs })
             .pipe(Effect.flatMap((changed) => (changed ? feed.invalidate : Effect.void))),
         ).pipe(rpcStorage),
+      ReadSkillList: () =>
+        CurrentMachine.use(({ id }) => skillListFor(id)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          rpcStorage,
+        ),
+      ReadSkillContents: ({ checksum, offset }) =>
+        CurrentMachine.use(({ id }) => skillContentsFor(id, checksum, offset)).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          rpcStorage,
+        ),
+      ReportSkills: ({ report }) =>
+        CurrentMachine.use(({ id }) => recordMachineSkills(id, report)).pipe(
+          Effect.provideService(ChangeNotices, notices),
+          Effect.provideService(SqlClient.SqlClient, sql),
+          rpcStorage,
+        ),
       HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
       HistoryActivity: (payload) =>

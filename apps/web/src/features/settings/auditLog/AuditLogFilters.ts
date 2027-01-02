@@ -40,6 +40,7 @@ const kindLabels = {
   Library: "Library",
   Clients: "Clients",
   Sessions: "Sessions",
+  Skills: "Skills",
   Accounts: "Accounts and sign-in",
   Settings: "Settings",
 } satisfies Record<ActivityKind, string>;

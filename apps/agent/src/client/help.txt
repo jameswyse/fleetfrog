@@ -18,6 +18,7 @@ Explore
   limits      Plan limits
   insights    Tool calls, failures and compactions
   library     Saved files and versions
+  skills      Skills and instruction files for agents
   files       Send files between machines
   actions     Run Git actions, rescan machines and check activity
   settings    Dashboard settings

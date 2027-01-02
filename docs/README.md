@@ -9,6 +9,7 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 - [Projects](projects.md): group your repos, sessions, files, services and problems
 - [Repos](repos.md): see and manage your Git repos on every computer
 - [Library](library.md): save and find documents, images, 3D models and other files
+- [Skills](skills.md): keep your skills, `AGENTS.md` and `CLAUDE.md` in one place and install them on every machine
 - [Sessions](sessions.md): find and read past conversations with coding agents
 - [Usage](usage.md): what your coding agents cost
 - [Limits](limits.md): how much of each coding agent plan is left

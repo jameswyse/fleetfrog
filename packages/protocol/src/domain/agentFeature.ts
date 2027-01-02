@@ -44,6 +44,7 @@ const permissionFeatures = {
   send: "files",
   receive: "files",
   "t3-projects": "repositories",
+  skills: "repositories",
 } as const satisfies Record<AgentPermission, AgentFeature>;
 
 export function supportsPermission(

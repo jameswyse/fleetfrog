@@ -14,6 +14,7 @@ struct ProjectGlyph: View {
     let icon: String?
     let color: Color
     var picture: CGFloat = 24
+    var symbol: CGFloat = 24
 
     var body: some View {
         let name = icon ?? "box"
@@ -22,7 +23,7 @@ struct ProjectGlyph: View {
                 .clipShape(RoundedRectangle(cornerRadius: 5)).accessibilityHidden(true)
         } else if let image = Dashboard.symbol(name) {
             Image(uiImage: image).renderingMode(.template).resizable().scaledToFit()
-                .frame(width: 24, height: 24).foregroundStyle(color).accessibilityHidden(true)
+                .frame(width: symbol, height: symbol).foregroundStyle(color).accessibilityHidden(true)
         } else {
             Image(systemName: "folder").foregroundStyle(color).accessibilityHidden(true)
         }
@@ -79,9 +80,11 @@ extension Pulls.Pull {
 
 struct PullRow: View {
     let pull: Pulls.Pull
+    @Environment(\.rowHeight) private var height
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let compact = height == .compact
+        VStack(alignment: .leading, spacing: compact ? 3 : 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(pull.reference).layoutPriority(1).fixedSize(horizontal: false, vertical: true)
                 if let opened = instant(pull.openedAt) {
@@ -91,9 +94,9 @@ struct PullRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .font(.caption).foregroundStyle(.secondary)
-            Text(pull.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-            pull.checkLabel(pull.checkStatus).font(.subheadline)
+            .font(height.note).foregroundStyle(.secondary)
+            Text(pull.title).font(height.title).fixedSize(horizontal: false, vertical: true)
+            pull.checkLabel(pull.checkStatus).font(height.detail)
             ViewThatFits(in: .horizontal) {
                 HStack {
                     Text(pull.headline).foregroundStyle(pull.headlineColor).fixedSize()
@@ -104,9 +107,9 @@ struct PullRow: View {
                     Text(pull.headline).foregroundStyle(pull.headlineColor)
                     pull.size
                 }
-            }.font(.subheadline)
+            }.font(height.detail)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, compact ? 0 : 6)
         .accessibilityElement(children: .combine)
     }
 }

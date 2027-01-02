@@ -1,20 +1,10 @@
 import SwiftUI
 
 extension Color {
-    static func pond(_ day: UInt32, _ night: UInt32) -> Color {
-        Color(uiColor: UIColor { trait in
-            let rgb = trait.userInterfaceStyle == .dark ? night : day
-            return UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
-                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
-        })
-    }
-
     static let water = pond(0xd9ecf0, 0x0f2b33)
     static let shore = pond(0xf4f6f4, 0x111311)
-    static let ink = pond(0x1b1c1b, 0xe5e9e5)
     static let linkBlue = pond(0x1f68bc, 0x7eb1f3)
     static let reeds = pond(0x2f5f59, 0x93b0ab)
-    static let warning = pond(0x905200, 0xe8b04f)
 
     static func group(_ color: String?) -> Color {
         switch color {

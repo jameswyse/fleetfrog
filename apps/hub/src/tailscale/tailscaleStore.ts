@@ -8,7 +8,7 @@ import {
 
 import { makeConnectionStore, type ConnectionStore } from "../connections/connectionStore.ts";
 
-const TailscaleSettings = Schema.Struct({
+export const TailscaleSettings = Schema.Struct({
   clientSecret: TailscaleClientSecret,
   ignored: Schema.Array(TailscaleNodeId),
 });

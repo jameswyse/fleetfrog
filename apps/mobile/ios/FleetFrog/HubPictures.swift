@@ -9,7 +9,16 @@ enum HubPictures {
         return cache
     }()
 
-    static func clear() { cache.removeAllObjects() }
+    private static let previews: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 6
+        return cache
+    }()
+
+    static func clear() {
+        cache.removeAllObjects()
+        previews.removeAllObjects()
+    }
 
     static func known(_ address: String, hub: Hub) -> UIImage? { cache.object(forKey: key(address, hub)) }
 
@@ -20,6 +29,17 @@ enum HubPictures {
         if data == nil { data = try? await hub.picture(address) }
         guard let data, let image = await shrink(data, longest: longest) else { return nil }
         cache.setObject(image, forKey: key(address, hub))
+        return image
+    }
+
+    static func knownPreview(_ address: String, hub: Hub) -> UIImage? {
+        previews.object(forKey: key(address, hub)) ?? known(address, hub: hub)
+    }
+
+    static func preview(_ address: String, hub: Hub) async -> UIImage? {
+        if let known = previews.object(forKey: key(address, hub)) { return known }
+        guard let data = try? await hub.picture(address), let image = await shrink(data, longest: 1600) else { return nil }
+        previews.setObject(image, forKey: key(address, hub))
         return image
     }
 

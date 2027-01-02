@@ -1,15 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  AppWindow,
-  ChevronLeft,
-  ChevronRight,
-  CloudOff,
-  CodeXml,
-  Maximize,
-  Minimize,
-} from "lucide";
+import { ChevronLeft, ChevronRight, CloudOff, Maximize, Minimize } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -21,7 +13,7 @@ import { ShownFiles, ShownItem, type ShownFile } from "@fleetfrog/protocol/libra
 import { kinds } from "../library/libraryTypes.ts";
 import { FileView } from "../library/preview/FileView.ts";
 import { tallestReading } from "../library/preview/measureHeight.ts";
-import { previewKind } from "../library/preview/previewKind.ts";
+import { otherFirstRow, otherView } from "../library/preview/otherView.ts";
 import { previewLoading, previewNotice } from "../library/preview/previewNotice.ts";
 import { previewAdvice } from "../library/preview/previewPlace.ts";
 import { ChatHost } from "./ChatHost.ts";
@@ -50,6 +42,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
   Retried: {},
   ToggledSource: {},
+  ToggledFirstRow: {},
   ChangedScreen: { filled: Schema.Boolean },
   Measured: { height: Schema.Finite },
 });
@@ -141,13 +134,21 @@ export const ItemViewer = Html.component({
     path: Schema.NullOr(Schema.String),
     reopened: Schema.Boolean,
     showsSource: Schema.Boolean,
+    firstRowIsData: Schema.Boolean,
     state: State,
   }),
   message: Message,
 }).make({
   init: ($) => {
     const { files } = $.props;
-    const model = { files, path: null, reopened: false, showsSource: false };
+
+    const model = {
+      files,
+      path: null,
+      reopened: false,
+      showsSource: false,
+      firstRowIsData: false,
+    };
 
     return files === null
       ? $.set({ ...model, state: State.Opening() }).run(openFiles($.props))
@@ -170,13 +171,19 @@ export const ItemViewer = Html.component({
         ? $.evolve({ state: State.Troubled({ trouble: Trouble.Unshown() }) })
         : $.evolve({ reopened: true, state: State.Opening() }).run(openFiles($.props)),
     ChoseFile: ($, { path }) =>
-      $.evolve({ ...untroubled($.model.state), path, showsSource: false }),
+      $.evolve({
+        ...untroubled($.model.state),
+        path,
+        showsSource: false,
+        firstRowIsData: false,
+      }),
     Retried: ($) =>
       $.model.files === null
         ? $.evolve({ state: State.Opening() }).run(openFiles($.props))
         : $.evolve({ reopened: false, state: State.Showing() }),
     ToggledSource: ($) =>
       $.evolve({ ...untroubled($.model.state), showsSource: !$.model.showsSource }),
+    ToggledFirstRow: ($) => $.evolve({ firstRowIsData: !$.model.firstRowIsData }),
     ChangedScreen: ($, { filled }) => $.run(FillScreen.make({ filled })),
     Measured: ($, { height }) =>
       $.run(
@@ -186,11 +193,17 @@ export const ItemViewer = Html.component({
         }),
       ),
   },
-  view: (h, { files, path, showsSource, state }) => {
+  view: (h, { files, path, showsSource, firstRowIsData, state }) => {
     const { item, filled, canFill } = h.props;
     const listed = files?.files ?? [];
     const file = listed.find((other) => other.path === path) ?? files?.lead;
-    const position = listed.findIndex((other) => other.path === file?.path);
+    const position = listed.findIndex((listedFile) => listedFile.path === file?.path);
+    const other = file === undefined ? null : otherView(file, { showsText: showsSource });
+
+    const otherRow =
+      file === undefined
+        ? null
+        : otherFirstRow(file, { showsText: showsSource, firstRowIsData, place: "chat" });
 
     const addressed = (shown: ShownFile) => ({
       ...shown,
@@ -272,19 +285,20 @@ export const ItemViewer = Html.component({
                 ),
             ),
           count !== null && [step(-1), step(1)],
-          file !== undefined &&
-            !file.missing &&
-            previewKind(file) === "page" &&
+          otherRow !== null &&
+            h.button
+              .key("first-row")
+              .attrs({ type: "button", "aria-label": otherRow.label, title: otherRow.label })
+              .on("click", Message.ToggledFirstRow())
+              .class(barButton)
+              .children(Icon(h, otherRow.icon)),
+          other !== null &&
             h.button
               .key("source")
-              .attrs({
-                type: "button",
-                "aria-label": showsSource ? "Show the page" : "Show the source",
-                title: showsSource ? "Show the page" : "Show the source",
-              })
+              .attrs({ type: "button", "aria-label": other.label, title: other.label })
               .on("click", Message.ToggledSource())
               .class(barButton)
-              .children(Icon(h, showsSource ? AppWindow : CodeXml)),
+              .children(Icon(h, other.icon)),
           openInFleetFrog(h, item.link),
           canFill &&
             h.button
@@ -313,6 +327,7 @@ export const ItemViewer = Html.component({
                 kind: item.kind,
                 file: addressed(file),
                 showsSource,
+                firstRowIsData,
                 files: listed.map(addressed),
                 place: "chat",
                 pageScrolls: !filled,

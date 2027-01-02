@@ -9,6 +9,17 @@ import { expect } from "e2e";
 import { Predicate } from "effect";
 import { chromium } from "playwright";
 
+import {
+  numbered,
+  paragraph,
+  run,
+  styled,
+  wordOf,
+} from "../../apps/web/src/features/library/preview/office/wordSamples.ts";
+import {
+  rowsOf,
+  workbookOf,
+} from "../../apps/web/src/features/library/preview/office/workbookSamples.ts";
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { owner } from "../../tools/e2e/environment.ts";
 import { fleetDirectory, fleetReportDirectory } from "../../tools/e2e/fleetDirectory.ts";
@@ -2407,6 +2418,233 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] a saved script opens as coloured text, even with a very long line or thousands of lines",
+  async ({ fleet, browser, screen }) => {
+    const script = [
+      "#!/bin/sh",
+      "# Rotate the pump logs",
+      `# ${"-".repeat(1200)}`,
+      "for log in /var/log/pump/*.log; do",
+      '  mv "$log" "$log.1"',
+      "done",
+    ].join("\n");
+
+    const coloured = (name: string) =>
+      browser.evaluate<number>(`CSS.highlights.get("code-${name}")?.size ?? 0`);
+
+    await addItem({ fleet, browser, screen }, "Rotate pump logs", { "rotate-logs.sh": script });
+    await expect(screen.getByText("Rotate the pump logs", { exact: false })).toBeVisible();
+    await expect.poll(() => coloured("comment")).toBe(3);
+    await expect.poll(() => coloured("keyword")).toBeGreaterThan(0);
+
+    const long = Array.from(
+      { length: 9000 },
+      (_, index) => `export const reading${index} = "pump ${index}";`,
+    ).join("\n");
+
+    await addItem({ fleet, browser, screen }, "Pump readings module", { "readings.ts": long });
+    await expect(screen.getByText("reading0 =", { exact: false })).toBeVisible();
+    await expect.poll(() => coloured("keyword")).toBeGreaterThan(9000);
+  },
+);
+
+testOwner(
+  "[deterministic] a CSV file opens as a table whose headings stay in view while it scrolls and sorts",
+  async ({ fleet, browser, screen }) => {
+    const rows = Array.from(
+      { length: 120 },
+      (_, index) => `Bed ${index + 1},"Gate, north side",${120 - index}`,
+    );
+
+    await addItem({ fleet, browser, screen }, "Watering log", {
+      "watering.csv": ["Bed,Spot,Litres", ...rows].join("\n"),
+    });
+    await expect(screen.getByRole("columnheader", { name: "Litres" })).toBeVisible();
+    await expect(screen.getByRole("cell", { name: "Gate, north side" }).first()).toBeVisible();
+
+    const headingBelowTop = () =>
+      browser.evaluate<number>(`(() => {
+        const scroller = document.querySelector("table").closest("[data-link-scroller]");
+        scroller.scrollTop = 1500;
+        const heading = document.querySelector("th").getBoundingClientRect();
+        return Math.round(heading.top - scroller.getBoundingClientRect().top - scroller.clientTop);
+      })()`);
+
+    const scrolledDown = () =>
+      browser.evaluate<number>(
+        `document.querySelector("table").closest("[data-link-scroller]").scrollTop`,
+      );
+
+    await expect.poll(headingBelowTop).toBe(0);
+    await screen.getByRole("button", { name: "Litres" }).click();
+    await expect(screen.getByRole("row").nth(1)).toContainText("Bed 120");
+    await expect.poll(scrolledDown).toBe(0);
+    await screen.getByRole("button", { name: "Use the first row as data" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Column 3" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(122);
+    await screen.getByRole("button", { name: "Use the first row as headings" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Litres" })).toBeVisible();
+    await screen.getByRole("button", { name: "Show the text" }).click();
+    await expect(screen.getByText('Bed 1,"Gate, north side",120', { exact: false })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a spreadsheet opens as tables, one sheet at a time, and one that can't be read says so",
+  async ({ fleet, browser, screen }) => {
+    const beds = Array.from({ length: 620 }, (_, index) => [
+      `Bed ${index + 1}`,
+      "North field",
+      String(620 - index),
+    ]);
+
+    await addItem({ fleet, browser, screen }, "Planting plan", {
+      "planting.xlsx": workbookOf({
+        sheets: [
+          { name: "Beds", rows: rowsOf([["Bed", "Field", "Seedlings"], ...beds]) },
+          { name: "Prices", rows: rowsOf([["Tray of 12", "18.5"]]) },
+          { name: "Workings", rows: rowsOf([["Margin", "0.4"]]), state: "hidden" },
+        ],
+      }),
+    });
+
+    const sheets = screen.getByRole("tablist", { name: "Sheets" });
+
+    await expect(sheets.getByRole("tab")).toHaveCount(2);
+    await expect(screen.getByRole("columnheader", { name: "Seedlings" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(501);
+    await screen.getByRole("button", { name: "Show more rows" }).click();
+    await expect(screen.getByRole("row")).toHaveCount(621);
+    await screen.getByRole("button", { name: "Seedlings" }).click();
+    await expect(screen.getByRole("row").nth(1)).toContainText("Bed 620");
+    await sheets.getByRole("tab", { name: "Prices" }).click();
+    await expect(screen.getByRole("columnheader", { name: "Tray of 12" })).toBeVisible();
+    await expect(screen.getByRole("row")).toHaveCount(1);
+    await screen.getByRole("button", { name: "Use the first row as data" }).click();
+    await expect(screen.getByRole("cell", { name: "18.5" })).toBeVisible();
+    await sheets.getByRole("tab", { name: "Beds" }).click();
+    await expect(screen.getByRole("cell", { name: "Seedlings" })).toBeVisible();
+
+    await addItem({ fleet, browser, screen }, "Torn plan", { "torn.xlsx": "not a spreadsheet" });
+    await expect(
+      screen.getByText("This file couldn’t be shown. Download it to open it."),
+    ).toBeVisible();
+    await expect(link(screen, "Download")).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a Word document opens as a document with its headings, lists, tables, links and pictures",
+  async ({ fleet, browser, screen }) => {
+    const row = (...cells: ReadonlyArray<string>) =>
+      `<w:tr>${cells.map((cell) => `<w:tc>${paragraph(cell)}</w:tc>`).join("")}</w:tr>`;
+
+    const picture = `<w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="952500"/><wp:docPr id="1" name="pond" descr="The pond from the jetty"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="pond"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+
+    await addItem({ fleet, browser, screen }, "Pond guide", {
+      "pond-guide.docx": wordOf({
+        styles: `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>`,
+        lists: `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
+        links: [
+          { id: "notes", type: "hyperlink", target: "https://example.com/pond", outside: true },
+          { id: "script", type: "hyperlink", target: "javascript:alert(1)", outside: true },
+          { id: "pond", type: "image", target: "media/pond.png" },
+        ],
+        files: { "word/media/pond.png": dot },
+        body: [
+          paragraph("Before you start", styled("Heading1")),
+          paragraph(
+            run("Bring ") +
+              run("waders", "<w:b/>") +
+              run(" and read the ") +
+              `<w:hyperlink r:id="notes">${run("pond notes")}</w:hyperlink>` +
+              run(", not the ") +
+              `<w:hyperlink r:id="script">${run("old notes")}</w:hyperlink>`,
+          ),
+          paragraph("Count the frogs", numbered(1)),
+          paragraph("Lock the shed", numbered(1)),
+          `<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc>${paragraph("Week")}</w:tc><w:tc>${paragraph("Frogs")}</w:tc></w:tr>${row("One", "14")}</w:tbl>`,
+          paragraph(picture),
+        ].join(""),
+      }),
+    });
+
+    await expect(screen.getByRole("heading", { name: "Before you start" })).toBeVisible();
+    await expect
+      .poll(() => browser.evaluate<string>(`document.querySelector("strong")?.textContent ?? ""`))
+      .toBe("waders");
+    await expect(screen.getByRole("link", { name: "pond notes" })).toHaveAttribute(
+      "href",
+      "https://example.com/pond",
+    );
+    await expect(screen.getByText("old notes", { exact: false })).toBeVisible();
+    await expect(screen.getByRole("link", { name: "old notes" })).toHaveCount(0);
+    await expect(screen.getByRole("listitem").filter({ hasText: "Lock the shed" })).toBeVisible();
+    await expect(screen.getByRole("columnheader", { name: "Frogs" })).toBeVisible();
+    await expect(screen.getByRole("cell", { name: "14" })).toBeVisible();
+    await expect
+      .poll(() =>
+        browser.evaluate<number>(
+          `document.querySelector('img[alt="The pond from the jetty"]')?.naturalWidth ?? 0`,
+        ),
+      )
+      .toBe(1);
+    await expect(link(screen, "Download")).toBeVisible();
+
+    await addItem({ fleet, browser, screen }, "Torn guide", { "torn.docx": "not a document" });
+    await expect(
+      screen.getByText("This file couldn’t be shown. Download it to open it."),
+    ).toBeVisible();
+  },
+);
+
+function wavOfSeconds(seconds: number) {
+  const rate = 8000;
+  const samples = rate * seconds;
+  const wav = Buffer.alloc(44 + samples, 128);
+
+  wav.write("RIFF", 0, "latin1");
+  wav.writeUInt32LE(36 + samples, 4);
+  wav.write("WAVEfmt ", 8, "latin1");
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36, "latin1");
+  wav.writeUInt32LE(samples, 40);
+
+  return wav;
+}
+
+testOwner(
+  "[deterministic] a saved recording plays on its page, and one the browser can't read says so",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump hum", { "pump-hum.wav": wavOfSeconds(2) });
+
+    await expect
+      .poll(() => browser.evaluate<number>(`document.querySelector("audio")?.duration ?? 0`))
+      .toBe(2);
+    await expect
+      .poll(() =>
+        browser.evaluate<boolean>(
+          `(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(document.querySelector("audio").getBoundingClientRect())`,
+        ),
+      )
+      .toBe(true);
+    await browser.evaluate(`document.querySelector("audio").currentTime = 1.5`);
+    await expect
+      .poll(() => browser.evaluate<number>(`document.querySelector("audio").currentTime`))
+      .toBe(1.5);
+
+    await addItem({ fleet, browser, screen }, "Broken chime", { "chime.mp3": "not a recording" });
+    await expect(screen.getByText("This file couldn’t be played.", { exact: false })).toBeVisible();
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 
@@ -2421,6 +2659,86 @@ async function startOtherSite() {
 
   return { url: `http://127.0.0.1:${address.port}`, requests, close: () => server.close() };
 }
+
+const modelCorners = new Uint8Array(new Float32Array([0, 0, 0, 10, 0, 0, 0, 20, 0]).buffer);
+
+const sceneOf = (buffer: { readonly uri?: string }, picture: string) =>
+  JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+    textures: [{ source: 0 }],
+    images: [{ uri: picture }],
+    buffers: [{ byteLength: modelCorners.byteLength, ...buffer }],
+    bufferViews: [{ buffer: 0, byteLength: modelCorners.byteLength }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: "VEC3",
+        min: [0, 0, 0],
+        max: [10, 20, 0],
+      },
+    ],
+  });
+
+function glbOf(scene: string) {
+  const words = Buffer.from(scene.padEnd(Math.ceil(scene.length / 4) * 4));
+  const header = Buffer.alloc(20);
+  const body = Buffer.alloc(8);
+
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(28 + words.byteLength + modelCorners.byteLength, 8);
+  header.writeUInt32LE(words.byteLength, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  body.writeUInt32LE(modelCorners.byteLength, 0);
+  body.writeUInt32LE(0x004e4942, 4);
+
+  return Buffer.concat([header, words, body, modelCorners]);
+}
+
+testOwner(
+  "[deterministic] OBJ, GLB and glTF models show upright, and none of them can reach other sites",
+  async ({ fleet, browser, screen }) => {
+    const otherSite = await startOtherSite();
+    const shown = (title: string) => screen.getByRole("img", { name: `${title}, 10 × 0 × 20` });
+
+    try {
+      await addItem({ fleet, browser, screen }, "Pump cover", {
+        "cover.obj": `mtllib ${otherSite.url}/cover.mtl\nv 0 0 0\nv 10 0 0\nv 0 20 0\nf 1 2 3\n`,
+      });
+      await expect(shown("Pump cover.obj")).toBeVisible();
+
+      await addItem({ fleet, browser, screen }, "Pump clip", {
+        "clip.glb": glbOf(sceneOf({}, `${otherSite.url}/clip.png`)),
+      });
+      await expect(shown("Pump clip.glb")).toBeVisible();
+
+      await addItem({ fleet, browser, screen }, "Pump foot", {
+        "foot.bin": modelCorners,
+        "foot.gltf": sceneOf({ uri: "foot.bin" }, `${otherSite.url}/foot.png`),
+      });
+      await screen.getByRole("button", { name: /^foot\.gltf/ }).click();
+      await expect(shown("Pump foot")).toBeVisible();
+
+      await addItem({ fleet, browser, screen }, "Pump hose", {
+        "hose.gltf": sceneOf({ uri: `${otherSite.url}/hose.bin` }, "hose.png"),
+      });
+      await expect(
+        screen.getByText("This model needs files that aren’t saved with it.", { exact: false }),
+      ).toBeVisible();
+
+      assert.deepEqual(otherSite.requests, []);
+    } finally {
+      otherSite.close();
+    }
+  },
+);
 
 testOwner(
   "[deterministic] a saved document draws its diagrams, and they can't reach other sites",
@@ -2464,6 +2782,49 @@ flowchart LR
     } finally {
       otherSite.close();
     }
+  },
+);
+
+testOwner(
+  "[deterministic] a list draws the picture of a model's new version, and a phone leaves it to the item's page",
+  async ({ fleet, browser, screen }) => {
+    const lid = (width: number) => `v 0 0 0\nv ${width} 0 0\nv 0 20 0\nf 1 2 3\n`;
+
+    await addItem({ fleet, browser, screen }, "Pump lid", { "Pump lid.obj": lid(10) });
+    await expect(screen.getByRole("img", { name: "Pump lid.obj, 10 × 0 × 20" })).toBeVisible();
+    const item = await itemIdFromAddress(browser);
+
+    const picture = (version: number) =>
+      browser.evaluate<string>(`fetch("/library-previews/${item}/${version}").then(
+        async (response) => response.ok ? new Uint8Array(await response.arrayBuffer()).join() : "none",
+      )`);
+
+    const listed = () =>
+      browser.evaluate<ReadonlyArray<string>>(`Array.from(
+        document.querySelectorAll('a[href="/library/${item}"] img'),
+        ({ src }) => new URL(src).pathname,
+      )`);
+
+    await expect.poll(() => picture(1)).not.toBe("none");
+    await saveVersion(browser, item, { file: "Pump lid.obj", text: lid(30), after: 1 });
+    assert.equal(await picture(2), "none");
+
+    await browser.goto(`${fleet.url}/library`);
+    await expect(link(screen, "Pump lid")).toBeVisible();
+
+    if (await browser.evaluate<boolean>(`matchMedia("(width < 47rem)").matches`)) {
+      assert.deepEqual(await listed(), []);
+      assert.equal(await picture(2), "none");
+
+      await link(screen, "Pump lid").click();
+      await expect(screen.getByRole("img", { name: "Pump lid.obj, 30 × 0 × 20" })).toBeVisible();
+      await expect.poll(() => picture(2)).not.toBe("none");
+    } else {
+      await chooseLayout(screen, "Big grid");
+      await expect.poll(listed).toEqual([`/library-previews/${item}/2`]);
+    }
+
+    assert.notEqual(await picture(2), await picture(1));
   },
 );
 

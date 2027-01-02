@@ -84,6 +84,8 @@ class OpenItem(val id: String, val older: Int? = null) {
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    var newest by mutableStateOf<Int?>(null)
+        private set
     val downloaded = mutableStateMapOf<LibraryFile, File>()
     private var offline = false
 
@@ -105,6 +107,7 @@ class OpenItem(val id: String, val older: Int? = null) {
         }
         try {
             val latest = hub.libraryItem(id)
+            newest = latest.version
             if (item != null) entry = latest.entry
             val copy = saved?.update(latest)
             if (item?.sameFiles(copy?.first ?: latest) != true) {
@@ -114,6 +117,7 @@ class OpenItem(val id: String, val older: Int? = null) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            newest = null
             val refused = error as? HubProblem
             if (refused?.expired == true || refused?.itemUnavailable == true) {
                 show(null, null)

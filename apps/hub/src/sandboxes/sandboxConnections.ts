@@ -40,9 +40,11 @@ export interface SandboxConnection {
   readonly readings: SubscriptionRef.SubscriptionRef<ReturnType<typeof snapshot>>;
 }
 
+export const SandboxKey = (key: Schema.Codec<string>) => Schema.Struct({ key });
+
 const connect = (column: ConnectionColumn, key: Schema.Codec<string>) =>
   Effect.all({
-    store: makeConnectionStore(column, Schema.Struct({ key })),
+    store: makeConnectionStore(column, SandboxKey(key)),
     readings: SubscriptionRef.make(snapshot(null)),
   });
 

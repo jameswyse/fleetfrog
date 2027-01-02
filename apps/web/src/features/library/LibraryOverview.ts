@@ -71,6 +71,7 @@ import { libraryFilters, LibraryPatch, noFilters } from "./libraryFilters.ts";
 import { newestFirst, typedArgs } from "./libraryListing.ts";
 import { ReadStatus, ReadTrash, typedText } from "./libraryQueries.ts";
 import { libraryFilter, shelfOf } from "./libraryView.ts";
+import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { TrashList } from "./trash/TrashList.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
@@ -979,6 +980,7 @@ export const LibraryOverview = Html.component({
       Recent.layer,
       FolderPage.layer,
       PrepareFolder.layer,
+      SaveItemPicture.layer,
       Folders.layer,
       Found.layer,
       ReadTrash.layer,

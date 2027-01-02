@@ -27,7 +27,7 @@ private struct HubWindow: View {
             }
         }
         .onOpenURL { link in
-            if link == WeeklySnapshot.link { widgetRefresh += 1 }
+            if link == SavedLimits.link { widgetRefresh += 1 }
         }
     }
 }
@@ -104,6 +104,7 @@ struct HubScreen: View {
                     if value != lastWidgetRequest {
                         accountOpen = false
                         lastWidgetRequest = value
+                        UserDefaults.standard.set(UsageView.limits.rawValue, forKey: UsageView.key)
                         tab = Work.usage.rawValue
                     }
                 }
@@ -188,8 +189,11 @@ struct HubScreen: View {
         AppTabs(hasLibrary: libraryHubs.contains(hub.origin), selection: $tab) {
             FleetScreen(hub: hub, landing: $landing, movingPond: leaving, reconnect: reconnect, fleet: initial?.hub == hub ? initial?.fleet : nil)
         } work: { work in
-            WorkScreen(hub: hub, work: work, reconnect: reconnect)
-                .id(work == .usage ? widgetRefresh : 0)
+            if work == .usage {
+                UsageScreen(hub: hub, reconnect: reconnect).id(widgetRefresh)
+            } else {
+                WorkScreen(hub: hub, work: work, reconnect: reconnect)
+            }
         } library: {
             LibraryScreen(hub: hub, reconnect: reconnect)
         }
@@ -207,7 +211,7 @@ struct HubScreen: View {
         let previous = hubs.first
         do {
             try change()
-            if previous != hubs.first { WeeklySnapshot.save([]) }
+            if previous != hubs.first { SavedLimits.clear() }
             adding = false
         } catch { problem = HubError.storage.rawValue }
     }
@@ -229,7 +233,7 @@ struct HubScreen: View {
                     try await store.connect(hub, revoke: {
                         _ = try? await hub.request("/logout", body: [:])
                     }) {
-                        WeeklySnapshot.save([])
+                        SavedLimits.clear()
                         if preview { adding = true }
                         if let previous { await OfflineStore.shared.retire(previous.signIn) }
                         try? await hub.identify()

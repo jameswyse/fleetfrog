@@ -135,8 +135,3 @@ struct SandboxReport: Decodable {
         let currency: String?
     }
 }
-
-func instant(_ iso: String?) -> Date? {
-    guard let iso else { return nil }
-    return try? Date(iso, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-}

@@ -22,6 +22,8 @@ The [release workflow](../../.github/workflows/release.yml) runs on every push t
 
 Its **Hub image** check upgrades the last published version, from its public image and Git tag, to the new one, goes back with `undo-upgrade` if the database changed, and upgrades again. The release workflow repeats this before it drafts a release, and when you run it by hand, so a failure stops the release. To run it yourself on Linux, build the agent and the hub image, then run `pnpm test:compose:release <image>`.
 
+Before you merge it for a minor or major release, hunt for bugs in the release candidate, one theme at a time: deleting and moving files, access and privacy, and the release's main feature, used as a person would use it.
+
 Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, for macOS on Apple silicon, and for Windows on x86-64 and ARM. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself. The **Windows agent** workflow sets it too, so a PC with one of its builds moves to the next release.

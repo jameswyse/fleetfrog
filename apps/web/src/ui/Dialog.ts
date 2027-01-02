@@ -51,7 +51,7 @@ export function Dialog<M, R>(
     returnFocus: options.returnFocus,
     describedBy: options.describedBy,
     className:
-      "scroll-pt-17 overflow-y-auto overscroll-contain " +
+      "scroll-pt-17 overflow-y-auto overscroll-contain text-start " +
       position +
       (options.fill ? " flex h-[38rem] flex-col" : ""),
     content: (p) => [

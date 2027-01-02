@@ -1,114 +1,75 @@
 import SwiftUI
 import WidgetKit
 
-struct Reading: TimelineEntry {
+struct LimitsEntry: TimelineEntry {
     let date: Date
-    let plans: [WeeklySnapshot.Plan]
+    let limits: PlanLimits
+    let chosen: [String]
 }
 
-struct Provider: TimelineProvider {
-    func placeholder(in context: Context) -> Reading {
-        Reading(date: .now, plans: [])
+struct LimitsTimeline: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> LimitsEntry { LimitsEntry(date: .now, limits: .sample(at: .now), chosen: []) }
+
+    func snapshot(for choice: ChooseLimits, in context: Context) async -> LimitsEntry {
+        let now = Date.now
+        let saved = SavedLimits.read()
+        return LimitsEntry(date: now, limits: saved.plans.isEmpty && context.isPreview ? .sample(at: now) : saved, chosen: choice.chosen)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (Reading) -> Void) {
-        completion(Reading(date: .now, plans: WeeklySnapshot.read().plans))
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<Reading>) -> Void) {
-        let plans = WeeklySnapshot.read().plans
-        let now = Date()
-        let resets = Set(plans.compactMap(\.resetsAt).filter { $0 > now })
-        let entries = ([now] + resets.sorted()).map { Reading(date: $0, plans: plans) }
-        completion(Timeline(entries: entries, policy: .never))
+    func timeline(for choice: ChooseLimits, in context: Context) async -> Timeline<LimitsEntry> {
+        let now = Date.now
+        let limits = SavedLimits.read()
+        let schedule = limits.schedule(after: now, choosing: choice.chosen, most: ChooseLimits.most(in: context.family),
+                                       otherLines: context.family.otherLines)
+        return Timeline(entries: schedule.dates.map { LimitsEntry(date: $0, limits: limits, chosen: choice.chosen) },
+                        policy: limits.plans.isEmpty ? .never : .after(schedule.reload))
     }
 }
 
-struct WeeklyView: View {
-    let reading: Reading
-    @Environment(\.colorScheme) private var scheme
+extension WidgetFamily {
+    func otherLines(after main: Int) -> Int {
+        switch self {
+        case .systemLarge: 11 - main
+        case .systemExtraLarge: 9
+        default: 0
+        }
+    }
+}
 
+struct LimitsWidgetView: View {
+    let entry: LimitsEntry
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
+        let board = LimitsBoard(entry.limits, choosing: entry.chosen, most: ChooseLimits.most(in: family), at: entry.date)
         Group {
-            if family == .systemMedium { medium } else { compact }
-        }
-        .lineLimit(1).minimumScaleFactor(0.8)
-        .containerBackground(.background, for: .widget)
-        .widgetURL(WeeklySnapshot.link)
-    }
-
-    private var compact: some View {
-        let lock = family == .accessoryRectangular
-        return VStack(alignment: .leading, spacing: lock ? 1 : 6) {
-            Text("Weekly limits").font(lock ? .caption.bold() : .headline)
-            if reading.plans.isEmpty { Text("Open Usage to update").font(.caption) }
-            ForEach(reading.plans.prefix(lock ? 1 : 2)) { plan in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(plan.name)
-                        Spacer(minLength: 4)
-                        if let reset = plan.resetsAt, reset <= reading.date {
-                            Text("Refresh")
-                        } else {
-                            Text("\(plan.left.formatted(.number.precision(.fractionLength(0...1))))% left")
-                                .bold().layoutPriority(1)
-                        }
-                    }
-                    if !lock, (plan.resetsAt ?? .distantFuture) > reading.date {
-                        ProgressView(value: plan.left, total: 100)
-                            .tint(plan.left <= 10 ? .orange : .teal).accessibilityHidden(true)
-                    }
-                }.font(.subheadline).accessibilityElement(children: .combine).privacySensitive()
-            }
-            if let at = reading.plans.prefix(lock ? 1 : 2).map(\.readAt).min() {
-                Text("As of \(at.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var medium: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Weekly limits").font(.headline)
-                Spacer()
-                if let at = reading.plans.map(\.readAt).min() {
-                    Text("As of \(at.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
-                        .font(.caption).foregroundStyle(.secondary)
+            if let first = board.main.first {
+                switch family {
+                case .systemSmall: SmallLimit(row: first)
+                case .systemMedium, .systemLarge: LimitsTable(board: board, otherLines: family.otherLines(after: board.main.count))
+                case .accessoryInline: InlineLimit(row: first, freshness: board.freshness)
+                case .accessoryCircular: CircularLimit(row: first)
+                case .accessoryRectangular: RectangularLimits(board: board)
+                default: WideLimits(board: board, otherLines: family.otherLines(after: board.main.count))
                 }
-            }
-            if reading.plans.isEmpty { Text("Open Usage to update").font(.subheadline) }
-            ForEach(reading.plans) { plan in
-                HStack {
-                    Text(plan.name)
-                    Spacer()
-                    if let reset = plan.resetsAt, reset <= reading.date {
-                        Text("Open to update").foregroundStyle(.secondary)
-                    } else {
-                        if let reset = plan.resetsAt {
-                            Text(reset.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        let amber = scheme == .dark ? Color.orange : Color(red: 0.63, green: 0.26, blue: 0)
-                        Text("\(plan.left.formatted(.number.precision(.fractionLength(0...1))))% left")
-                            .bold().foregroundStyle(plan.left <= 10 ? amber : Color.primary)
-                    }
-                }.font(.subheadline).accessibilityElement(children: .combine).privacySensitive()
+            } else {
+                NoLimits(signedOut: entry.limits.plans.isEmpty)
             }
         }
+        .containerBackground(for: .widget) { Color.pond(0xffffff, 0x1f2420) }
+        .widgetURL(SavedLimits.link)
     }
 }
 
 @main
 struct WeeklyLimits: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WeeklySnapshot.kind, provider: Provider()) { reading in
-            WeeklyView(reading: reading)
+        AppIntentConfiguration(kind: SavedLimits.widget, intent: ChooseLimits.self, provider: LimitsTimeline()) {
+            LimitsWidgetView(entry: $0)
         }
-        .configurationDisplayName("Weekly limits")
-        .description("See how much is left for up to three plans. Open Usage to refresh.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
+        .configurationDisplayName("Limits")
+        .description("See how much of each plan is left and when it resets.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge,
+                            .accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
 }

@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Schema, Stream } from "effect";
 import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { AppWindow, CloudOff, CodeXml, FileX, Maximize, Minimize, Pencil } from "lucide";
+import { CloudOff, FileX, Maximize, Minimize, Pencil } from "lucide";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
@@ -22,6 +22,7 @@ import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { needsOutline, OutlineMenu } from "./markdown/OutlineMenu.ts";
+import { otherFirstRow, otherView } from "./otherView.ts";
 import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
@@ -39,6 +40,7 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
   ShowedSource: { path: Schema.String },
   ShowedPage: {},
+  ChangedFirstRow: { dataIn: Schema.NullOr(Schema.String) },
   ChangedScreen: { filled: Schema.Boolean },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
   Shown: { path: Schema.String, version: Schema.Int, freshly: Schema.Boolean },
@@ -65,10 +67,11 @@ export const barButton =
 
 const insetClass = "rounded-xl border";
 
-function previewSpace<M, R>(h: Html.H<M>, preview: View.Content<M, R>) {
-  return h.div
-    .class("h-[60dvh] min-h-80 min-w-0 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]")
-    .children(preview);
+const tallSpace = "h-[60dvh] min-h-80 min-w-0 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]";
+const playerSpace = "h-60 min-w-0";
+
+function previewSpace<M, R>(h: Html.H<M>, preview: View.Content<M, R>, spaceClass = tallSpace) {
+  return h.div.class(spaceClass).children(preview);
 }
 
 export function loadingFrame<M>(h: Html.H<M>, mark: View.Content<M>) {
@@ -178,6 +181,7 @@ export const FilePreview = Html.component({
   model: Schema.Struct({
     filled: Schema.Boolean,
     sourceOf: Schema.NullOr(Schema.String),
+    firstRowIsDataIn: Schema.NullOr(Schema.String),
     outline: Schema.Struct({
       path: Schema.NullOr(Schema.String),
       headings: Schema.Array(DocumentHeading),
@@ -200,6 +204,7 @@ export const FilePreview = Html.component({
     init: ($) => ({
       filled: false,
       sourceOf: null,
+      firstRowIsDataIn: null,
       outline: { path: null, headings: [], open: false },
       followed: followFiles(new Map(), $.props),
       updated: false,
@@ -221,6 +226,7 @@ export const FilePreview = Html.component({
       Retried: ($) => $.run(refreshItem.make({})),
       ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
       ShowedPage: ($) => $.evolve({ sourceOf: null, changedIn: null }),
+      ChangedFirstRow: ($, { dataIn }) => $.evolve({ firstRowIsDataIn: dataIn }),
       ChangedScreen: ($, { filled }) => $.evolve({ filled }),
       ReadHeadings: ($, { path, headings }) =>
         $.evolve({
@@ -282,7 +288,16 @@ export const FilePreview = Html.component({
         ),
     ],
     view: (h, model) => {
-      const { filled, sourceOf, outline, followed, updated, announced, changedIn } = model;
+      const {
+        filled,
+        sourceOf,
+        firstRowIsDataIn,
+        outline,
+        followed,
+        updated,
+        announced,
+        changedIn,
+      } = model;
 
       const {
         item,
@@ -305,7 +320,18 @@ export const FilePreview = Html.component({
       const images = files.filter((other) => previewKind(other) === "image");
       const showsSource = sourceOf === file.path;
       const isPage = available && !file.missing && previewKind(file) === "page";
-      const position = images.findIndex((other) => other.path === file.path);
+
+      const isPlayer =
+        available && files.length === 1 && !file.missing && previewKind(file) === "audio";
+
+      const other = available ? otherView(file, { showsText: showsSource }) : null;
+      const firstRowIsData = firstRowIsDataIn === file.path;
+
+      const otherRow = available
+        ? otherFirstRow(file, { showsText: showsSource, firstRowIsData, place: "dashboard" })
+        : null;
+
+      const position = images.findIndex((image) => image.path === file.path);
 
       const shownProps = { ...h.props, path: file.path };
       const canEdit = placeWhere(isEditable, shownProps) !== undefined;
@@ -383,14 +409,20 @@ export const FilePreview = Html.component({
                     triggerClass: barButton,
                   }),
                 h.slots.actions,
-                isPage &&
+                otherRow !== null &&
+                  h.button
+                    .key("first-row")
+                    .attrs({ type: "button", "aria-label": otherRow.label, title: otherRow.label })
+                    .on(
+                      "click",
+                      Message.ChangedFirstRow({ dataIn: firstRowIsData ? null : file.path }),
+                    )
+                    .class(barButton)
+                    .children(Icon(h, otherRow.icon)),
+                other !== null &&
                   h.button
                     .key("source")
-                    .attrs({
-                      type: "button",
-                      "aria-label": showsSource ? "Show the page" : "Show the source",
-                      title: showsSource ? "Show the page" : "Show the source",
-                    })
+                    .attrs({ type: "button", "aria-label": other.label, title: other.label })
                     .on(
                       "click",
                       showsSource
@@ -398,7 +430,7 @@ export const FilePreview = Html.component({
                         : Message.ShowedSource({ path: file.path }),
                     )
                     .class(barButton)
-                    .children(Icon(h, showsSource ? AppWindow : CodeXml)),
+                    .children(Icon(h, other.icon)),
                 h.button
                   .key("screen")
                   .attrs({
@@ -438,6 +470,7 @@ export const FilePreview = Html.component({
                   ...(icon && { icon }),
                   file,
                   showsSource,
+                  firstRowIsData,
                   files,
                   place: "dashboard",
                   ...(standaloneFrom && { standaloneFrom }),
@@ -477,7 +510,11 @@ export const FilePreview = Html.component({
           available && position !== -1 && images.length > 1 && imageStrip(h, images, file.path),
         );
 
-      return standalone ? h.div.class("h-dvh min-w-0").children(frame) : previewSpace(h, frame);
+      if (standalone) {
+        return h.div.class("h-dvh min-w-0").children(frame);
+      }
+
+      return previewSpace(h, frame, isPlayer ? playerSpace : tallSpace);
     },
   })
   .pipe(

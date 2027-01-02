@@ -5,7 +5,7 @@ let package = Package(
     name: "MobileNavigation",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "MobileNavigation", path: "FleetFrog", sources: ["Navigation", "Library/Files"]),
+        .target(name: "MobileNavigation", path: ".", sources: ["FleetFrog/Navigation", "FleetFrog/Library/Files", "FleetFrog/Usage/Readings", "Shared/Limits"]),
         .testTarget(name: "MobileNavigationTests", dependencies: ["MobileNavigation"], path: "Tests")
     ]
 )

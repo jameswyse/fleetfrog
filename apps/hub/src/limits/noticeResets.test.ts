@@ -95,6 +95,12 @@ describe("a reset", () => {
       "unknown",
     ],
     [
+      "of a limit that always resets a week from now",
+      reading(after(2), [weekly(60, after(9))]),
+      reading(after(2, 10), [weekly(0, after(9, 10))]),
+      "scheduled",
+    ],
+    [
       "of a month",
       reading(after(3), [weekly(60, friday, monthly)]),
       reading(after(5), [weekly(5, after(34), monthly)]),
@@ -129,6 +135,74 @@ describe("a reset", () => {
         reading(after(2, 10), [weekly(60, friday), weekly(0, after(9), heron)]),
       ),
       [{ kind: "early", usedPercent: 30 }],
+    );
+  });
+});
+
+describe("a reset whose use is cleared hours after the next period began", () => {
+  const stale = reading(after(4, 137), [weekly(45, nextFriday)]);
+
+  test("came when that period began", () => {
+    const cleared = reading(after(4, 147), [weekly(0, nextFriday)]);
+
+    assert.deepEqual(noticeResets(stale, cleared), [
+      {
+        plan: "pro",
+        name: null,
+        minutes: week,
+        usedPercent: 45,
+        kind: "scheduled",
+        dueAt: friday,
+        lastReadAt: after(4, 137),
+        noticedAt: after(4, 147),
+      },
+    ]);
+  });
+
+  test("was early when the limit started again", () => {
+    const restarted = reading(after(4, 147), [weekly(0, after(11, 145))]);
+
+    assert.deepEqual(noticeResets(stale, restarted), [
+      {
+        plan: "pro",
+        name: null,
+        minutes: week,
+        usedPercent: 45,
+        kind: "early",
+        dueAt: nextFriday,
+        lastReadAt: after(4, 137),
+        noticedAt: after(4, 147),
+      },
+    ]);
+  });
+
+  test("came when that period began, however long the next reading took", () => {
+    assert.deepEqual(
+      noticeResets(stale, reading(after(6), [weekly(0, nextFriday)])).map(({ kind, dueAt }) => ({
+        kind,
+        dueAt,
+      })),
+      [{ kind: "scheduled", dueAt: friday }],
+    );
+  });
+
+  test("was a saved reset when one was spent", () => {
+    assert.deepEqual(
+      noticeResets(
+        { ...stale, resets: [saved(after(20))] },
+        reading(after(4, 147), [weekly(0, nextFriday)], { resets: [] }),
+      ).map(({ kind, dueAt }) => ({ kind, dueAt })),
+      [{ kind: "saved", dueAt: nextFriday }],
+    );
+  });
+
+  test("was early once the period was well under way", () => {
+    assert.deepEqual(
+      noticed(
+        reading(after(4, 8 * 60), [weekly(45, nextFriday)]),
+        reading(after(4, 8 * 60 + 10), [weekly(0, nextFriday)]),
+      ),
+      [{ kind: "early", usedPercent: 45 }],
     );
   });
 });

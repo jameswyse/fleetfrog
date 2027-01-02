@@ -18,7 +18,7 @@ const GithubConnection = Schema.Struct({
 });
 export type GithubConnection = typeof GithubConnection.Type;
 
-const GithubSettings = Schema.Struct({
+export const GithubSettings = Schema.Struct({
   connections: Schema.Array(GithubConnection),
   ignored: Schema.Array(GithubOwner),
 });

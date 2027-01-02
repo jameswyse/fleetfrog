@@ -100,6 +100,11 @@ const usage = {
   "library-storage": ["Show storage use and known missing files", []],
   "actions-list": ["List available settings and read their current values", ["area"]],
   "actions-run": ["Review and apply a settings change", ["area"]],
+  "skills-show": ["List skills and instruction files, or read one", ["name"]],
+  "skills-write": ["Write a file of a skill or instruction file into the draft", ["name"]],
+  "skills-remove": ["Remove a skill, an instruction file or one file in the draft", ["name"]],
+  "skills-discard": ["Discard the draft's change to a skill or instruction file", ["name"]],
+  "skills-publish": ["Ask for approval to publish the draft", []],
   guide: ["Read the guide for coding agents", []],
 } satisfies Record<Tool, readonly [string, readonly string[]]>;
 
@@ -121,6 +126,7 @@ function flag(key: string, field: Schema.Constraint, newIds: readonly string[], 
     if (
       [
         "remove",
+        "names",
         "ids",
         "linkIds",
         "projects",

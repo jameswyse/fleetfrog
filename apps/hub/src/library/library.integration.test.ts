@@ -700,6 +700,29 @@ test(
 );
 
 test(
+  "a glTF or GLB model doesn't keep its picture in a new version when a file it reads changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save } = yield* librarySetup;
+      const image = { mediaType: "image/png", data: png } as const;
+
+      for (const model of ["pump.gltf", "pump.glb"]) {
+        const pump = { [model]: '{"buffers":[{"uri":"pump.bin"}]}', "pump.bin": "one" };
+        const { item } = yield* save(pump);
+        yield* dashboard("SaveLibraryPreview", { item, version: 1, image });
+
+        yield* save(
+          { ...pump, "pump.bin": "two" },
+          { to: { _tag: "Version", item, expectedVersion: 1 } },
+        );
+
+        assert.equal((yield* dashboard("LibraryItem", { item })).shown.preview, false);
+      }
+    }),
+  ),
+);
+
+test(
   "a save asks for an unchanged file it can't read",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -906,7 +929,11 @@ test(
         "notes.md": script,
         "manual.pdf": "%PDF-1.7",
         "tool.js": "alert(1)",
+        "sync.py": script,
+        "chime.mp3": script,
         "unknown.xhtml": script,
+        "orders.xlsx": script,
+        "guide.docx": script,
         'quote".bin': "bytes",
       });
 
@@ -916,7 +943,11 @@ test(
         "notes.md": ["text/plain; charset=utf-8", "inline"],
         "manual.pdf": ["application/pdf", "inline"],
         "tool.js": ["text/plain; charset=utf-8", "inline"],
+        "sync.py": ["text/plain; charset=utf-8", "inline"],
+        "chime.mp3": ["audio/mpeg", "inline"],
         "unknown.xhtml": ["application/octet-stream", "attachment"],
+        "orders.xlsx": ["application/octet-stream", "attachment"],
+        "guide.docx": ["application/octet-stream", "attachment"],
         'quote".bin': ["application/octet-stream", "attachment"],
       } as const;
 

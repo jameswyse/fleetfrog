@@ -1,8 +1,11 @@
+import { Schema } from "effect";
+
 import { describeOutcome } from "#/features/actions/actionCopy.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 import { cacheName } from "@fleetfrog/protocol/domain/packageCaches";
+import { ItemName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { brokenClones } from "../cleanup/borrowingClones.ts";
 import { cleanupLabels, cleanupLoss } from "../containers/cleanupDetails.ts";
@@ -35,6 +38,8 @@ export interface ShortPage {
 export const clientName = ({ client }: Pick<Asked, "client">) => client ?? "the client";
 
 export const startingSentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const isItemName = Schema.is(ItemName);
 
 const onMachine = ({ machine }: Asked) => (machine === null ? "" : ` on ${machine}`);
 
@@ -85,6 +90,16 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     const verb = { Done: "Synced", Running: "Syncing", Waiting: "Sync" }[phase];
 
     return `${verb} ${asked.name} to T3 Code${end}`;
+  }
+
+  if (asked.action === "PublishSkills") {
+    const verb = { Done: "Published", Running: "Publishing", Waiting: "Publish" }[phase];
+
+    if (phase !== "Waiting" && findings === null && !isItemName(asked.name)) {
+      return `${verb} your skill changes`;
+    }
+
+    return `${verb} ${asked.name}${end}`;
   }
 
   if (asked.action === "ChangeSettings") {
@@ -196,7 +211,11 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
     return "Build folders";
   }
 
-  if (findings._tag === "ChangeSettings" || findings._tag === "SyncToT3Code") {
+  if (
+    findings._tag === "ChangeSettings" ||
+    findings._tag === "SyncToT3Code" ||
+    findings._tag === "PublishSkills"
+  ) {
     return phase === "Waiting" ? "What will change" : "What you approved";
   }
 
@@ -338,7 +357,7 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
       : null;
   }
 
-  if (findings._tag === "ChangeSettings") {
+  if (findings._tag === "ChangeSettings" || findings._tag === "PublishSkills") {
     return null;
   }
 
@@ -499,6 +518,7 @@ const nothingTitles = {
   EmptyTrashAutomatically: "Nothing changed",
   RemoveMachine: "Nothing was removed",
   SyncToT3Code: "Nothing was synced",
+  PublishSkills: "Nothing was published",
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
@@ -522,6 +542,7 @@ const mayBePartDone = {
   EmptyTrashAutomatically: "The setting may already be saved.",
   RemoveMachine: "It may already be removed.",
   SyncToT3Code: "Some projects may already be synced.",
+  PublishSkills: "They may already be published.",
 } satisfies Record<Asked["action"], string>;
 
 function describeDone(result: ActionResult, { action, machine }: Finished) {
@@ -560,7 +581,7 @@ function describeDone(result: ActionResult, { action, machine }: Finished) {
     : `The folder is gone from ${machine ?? "the machine"}.`;
 }
 
-function describeSaved(action: Asked["action"]) {
+function describeSaved({ action, name }: Finished) {
   if (action === "UpdateService") {
     return "Docker kept the mounted data.";
   }
@@ -595,6 +616,12 @@ function describeSaved(action: Asked["action"]) {
 
   if (action === "ChangeSettings") {
     return "You can check the result in Settings.";
+  }
+
+  if (action === "PublishSkills") {
+    return isItemName(name)
+      ? "You can go back to an earlier version at any time."
+      : "Versions shows what was published. You can go back to an earlier version at any time.";
   }
 
   if (action === "SyncToT3Code") {
@@ -644,7 +671,7 @@ function finishedPage(finished: Finished, approved: string): ShortPage {
     return {
       title: phaseTitle(finished, "Done"),
       lead: approved,
-      text: describeSaved(action),
+      text: describeSaved(finished),
       trash: false,
     };
   }
@@ -788,6 +815,7 @@ const untouched = {
   EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
   RemoveMachine: ({ name }) => `${name} is still in FleetFrog`,
   SyncToT3Code: () => "This request didn't change T3 Code",
+  PublishSkills: () => "The changes are still in the draft",
 } satisfies Record<Asked["action"], (asked: Asked) => string>;
 
 export function shortPage(decided: Decided, now: number): ShortPage {

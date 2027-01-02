@@ -6,9 +6,9 @@ Start sign-in in the FleetFrog app. The browser opens your hub so you can sign i
 
 The app can read machines, alerts, requests, usage, plan limits, session conversations, projects, pull requests and your Library. When you open a request, the hub checks the account in your browser before showing what will change. If asked, sign in with the account you connected. Close the review to refresh the list.
 
-On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
+On iPhone and iPad, the app reopens on your last tab. Tap the frog to switch hubs or sign out. In Library, Projects and Pull requests, tap the button beside the frog to fit more rows on the screen. Open a machine to see the last minute of live readings while you watch, or choose a longer period to see its history. Tap a reading to graph it. Hubs without live readings show history only.
 
-To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
+To pin, edit, move, archive or trash something in your Library, touch and hold it, or open it and tap ••• on iPhone or iPad, or **More** (⋮) on Android. On iPhone and iPad, touching and holding a file also shows a preview. You can undo your latest change while its message shows. If the only choice is **Connect again**, your sign-in is from before the app could make changes.
 
 Open a file and tap **Comments** to read, add and resolve comments. A half-written comment stays on that device until you send it, sign out or disconnect the device.
 
@@ -18,9 +18,17 @@ If you manage sandboxes, open **Sandboxes** in Fleet. The count disappears when 
 
 Drag across a machine's history to compare processor, memory and graphics readings at the same time. The average uses stored readings. Peak also includes the last reading if it falls within the selected period. If the hub stops responding, Fleet keeps the last readings on screen until you sign out or close the app.
 
-Usage compares the last seven days in your device's time zone with the seven days before them. Tap a bar to see that day's totals. Tap it again to return to the week. Estimated costs are in US dollars. A ≥ marks a minimum when some prices are missing.
+On iPhone and iPad, Usage shows what your agents used over the dates you choose, in your device's time zone, with the change since the period before. Group it by provider, project or model, and tap a row to see that one on its own. Tap a bar to see one day, and tap it again to return to the whole period. Estimated costs are in US dollars. A + after a cost means some prices are missing, so the real cost is higher.
 
-The Weekly limits widget shows up to three plans, starting with the least remaining. Use the small widget for two plans or the iPhone Lock Screen for one. Open Usage to update it. The time on the widget is the oldest reading shown. Anyone who can see your widget can see these balances. The widget stores no sign-in details.
+Limits shows how much of each plan is left and when it resets. The mark on a bar shows how much of the time is left. If the bar ends before the mark, the plan will run out before it resets at the rate you're using it. The hub checks Grok every hour and the other providers every 10 minutes, so refreshing shows its latest reading.
+
+On Android, or with an older hub, Usage shows the last seven days and weekly limits together. A ≥ there marks a minimum when some prices are missing.
+
+On iPhone and iPad, the Limits widget shows the plans with the least left and when each resets. To choose the providers yourself, touch and hold the widget and tap **Edit Widget**. For a Lock Screen widget, touch and hold the Lock Screen, tap **Customise**, tap the widgets, then tap the one to change. Larger sizes show more plans and their shorter limits, and the Lock Screen sizes show one or two. Open Limits in the app to update the widget. The time on it is the oldest reading shown, and a limit that has reset shows – until the app reads it again. The Lock Screen circle has no room for a time, so it dims when its reading is old.
+
+On Android, the Weekly limits widget shows up to three plans, starting with the least remaining, or two on the small widget. Open Usage to update it.
+
+Anyone who can see your widget can see these balances. The widget stores no sign-in details.
 
 Open **Library** to read saved documents, pictures, videos and websites. **Recent** lists what was last saved or opened, and **Folders** shows each project's files. Search covers names and text, and you can filter by type. Scripts and outside links don't work in saved websites.
 

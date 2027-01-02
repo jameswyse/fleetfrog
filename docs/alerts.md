@@ -1,6 +1,6 @@
 # Alerts
 
-The hub checks your machines, integrations and backups even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose one to open the **Alerts** page, which lists active alerts and the past year's. Choose an alert there to open the place to fix it. Admins also see alerts in a Mac's [menu bar](fleet.md#see-fleetfrog-in-a-macs-menu-bar), which can notify them about new ones.
+The hub checks your machines, integrations, backups and database even when nobody has the dashboard open. Admins see what needs attention in the header, with the most serious first. Choose one to open the **Alerts** page, which lists active alerts and the past year's. Choose an alert there to open the place to fix it. Admins also see alerts in a Mac's [menu bar](fleet.md#see-fleetfrog-in-a-macs-menu-bar), which can notify them about new ones.
 
 The bell counts active alerts. An available update on its own gets a dot. If the dashboard loses its connection to the hub, open the bell to check when the readings and alerts last updated. The dashboard reconnects automatically.
 
@@ -15,6 +15,7 @@ To stop an alert for good, choose **Turn off for this disk** in its menu, or for
 | Agent update failed                    | An update failed and FleetFrog won't try it again, or the agent didn't come back after it |
 | Integration not working                | A service refuses its key or token, or reads from it keep failing for an hour             |
 | Backup failed                          | A scheduled backup or one you started fails, until the next one works                     |
+| Database indexes out of date           | PostgreSQL's rules for sorting text changed after the indexes were built                  |
 | Server offline                         | A machine you use as anything but a development computer is out of contact for 5 minutes  |
 | GitHub token expires soon              | From 14 days before the token expires                                                     |
 | Checkouts unavailable or can't be read | An online machine can't reach or read a repo for 15 minutes                               |

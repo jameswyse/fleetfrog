@@ -83,15 +83,23 @@ This runs formatting, lint, type checks, builds and unit tests. The hub's tests 
 
 If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out two checks. The macOS agent tests run on pull requests to `main`. The installation upgrade test runs on pull requests whose base branch has `tests/compose/orchard.ts`.
 
-A new commit cancels the previous CI run for that pull request. Each push to `main` also replaces the previous push's run. Manual runs and reruns are independent.
+A new commit cancels the previous CI run for that pull request. On `main`, a run in progress finishes and a newer push replaces only a run that is waiting to start. Later pushes wait behind a run that is stuck, so cancel it. Manual runs and reruns are independent.
 
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
 GitHub hosts CI by default. Setting the repository's `USE_BOAT` Actions variable to `true` moves the Linux builds and tests to Boat for approved accounts' pull requests and manual runs. Re-running a job uses GitHub's. If Boat can't start a runner, cancel the run and select **Re-run all jobs** to use GitHub's. Pushes to `main` and pull requests from forks always use GitHub's.
 
-Before requesting a Mac, CI checks for a previous macOS test result with the same inputs. When Turbo finds one, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac.
+Setting the `MAC_RUNNER` Actions variable to another runner's label moves the macOS agent tests and the iOS simulator workflow to that runner. On that runner the agent's test targets run four at a time, which `AGENT_TEST_TARGETS_AT_ONCE=4 pnpm test:unit --filter=@fleetfrog/agent` does on your own machine. Delete the variable to return them to GitHub's Macs. If a job is already waiting for that runner, cancel the run and select **Re-run all jobs** afterwards. The Mac release build check and the release workflow always use GitHub's. So do pull requests from forks, unless one changes the workflow itself, so read a fork's workflow changes before you approve its run.
+
+Before requesting a Mac, CI checks for a previous macOS test result with the same inputs, and whether a pull request changes those inputs at all. When Turbo finds a result, or the inputs match the base branch, GitHub marks **Agents on macOS** as skipped. If the lookup fails, CI runs the tests on a Mac. The tests wait for the build to pass, and don't run on the Version packages pull request, which changes nothing in the agent but its version and changelog.
+
+The **Mac release build** check is skipped the same way when a pull request changes none of what the agent's build reads.
+
+When a pull request to `main`, or a merge into it, changes only `docs`, `apps/mobile`, changesets and the Markdown files at the top of the repository, CI skips the end-to-end tests and the **Hub image** check, which read none of those files. The six end-to-end checks still report as passed. If CI can't tell what a change touches, it runs everything.
 
 The **Windows agent** workflow runs when the agent changes. It tests the [Windows build](../../apps/agent/README.md#try-it-on-windows) and saves the program for x64 and ARM PCs with the run. It isn't required to merge.
+
+When CI, the release workflow or the Windows agent workflow fails on `main`, the **Main alerts** workflow opens an issue labelled `main-alert` and assigns it to the repository's owner. Close the issue once `main` is fixed, because no new one is opened for that workflow while it is open. `AGENTS.md` tells agents to check for these issues when they start work, fix the cause and close them. It also opens one when jobs have waited more than 20 minutes for the `MAC_RUNNER` runner and none is running there.
 
 Describe each change that people will notice in a [changeset](releasing.md#versions).
 

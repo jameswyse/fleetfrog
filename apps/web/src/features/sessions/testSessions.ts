@@ -9,6 +9,7 @@ import { testProjectHub } from "#/rpc/testProjectHub.ts";
 import {
   ClientAuthentication,
   ActionRpcs,
+  SkillRpcs,
   ClientRpcs,
   Conflict,
   CurrentCaller,
@@ -493,8 +494,22 @@ export const makeTestHub = Effect.fnUntraced(function* (
     return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
   });
 
-  const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).toLayer(
-    ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs).of({
+  const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs, SkillRpcs).toLayer(
+    ProjectRpcs.merge(HistoryRpcs, NameRpcs, ActionRpcs, SkillRpcs).of({
+      ReadSkills: () => Effect.fail(new Denied()),
+      ReadMachineSkills: () => Effect.fail(new Denied()),
+      ReadSkillVersion: () => Effect.fail(new Denied()),
+      ReadSkillFile: () => Effect.fail(new Denied()),
+      EditSkillsDraft: () => Effect.fail(new Denied()),
+      PublishSkills: () => Effect.fail(new Denied()),
+      RestoreSkills: () => Effect.fail(new Denied()),
+      RequestSkillsPublish: () => Effect.fail(new Denied()),
+      FindRepositorySkills: () => Effect.fail(new Denied()),
+      ImportSkills: () => Effect.fail(new Denied()),
+      ReadSkillSources: () => Effect.fail(new Denied()),
+      CheckSkillSources: () => Effect.fail(new Denied()),
+      ReadSkillUpdate: () => Effect.fail(new Denied()),
+      ApplySkillUpdate: () => Effect.fail(new Denied()),
       CheckDockerUpdates: () => Effect.fail(new Denied()),
       ReadDockerLogs: () => Effect.fail(new Denied()),
       ReadActionsUsage: () => Effect.fail(new Denied()),

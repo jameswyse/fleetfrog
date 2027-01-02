@@ -49,7 +49,7 @@ const readingsKept = { days: 7 };
 
 const CodingAgentsColumn = JsonColumn(Schema.Array(CodingAgentProgram));
 
-const MachineRow = Schema.Struct({
+export const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
   allowed_tiers_json: Schema.NullOr(JsonColumn(Schema.Array(Tier))),
@@ -74,6 +74,7 @@ const MachineRow = Schema.Struct({
   has_repositories: Schema.Boolean,
   allows_repositories: Schema.Boolean,
   allows_t3_projects: Schema.NullOr(Schema.Boolean),
+  allows_skills: Schema.NullOr(Schema.Boolean),
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
   coding_agents_json: Schema.NullOr(CodingAgentsColumn),
@@ -95,6 +96,7 @@ export interface MachineRecord {
   readonly chosenFeatures: MachineFeatures;
   readonly allowsRepositories: boolean;
   readonly allowsT3Projects: boolean | null;
+  readonly allowsSkills: boolean | null;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -363,6 +365,7 @@ export class MachineStore extends Context.Service<
                 chosenFeatures,
                 allowsRepositories: row.allows_repositories,
                 allowsT3Projects: row.allows_t3_projects,
+                allowsSkills: row.allows_skills,
                 discoveryRoots: row.discovery_roots_json,
                 archiveFolder: row.archive_folder,
                 rootStatuses: row.root_statuses_json,
@@ -482,6 +485,7 @@ export class MachineStore extends Context.Service<
 
           yield* sql`update machines set allowed_tiers_json=${JSON.stringify(allowedTiers)},
               allows_t3_projects=${permissions?.["t3-projects"] ?? null},
+              allows_skills=${permissions?.skills ?? null},
               coding_agents_json=case when ${hidesPrograms} then '[]' else coding_agents_json end,
               t3_code_version=case when ${hidesPrograms} then null else t3_code_version end
             where id=${id}`;

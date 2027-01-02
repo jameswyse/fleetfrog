@@ -161,23 +161,25 @@ const openUnits = (
 const describedBy = (sql: SqlClient.SqlClient) => sql`concat_ws(' ',u.title,u.description,f.path)`;
 
 interface SearchedText {
+  readonly owner: LibraryReader["owner"];
   readonly text: string;
   readonly common: boolean;
   readonly within: Scope;
 }
 
-const inText = (sql: SqlClient.SqlClient, text: string) =>
-  sql.and(
-    searchWords(text).map((word) =>
+const inText = (sql: SqlClient.SqlClient, { owner, text }: Pick<SearchedText, "owner" | "text">) =>
+  sql.and([
+    sql`exists (select 1 from library_items i where i.id=s.item_id and i.owner=${owner})`,
+    ...searchWords(text).map((word) =>
       word.length < shortestTextSearch ? sql`false` : hasPhrase(sql, textOf(sql), word),
     ),
-  );
+  ]);
 
-const likelyFiles = (sql: SqlClient.SqlClient, text: string) => sql`likely as (
-    select s.item_id as id from library_versions s where ${inText(sql, text)}
+const likelyFiles = (sql: SqlClient.SqlClient, searched: SearchedText) => sql`likely as (
+    select s.item_id as id from library_versions s where ${inText(sql, searched)}
     union
     select f.id from units u join files f on f.unit=u.id
-      where ${sql.or(searchWords(text).map((word) => hasPhrase(sql, describedBy(sql), word)))}
+      where ${sql.or(searchWords(searched.text).map((word) => hasPhrase(sql, describedBy(sql), word)))}
   )`;
 
 const withText = (
@@ -216,10 +218,10 @@ function byName(sql: SqlClient.SqlClient, text: string) {
     from units where named`;
 }
 
-const isCommon = Effect.fnUntraced(function* (text: string) {
+const isCommon = Effect.fnUntraced(function* (searched: Pick<SearchedText, "owner" | "text">) {
   const sql = yield* SqlClient.SqlClient;
 
-  const beyondFew = yield* sql`select 1 from library_versions s where ${inText(sql, text)}
+  const beyondFew = yield* sql`select 1 from library_versions s where ${inText(sql, searched)}
     offset ${fewMatches} limit 1`;
 
   return beyondFew.length > 0;
@@ -227,10 +229,11 @@ const isCommon = Effect.fnUntraced(function* (text: string) {
 
 const findText = Effect.fnUntraced(function* (
   units: Statement.Fragment,
-  { text, common }: SearchedText,
+  searched: SearchedText,
   { after, limit = entriesPerPage }: PageAsked,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const { text, common } = searched;
   const asked = { after, limit };
   const named = byName(sql, text);
 
@@ -254,7 +257,7 @@ const findText = Effect.fnUntraced(function* (
   }
 
   return yield* readPage(
-    sql`${units},${likelyFiles(sql, text)}`,
+    sql`${units},${likelyFiles(sql, searched)}`,
     sql`${named} union all ${amongLikely(sql, text)}`,
     asked,
     byNewest,
@@ -294,7 +297,7 @@ const countArchived = Effect.fnUntraced(function* (
   const [{ entries }] = yield* (
     searched
       ? sql`with ${openUnits(sql, scope, searched)},${
-          searched.common ? sql`likely as (select id from files)` : likelyFiles(sql, searched.text)
+          searched.common ? sql`likely as (select id from files)` : likelyFiles(sql, searched)
         }
           select ((select count(*) from units where named)+(
             select count(*) from (${amongLikely(sql, searched.text)}) t))::integer as entries`
@@ -367,7 +370,12 @@ export const searchLibrary = Effect.fn("Library.search")(function* (
   const searched =
     text === undefined
       ? undefined
-      : { text, within, common: yield* inSearch(text, isCommon(text)) };
+      : {
+          owner: reader.owner,
+          text,
+          within,
+          common: yield* inSearch(text, isCommon({ owner: reader.owner, text })),
+        };
 
   const { page, next } = yield* inSearch(text, findEntries(reader, scope, searched, input));
   const ids = page.map(({ id }) => id);

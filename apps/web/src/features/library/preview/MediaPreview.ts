@@ -19,7 +19,7 @@ export const MediaPreview = Html.component({
   name: "MediaPreview",
   props: Schema.Struct({
     source: Schema.String,
-    format: Schema.Literals(["image", "video"]),
+    format: Schema.Literals(["audio", "image", "video"]),
     mediaType: Schema.String,
     label: Schema.String,
     fileName: Schema.String,
@@ -43,8 +43,19 @@ export const MediaPreview = Html.component({
         h,
         kinds[kind].icon,
         fileName,
-        `This file couldn’t be shown. ${previewAdvice[place].open}`,
+        `This file couldn’t be ${format === "audio" ? "played" : "shown"}. ${previewAdvice[place].open}`,
       );
+    }
+
+    if (format === "audio") {
+      return h.div
+        .class("grid size-full place-items-center p-4")
+        .children(
+          h.audio
+            .attrs({ src: source, controls: "", preload: "metadata", "aria-label": label })
+            .on("error", Message.Failed())
+            .class("w-full max-w-xl"),
+        );
     }
 
     return format === "image"

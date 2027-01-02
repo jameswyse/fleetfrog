@@ -114,7 +114,7 @@ test(
 );
 
 test(
-  "people who aren't admins see no alerts, and a hub without sign-in shows only the machines' own",
+  "people who aren't admins see no alerts, and a hub without sign-in shows only those about machines and the database",
   liveEffect(() =>
     Effect.gen(function* () {
       const alerts = yield* startAlerts;
@@ -124,13 +124,16 @@ test(
         testAnswer("bucket", { condition: "backup-failed" }),
         testAnswer("key", { condition: "tailscale-key-expired" }),
         testAnswer("atlas", { condition: "server-offline" }),
+        testAnswer("database", { condition: "database-indexes-out-of-date" }),
       ]);
 
-      assert.equal((yield* alerts.current(admin)).length, 4);
+      assert.equal((yield* alerts.current(admin)).length, 5);
       assert.deepEqual(yield* alerts.current({ role: "user", signedIn: true }), []);
       assert.deepEqual(
-        (yield* alerts.current({ role: "admin", signedIn: false })).map(({ title }) => title),
-        ["atlas isn't working"],
+        (yield* alerts.current({ role: "admin", signedIn: false }))
+          .map(({ title }) => title)
+          .toSorted(),
+        ["atlas isn't working", "database isn't working"],
       );
     }).pipe(Effect.provide(TestDatabase)),
   ),

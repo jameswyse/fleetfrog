@@ -1,0 +1,1605 @@
+{
+  "polling_json": [
+    {
+      "idleStatusSeconds": 300,
+      "watchingStatusSeconds": 10,
+      "discoverySeconds": 1800,
+      "githubSeconds": 900
+    }
+  ],
+  "auth_json": [
+    { "passwords": false, "provider": false, "tailscale": false, "gravatar": true, "oidc": null },
+    { "passwords": true, "provider": false, "tailscale": false, "gravatar": false, "oidc": null },
+    {
+      "passwords": true,
+      "provider": true,
+      "tailscale": true,
+      "gravatar": true,
+      "oidc": {
+        "providerName": "Orchard sign-in",
+        "issuerUrl": "https://sign-in.example.test/application/o/orchard/",
+        "clientId": "orchard-hub",
+        "clientSecret": "orchard-client-secret",
+        "adminGroup": "gardeners",
+        "requiredGroup": "orchard"
+      },
+      "providerIssuer": "https://sign-in.example.test/application/o/orchard/",
+      "signedInSinceProviderChange": [
+        "5f0c1f0e-6a55-4c0f-8a39-0a3f6f1f7b21",
+        "9b1d2a77-3c4e-4f5a-9d6b-7e8f9a0b1c2d"
+      ],
+      "setUpCode": {
+        "hash": "b1946ac92492d2347c6235b4d2611184",
+        "expiresAt": "2026-03-04T05:06:07.000Z"
+      }
+    },
+    {
+      "passwords": false,
+      "provider": true,
+      "tailscale": false,
+      "gravatar": false,
+      "oidc": {
+        "providerName": "Orchard sign-in",
+        "issuerUrl": "https://sign-in.example.test/application/o/orchard/",
+        "clientId": "orchard-hub",
+        "clientSecret": "orchard-client-secret",
+        "adminGroup": null,
+        "requiredGroup": null
+      },
+      "signedInSinceProviderChange": []
+    }
+  ],
+  "open_preferences_json": [
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "local-work",
+      "localWork": { "compact": false, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": true,
+        "hiddenColumns": ["branch", "local", "comments"],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "updated", "descending": true }
+      },
+      "colorScheme": "system",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": null,
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": true,
+        "hiddenColumns": ["status"],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": {},
+      "projects": {
+        "sort": { "by": "name", "descending": false },
+        "compact": true,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": ["services"],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": ["started", "agent"],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "title", "descending": false },
+        "sections": "folder",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": ["size", "machine", "files", "created"],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {},
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": {
+        "columnOrder": [
+          "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+          "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        ],
+        "hiddenColumns": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"]
+      },
+      "repositoryView": "local-work",
+      "localWork": {
+        "compact": false,
+        "hiddenColumns": ["machine", "work", "session"],
+        "columnOrder": ["machine", "work", "session"]
+      },
+      "pullRequests": {
+        "compact": false,
+        "groupByRepo": true,
+        "hiddenColumns": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "updated", "descending": false }
+      },
+      "colorScheme": "system",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": { "by": "name", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [
+          "status",
+          "cpu",
+          "memory",
+          "disk",
+          "network",
+          "temperature",
+          "uptime",
+          "repositories",
+          "cost"
+        ],
+        "columnOrder": ["status", "cpu", "memory"],
+        "showStats": false
+      },
+      "machine": { "metric": "cpu", "range": "hour" },
+      "projects": {
+        "sort": null,
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": ["services", "repositories", "machines", "activity", "cost"],
+        "columnOrder": ["repositories", "machines", "services"]
+      },
+      "sessions": {
+        "order": "active",
+        "nested": false,
+        "compact": false,
+        "hiddenColumns": [
+          "started",
+          "agent",
+          "project",
+          "machine",
+          "prompts",
+          "active",
+          "duration",
+          "working"
+        ],
+        "columnOrder": ["project", "machine", "agent"]
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "title", "descending": false },
+        "sections": "folder",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": ["size", "machine", "files", "created", "project", "version", "saved"],
+        "folderHiddenColumns": [
+          "project",
+          "version",
+          "machine",
+          "files",
+          "size",
+          "created",
+          "saved"
+        ],
+        "columnOrder": ["project", "version", "saved"]
+      },
+      "openLibraryProjects": ["3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10", null],
+      "usage": {
+        "range": "today",
+        "by": "agent",
+        "measure": "cost",
+        "sort": { "by": "name", "descending": false },
+        "columns": [
+          "input",
+          "cacheRead",
+          "cacheWrite",
+          "output",
+          "reasoning",
+          "cacheHitRate",
+          "cacheSaving"
+        ],
+        "columnOrder": [
+          "input",
+          "cacheRead",
+          "cacheWrite",
+          "output",
+          "reasoning",
+          "cacheHitRate",
+          "cacheSaving"
+        ]
+      },
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "pull-requests",
+      "localWork": { "compact": true, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": false,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "title", "descending": true }
+      },
+      "colorScheme": "light",
+      "blurPersonal": true,
+      "fahrenheit": true,
+      "fleet": {
+        "sort": { "by": "status", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": true
+      },
+      "machine": { "metric": "memory", "range": "day" },
+      "projects": {
+        "sort": { "by": "repositories", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "started",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "grid",
+        "smallTiles": true,
+        "sort": { "by": "saved", "descending": true },
+        "sections": "date",
+        "sidebar": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "week",
+        "by": "model",
+        "measure": "tokens",
+        "sort": { "by": "cost", "descending": true }
+      },
+      "libraryScripts": true
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "grid",
+      "localWork": { "compact": false, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": false,
+        "groupByRepo": true,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "status", "descending": false }
+      },
+      "colorScheme": "dark",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": { "by": "cpu", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": { "metric": "gpu", "range": "week" },
+      "projects": {
+        "sort": { "by": "machines", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "size", "descending": false },
+        "sections": "none",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "month",
+        "by": "project",
+        "measure": "cost",
+        "sort": { "by": "tokens", "descending": false }
+      },
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "local-work",
+      "localWork": { "compact": true, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": false,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "reviewers", "descending": true }
+      },
+      "colorScheme": "system",
+      "blurPersonal": true,
+      "fahrenheit": true,
+      "fleet": {
+        "sort": { "by": "memory", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": true
+      },
+      "machine": { "metric": "network", "range": "hour" },
+      "projects": {
+        "sort": { "by": "services", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "started",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "grid",
+        "smallTiles": true,
+        "sort": { "by": "files", "descending": true },
+        "sections": "folder",
+        "sidebar": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "quarter",
+        "by": "repository",
+        "measure": "tokens",
+        "sort": { "by": "sessions", "descending": true }
+      },
+      "libraryScripts": true
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "pull-requests",
+      "localWork": { "compact": false, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": false,
+        "groupByRepo": true,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "checks", "descending": false }
+      },
+      "colorScheme": "light",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": { "by": "disk", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": { "metric": "temperature", "range": "day" },
+      "projects": {
+        "sort": { "by": "activity", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "title", "descending": false },
+        "sections": "date",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "today",
+        "by": "branch",
+        "measure": "cost",
+        "sort": { "by": "input", "descending": false }
+      },
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "grid",
+      "localWork": { "compact": true, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": false,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "changes", "descending": true }
+      },
+      "colorScheme": "dark",
+      "blurPersonal": true,
+      "fahrenheit": true,
+      "fleet": {
+        "sort": { "by": "network", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": true
+      },
+      "machine": { "metric": "cpu", "range": "week" },
+      "projects": {
+        "sort": { "by": "cost", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "started",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "grid",
+        "smallTiles": true,
+        "sort": { "by": "saved", "descending": true },
+        "sections": "none",
+        "sidebar": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "week",
+        "by": "machine",
+        "measure": "tokens",
+        "sort": { "by": "cacheRead", "descending": true }
+      },
+      "libraryScripts": true
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "local-work",
+      "localWork": { "compact": false, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": false,
+        "groupByRepo": true,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "comments", "descending": false }
+      },
+      "colorScheme": "system",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": { "by": "temperature", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": { "metric": "memory", "range": "hour" },
+      "projects": {
+        "sort": { "by": "name", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "size", "descending": false },
+        "sections": "folder",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "month",
+        "by": "day",
+        "measure": "cost",
+        "sort": { "by": "cacheWrite", "descending": false }
+      },
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "pull-requests",
+      "localWork": { "compact": true, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": false,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "local", "descending": true }
+      },
+      "colorScheme": "light",
+      "blurPersonal": true,
+      "fahrenheit": true,
+      "fleet": {
+        "sort": { "by": "uptime", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": true
+      },
+      "machine": { "metric": "gpu", "range": "day" },
+      "projects": {
+        "sort": { "by": "repositories", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "started",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "grid",
+        "smallTiles": true,
+        "sort": { "by": "files", "descending": true },
+        "sections": "date",
+        "sidebar": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "quarter",
+        "by": "type",
+        "measure": "tokens",
+        "sort": { "by": "output", "descending": true }
+      },
+      "libraryScripts": true
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "grid",
+      "localWork": { "compact": false, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": false,
+        "groupByRepo": true,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "author", "descending": false }
+      },
+      "colorScheme": "dark",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": { "by": "repositories", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": { "metric": "network", "range": "week" },
+      "projects": {
+        "sort": { "by": "machines", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "title", "descending": false },
+        "sections": "none",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "today",
+        "by": "speed",
+        "measure": "cost",
+        "sort": { "by": "reasoning", "descending": false }
+      },
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "local-work",
+      "localWork": { "compact": true, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": false,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "branch", "descending": true }
+      },
+      "colorScheme": "system",
+      "blurPersonal": true,
+      "fahrenheit": true,
+      "fleet": {
+        "sort": { "by": "cost", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": true
+      },
+      "machine": { "metric": "temperature", "range": "hour" },
+      "projects": {
+        "sort": { "by": "services", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "started",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "grid",
+        "smallTiles": true,
+        "sort": { "by": "saved", "descending": true },
+        "sections": "folder",
+        "sidebar": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "week",
+        "by": "agent",
+        "measure": "tokens",
+        "sort": { "by": "cacheHitRate", "descending": true }
+      },
+      "libraryScripts": true
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "pull-requests",
+      "localWork": { "compact": false, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": false,
+        "groupByRepo": true,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "opened", "descending": false }
+      },
+      "colorScheme": "light",
+      "blurPersonal": false,
+      "fahrenheit": false,
+      "fleet": {
+        "sort": { "by": "name", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": false
+      },
+      "machine": { "metric": "cpu", "range": "day" },
+      "projects": {
+        "sort": { "by": "activity", "descending": false },
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "active",
+        "nested": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "list",
+        "smallTiles": false,
+        "sort": { "by": "size", "descending": false },
+        "sections": "date",
+        "sidebar": false,
+        "compact": false,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": {
+        "range": "month",
+        "by": "model",
+        "measure": "cost",
+        "sort": { "by": "cacheSaving", "descending": false }
+      },
+      "libraryScripts": false
+    },
+    {
+      "gridColumns": { "columnOrder": [], "hiddenColumns": [] },
+      "repositoryView": "grid",
+      "localWork": { "compact": true, "hiddenColumns": [], "columnOrder": [] },
+      "pullRequests": {
+        "compact": true,
+        "groupByRepo": false,
+        "hiddenColumns": [],
+        "columnOrder": [
+          "author",
+          "status",
+          "reviewers",
+          "checks",
+          "branch",
+          "changes",
+          "comments",
+          "local",
+          "opened",
+          "updated"
+        ],
+        "sort": { "by": "updated", "descending": true }
+      },
+      "colorScheme": "dark",
+      "blurPersonal": true,
+      "fahrenheit": true,
+      "fleet": {
+        "sort": { "by": "status", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": [],
+        "showStats": true
+      },
+      "machine": { "metric": "memory", "range": "week" },
+      "projects": {
+        "sort": { "by": "cost", "descending": true },
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "sessions": {
+        "order": "started",
+        "nested": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "library": {
+        "layout": "grid",
+        "smallTiles": true,
+        "sort": { "by": "files", "descending": true },
+        "sections": "none",
+        "sidebar": true,
+        "compact": true,
+        "hiddenColumns": [],
+        "columnOrder": []
+      },
+      "openLibraryProjects": [],
+      "usage": { "range": "quarter", "by": "project", "measure": "tokens", "sort": null },
+      "libraryScripts": true
+    },
+    {
+      "colorScheme": "dark",
+      "blurPersonal": true,
+      "fleet": {
+        "sort": null,
+        "compact": false,
+        "grouped": true,
+        "hideEmptyGroups": false,
+        "hiddenColumns": ["uptime"]
+      },
+      "projects": {
+        "sort": { "by": "name", "descending": false },
+        "compact": false,
+        "grouped": false,
+        "hideEmptyGroups": false,
+        "hiddenColumns": []
+      }
+    },
+    {
+      "colorScheme": "light",
+      "blurPersonal": false,
+      "fleet": {
+        "sort": null,
+        "compact": true,
+        "grouped": false,
+        "hideEmptyGroups": true,
+        "hiddenColumns": []
+      },
+      "projects": {
+        "sort": null,
+        "compact": true,
+        "grouped": true,
+        "hideEmptyGroups": true,
+        "hiddenColumns": []
+      },
+      "sessions": { "compact": false, "hiddenColumns": ["duration"] },
+      "library": {
+        "layout": "grid",
+        "sort": { "by": "saved", "descending": true },
+        "compact": false,
+        "hiddenColumns": ["files"]
+      }
+    }
+  ],
+  "open_repository_layout_json": [
+    { "sort": "name", "groupByOwner": false, "pinned": [], "groups": [], "collapsed": [] },
+    {
+      "sort": "updated",
+      "groupByOwner": true,
+      "pinned": ["remote:github.com/orchard/garden"],
+      "hidden": ["remote:github.com/orchard/compost"],
+      "groups": [
+        {
+          "id": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+          "name": "Greenhouse",
+          "repositories": [
+            "remote:github.com/orchard/garden",
+            "root:4a63ac9f380a8a33b02d90911f506899bb9f7d59"
+          ]
+        }
+      ],
+      "collapsed": ["3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10", "owner:orchard"]
+    },
+    {
+      "sort": "attention",
+      "groupByOwner": false,
+      "pinned": [],
+      "hidden": [],
+      "groups": [],
+      "collapsed": []
+    }
+  ],
+  "cleanup_json": [
+    {
+      "ignoredBranches": ["master", "main", "develop", "dev", "staging", "uat", "pre-prod", "prod"]
+    }
+  ],
+  "library_json": [{ "maximumFileBytes": 2000000000 }],
+  "backup_json": [
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "day",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": null,
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Sunday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "host"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "6 hours",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "12 hours",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Monday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Tuesday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Wednesday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Thursday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Friday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    },
+    {
+      "endpoint": "https://s3.example.test",
+      "region": "us-east-1",
+      "bucket": "orchard",
+      "folder": "garden",
+      "accessKeyId": "gardener",
+      "secretAccessKey": "gardener-secret",
+      "every": "Saturday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0,
+      "addressing": "path"
+    }
+  ],
+  "github_json": [
+    {
+      "connections": [{ "owner": "orchard", "token": "github_pat_seed", "login": "Gardener" }],
+      "ignored": ["nursery"]
+    },
+    {
+      "connections": [
+        {
+          "owner": "orchard",
+          "token": "github_pat_seed",
+          "login": "Gardener",
+          "verified": { "user": "5f0c1f0e-6a55-4c0f-8a39-0a3f6f1f7b21", "id": "4815162342" }
+        }
+      ],
+      "ignored": []
+    }
+  ],
+  "boat_json": [{ "key": "boat_orchardkey" }],
+  "exe_dev_json": [{ "key": "exe1.orchardtoken" }],
+  "fly_json": [{ "key": "fm2_orchardtoken" }],
+  "tailscale_json": [
+    { "clientSecret": "tskey-client-orchard-madeup", "ignored": ["nOrchard1CNTRL"] }
+  ],
+  "prices_json": [
+    [{ "model": "orchard-large", "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 }],
+    [
+      {
+        "model": "orchard-small",
+        "input": 0.25,
+        "output": 1.25,
+        "cacheRead": null,
+        "cacheWrite": null
+      }
+    ]
+  ],
+  "backup_check_json": [
+    {
+      "at": "2026-03-04T05:06:07.000Z",
+      "endpoint": "https://s3.example.test",
+      "bucket": "orchard",
+      "prefix": "garden/",
+      "recipient": null
+    },
+    {
+      "at": "2026-03-04T05:06:07.000Z",
+      "endpoint": "https://s3.example.test",
+      "bucket": "orchard",
+      "prefix": "garden/",
+      "recipient": "age1orchardmadeuprecipient"
+    }
+  ],
+  "automation_json": [
+    { "updateAgents": false, "emptyTrashDays": null },
+    { "updateAgents": true, "emptyTrashDays": 7 },
+    { "updateAgents": true, "emptyTrashDays": 30 },
+    { "updateAgents": true, "emptyTrashDays": 90 }
+  ],
+  "runner_prices_json": [
+    [
+      { "runner": { "_tag": "Label", "name": "orchard-large" }, "price": 0.02 },
+      { "runner": { "_tag": "BuiltIn", "name": "Linux x64" }, "price": 0.008 }
+    ],
+    [
+      { "runner": { "_tag": "BuiltIn", "name": "Linux x64" }, "price": 0.002 },
+      { "runner": { "_tag": "BuiltIn", "name": "Linux arm64" }, "price": 0.004 },
+      { "runner": { "_tag": "BuiltIn", "name": "Linux slim" }, "price": 0.006 },
+      { "runner": { "_tag": "BuiltIn", "name": "Windows x64" }, "price": 0.008 },
+      { "runner": { "_tag": "BuiltIn", "name": "Windows arm64" }, "price": 0.01 },
+      { "runner": { "_tag": "BuiltIn", "name": "macOS" }, "price": 0.012 },
+      { "runner": { "_tag": "BuiltIn", "name": "macOS Intel" }, "price": 0.014 },
+      { "runner": { "_tag": "BuiltIn", "name": "macOS Large" }, "price": 0.016 },
+      { "runner": { "_tag": "BuiltIn", "name": "macOS XLarge" }, "price": 0.018000000000000002 }
+    ]
+  ],
+  "backup_folder_json": [
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "day",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "6 hours",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "12 hours",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Monday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Tuesday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Wednesday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Thursday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Friday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Saturday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    },
+    {
+      "drive": {
+        "volume": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+        "type": "ext4",
+        "identity": "orchard-drive"
+      },
+      "policy": {
+        "every": "Sunday",
+        "hour": 4,
+        "timeZone": "Australia/Brisbane",
+        "keep": 3,
+        "keepDaily": 7,
+        "keepWeekly": 4,
+        "keepMonthly": 6,
+        "keepYearly": 0
+      }
+    }
+  ],
+  "backup_policy_json": [
+    {
+      "every": "day",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "6 hours",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "12 hours",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Monday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Tuesday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Wednesday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Thursday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Friday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Saturday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    },
+    {
+      "every": "Sunday",
+      "hour": 4,
+      "timeZone": "Australia/Brisbane",
+      "keep": 3,
+      "keepDaily": 7,
+      "keepWeekly": 4,
+      "keepMonthly": 6,
+      "keepYearly": 0
+    }
+  ]
+}

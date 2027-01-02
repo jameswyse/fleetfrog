@@ -838,6 +838,7 @@ test(
         "target",
         "revision",
         "failure",
+        "checksum",
         ...settingsAreas,
         "icons",
         ...fleetAreas,

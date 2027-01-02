@@ -1359,6 +1359,52 @@ describe("DemoFleet", () => {
   );
 
   test(
+    "a visitor sees published skills, a draft and what each machine installed",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { visitor } = yield* openDashboard;
+
+        const { published, draft, versions } = yield* visitor("ReadSkills", {});
+
+        assert.equal(published?.number, 3);
+        assert.deepEqual(
+          published?.items.map(({ name }) => name),
+          ["AGENTS.md", "CLAUDE.md", "checkout-forms", "demo-data", "frontend-polish"],
+        );
+        assert.deepEqual(
+          versions.map(({ number, changed }) => [number, changed]),
+          [
+            [3, ["AGENTS.md", "demo-data"]],
+            [2, ["checkout-forms", "frontend-polish"]],
+            [1, ["AGENTS.md", "CLAUDE.md", "checkout-forms", "demo-data"]],
+          ],
+        );
+        assert.deepEqual(
+          draft.map(({ name }) => name),
+          ["checkout-forms", "pull-request-notes"],
+        );
+
+        const machines = yield* visitor("ReadMachineSkills", {}).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("50 millis"),
+            until: ({ reports }) => reports.length === 4,
+          }),
+          Effect.timeout("10 seconds"),
+        );
+
+        assert.deepEqual(
+          machines.reports
+            .flatMap(({ report }) => report.items)
+            .filter(({ state }) => state._tag !== "Installed")
+            .map(({ name, state }) => `${name} ${state._tag}`)
+            .toSorted(),
+          ["checkout-forms Edited", "demo-data InTheWay"],
+        );
+      }),
+    ),
+  );
+
+  test(
     "a visitor can read the latest Library files and see the trash",
     demoTest(() =>
       Effect.gen(function* () {

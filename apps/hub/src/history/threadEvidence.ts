@@ -152,6 +152,8 @@ export const updateThreads = Effect.fnUntraced(function* (
 
   const sessions = [...new Set([...changed, ...affected.map(({ session }) => session)])];
 
+  yield* sql`set local work_mem to '64MB'`;
+
   const known = yield* sql`with wanted as materialized (
       select distinct message from history_thread_evidence
       where owner=${owner} and session=any(${sessions}::uuid[]) and message is not null
@@ -234,6 +236,8 @@ export const updateThreads = Effect.fnUntraced(function* (
     union select null,child,session from unique_matches where thread is null`.pipe(
     Effect.flatMap(decodeThreads),
   );
+
+  yield* sql`set local work_mem to default`;
 
   const threads = known.flatMap((row) => ("thread" in row ? [row.thread] : []));
 

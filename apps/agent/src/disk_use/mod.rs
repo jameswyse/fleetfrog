@@ -1,6 +1,6 @@
 mod containers;
 mod large_items;
-mod listing;
+pub mod listing;
 pub mod package_caches;
 mod places;
 mod priority;

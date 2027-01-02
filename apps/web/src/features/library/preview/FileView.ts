@@ -16,11 +16,14 @@ import { kinds } from "../libraryTypes.ts";
 import { ShownTicks } from "./markdown/MarkdownDocument.ts";
 import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
+import { WordPreview } from "./office/WordPreview.ts";
+import { WorkbookPreview } from "./office/WorkbookPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { PreviewFile } from "./previewFile.ts";
-import { type PreviewKind, previewKind } from "./previewKind.ts";
+import { modelFormat, type PreviewKind, previewKind } from "./previewKind.ts";
 import { openInLibrary, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
+import { TablePreview } from "./table/TablePreview.ts";
 import { TextPreview } from "./TextPreview.ts";
 
 const LazyPdfPreview = Component.lazy("PdfPreview", () =>
@@ -43,7 +46,7 @@ const Message = UiSchema.TaggedEnum({
   Ticked: { path: Schema.String, tick: Tick },
 });
 
-const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);
+const readingKinds = new Set<PreviewKind>(["markdown", "table", "text", "pdf"]);
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
 
@@ -55,6 +58,7 @@ export const FileView = Html.component({
     icon: Schema.optionalKey(Schema.String),
     file: PreviewFile,
     showsSource: Schema.Boolean,
+    firstRowIsData: Schema.Boolean,
     files: Schema.Array(PreviewFile),
     place: PreviewPlace,
     standaloneFrom: Schema.optionalKey(Schema.String),
@@ -85,6 +89,7 @@ export const FileView = Html.component({
       icon,
       file,
       showsSource,
+      firstRowIsData,
       files,
       place,
       pageScrolls,
@@ -96,8 +101,8 @@ export const FileView = Html.component({
     const source = file.address;
     const name = fileName(file.path);
     const advice = previewAdvice[place];
-    const opened = previewKind(file);
-    const type = opened === "page" && showsSource ? "text" : opened;
+    const opened = previewKind(file, place);
+    const type = showsSource && (opened === "page" || opened === "table") ? "text" : opened;
     const images = files.filter((other) => previewKind(other) === "image").length;
 
     const shown = () => {
@@ -120,13 +125,16 @@ export const FileView = Html.component({
           h,
           kinds[kind].icon,
           name,
-          `${formatBytes(file.size)}. There’s no preview for this kind of file. ${advice.open}`,
+          previewKind(file) === "none"
+            ? `${formatBytes(file.size)}. There’s no preview for this kind of file. ${advice.open}`
+            : `${formatBytes(file.size)}. There’s no preview for this kind of file here. Open it in FleetFrog to read it.`,
           standaloneFrom ? openInLibrary(h, standaloneFrom) : null,
           icon,
         );
       }
 
       switch (type) {
+        case "audio":
         case "image":
         case "video":
           return MediaPreview(h, {
@@ -158,7 +166,9 @@ export const FileView = Html.component({
             key: source,
             props: {
               address: source,
-              format: file.mediaType === "model/3mf" ? "3mf" : "stl",
+              format: modelFormat(file.mediaType) ?? "stl",
+              path: file.path,
+              files,
               title,
               fileName: name,
               kind,
@@ -204,6 +214,42 @@ export const FileView = Html.component({
               Measured: ({ height }) => Message.Measured({ height }),
             },
           });
+        case "table":
+          return TablePreview(h, {
+            key: file.path,
+            props: { file, firstRowIsData, place, ...(standaloneFrom && { standaloneFrom }) },
+            onEmit: {
+              Failed: () => Message.Failed(),
+              Retried: () => Message.Retried(),
+              Measured: ({ height }) => Message.Measured({ height }),
+            },
+          });
+        case "workbook":
+          return WorkbookPreview(h, {
+            key: file.path,
+            props: {
+              file,
+              firstRowIsData,
+              kind,
+              ...(icon && { icon }),
+              ...(standaloneFrom && { standaloneFrom }),
+            },
+            onEmit: { Retried: () => Message.Retried() },
+          });
+        case "word":
+          return WordPreview(h, {
+            key: file.path,
+            props: {
+              file,
+              kind,
+              ...(icon && { icon }),
+              ...(standaloneFrom && { standaloneFrom }),
+            },
+            onEmit: {
+              Read: ({ headings }) => Message.ReadHeadings({ path: file.path, headings }),
+              Retried: () => Message.Retried(),
+            },
+          });
         case "text":
           return TextPreview(h, {
             key: file.path,
@@ -225,6 +271,7 @@ export const FileView = Html.component({
     };
 
     return h.div
+      .key(type === opened ? "shown" : "source")
       .attrs({
         tabindex: "0",
         role: "region",

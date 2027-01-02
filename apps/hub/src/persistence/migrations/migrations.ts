@@ -185,7 +185,11 @@ import { iconArt } from "./0187_iconArt.ts";
 import { openIconNames } from "./0188_openIconNames.ts";
 import { diskGrowth } from "./0189_diskGrowth.ts";
 import { libraryIcons } from "./0190_libraryIcons.ts";
-import { sessionQueueAndGuards } from "./0193_sessionQueueAndGuards.ts";
+import { skills } from "./0191_skills.ts";
+import { machineSkills } from "./0192_machineSkills.ts";
+import { skillSources } from "./0193_skillSources.ts";
+import { skillSourceChecks } from "./0194_skillSourceChecks.ts";
+import { sessionQueueAndGuards } from "./0195_sessionQueueAndGuards.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -375,5 +379,9 @@ export const migrations = {
   "0188_openIconNames": openIconNames,
   "0189_diskGrowth": diskGrowth,
   "0190_libraryIcons": libraryIcons,
-  "0193_sessionQueueAndGuards": sessionQueueAndGuards,
+  "0191_skills": skills,
+  "0192_machineSkills": machineSkills,
+  "0193_skillSources": skillSources,
+  "0194_skillSourceChecks": skillSourceChecks,
+  "0195_sessionQueueAndGuards": sessionQueueAndGuards,
 };

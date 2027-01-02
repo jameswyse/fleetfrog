@@ -1,33 +1,6 @@
 import Charts
 import SwiftUI
 
-struct AgentMark: View {
-    let tool: String
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let names = ["codex": "openai", "claude-code": "anthropic", "deepseek": "deepseek", "grok-build": "xai", "pi": "pi", "opencode": "opencode", "kimi-code": "kimi", "antigravity": "google", "zcode": "zai"]
-        if let mark = names[tool] {
-            Art("agent_" + mark + (scheme == .dark ? "_night" : "_day"))
-                .frame(width: 25, height: 25)
-        }
-    }
-
-    static func color(_ tool: String?) -> Color {
-        switch tool {
-        case "codex": .pond(0x048568, 0x3fc8a1)
-        case "claude-code": .pond(0xc85a35, 0xd97757)
-        case "grok-build": .ink
-        case "deepseek": .linkBlue
-        case "antigravity": .pond(0xa52a69, 0xee8fbb)
-        case "opencode": .pond(0x895c2a, 0xe5b675)
-        case "pi": .pond(0x00869b, 0x62d6e6)
-        case "kimi-code": .pond(0x657322, 0xb8ca64)
-        case "zcode": .pond(0xa13730, 0xec857d)
-        default: .group("violet")
-        }
-    }
-}
-
 private func money(_ cost: Double?, _ unpriced: Double?) -> String {
     guard let cost else { return "–" }
     let prefix = (unpriced ?? 0) > 0 ? "≥" : cost > 0 && cost < 0.01 ? "<" : ""
@@ -94,7 +67,7 @@ struct WeeklyChart: View {
                     ForEach(items.indices, id: \.self) { index in
                         let item = items[index]
                         BarMark(x: .value("Date", item.day), y: .value(cost ? "USD" : "Tokens", value(item)), width: .ratio(0.6))
-                            .foregroundStyle(AgentMark.color(item.tool))
+                            .foregroundStyle(Color.brand(item.tool))
                             .opacity(selected == nil || selected == item.day ? 1 : 0.32)
                             .accessibilityLabel(agentName(item.tool ?? "Other") + ", " + item.day)
                     }
@@ -147,7 +120,7 @@ struct AgentRow: View {
             part.reduce(0) { $0 + (cost ? $1.cost ?? 0 : $1.tokens) }
         let missing = selected == nil ? agent.unpriced : part.reduce(0) { $0 + ($1.unpriced ?? 0) }
         HStack {
-            Circle().fill(AgentMark.color(agent.tool)).frame(width: 9, height: 9)
+            Circle().fill(Color.brand(agent.tool)).frame(width: 9, height: 9)
             Text(agentName(agent.tool ?? "Other")).font(.subheadline.weight(.medium))
             Spacer()
             if total > 0 && !(cost && (missing ?? 0) > 0 && value == 0) {

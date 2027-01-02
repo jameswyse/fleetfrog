@@ -37,6 +37,7 @@ import {
   sessionsShow,
   sessionsTimeline,
 } from "./sessionOperations.ts";
+import { skillOperations } from "./skillOperations.ts";
 import { transferOperations } from "./transferOperations.ts";
 import { usageActions, usageShow } from "./usageOperations.ts";
 
@@ -58,6 +59,7 @@ export const operations = [
   containersLogs,
   ...transferOperations,
   alertsList,
+  ...skillOperations,
   projectsFind,
   ...problemOperations,
   projectsShow,
@@ -141,4 +143,9 @@ export const previousToolNames = {
   "insights-show": "history-activity",
   "insights-failures": "history-failures",
   "library-show": "library-read",
+  "skills-show": "skills-show",
+  "skills-write": "skills-write",
+  "skills-remove": "skills-remove",
+  "skills-discard": "skills-discard",
+  "skills-publish": "skills-publish",
 } as const satisfies Record<OperationName, string>;

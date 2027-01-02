@@ -7,7 +7,7 @@ import { LimitTool, LimitWindow, ResetKind } from "@fleetfrog/protocol/domain/li
 import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
 import { JsonColumn } from "../persistence/database.ts";
-import { ComparedReading, lastsADay, noticeResets } from "./noticeResets.ts";
+import { ComparedReading, lastsADay, noticeResets, timeWobble } from "./noticeResets.ts";
 import { planName } from "./planName.ts";
 
 import type { MenuBarReading } from "@fleetfrog/protocol/agent/menuBar";
@@ -67,6 +67,24 @@ export const recordResets = Effect.fnUntraced(function* ({
   }
 
   for (const reset of known ? noticeResets(known.reading, reading) : []) {
+    if (reset.kind === "scheduled" && reset.dueAt !== null && reset.minutes !== null) {
+      const sincePeriodBefore = DateTime.addDuration(
+        DateTime.subtract(reset.dueAt, { minutes: reset.minutes }),
+        timeWobble,
+      );
+
+      const recorded = yield* sql`select 1 from limit_resets
+        where owner=${owner} and tool=${tool} and account=${account} and kind='scheduled'
+          and name is not distinct from ${reset.name} and minutes=${reset.minutes}
+          and due_at>${DateTime.formatIso(sincePeriodBefore)}
+          and noticed_at>=${DateTime.formatIso(DateTime.subtractDuration(reset.dueAt, timeWobble))}
+        limit 1`;
+
+      if (recorded.length > 0) {
+        continue;
+      }
+    }
+
     yield* sql`insert into limit_resets ${sql.insert({
       id: randomUUID(),
       owner,

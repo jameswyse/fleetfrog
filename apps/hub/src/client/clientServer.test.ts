@@ -192,6 +192,7 @@ test(
           containersRead: false,
           containerControl: false,
           containerCleanup: false,
+          skillsEdit: false,
           fleetActions: false,
           label: "Test client",
           revision: 1,

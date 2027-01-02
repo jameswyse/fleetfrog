@@ -18,7 +18,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import { isDatabaseUnavailable, type StorageError } from "../persistence/storageFailure.ts";
 import { reloadSettings } from "../settings/storedSettings.ts";
 
-const StoredBackups = Schema.Struct({
+export const StoredBackups = Schema.Struct({
   ...BackupSettings.fields,
   addressing: Schema.Literals(["path", "host"]),
 });
@@ -61,7 +61,7 @@ const BackupRun = Schema.Struct({
 });
 export type BackupRun = typeof BackupRun.Type;
 
-const BackupCheck = Schema.Struct({
+export const BackupCheck = Schema.Struct({
   at: Schema.DateTimeUtc,
   endpoint: Schema.String,
   bucket: Schema.String,

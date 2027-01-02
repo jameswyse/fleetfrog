@@ -76,6 +76,7 @@
     A00000000000000000000012 = { isa = PBXFrameworksBuildPhase; files = (); };
     C00000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = folder; path = "../art/drawable-nodpi"; sourceTree = SOURCE_ROOT; };
     C00000000000000000000002 = { isa = PBXBuildFile; fileRef = C00000000000000000000001; };
+    C00000000000000000000004 = { isa = PBXBuildFile; fileRef = C00000000000000000000001; };
     C00000000000000000000003 = {
       isa = PBXShellScriptBuildPhase;
       name = "Bundle dashboard icons and tool names";
@@ -129,7 +130,7 @@
     };
     B00000000000000000000008 = { isa = PBXSourcesBuildPhase; files = (); };
     B00000000000000000000009 = { isa = PBXFrameworksBuildPhase; files = (); };
-    B00000000000000000000010 = { isa = PBXResourcesBuildPhase; files = (); };
+    B00000000000000000000010 = { isa = PBXResourcesBuildPhase; files = (C00000000000000000000004); };
     B00000000000000000000011 = { isa = PBXBuildFile; fileRef = B00000000000000000000004; settings = { ATTRIBUTES = (RemoveHeadersOnCopy); }; };
     B00000000000000000000012 = {
       isa = XCBuildConfiguration;

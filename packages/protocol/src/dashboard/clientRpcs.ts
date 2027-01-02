@@ -128,6 +128,31 @@ import {
 } from "../projects/projectProblem.ts";
 import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
+import { OwnedMachineSkills } from "../skills/installedSkills.ts";
+import {
+  FindRepositorySkills,
+  ImportReceipt,
+  ImportSkills,
+  RepositorySkills,
+} from "../skills/skillImport.ts";
+import {
+  AskToPublish,
+  DraftReceipt,
+  EditDraft,
+  PublishSkills,
+  RestoreSkills,
+  SkillFile,
+  SkillSet,
+  SkillVersion,
+  SkillVersionContents,
+} from "../skills/skillSet.ts";
+import {
+  AppliedSkillUpdate,
+  ApplySkillUpdate,
+  ReadSkillUpdate,
+  SkillSources,
+  SkillUpdate,
+} from "../skills/skillUpdate.ts";
 import { Changes } from "./changeTopic.ts";
 import {
   ActionsPage,
@@ -211,6 +236,7 @@ export class CurrentCaller extends Context.Service<
         readonly containers: Check<void>;
         readonly containerControl: Check<void>;
         readonly containerCleanup: Check<void>;
+        readonly skillsEdit: Check<void>;
       }
   )
 >()("fleetfrog/CurrentCaller") {}
@@ -444,12 +470,12 @@ export const ProjectRpcs = RpcGroup.make(
     payload: Struct.omit(grant.Update.fields, ["_tag"]),
     success: GrantReceipt,
     error: grantError,
-  }).annotate(Changes, ["clients"]),
+  }).annotate(Changes, ["clients", "skills"]),
   Rpc.make("Revoke", {
     payload: Struct.omit(grant.Revoke.fields, ["_tag"]),
     success: GrantReceipt,
     error: Conflict,
-  }).annotate(Changes, ["clients"]),
+  }).annotate(Changes, ["clients", "skills"]),
   Rpc.make("ReviewSignIn", { payload: ClientSignIn.fields, success: ClientSignInReview }),
   Rpc.make("ApproveSignIn", { payload: ClientSignInApproval.fields, success: ApprovedSignIn }),
 ).middleware(ClientAuthentication);
@@ -747,10 +773,72 @@ export const ActionRpcs = RpcGroup.make(
   }),
 ).middleware(ClientAuthentication);
 
+const skillsChanged = Schema.Union([InvalidAction, ActionChanged]);
+
+export const SkillRpcs = RpcGroup.make(
+  Rpc.make("ReadSkills", { payload: {}, success: SkillSet }),
+  Rpc.make("ReadMachineSkills", { payload: {}, success: OwnedMachineSkills }),
+  Rpc.make("ReadSkillVersion", {
+    payload: { version: SkillVersion.fields.number },
+    success: SkillVersionContents,
+    error: InvalidAction,
+  }),
+  Rpc.make("ReadSkillFile", {
+    payload: { checksum: SkillFile.fields.checksum },
+    success: Schema.Uint8ArrayFromBase64,
+    error: InvalidAction,
+  }),
+  Rpc.make("EditSkillsDraft", {
+    payload: EditDraft,
+    success: DraftReceipt,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("PublishSkills", {
+    payload: PublishSkills,
+    success: SkillVersion,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("RestoreSkills", {
+    payload: RestoreSkills,
+    success: SkillVersion,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("FindRepositorySkills", {
+    payload: FindRepositorySkills,
+    success: RepositorySkills,
+    error: InvalidAction,
+  }),
+  Rpc.make("ImportSkills", {
+    payload: ImportSkills,
+    success: ImportReceipt,
+    error: InvalidAction,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("ReadSkillSources", { payload: {}, success: SkillSources }),
+  Rpc.make("CheckSkillSources", { payload: {}, success: SkillSources }).annotate(Changes, [
+    "skills",
+  ]),
+  Rpc.make("ReadSkillUpdate", {
+    payload: ReadSkillUpdate,
+    success: SkillUpdate,
+    error: InvalidAction,
+  }),
+  Rpc.make("ApplySkillUpdate", {
+    payload: ApplySkillUpdate,
+    success: AppliedSkillUpdate,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("RequestSkillsPublish", {
+    payload: AskToPublish,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }).annotate(Changes, ["skills"]),
+).middleware(ClientAuthentication);
+
 export const ClientRpcs = ProjectRpcs.merge(
   HistoryRpcs,
   LibraryRpcs,
   LibraryTreeRpcs,
   NameRpcs,
   ActionRpcs,
+  SkillRpcs,
 );

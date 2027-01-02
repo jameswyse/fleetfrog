@@ -154,7 +154,7 @@ fn remember(job: Job) -> Result<(), String> {
     Ok(())
 }
 
-pub use folders::recover;
+pub use folders::{recover, unsafe_name};
 
 pub fn shutdown() {
     let mut transfers = TRANSFERS.lock().unwrap();

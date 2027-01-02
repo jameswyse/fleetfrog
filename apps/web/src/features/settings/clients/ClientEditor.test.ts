@@ -48,6 +48,7 @@ const all = HtmlLocator.role("radio", { name: "All projects" });
 const selected = HtmlLocator.role("radio", { name: "Selected projects" });
 const orchard = HtmlLocator.role("checkbox", { name: /Orchard/ });
 const fleet = HtmlLocator.role("checkbox", { name: "Allow repo and machine actions" });
+const skills = HtmlLocator.role("checkbox", { name: "Allow editing the skills draft" });
 const settings = HtmlLocator.role("checkbox", { name: "Allow changing settings" });
 const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
 const tokenField = HtmlLocator.role("textbox", { name: "Token" });
@@ -65,6 +66,13 @@ test("a new token needs a name and an explicit selection, and only shows on requ
   const selectionError = Locator.text("Select at least one project.");
   assert.equal(scene.query(nameError), undefined);
   assert.equal(HtmlLocator.checked(scene.get(all)), true);
+  assert(
+    scene.query(
+      Locator.text(
+        "Includes new projects, the whole Library, your skills and instruction files with their unpublished changes,",
+      ),
+    ),
+  );
   scene.click(button("Create token")).resolve(focusClientName, { found: true });
   assert(scene.query(nameError));
   assert.equal(scene.query(selectionError), undefined);
@@ -327,6 +335,112 @@ test("repo and machine access is a separate choice for an all-project token", ()
         }),
       }),
     );
+});
+
+test("an all-project client can be allowed to edit the skills draft without an admin", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Edit", grant: { ...grant, projects: "all" } },
+    data,
+  }).expectMount(editorHistory({}));
+
+  assert.equal(HtmlLocator.checked(scene.get(skills)), false);
+  scene
+    .change(skills, { checked: true })
+    .click(button("Save access"))
+    .expectExact(
+      SaveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "Update",
+          label: grant.label,
+          id: grant.id,
+          revision: 7,
+          projects: "all",
+          historyRead: false,
+          skillsEdit: true,
+        }),
+      }),
+    )
+    .resolve(SaveAccess, ClientMessage.Saved())
+    .emitted(ClientEvents.Closed({ result: { kind: "confirmed", title: "Access saved." } }));
+});
+
+test("turning off a saved skills permission sends the change", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Edit", grant: { ...grant, projects: "all", skillsEdit: true } },
+    data,
+  }).expectMount(editorHistory({}));
+
+  assert.equal(HtmlLocator.checked(scene.get(skills)), true);
+  scene
+    .change(skills, { checked: false })
+    .click(button("Save access"))
+    .expectExact(
+      SaveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "Update",
+          label: grant.label,
+          id: grant.id,
+          revision: 7,
+          projects: "all",
+          historyRead: false,
+          skillsEdit: false,
+        }),
+      }),
+    )
+    .resolve(SaveAccess, ClientMessage.Saved())
+    .emitted(ClientEvents.Closed({ result: { kind: "confirmed", title: "Access saved." } }));
+});
+
+test("limiting a client to selected projects clears its skills permission", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Edit", grant: { ...grant, projects: "all", skillsEdit: true } },
+    data,
+  }).expectMount(editorHistory({}));
+
+  scene.change(selected, { checked: true });
+  assert.equal(scene.query(skills), undefined);
+  scene.change(all, { checked: true });
+  assert.equal(HtmlLocator.checked(scene.get(skills)), false);
+  scene
+    .change(selected, { checked: true })
+    .change(orchard, { checked: true })
+    .click(button("Save access"))
+    .expectExact(
+      SaveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "Update",
+          label: grant.label,
+          id: grant.id,
+          revision: 7,
+          projects: [project],
+          historyRead: false,
+          skillsEdit: false,
+        }),
+      }),
+    )
+    .resolve(SaveAccess, ClientMessage.Saved())
+    .emitted(ClientEvents.Closed({ result: { kind: "confirmed", title: "Access saved." } }));
+});
+
+test("a new token can't be allowed to edit the skills draft", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Connect", id: grant.id },
+    data,
+  }).expectMount(editorHistory({}));
+
+  assert(scene.query(fleet));
+  assert.equal(scene.query(skills), undefined);
 });
 
 test("an editor can change history but cannot appear limited to a selection", () => {

@@ -56,6 +56,7 @@ import { deleteProblemRecord } from "../projects/projectProblems.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { changeSettings, type RecordChange } from "../settings/changeSettings.ts";
+import { reviewSkillsPublish } from "../skills/requestSkillsPublish.ts";
 import { decodeT3Sync, describeT3Problems, reviewT3Sync } from "../t3Projects/requestT3Sync.ts";
 import { T3ProjectUpdates } from "../t3Projects/t3ProjectUpdates.ts";
 import { approvalInspections } from "./approvalInspections.ts";
@@ -275,6 +276,10 @@ export const approvals = Effect.gen(function* () {
 
     if (request.action === "SyncToT3Code") {
       return yield* reviewT3Sync(request);
+    }
+
+    if (request.action === "PublishSkills") {
+      return yield* reviewSkillsPublish(owner, request, lock);
     }
 
     if (request.action === "ChangeSettings") {
@@ -970,6 +975,14 @@ export const approvals = Effect.gen(function* () {
                 }
 
                 yield* found.apply;
+
+                return null;
+              case "PublishSkills":
+                if (!("publish" in found)) {
+                  return yield* Effect.die("No skills to publish for an approved request");
+                }
+
+                yield* found.publish(input.leaveOut ?? []);
 
                 return null;
               case "Discard":

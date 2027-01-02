@@ -39,8 +39,8 @@ const redirectArchives = Effect.fnUntraced(function* (erasing: ReadonlyArray<str
       union all
       select o.item_id,next.replaced_by from onward o join erasing e on e.id=o.item
         left join library_archives next on next.item_id=o.item
-    )
-    update library_archives a set replaced_by=o.item from onward o
+    ) cycle item set looped using seen
+    update library_archives a set replaced_by=nullif(o.item,a.item_id) from onward o
     where o.item_id=a.item_id and (o.item is null or o.item not in (select id from erasing))`;
 });
 

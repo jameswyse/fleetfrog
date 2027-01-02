@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -868,6 +868,86 @@ test(
       yield* report(first, [unchanged]);
 
       assert.deepEqual(yield* resets(), [{ usedPercent: 62, kind: "early", between: [10, 20] }]);
+    }),
+  ),
+);
+
+test(
+  "a reset whose time moves hours before its use is cleared is one record of a reset that was due",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, weekly, resets } = yield* resettingMachines;
+
+      yield* report(first, [weekly(45, 5)]);
+      yield* at(10);
+      yield* report(second, [weekly(45, week + 5)]);
+      yield* at(140);
+      yield* report(first, [weekly(45, week + 5)]);
+      yield* at(150);
+      yield* report(second, [weekly(0, week + 5)]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 45, kind: "scheduled", between: [0, 10] }]);
+    }),
+  ),
+);
+
+test(
+  "a reset whose next period starts when the limit is next used is one record too",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, weekly, resets } = yield* resettingMachines;
+
+      yield* report(first, [weekly(45, 5)]);
+      yield* at(30);
+      yield* report(first, [weekly(45, week + 25)]);
+      yield* at(150);
+      yield* report(first, [weekly(0, week + 25)]);
+
+      assert.deepEqual(yield* resets(), [{ usedPercent: 45, kind: "scheduled", between: [0, 30] }]);
+    }),
+  ),
+);
+
+test(
+  "a reset noticed a week late doesn't hide the next one, whose use is cleared hours late",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, weekly, resets } = yield* resettingMachines;
+      const day = 24 * 60;
+
+      yield* report(first, [weekly(45, day)]);
+      yield* at(8 * day + 60);
+      yield* report(first, [weekly(30, 15 * day)]);
+      yield* at(8 * day + 150);
+      yield* report(first, [weekly(0, 15 * day)]);
+
+      assert.deepEqual(yield* resets(), [
+        { usedPercent: 30, kind: "scheduled", between: [8 * day + 60, 8 * day + 150] },
+        { usedPercent: 45, kind: "scheduled", between: [0, 8 * day + 60] },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a reset whose use is cleared hours after an unseen move of its time is recorded as due then",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, weekly, resets, id, database } = yield* resettingMachines;
+
+      yield* report(first, [weekly(45, week + 5)]);
+      yield* at(150);
+      yield* report(first, [weekly(0, week + 5)]);
+
+      assert.deepEqual(yield* resets(), [
+        { usedPercent: 45, kind: "scheduled", between: [0, 150] },
+      ]);
+      assert.deepEqual(
+        (yield* readResets(id).pipe(Effect.provide(database))).map(
+          ({ dueAt, lastReadAt }) => dueAt && DateTime.distance(lastReadAt, dueAt),
+        ),
+        [Duration.minutes(5)],
+      );
     }),
   ),
 );

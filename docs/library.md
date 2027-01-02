@@ -34,7 +34,7 @@ Use **View options** to change the layout, sort order and list columns. In lists
 
 In Folders, select a sortable column heading to sort the list. Select it again to reverse the order. In a grid, choose the order beside the layout buttons. The **Created** column shows when an item was first saved. **Updated** shows its latest change.
 
-Choose **Compact** to browse by file type without loading thumbnails. Choose **Regular** or either grid to see previews.
+Choose **Compact** to browse by file type without loading thumbnails. Choose **Regular** or either grid to see previews. On a computer, these layouts download a 3D model of up to 25 MB once, to draw a preview it doesn't have yet.
 
 On a phone, the Library opens as a short list. Turn on **View options › More details** to use your saved layout or choose a grid. Your browser remembers the switch.
 
@@ -44,7 +44,7 @@ Filter by type, pins, project, date or who saved the file, or search names, desc
 
 If FleetFrog can't link a session to a save, the app supplies its own name and uses the machine the CLI identified at sign-in, when known.
 
-Open a file to view it. Next to it you can see its project and the session that made it, if known. Documents, images, videos, PDFs, web pages up to 16 MiB and 3D models (STL and 3MF) open in the dashboard. You can download any file from its menu or page, including types the dashboard can't open.
+Open a file to view it. Next to it you can see its project and the session that made it, if known. Documents, code, images, videos, audio, PDFs, web pages up to 16 MiB and 3D models (STL, 3MF, OBJ, GLB and glTF) open in the dashboard. CSV and TSV files open as tables you can sort, and so do Excel workbooks (`.xlsx`), one sheet at a time. A formula shows the result saved in the file, or the formula itself when the file holds no result. Word documents (`.docx`) open as text, with their headings, lists, tables, links and pictures, not as laid-out pages. Models show their shape and plain colours, without textures. Save a glTF file in one folder with the files it names, and export GLB and glTF files without Draco or Meshopt compression. You can download any file from its menu or page, including types the dashboard can't open.
 
 Use **Open in new tab** to give a file or a folder with **Keep together** the whole tab. Web pages use the same scripts and saved page data as they do in the dashboard. If a long text preview ends early, choose **Open in Library** to download the full file.
 
