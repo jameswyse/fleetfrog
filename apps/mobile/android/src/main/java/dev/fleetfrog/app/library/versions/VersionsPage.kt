@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,7 +37,7 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun VersionLine(version: Int?, showVersions: () -> Unit, viewLatest: (() -> Unit)? = null, comments: @Composable () -> Unit = {}) {
+fun VersionLine(version: Int?, showVersions: () -> Unit, viewLatest: (() -> Unit)? = null, latest: Boolean = false, comments: @Composable () -> Unit = {}) {
     val older = viewLatest != null
     val color = if (older) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     FlowRow(Modifier.fillMaxWidth().background(if (older) selectionColor() else Color.Transparent), Arrangement.SpaceBetween) {
@@ -44,7 +45,8 @@ fun VersionLine(version: Int?, showVersions: () -> Unit, viewLatest: (() -> Unit
             Row(Modifier.clickable(role = Role.Button, onClickLabel = "Show versions", onClick = showVersions).heightIn(min = 48.dp)
                 .padding(start = 20.dp, end = if (older) 8.dp else 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 ProjectGlyph("history", color, 18.dp)
-                Text("Version $version", style = MaterialTheme.typography.labelLarge, fontWeight = if (older) FontWeight.Bold else null, color = color)
+                Text(if (latest) "Version $version\u00A0· Latest" else "Version $version", Modifier.semantics { if (latest) contentDescription = "Version $version, Latest" },
+                    style = MaterialTheme.typography.labelLarge, fontWeight = if (older) FontWeight.Bold else null, color = color)
             }
             if (viewLatest != null) TextButton(viewLatest, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("View latest") }
         }
