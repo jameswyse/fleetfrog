@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   android:
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

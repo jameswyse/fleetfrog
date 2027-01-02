@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   simulator:
+    if: github.head_ref != 'changeset-release/main'
     runs-on: >-
       ${{
         (github.event_name == 'workflow_dispatch' ||
