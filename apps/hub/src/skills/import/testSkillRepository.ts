@@ -43,6 +43,7 @@ export interface TestRepository {
   readonly refs: Record<string, string>;
   readonly archives: Record<string, Uint8Array | Response>;
   readonly archiveHost?: string;
+  readonly contents?: false;
 }
 
 export function testSkillRepositories(
@@ -114,6 +115,13 @@ export function testSkillRepositories(
         full_name: canonical,
         default_branch: repository.branch ?? "main",
       });
+    }
+
+    if (repository.contents === false) {
+      return Response.json(
+        { message: "Resource not accessible by personal access token" },
+        { status: 403 },
+      );
     }
 
     const commit = repository.refs[decodeURIComponent(rest ?? "")];

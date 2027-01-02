@@ -179,7 +179,75 @@ test(
           assert.equal(yield* mine.text("prune", "soil.md"), "Loam drains well.\n");
           assert.equal(yield* mine.text("prune", "scripts/cut.sh"), "#!/bin/sh\n");
           assert.deepEqual([...new Set(requests.map(({ token: sent }) => sent))], [null]);
-          assert.equal(requests.filter(({ url }) => url.includes("codeload")).length, 3);
+          assert.equal(requests.filter(({ url }) => url.includes("codeload")).length, 2);
+        }),
+    ),
+  ),
+);
+
+const almanac = skill("almanac", "Plant by the moon. ".repeat(40));
+const frost = `date,frost\n${"01/06,yes\n".repeat(200)}`;
+
+test(
+  "a skill at the top of a repository brings its linked and larger files, and leaves the skills inside it",
+  liveEffect(() =>
+    withRepositories(
+      async () => ({
+        "orchard/almanac": {
+          refs: { main: first, [first]: first },
+          archives: {
+            [first]: await archiveOf({
+              "SKILL.md": { link: "docs/almanac.md" },
+              "docs/almanac.md": almanac,
+              "tables/frost.csv": frost,
+              "skills/prune/SKILL.md": skill("prune"),
+              "skills/prune/notes.md": "Cut on a dry day.\n".repeat(100),
+            }),
+          },
+        },
+      }),
+      ({ client, mine, requests }) =>
+        Effect.gen(function* () {
+          const found = yield* client("FindRepositorySkills", { repository: "orchard/almanac" });
+
+          assert.deepEqual(found.skills, [
+            {
+              path: "",
+              name: "almanac",
+              description: "How to almanac.",
+              files: 3,
+              size: 3637,
+              problem: null,
+            },
+            {
+              path: "skills/prune",
+              name: "prune",
+              description: "How to prune.",
+              files: 2,
+              size: 1865,
+              problem: null,
+            },
+          ]);
+
+          assert.deepEqual(yield* client("ImportSkills", chosen(found, "")), {
+            imported: ["almanac"],
+          });
+          assert.match((yield* mine.read).draft, [
+            {
+              name: "almanac",
+              item: {
+                source: { repository: "orchard/almanac", path: "" },
+                files: [
+                  { path: "SKILL.md" },
+                  { path: "docs/almanac.md" },
+                  { path: "tables/frost.csv" },
+                ],
+              },
+            },
+          ]);
+          assert.equal(yield* mine.text("almanac", "SKILL.md"), almanac);
+          assert.equal(yield* mine.text("almanac", "tables/frost.csv"), frost);
+          assert.equal(requests.filter(({ url }) => url.includes("codeload")).length, 4);
         }),
     ),
   ),
@@ -218,6 +286,7 @@ test(
     withRepositories(
       async () => ({
         "orchard/cellar": { ...(await tools()), token },
+        "orchard/vault": { ...(await tools()), token, contents: false },
         "meadow/hives": { ...(await tools()), token: "github_pat_bee" },
       }),
       ({ client, connect, requests }) =>
@@ -230,6 +299,11 @@ test(
           yield* connect;
           const found = yield* client("FindRepositorySkills", { repository: "orchard/cellar" });
           yield* client("ImportSkills", chosen(found, "skills/graft"));
+
+          assert.equal(
+            yield* reason(client("FindRepositorySkills", { repository: "orchard/vault" })),
+            "GitHub won’t let the token saved for orchard read this repository’s files. Give the token read access to Contents, and check that its organisation has approved it.",
+          );
 
           assert.equal(
             yield* reason(client("FindRepositorySkills", { repository: "meadow/hives" })),
@@ -387,7 +461,7 @@ test(
           limited.now = true;
           assert.equal(
             yield* find("orchard/tools"),
-            "GitHub is limiting how much the hub can read. Try again later.",
+            "GitHub limits how much a hub can read without a token. Try again later.",
           );
         }),
     ),

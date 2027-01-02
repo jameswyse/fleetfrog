@@ -1,7 +1,11 @@
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { maximumSkillBytes } from "@fleetfrog/protocol/skills/skillSet";
+import {
+  largestTextFile,
+  maximumSkillBytes,
+  skillEntryFile,
+} from "@fleetfrog/protocol/skills/skillSet";
 
 import { skillsPublisher } from "../skillAccess.ts";
 import { buildItem, refuse } from "../skillItem.ts";
@@ -16,35 +20,66 @@ import {
   saveDraft,
 } from "../skillStorage.ts";
 import { openRepository, type Importer } from "./githubArchive.ts";
-import { isInFolders, keptToFind, skillsInArchive } from "./skillsInArchive.ts";
+import { keptToFind, skillsInArchive } from "./skillsInArchive.ts";
 
 import type { FindRepositorySkills, ImportSkills } from "@fleetfrog/protocol/skills/skillImport";
 import type { SkillFile, SkillItem } from "@fleetfrog/protocol/skills/skillSet";
 
-import type { ArchiveSkill } from "./skillsInArchive.ts";
+import type { ArchiveFile, ArchiveSkill } from "./skillsInArchive.ts";
 
-const giveUpAfter2Minutes = Effect.timeoutOrElse({
-  duration: "2 minutes",
-  orElse: () => refuse("GitHub took too long to send the repository. Try again later."),
+const oneAtATime = Semaphore.withPermit(Semaphore.makeUnsafe(1));
+
+type Repository = Effect.Success<ReturnType<typeof openRepository>>;
+
+const readSkills = Effect.fnUntraced(function* (
+  { repository, read }: Repository,
+  commit: string,
+  needed: (skill: ArchiveSkill) => readonly ArchiveFile[],
+) {
+  const listed = yield* read(commit, keptToFind);
+  const found = skillsInArchive(repository, listed);
+
+  const lacking = new Set(
+    found.flatMap((skill) =>
+      needed(skill).flatMap(({ from }) => (from.data === null ? [from.path] : [])),
+    ),
+  );
+
+  if (lacking.size === 0) {
+    return found;
+  }
+
+  const fetched = new Map(
+    (yield* read(commit, (file) => lacking.has(file))).flatMap((entry) =>
+      entry.data ? [[entry.path, entry]] : [],
+    ),
+  );
+
+  return skillsInArchive(
+    repository,
+    listed.map((entry) => fetched.get(entry.path) ?? entry),
+  );
 });
+
+const entryFile = ({ files }: ArchiveSkill) =>
+  files.filter(({ path, from }) => path === skillEntryFile && from.size <= largestTextFile);
 
 export const findRepositorySkills = Effect.fn("Skills.findInRepository")(function* ({
   repository: asked,
   ref: askedRef,
 }: FindRepositorySkills) {
-  const importer = yield* skillsPublisher;
-  const { repository, defaultBranch, commitOf, read } = yield* openRepository(importer, asked);
-  const ref = askedRef ?? defaultBranch;
-  const commit = yield* commitOf(ref);
-  const found = skillsInArchive(repository, yield* read(commit, keptToFind));
+  const opened = yield* openRepository(yield* skillsPublisher, asked);
+  const ref = askedRef ?? opened.defaultBranch;
+  const commit = yield* opened.commitOf(ref);
+  const found = yield* readSkills(opened, commit, entryFile);
 
   return {
-    repository,
+    repository: opened.repository,
     ref,
     commit,
     skills: found.map(({ files, ...skill }) => ({ ...skill, files: files.length })),
   };
-}, giveUpAfter2Minutes);
+}, oneAtATime);
 
 const where = (repository: string, folder: string) =>
   folder === "" ? `the top of ${repository}` : `${folder} in ${repository}`;
@@ -53,30 +88,12 @@ const chosenSkills = Effect.fnUntraced(function* (
   importer: Importer,
   { repository: asked, commit, paths }: ImportSkills,
 ) {
-  const { repository, read } = yield* openRepository(importer, asked);
-  const inFolders = yield* read(commit, isInFolders(paths));
+  const opened = yield* openRepository(importer, asked);
+  const { repository } = opened;
 
-  const chosen = (skills: readonly ArchiveSkill[]) =>
-    skills.filter(({ path }) => paths.includes(path));
-
-  const linked = new Set(
-    chosen(skillsInArchive(repository, inFolders)).flatMap(({ files }) =>
-      files.flatMap(({ from }) =>
-        from.data === null && from.size <= maximumSkillBytes ? [from.path] : [],
-      ),
-    ),
-  );
-
-  const elsewhere = linked.size === 0 ? [] : yield* read(commit, (file) => linked.has(file));
-
-  const fetched = new Map(elsewhere.flatMap((entry) => (entry.data ? [[entry.path, entry]] : [])));
-
-  const skills = chosen(
-    skillsInArchive(
-      repository,
-      inFolders.map((entry) => fetched.get(entry.path) ?? entry),
-    ),
-  );
+  const skills = (yield* readSkills(opened, commit, (skill) =>
+    paths.includes(skill.path) && skill.size <= maximumSkillBytes ? skill.files : [],
+  )).filter(({ path }) => paths.includes(path));
 
   for (const folder of paths) {
     const skill = skills.find(({ path }) => path === folder);
@@ -97,7 +114,7 @@ const chosenSkills = Effect.fnUntraced(function* (
   }
 
   return { repository, skills };
-}, giveUpAfter2Minutes);
+});
 
 export const importSkills = Effect.fn("Skills.import")(function* (input: ImportSkills) {
   const sql = yield* SqlClient.SqlClient;
@@ -148,6 +165,10 @@ export const importSkills = Effect.fn("Skills.import")(function* (input: ImportS
 
         const item = yield* buildItem({ name, source, files }, ({ checksum }) =>
           readContents(owner, checksum),
+        ).pipe(
+          Effect.catchTag("InvalidAction", ({ reason }) =>
+            refuse(`${name} can’t be imported. ${reason}`),
+          ),
         );
 
         yield* keepSource(owner, { ...item, source });
@@ -162,4 +183,4 @@ export const importSkills = Effect.fn("Skills.import")(function* (input: ImportS
       return { imported: imported.map(({ name }) => name) };
     }),
   );
-});
+}, oneAtATime);

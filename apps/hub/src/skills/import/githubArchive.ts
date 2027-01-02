@@ -5,6 +5,7 @@ import { createTarDecoder } from "modern-tar";
 import { GitCommit } from "@fleetfrog/protocol/skills/skillImport";
 
 import { requestService } from "../../connections/callService.ts";
+import { deniedAccess } from "../../github/githubApi.ts";
 import { GithubStore } from "../../github/githubStore.ts";
 import { HubConfig } from "../../hubConfig.ts";
 import { refuse } from "../skillItem.ts";
@@ -124,10 +125,16 @@ async function readEntries(
 }
 
 const tooLarge: Record<Excess, string> = {
-  entries: `has over ${maximumArchiveEntries.toLocaleString("en")} files`,
-  bytes: "is over 256 MiB to download",
-  kept: "has more in the chosen skills than FleetFrog can hold at once",
+  entries: `has over ${maximumArchiveEntries.toLocaleString("en")} files, which is more than FleetFrog reads`,
+  bytes: "is over 256 MiB to download, which is more than FleetFrog reads",
+  kept: "has more to copy than FleetFrog can hold at once",
 };
+
+const giveUp = (duration: "20 seconds" | "2 minutes") =>
+  Effect.timeoutOrElse({
+    duration,
+    orElse: () => refuse("GitHub took too long to answer. Try again later."),
+  });
 
 const api = (path: string) =>
   HttpClientRequest.get(`https://api.github.com${path}`).pipe(
@@ -168,23 +175,41 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
     requestService(
       "GitHub",
       token === null ? request : request.pipe(HttpClientRequest.bearerToken(Redacted.make(token))),
-    ).pipe(Effect.catchTag("ConnectionFailure", ({ message }) => refuse(message)));
+    ).pipe(
+      Effect.catchTag("ConnectionFailure", ({ message }) => refuse(message)),
+      giveUp("20 seconds"),
+    );
 
-  const refused = ({ status }: HttpClientResponse.HttpClientResponse, missing: string) => {
+  const refused = Effect.fnUntraced(function* (
+    response: HttpClientResponse.HttpClientResponse,
+    missing: string,
+  ) {
+    const { status } = response;
+
     if (status === 401) {
-      return refuse(
+      return yield* refuse(
         `GitHub doesn’t accept the token saved for ${owner}. Replace it in Settings › GitHub, then try again.`,
       );
     }
 
+    if (status === 403 && token !== null && (yield* deniedAccess(response))) {
+      return yield* refuse(
+        `GitHub won’t let the token saved for ${owner} read this repository’s files. Give the token read access to Contents, and check that its organisation has approved it.`,
+      );
+    }
+
     if (status === 403 || status === 429) {
-      return refuse("GitHub is limiting how much the hub can read. Try again later.");
+      return yield* refuse(
+        token === null
+          ? "GitHub limits how much a hub can read without a token. Try again later."
+          : "GitHub is limiting how much the hub can read. Try again later.",
+      );
     }
 
     return status === 404 || status === 422
-      ? refuse(missing)
-      : refuse(`GitHub couldn’t answer (status ${status}). Try again later.`);
-  };
+      ? yield* refuse(missing)
+      : yield* refuse(`GitHub couldn’t answer (status ${status}). Try again later.`);
+  });
 
   const unreadable = refuse("GitHub’s answer couldn’t be read. Try again later.");
 
@@ -246,6 +271,7 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
 
     const archive = yield* requestService("GitHub", HttpClientRequest.get(location)).pipe(
       Effect.catchTag("ConnectionFailure", ({ message }) => refuse(message)),
+      giveUp("20 seconds"),
     );
 
     if (archive.status !== 200) {
@@ -259,13 +285,12 @@ export const openRepository = Effect.fn("Skills.openRepository")(function* (
       catch: (error) => (error instanceof ArchiveTooLarge ? error : new ArchiveUnreadable()),
     }).pipe(
       Effect.catchTags({
-        ArchiveTooLarge: ({ excess }) =>
-          refuse(`${repository} ${tooLarge[excess]}, which is more than FleetFrog reads.`),
+        ArchiveTooLarge: ({ excess }) => refuse(`${repository} ${tooLarge[excess]}.`),
         ArchiveUnreadable: () =>
           refuse(`GitHub’s copy of ${repository} couldn’t be read. Try again later.`),
       }),
     );
-  });
+  }, giveUp("2 minutes"));
 
   return { repository, defaultBranch, commitOf, read };
 });
