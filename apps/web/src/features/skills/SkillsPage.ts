@@ -19,10 +19,16 @@ import { listSkills } from "./listedSkills.ts";
 import { ownMachines } from "./machineSkillStatus.ts";
 import { MachinesPage } from "./MachinesPage.ts";
 import { PublishSkills } from "./PublishSkills.ts";
-import { ReadMachineSkills, ReadSkillSet, refreshSkills } from "./readSkillSet.ts";
+import {
+  ReadMachineSkills,
+  ReadSkillSet,
+  ReadSkillSources,
+  refreshSkills,
+} from "./readSkillSet.ts";
 import { SkillPage } from "./SkillPage.ts";
 import { SkillsDraft } from "./SkillsDraft.ts";
 import { SkillsSet } from "./SkillsSet.ts";
+import { SkillUpdatePage } from "./SkillUpdatePage.ts";
 import { SkillVersionPage } from "./SkillVersionPage.ts";
 import { skillVersions } from "./SkillVersions.ts";
 
@@ -35,6 +41,7 @@ export const SkillsPageRoute = AppRoute.subset([
   "SkillsVersion",
   "Skill",
   "SkillEdit",
+  "SkillUpdate",
 ]);
 export type SkillsPageRoute = typeof SkillsPageRoute.Type;
 
@@ -64,6 +71,7 @@ export const SkillsPage = Html.component({
     },
     fleet: fleetQuery,
     owned: { query: ReadMachineSkills, args: ({ props: { owner } }) => ({ owner }) },
+    sources: { query: ReadSkillSources, args: ({ props: { owner } }) => ({ owner }) },
   },
 })
   .make({
@@ -90,7 +98,12 @@ export const SkillsPage = Html.component({
           : pageLoadingMark(h, "Hub");
       }
 
-      const skills = listSkills(set, loadedValue(h.queries.loads)?.skills ?? null);
+      const skills = listSkills(
+        set,
+        loadedValue(h.queries.loads)?.skills ?? null,
+        loadedValue(h.queries.sources)?.sources ?? null,
+      );
+
       const fleet = currentFleet(h.queries.fleet);
       const owned = loadedValue(h.queries.owned);
 
@@ -106,6 +119,16 @@ export const SkillsPage = Html.component({
           SkillPage(h, {
             key: `skill:${route.params.name}`,
             props: { owner, route, set, skills },
+          }),
+        );
+      }
+
+      if (route._tag === "SkillUpdate") {
+        return h.div.class(layout, clearsAppHeader).children(
+          refresh,
+          SkillUpdatePage(h, {
+            key: `update:${route.params.name}`,
+            props: { owner, route },
           }),
         );
       }
@@ -174,4 +197,11 @@ export const SkillsPage = Html.component({
         );
     },
   })
-  .pipe(Component.provide([ReadSkillSet.layer, ReadSkills.layer, ReadMachineSkills.layer]));
+  .pipe(
+    Component.provide([
+      ReadSkillSet.layer,
+      ReadSkills.layer,
+      ReadMachineSkills.layer,
+      ReadSkillSources.layer,
+    ]),
+  );

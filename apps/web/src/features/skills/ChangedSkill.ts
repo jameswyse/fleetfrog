@@ -207,7 +207,7 @@ export const ChangedSkillFile = Html.component({
           h.div
             .class("flex min-h-10.5 flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-1")
             .children(
-              h.h3.class("min-w-0 flex-1 font-medium").children(
+              h.h3.class("min-w-40 flex-1 font-medium").children(
                 h.button
                   .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
                   .on("click", Message.Toggled())

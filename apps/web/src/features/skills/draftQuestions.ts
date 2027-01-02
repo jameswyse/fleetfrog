@@ -36,7 +36,21 @@ const editsDeleted = (subject: string) =>
 const onceRemoved =
   "Once you publish, machines that allow skills delete their copy, unless it was edited there.";
 
-export const discardQuestion = (name: ItemName, loss: Loss) =>
+export const updateIn = (
+  published: SkillItem | null,
+  change: { readonly item: SkillItem | null } | null,
+) => {
+  const drafted = change?.item?.source;
+
+  return drafted && published?.source && drafted.commit !== published.source.commit
+    ? drafted.repository
+    : null;
+};
+
+const updateLost = (repository: string | null) =>
+  repository === null ? "" : ` The update from ${repository} also leaves the draft.`;
+
+export const discardQuestion = (name: ItemName, loss: Loss, update: string | null = null) =>
   loss === "nothing"
     ? {
         title: `Keep ${name} in the set?`,
@@ -49,7 +63,7 @@ export const discardQuestion = (name: ItemName, loss: Loss) =>
         body:
           loss === "everything"
             ? `${neverPublished(name)} Other draft changes stay.`
-            : `${editsDeleted(name)} The published version stays, and so do other draft changes.`,
+            : `${editsDeleted(name)}${updateLost(update)} The published version stays, and so do other draft changes.`,
         cancel: "Keep changes",
         confirm: "Discard changes",
       };

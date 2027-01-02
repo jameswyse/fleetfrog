@@ -27,11 +27,21 @@ To copy skills from a GitHub repository, choose **Add**, then **Import from GitH
 
 FleetFrog reads the default branch unless you enter a branch, tag or commit.
 
-The skills go into your draft, so you can read every file before you publish. Each one records the repository, folder and commit it came from, which you can see on its page. It's a copy: it stays as it is when the repository changes, and you can edit it like a skill you wrote.
+The skills go into your draft, so you can read every file before you publish. Each one records the repository, folder and commit it came from, which you can see on its page. It's a copy: it stays as it is until you [add an update](#update-an-imported-skill), and you can edit it like a skill you wrote.
 
 A skill whose name is already in your set isn't imported. To replace yours, remove it and publish first.
 
 To import from a private repository, an admin saves a token for its owner in **Settings › GitHub**, with read access to the repository's contents. FleetFrog uses a token only for the admin who saved it.
+
+## Update an imported skill
+
+FleetFrog checks each imported skill's repository about once a day. When the skill's files there have changed, the skill shows **Update** in the set, and the **Updates** filter lists every skill that has one. To check straight away, choose **Check now** under **Imported skills**.
+
+Open the skill and choose **Review update** to read what changed. Scripts, programs and archives are listed first. Nothing changes until you choose **Add update to draft**, and machines get the update when you publish.
+
+FleetFrog combines your own edits to the skill with the update. Where you and the repository changed the same lines, or the same file that isn't text, you choose which to keep before you add the update.
+
+If FleetFrog can't check a repository, for example because it was deleted or made private, the skill's page says why beside **Updates**. Your copy keeps working.
 
 ## Draft and publish
 

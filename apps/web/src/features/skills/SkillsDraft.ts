@@ -12,7 +12,7 @@ import { emptyPanel } from "../overview/overviewFeedback.ts";
 import { changedSkill, editedByNote, formattedNote } from "./ChangedSkill.ts";
 import { EditOutcome, EditSkill, Seen, SkillEdit } from "./changeSkills.ts";
 import { confirmDialog, overtaken } from "./confirmDialog.ts";
-import { discardQuestion, Loss, lossOf } from "./draftQuestions.ts";
+import { discardQuestion, Loss, lossOf, updateIn } from "./draftQuestions.ts";
 import { clientEditorOf, draftChanges } from "./skillChanges.ts";
 import { publishLink, secondaryLink, textLink, versionName } from "./skillLabels.ts";
 
@@ -166,7 +166,14 @@ export const SkillsDraft = Html.component({
         discarding !== null &&
           confirmDialog(h, {
             key: "discard",
-            ...discardQuestion(discarding.name, discarding.loss),
+            ...discardQuestion(
+              discarding.name,
+              discarding.loss,
+              updateIn(
+                set.published?.items.find(({ name }) => name === discarding.name) ?? null,
+                set.draft.find(({ name }) => name === discarding.name) ?? null,
+              ),
+            ),
             problem,
             busy: h.isRunning(EditSkill),
             onCancel: Message.Kept(),

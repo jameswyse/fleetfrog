@@ -10,6 +10,7 @@ import {
 } from "./listedSkills.ts";
 import { SkillFilter, type SkillSort } from "./skillFilters.ts";
 import {
+  at,
   draftOf,
   instructions,
   loadsOf,
@@ -35,7 +36,14 @@ const set = setOf(
   [draftOf("CLAUDE.md", claude), draftOf("prune", null), draftOf("sow", sow)],
 );
 
-const listed = listSkills(set, [loadsOf("mulch", 4), loadsOf("graft", 9), loadsOf("sow", 1)]);
+const listed = listSkills(
+  set,
+  [loadsOf("mulch", 4), loadsOf("graft", 9), loadsOf("sow", 1)],
+  [
+    { name: "graft", source: orchardSkills, checkedAt: at, failure: null, update: "d".repeat(40) },
+    { name: "bud", source: orchardSkills, checkedAt: at, failure: null, update: null },
+  ],
+);
 
 const named = (name: string) => {
   const found = listed.find((skill) => skill.name === name);
@@ -105,6 +113,7 @@ test("the filters keep their own skills, and an unknown load isn't unused", () =
     {
       yours: ["mulch", "prune", "sow"],
       imported: ["bud", "graft"],
+      updates: ["graft"],
       unused: ["bud", "prune"],
       draft: ["CLAUDE.md", "prune", "sow"],
     },

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -42,6 +42,7 @@ import { ImportSkills } from "./ImportSkills.ts";
 import {
   editingPlace,
   groupSkills,
+  hasUpdate,
   isRemoved,
   ListedSkill,
   matchesSearch,
@@ -58,6 +59,7 @@ import {
   skillStatus,
   versionName,
 } from "./skillLabels.ts";
+import { CheckOutcome, CheckSources } from "./skillUpdates.ts";
 
 const SkillsRoute = AppRoute.subset(["Skills"]);
 
@@ -76,6 +78,8 @@ const Message = UiSchema.TaggedEnum({
   StartedSkill: {},
   StartedImport: {},
   ClosedDialog: {},
+  AskedToCheck: {},
+  Checked: { outcome: CheckOutcome },
 });
 type Message = typeof Message.Type;
 
@@ -84,6 +88,7 @@ const shownFirst = 4;
 const filterLabels = {
   yours: "Yours",
   imported: "Imported",
+  updates: "Updates",
   unused: "Unused",
   draft: "Draft",
 } satisfies Record<SkillFilter, string>;
@@ -116,13 +121,14 @@ export const SkillsSet = Html.component({
     folded: Schema.Array(SkillGroup),
     menu: Schema.Boolean,
     adding: Schema.NullOr(Schema.Literals(["new", "import"])),
+    checkProblem: Schema.NullOr(Schema.String),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { preferences: { query: CurrentPreferences, args: () => ({}) } },
 })
   .make({
-    init: () => ({ folded: [], menu: false, adding: null }),
+    init: () => ({ folded: [], menu: false, adding: null, checkProblem: null }),
     update: {
       Searched: ($, { search }) =>
         $.run(
@@ -170,8 +176,16 @@ export const SkillsSet = Html.component({
       StartedImport: ($) => $.evolve({ adding: "import", menu: false }),
       ClosedDialog: ($) =>
         $.evolve({ adding: null }).run(HtmlCommand.focus(addMenu, () => Component.noop)),
+      AskedToCheck: ($) =>
+        $.evolve({ checkProblem: null }).run(
+          Command.map(CheckSources.make({ owner: $.props.owner }), (outcome) =>
+            Message.Checked({ outcome }),
+          ),
+        ),
+      Checked: ($, { outcome }) =>
+        $.evolve({ checkProblem: outcome._tag === "Failed" ? outcome.message : null }),
     },
-    view: (h, { folded, menu, adding }) => {
+    view: (h, { folded, menu, adding, checkProblem }) => {
       const { owner, route, skills } = h.props;
       const { q = "", show, sort, all: showsAll = [] } = route.search;
       const { preferences } = h.queries;
@@ -240,7 +254,60 @@ export const SkillsSet = Html.component({
       const mostLoads = Math.max(1, ...skills.map(({ loads }) => loads ?? 0));
       const loadsKnown = skills.some(({ loads }) => loads !== null);
 
-      const offered = SkillFilter.literals.filter((filter) => filter !== "unused" || loadsKnown);
+      const offered = SkillFilter.literals.filter((filter) =>
+        filter === "updates"
+          ? show === "updates" || skills.some(hasUpdate)
+          : filter !== "unused" || loadsKnown,
+      );
+
+      const checks = skills.flatMap(({ check }) => (check ? [check.checkedAt] : []));
+      const unchecked = skills.filter(({ check }) => (check?.failure ?? null) !== null).length;
+      const checking = h.isRunning(CheckSources);
+
+      const oldestCheck = checks.reduce<(typeof checks)[number] | undefined>(
+        (oldest, at) =>
+          oldest === undefined ||
+          at === null ||
+          (oldest !== null && DateTime.isLessThan(at, oldest))
+            ? at
+            : oldest,
+        undefined,
+      );
+
+      const lastCheck = () => {
+        if (oldestCheck === undefined) {
+          return null;
+        }
+
+        return oldestCheck === null
+          ? "Not checked for updates yet"
+          : [
+              "Checked for updates ",
+              RelativeTime(h, { key: "checked", props: { at: oldestCheck } }),
+              unchecked > 0 && ` · couldn’t check ${plural(unchecked, "skill")}`,
+            ];
+      };
+
+      const updateChecks = h.div
+        .key("checks")
+        .class(
+          "flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-1 text-[0.8125rem] text-ink-muted max-md:min-h-11",
+        )
+        .children(
+          h.p
+            .attr("role", "status")
+            .class("min-w-0 flex-1")
+            .children(checking ? "Checking for updates…" : lastCheck()),
+          checkProblem !== null &&
+            h.p.attr("role", "alert").class("text-danger").children(checkProblem),
+          Button(h, {
+            tone: "quiet",
+            size: "compact",
+            disabled: checking,
+            focusableWhenDisabled: true,
+            onPress: Message.AskedToCheck(),
+          }).children("Check now"),
+        );
 
       const lastEdit = ({ name, change, lastVersion }: ListedSkill) =>
         change
@@ -380,6 +447,7 @@ export const SkillsSet = Html.component({
                 .onMount(focusNewRows({ rows: ":scope > li a" }))
                 .class("divide-y divide-line")
                 .children((isWhole ? items : items.slice(0, shownFirst)).map(row)),
+            !isFolded && group === "imported" && checks.length > 0 && updateChecks,
             !isFolded &&
               isLong &&
               h.button
@@ -494,4 +562,4 @@ export const SkillsSet = Html.component({
       );
     },
   })
-  .pipe(Component.provide([SavePreference.layer]));
+  .pipe(Component.provide([SavePreference.layer, CheckSources.layer]));
