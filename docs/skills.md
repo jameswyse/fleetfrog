@@ -31,6 +31,14 @@ Choose **Publish…** to review the draft. Untick **Include** to leave a change 
 
 If the draft changes while you review it, for example in another tab, FleetFrog asks you to review it again before you can publish.
 
+## Let a coding agent edit the draft
+
+A [connected client](mcp.md#choose-what-a-client-can-do) with **All projects** can read your set and its draft. To let it change the draft, open **Settings › Clients**, edit the client and turn on **Allow editing the skills draft**.
+
+The client can then add, edit and remove skills and instruction files in the draft, and ask you to publish. It can't publish. **Draft** shows who is waiting, with a link to the request. There you read every changed file, untick **Include** for anything to leave in the draft, and approve. You can also publish from **Draft** as usual. A request expires after 24 hours.
+
+A client can write only text files up to 1 MB, so you can read everything it changed. Add other files in the dashboard.
+
 ## Machines
 
 Installing is off until you allow it on each machine:

@@ -197,6 +197,17 @@ fn meaning(command: &Command, field: &Field) -> &'static str {
         }
         ("files-list", "receive") => "List receiving folders instead",
         (_, "machine") => "Name or ID",
+        ("skills-show", "path") => "File to read (defaults to the main file)",
+        ("skills-show", "version") => "Published version to read instead of the draft",
+        ("skills-show", "offset") => "Where to read on from, as next gave it",
+        ("skills-write" | "skills-remove" | "skills-discard", "checksum") => {
+            "The item's checksum from skills show"
+        }
+        ("skills-write", "path") => "File in the skill (defaults to the main file)",
+        ("skills-write", "text") => "Text to write instead of a local file",
+        ("skills-write", "executable") => "Let agents run this file",
+        ("skills-remove", "path") => "Remove only this file",
+        ("skills-publish", "names") => "Comma-separated names (defaults to every change)",
         ("projects-find", "path") => "Folder to look up, as a full path",
         ("library-search" | "library-list", "query") => "Words to look for",
         ("library-search" | "library-list", "scope") => "Which list to open",
@@ -376,6 +387,7 @@ fn detail(page: &mut Page, command: &Command) {
     }
     match command.name.as_str() {
         "library-download" => usage.push_str(" [folder]"),
+        "skills-write" => usage.push_str(" [file]"),
         "actions-run" => usage.push_str(" [field=value]..."),
         "settings-set" => usage.push_str(" [field=value]..."),
         _ => {}
@@ -419,6 +431,13 @@ fn detail(page: &mut Page, command: &Command) {
         "actions-run" => {
             "Shows what will happen and asks first unless you pass --yes or --revision."
         }
+        "skills-write" => {
+            "Give a local text file, or --text. Leave out --checksum only to start a new skill."
+        }
+        "skills-remove" | "skills-discard" => {
+            "This changes the draft only. Machines keep their copy until the draft is published."
+        }
+        "skills-publish" => "Prints a link where the draft is reviewed and approved.",
         "settings-list" => "Leave out the area to see them all.",
         "settings-set" => "Run fleetfrog settings <area> to see its fields and values.",
         _ => "",
@@ -455,7 +474,7 @@ fn detail(page: &mut Page, command: &Command) {
         if let Some(most) = field.maximum.filter(|_| field.key == "limit") {
             hints.push(format!("at most {most}"));
         }
-        if command.required(field) {
+        if command.required(field) && !(command.name == "skills-write" && field.key == "text") {
             hints.push("required".into());
         }
         if !hints.is_empty() {

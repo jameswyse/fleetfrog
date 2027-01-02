@@ -7,7 +7,7 @@ import { snapshot } from "../persistence/transaction.ts";
 import { editDraft } from "./editDraft.ts";
 import { readMachineSkills } from "./machineSkills.ts";
 import { publishSkills, restoreSkills } from "./publishSkills.ts";
-import { requestSkillsPublish } from "./requestSkillsPublish.ts";
+import { requestSkillsPublish, waitingPublishRequests } from "./requestSkillsPublish.ts";
 import { skillsReader } from "./skillAccess.ts";
 import { refuse } from "./skillItem.ts";
 import { readContents, readDraft, readPublished, readVersions } from "./skillStorage.ts";
@@ -16,11 +16,13 @@ export const SkillHandlers = SkillRpcs.toLayer({
   ReadSkills: () =>
     Effect.gen(function* () {
       const owner = yield* skillsReader;
+      const caller = yield* CurrentCaller;
 
       return yield* Effect.all({
         published: readPublished(owner),
         draft: readDraft(owner),
         versions: readVersions(owner),
+        requests: caller._tag === "Owner" ? waitingPublishRequests(owner) : Effect.succeed([]),
       });
     }).pipe(snapshot),
   ReadMachineSkills: () => Effect.flatMap(skillsReader, readMachineSkills).pipe(rpcStorage),

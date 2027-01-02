@@ -85,7 +85,7 @@ export function skillVersions<M>(h: Html.H<M>, { published, versions }: SkillSet
                         .class("block truncate")
                         .children(changedNames(version)),
                       h.span
-                        .class("block truncate text-[0.8125rem] text-ink-muted")
+                        .class("block text-[0.8125rem] wrap-anywhere text-ink-muted")
                         .children(
                           [plural(version.changed.length, "change"), versionNote(version)]
                             .filter((note) => note !== "")

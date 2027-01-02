@@ -62,6 +62,32 @@ test(
 );
 
 test(
+  "the person sees who is waiting for them to publish, and the client doesn't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { ask, page, mine, agent, allow } = yield* setup;
+      assert.deepEqual((yield* mine.read).requests, []);
+      const { requestId } = yield* ask("prune");
+      assert.match((yield* mine.read).requests, [
+        { id: requestId, client: "Workshop", names: ["prune"] },
+      ]);
+      assert.deepEqual((yield* agent.read).requests, []);
+      const again = yield* ask();
+      assert.equal(again.requestId, requestId);
+      assert.match((yield* mine.read).requests, [{ id: requestId, names: null }]);
+      assert.equal((yield* mine.read).requests.length, 1);
+      yield* allow(false);
+      assert.deepEqual((yield* mine.read).requests, []);
+      yield* allow(true);
+      assert.equal((yield* mine.read).requests.length, 1);
+      const shown = waiting(yield* page.show(requestId));
+      yield* page.approve(requestId, shown.revision);
+      assert.deepEqual((yield* mine.read).requests, []);
+    }),
+  ),
+);
+
+test(
   "an edit after the review needs another look before it's published",
   liveEffect(() =>
     Effect.gen(function* () {

@@ -326,5 +326,7 @@ export const ApprovalRpcs = RpcGroup.make(
     error: SettingRejected,
     success: Approval,
   }).annotate(Changes, ["saves", "sessions", "skills"]),
-  Rpc.make("Decline", { payload: { id: Schema.String }, success: Approval }),
+  Rpc.make("Decline", { payload: { id: Schema.String }, success: Approval }).annotate(Changes, [
+    "skills",
+  ]),
 ).middleware(ClientAuthentication);

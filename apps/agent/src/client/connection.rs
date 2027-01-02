@@ -298,6 +298,10 @@ impl Account {
                     | "library-trash"
                     | "library-cancel"
                     | "library-edit"
+                    | "skills-write"
+                    | "skills-remove"
+                    | "skills-discard"
+                    | "skills-publish"
             );
         let failure = |reason: String| {
             let message = format!("{} ({})", reason, self.hub);

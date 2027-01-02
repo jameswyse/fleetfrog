@@ -7,6 +7,7 @@ export const maximumSkillFiles = 512;
 export const maximumSkillBytes = 16 * 1024 * 1024;
 export const maximumSetItems = 300;
 export const maximumSetBytes = 64 * 1024 * 1024;
+export const largestTextFile = 1_000_000;
 
 export const instructionFiles = ["AGENTS.md", "CLAUDE.md"] as const;
 export const skillEntryFile = "SKILL.md";
@@ -81,10 +82,19 @@ export const DraftChange = Schema.Struct({
 });
 export type DraftChange = typeof DraftChange.Type;
 
+export const PublishRequest = Schema.Struct({
+  id: Schema.String,
+  client: Schema.NullOr(Schema.String),
+  requestedAt: Schema.DateTimeUtcFromString,
+  names: Schema.NullOr(Schema.Array(ItemName)),
+});
+export type PublishRequest = typeof PublishRequest.Type;
+
 export const SkillSet = Schema.Struct({
   published: Schema.NullOr(SkillVersionContents),
   draft: Schema.Array(DraftChange),
   versions: Schema.Array(SkillVersion),
+  requests: Schema.Array(PublishRequest),
 });
 export type SkillSet = typeof SkillSet.Type;
 

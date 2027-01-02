@@ -3,14 +3,14 @@ import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
-import { SkillFile } from "@fleetfrog/protocol/skills/skillSet";
+import { largestTextFile, SkillFile } from "@fleetfrog/protocol/skills/skillSet";
 
 import { ComparedLine, compareText } from "../library/compare/compareText.ts";
 import { prepareDocument, SavedDocument } from "../library/preview/markdown/prepareDocument.ts";
 import { type ComparedMarkdown, compareMarkdown } from "../markdown/compareMarkdown.ts";
 import { showInvisible } from "./showInvisible.ts";
 
-export const largestShownFile = 1_000_000;
+export const largestShownFile = largestTextFile;
 
 const encodeBytes = Schema.encodeSync(Schema.Uint8ArrayFromBase64);
 const strictly = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -113,7 +113,10 @@ const Compared = Schema.declare(
 );
 
 export const FileComparison = Schema.TaggedUnion({
-  Lines: { lines: Schema.Array(ComparedLine) },
+  Lines: {
+    lines: Schema.Array(ComparedLine),
+    earlier: Schema.Literals(["Shown", "NotText", "TooLarge"]),
+  },
   Documents: { before: SavedDocument, after: SavedDocument, compared: Compared },
   NotText: {},
   TooLarge: {},
@@ -122,6 +125,8 @@ export type FileComparison = typeof FileComparison.Type;
 
 const sideText = (owner: string, file: SkillFile | null) =>
   file === null ? Effect.succeed("") : readSkillText(owner, file);
+
+const isTooLarge = (file: SkillFile | null) => file !== null && file.size > largestShownFile;
 
 export class CompareSkillFile extends Query.Service<CompareSkillFile>()("Skills/comparison", {
   ...options,
@@ -134,23 +139,35 @@ export class CompareSkillFile extends Query.Service<CompareSkillFile>()("Skills/
       (services) =>
         ({ owner, before, after, formatted }) =>
           Effect.gen(function* () {
-            if (Math.max(before?.size ?? 0, after?.size ?? 0) > largestShownFile) {
+            if (isTooLarge(after) || (after === null && isTooLarge(before))) {
               return FileComparison.make({ _tag: "TooLarge" });
             }
 
             const [earlier, later] = yield* Effect.all(
-              [sideText(owner, before), sideText(owner, after)],
+              [
+                isTooLarge(before) ? Effect.succeed(null) : sideText(owner, before),
+                sideText(owner, after),
+              ],
               { concurrency: 2 },
             );
 
-            if (earlier === null || later === null) {
+            if (later === null || (after === null && earlier === null)) {
               return FileComparison.make({ _tag: "NotText" });
+            }
+
+            if (earlier === null) {
+              return FileComparison.make({
+                _tag: "Lines",
+                lines: compareText("", showInvisible(later)),
+                earlier: isTooLarge(before) ? "TooLarge" : "NotText",
+              });
             }
 
             if (!formatted) {
               return FileComparison.make({
                 _tag: "Lines",
                 lines: compareText(showInvisible(earlier), showInvisible(later)),
+                earlier: "Shown",
               });
             }
 

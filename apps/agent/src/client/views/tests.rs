@@ -3314,3 +3314,90 @@ fn an_inspection_names_the_clones_that_would_break() {
         "{many}"
     );
 }
+
+#[test]
+fn skills_are_listed_read_and_changed() {
+    let checksum = "a".repeat(64);
+    let item = |name: &str, state: &str| {
+        json!({"name": name, "description": format!("How to {name}."), "state": state,
+            "checksum": checksum, "files": 2})
+    };
+    let listed = at(
+        80,
+        "skills-show",
+        &json!({"published": {"version": 3, "publishedAt": "2026-06-10T01:00:00Z"},
+            "draftChanges": 1, "link": "https://hub.example/skills",
+            "items": [item("graft", "published"), item("prune", "edited in the draft")]}),
+        json!({}),
+    );
+    for detail in [
+        "Version 3 · 1 change in the draft",
+        "graft",
+        "Edited in the draft",
+        "How to prune.",
+        "fleetfrog skills show <name>",
+    ] {
+        assert!(listed.contains(detail), "{detail:?} missing from {listed}");
+    }
+    let empty = at(
+        80,
+        "skills-show",
+        &json!({"published": null, "draftChanges": 0, "items": []}),
+        json!({}),
+    );
+    assert!(empty.contains("Nothing is published yet"), "{empty}");
+    assert!(
+        empty.contains("No skills or instruction files yet."),
+        "{empty}"
+    );
+    let one = |content: Value, reason: Value| {
+        let mut answer = item("prune", "edited in the draft");
+        answer["editedBy"] = json!("Workshop");
+        answer["files"] = json!([
+            {"path": "SKILL.md", "size": 120},
+            {"path": "scripts/cut.sh", "size": 40, "executable": true},
+        ]);
+        answer["path"] = json!("SKILL.md");
+        answer["content"] = content;
+        answer["reason"] = reason;
+        at(80, "skills-show", &answer, json!({"name": "prune"}))
+    };
+    let read = one(
+        json!({"text": "# prune\n\nCut above the bud.\n", "next": 40000}),
+        Value::Null,
+    );
+    for detail in [
+        "Edited in the draft · edited by Workshop",
+        checksum.as_str(),
+        "scripts/cut.sh",
+        "Executable",
+        "Cut above the bud.",
+        "--offset 40000",
+        "fleetfrog skills show prune --path scripts/cut.sh",
+    ] {
+        assert!(read.contains(detail), "{detail:?} missing from {read}");
+    }
+    assert!(one(Value::Null, json!("NotText")).contains("This file isn't text."));
+    assert!(one(Value::Null, json!("TooLarge")).contains("too large to show here"));
+    let changed = |command: &str, input: Value| {
+        at(
+            80,
+            command,
+            &json!({"name": "prune", "checksum": checksum, "link": "https://hub.example/skills/draft"}),
+            input,
+        )
+    };
+    let written = changed("skills-write", json!({"name": "prune", "path": "notes.md"}));
+    assert!(
+        written.contains("Saved notes.md in prune to the draft."),
+        "{written}"
+    );
+    assert!(written.contains(&checksum) && written.contains("fleetfrog skills publish"));
+    assert!(
+        changed("skills-remove", json!({"name": "prune"})).contains("Removed prune in the draft.")
+    );
+    assert!(
+        changed("skills-discard", json!({"name": "prune"}))
+            .contains("Discarded the draft's change to prune.")
+    );
+}

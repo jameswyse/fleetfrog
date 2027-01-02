@@ -15,7 +15,7 @@ import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashb
 import { Snapshot } from "../../projects/directoryModel.ts";
 import { projectTitleById } from "../../projects/projectLabels.ts";
 import { choice, control } from "./accessStyles.ts";
-import { fleetChoice, settingsChoice } from "./settingsChoice.ts";
+import { fleetChoice, settingsChoice, skillsChoice } from "./settingsChoice.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -44,6 +44,7 @@ const Model = Schema.Struct({
   containerCleanup: Schema.Boolean,
   settingsWrite: Schema.Boolean,
   fleetActions: Schema.Boolean,
+  skillsEdit: Schema.Boolean,
   stage: Stage,
 });
 type Model = typeof Model.Type;
@@ -55,6 +56,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   CheckedProject: { id: Schema.String, checked: Schema.Boolean },
   CheckedSettings: { checked: Schema.Boolean },
   CheckedFleetActions: { checked: Schema.Boolean },
+  CheckedSkills: { checked: Schema.Boolean },
   CheckedContainers: { checked: Schema.Boolean },
   CheckedControl: { checked: Schema.Boolean },
   CheckedCleanup: { checked: Schema.Boolean },
@@ -140,6 +142,7 @@ function start(task: ClientTask): Model {
     containerCleanup: client?.containerCleanup ?? false,
     settingsWrite: client?.settingsWrite ?? false,
     fleetActions: client?.fleetActions ?? false,
+    skillsEdit: client?.skillsEdit ?? false,
     stage: { _tag: "Editing", validate: false },
   };
 }
@@ -391,6 +394,7 @@ function form(
             ),
           model.scope === "all" && settingsChoice(h, model, ClientMessage.CheckedSettings),
           model.scope === "all" && fleetChoice(h, model, ClientMessage.CheckedFleetActions),
+          client && model.scope === "all" && skillsChoice(h, model, ClientMessage.CheckedSkills),
         ),
       saveButtons(h, model, client ? "Save access" : "Create token", "primary"),
     );
@@ -421,6 +425,7 @@ export const ClientEditor = Html.component({
           containerControl: scope === "all" && $.model.containerControl,
           containerCleanup: scope === "all" && $.model.containerCleanup,
           fleetActions: scope === "all" && $.model.fleetActions,
+          skillsEdit: scope === "all" && $.model.skillsEdit,
         }),
       CheckedProject: ($, { id, checked }) =>
         $.evolve({
@@ -430,6 +435,7 @@ export const ClientEditor = Html.component({
         }),
       CheckedSettings: ($, { checked }) => $.evolve({ settingsWrite: checked }),
       CheckedFleetActions: ($, { checked }) => $.evolve({ fleetActions: checked }),
+      CheckedSkills: ($, { checked }) => $.evolve({ skillsEdit: checked }),
       CheckedContainers: ($, { checked }) =>
         $.evolve({
           containersRead: checked,
@@ -495,6 +501,9 @@ export const ClientEditor = Html.component({
                 }),
                 ...(($.model.fleetActions || task.grant.fleetActions) && {
                   fleetActions: $.model.fleetActions,
+                }),
+                ...(($.model.skillsEdit || task.grant.skillsEdit) && {
+                  skillsEdit: $.model.skillsEdit,
                 }),
                 id: task.grant.id,
                 revision: task.grant.revision,

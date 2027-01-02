@@ -4,8 +4,10 @@ import { SqlClient } from "effect/sql";
 import { sendToMachines } from "../skills/machineSkills.ts";
 import { buildItem, setChecksum } from "../skills/skillItem.ts";
 import { keepContents, readVersions, saveDraft, saveVersion } from "../skills/skillStorage.ts";
+import { demoClientId, demoClientName } from "./demoClient.ts";
 import { demoSkillDraft, demoSkillVersions } from "./demoSkills.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
+import { uuidFrom } from "./demoWorld.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { SkillItem } from "@fleetfrog/protocol/skills/skillSet";
@@ -68,9 +70,15 @@ export const seedSkills = Effect.gen(function* () {
 
   yield* Effect.forEach(demoSkillDraft, (change) =>
     Effect.flatMap(keepItem(owner, change), (item) =>
-      saveDraft(owner, { name: item.name, item, editedBy: null }),
+      saveDraft(owner, { name: item.name, item, editedBy: demoClientName }),
     ),
   );
+
+  yield* sql`insert into approval_requests
+    (id,owner,client,action,target,name,input_json,seen_json,asked_revision,requested_at,expires_at)
+    values (${uuidFrom("demo skills approval")},${owner},${demoClientId},'PublishSkills','skills',
+    ${`${demoSkillDraft.length} changes`},'{}','[]',${uuidFrom("demo skills asked")},
+    now()-interval '20 minutes',now()+interval '24 hours')`;
 
   yield* sendToMachines(owner);
 });
