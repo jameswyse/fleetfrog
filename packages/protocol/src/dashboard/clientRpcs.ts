@@ -128,6 +128,17 @@ import {
 } from "../projects/projectProblem.ts";
 import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
+import {
+  AskToPublish,
+  DraftReceipt,
+  EditDraft,
+  PublishSkills,
+  RestoreSkills,
+  SkillFile,
+  SkillSet,
+  SkillVersion,
+  SkillVersionContents,
+} from "../skills/skillSet.ts";
 import { Changes } from "./changeTopic.ts";
 import {
   ActionsPage,
@@ -211,6 +222,7 @@ export class CurrentCaller extends Context.Service<
         readonly containers: Check<void>;
         readonly containerControl: Check<void>;
         readonly containerCleanup: Check<void>;
+        readonly skillsEdit: Check<void>;
       }
   )
 >()("fleetfrog/CurrentCaller") {}
@@ -747,10 +759,47 @@ export const ActionRpcs = RpcGroup.make(
   }),
 ).middleware(ClientAuthentication);
 
+const skillsChanged = Schema.Union([InvalidAction, ActionChanged]);
+
+export const SkillRpcs = RpcGroup.make(
+  Rpc.make("ReadSkills", { payload: {}, success: SkillSet }),
+  Rpc.make("ReadSkillVersion", {
+    payload: { version: SkillVersion.fields.number },
+    success: SkillVersionContents,
+    error: InvalidAction,
+  }),
+  Rpc.make("ReadSkillFile", {
+    payload: { checksum: SkillFile.fields.checksum },
+    success: Schema.Uint8ArrayFromBase64,
+    error: InvalidAction,
+  }),
+  Rpc.make("EditSkillsDraft", {
+    payload: EditDraft,
+    success: DraftReceipt,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("PublishSkills", {
+    payload: PublishSkills,
+    success: SkillVersion,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("RestoreSkills", {
+    payload: RestoreSkills,
+    success: SkillVersion,
+    error: skillsChanged,
+  }).annotate(Changes, ["skills"]),
+  Rpc.make("RequestSkillsPublish", {
+    payload: AskToPublish,
+    success: Schema.Struct({ applied: Schema.String, result: Schema.Unknown, help: Schema.String }),
+    error: InvalidAction,
+  }),
+).middleware(ClientAuthentication);
+
 export const ClientRpcs = ProjectRpcs.merge(
   HistoryRpcs,
   LibraryRpcs,
   LibraryTreeRpcs,
   NameRpcs,
   ActionRpcs,
+  SkillRpcs,
 );

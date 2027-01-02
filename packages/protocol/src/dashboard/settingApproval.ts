@@ -161,6 +161,7 @@ export const ApprovalFields = {
   credential: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   accessKeyId: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
   recipient: Schema.optionalKey(Schema.String),
+  leaveOut: Schema.optionalKey(Schema.Array(Schema.String)),
 };
 
 export const ApprovalInput = Schema.Struct({

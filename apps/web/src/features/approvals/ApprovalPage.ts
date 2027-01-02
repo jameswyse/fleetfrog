@@ -362,6 +362,7 @@ const approveLabels = {
   EmptyTrashAutomatically: "Set Trash schedule",
   RemoveMachine: "Remove machine",
   SyncToT3Code: "Approve and sync",
+  PublishSkills: "Approve and publish",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -434,7 +435,7 @@ function decision(
         ? "Restore previous version"
         : approveLabels[shown.action];
 
-  const deletes = shown.action !== "SyncToT3Code";
+  const deletes = shown.action !== "SyncToT3Code" && shown.action !== "PublishSkills";
   const destructive = setting ? destructiveLabel(setting) : deletes && actionLabel;
 
   const approveLabel = destructive || (signIn ? "Approve and sign in" : actionLabel);
@@ -563,6 +564,7 @@ const activeWords = {
   EmptyTrashAutomatically: "Saving",
   RemoveMachine: "Removing",
   SyncToT3Code: "Syncing",
+  PublishSkills: "Publishing",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function doneWords({ action, findings }: WaitingApproval) {
@@ -618,6 +620,10 @@ function doneWords({ action, findings }: WaitingApproval) {
 
   if (action === "SyncToT3Code") {
     return { text: "Synced to T3 Code", trash: false };
+  }
+
+  if (action === "PublishSkills") {
+    return { text: "Published", trash: false };
   }
 
   if (action === "RemoveMachine") {

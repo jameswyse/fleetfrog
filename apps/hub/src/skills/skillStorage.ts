@@ -1,0 +1,178 @@
+import { hash } from "node:crypto";
+
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import {
+  DraftChange,
+  ItemName,
+  SkillItem,
+  SkillVersion,
+} from "@fleetfrog/protocol/skills/skillSet";
+
+import { JsonColumn } from "../persistence/database.ts";
+import { refuse } from "./skillItem.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { SkillVersionContents } from "@fleetfrog/protocol/skills/skillSet";
+
+const ItemColumn = Schema.NullOr(JsonColumn(SkillItem));
+const ItemsColumn = JsonColumn(Schema.Array(SkillItem));
+const NamesColumn = JsonColumn(Schema.Array(ItemName));
+
+const encodeItem = Schema.encodeSync(ItemColumn);
+const encodeItems = Schema.encodeSync(ItemsColumn);
+const encodeNames = Schema.encodeSync(NamesColumn);
+
+const versionRow = {
+  ...SkillVersion.fields,
+  changed: NamesColumn,
+  publishedAt: Schema.DateTimeUtcFromDate,
+};
+
+const decodeVersions = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct(versionRow)));
+
+const decodeContents = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ...versionRow, items: ItemsColumn })),
+);
+
+const decodeDraft = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ...DraftChange.fields,
+      item: ItemColumn,
+      editedAt: Schema.DateTimeUtcFromDate,
+    }),
+  ),
+);
+
+const decodeData = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ data: Schema.Uint8Array })),
+);
+
+const versionColumns = (sql: SqlClient.SqlClient) =>
+  sql`number,checksum,changed_json as changed,restored_from as "restoredFrom",
+    requested_by as "requestedBy",published_at as "publishedAt"`;
+
+export const lockSkills = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`select pg_advisory_xact_lock(hashtextextended(${`skills ${owner}`},0))`;
+});
+
+export const readVersions = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select ${versionColumns(sql)} from skill_versions
+    where owner=${owner} order by number desc`.pipe(Effect.flatMap(decodeVersions));
+});
+
+export const readPublished = Effect.fnUntraced(function* (owner: UserId, number?: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [found] = yield* sql`select ${versionColumns(sql)},items_json as items from skill_versions
+    where owner=${owner} ${number === undefined ? sql`` : sql`and number=${number}`}
+    order by number desc limit 1`.pipe(Effect.flatMap(decodeContents));
+
+  return found ?? null;
+});
+
+export const readDraft = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select name,item_json as item,edited_by as "editedBy",edited_at as "editedAt"
+    from skill_drafts where owner=${owner} order by name`.pipe(Effect.flatMap(decodeDraft));
+});
+
+export const readContents = Effect.fnUntraced(function* (owner: UserId, checksum: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [found] =
+    yield* sql`select data from skill_contents where owner=${owner} and checksum=${checksum}`.pipe(
+      Effect.flatMap(decodeData),
+    );
+
+  return found?.data ?? (yield* refuse("This file is no longer in FleetFrog."));
+});
+
+export const keepContents = Effect.fnUntraced(function* (owner: UserId, data: Uint8Array) {
+  const sql = yield* SqlClient.SqlClient;
+  const checksum = hash("sha256", data);
+
+  yield* sql`insert into skill_contents(owner,checksum,data)
+    values (${owner},${checksum},${data}) on conflict do nothing`;
+
+  return { checksum, size: data.byteLength };
+});
+
+const checksumsIn = (items: ReadonlyArray<SkillItem | null>) =>
+  items.flatMap((item) => item?.files.map(({ checksum }) => checksum) ?? []);
+
+export const dropReplacedContents = Effect.fnUntraced(function* (
+  owner: UserId,
+  before: SkillItem | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const drafted = new Set(checksumsIn((yield* readDraft(owner)).map(({ item }) => item)));
+  const replaced = checksumsIn([before]).filter((checksum) => !drafted.has(checksum));
+
+  yield* sql`delete from skill_contents where owner=${owner} and not published
+    and checksum in (select jsonb_array_elements_text(${JSON.stringify(replaced)}::jsonb))`;
+});
+
+export const saveDraft = Effect.fnUntraced(function* (
+  owner: UserId,
+  { name, item, editedBy }: Pick<DraftChange, "name" | "item" | "editedBy">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`insert into skill_drafts(owner,name,item_json,edited_by)
+    values (${owner},${name},${encodeItem(item)},${editedBy})
+    on conflict (owner,name) do update
+      set item_json=excluded.item_json,edited_by=excluded.edited_by,edited_at=now()`;
+});
+
+export const rebaseDraft = Effect.fnUntraced(function* (
+  owner: UserId,
+  { name, item }: Pick<DraftChange, "name" | "item">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update skill_drafts set item_json=${encodeItem(item)}
+    where owner=${owner} and name=${name}`;
+});
+
+export const discardDraft = Effect.fnUntraced(function* (
+  owner: UserId,
+  names: ReadonlyArray<ItemName>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (names.length > 0) {
+    yield* sql`delete from skill_drafts where owner=${owner} and ${sql.in("name", names)}`;
+  }
+});
+
+export const saveVersion = Effect.fnUntraced(function* (
+  owner: UserId,
+  {
+    number,
+    checksum,
+    items,
+    changed,
+    restoredFrom,
+    requestedBy,
+  }: Omit<SkillVersionContents, "publishedAt">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [saved] = yield* sql`insert into skill_versions
+      (owner,number,checksum,items_json,changed_json,restored_from,requested_by)
+    values (${owner},${number},${checksum},${encodeItems(items)},${encodeNames(changed)},
+      ${restoredFrom},${requestedBy})
+    returning ${versionColumns(sql)}`.pipe(Effect.flatMap(decodeVersions));
+
+  yield* sql`update skill_contents set published=true where owner=${owner} and not published
+    and checksum in (select jsonb_array_elements_text(${JSON.stringify(checksumsIn(items))}::jsonb))`;
+
+  return saved ?? (yield* Effect.die("The published version wasn't saved."));
+});

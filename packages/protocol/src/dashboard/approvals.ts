@@ -17,6 +17,7 @@ import { ServiceChange } from "../domain/serviceUpdate.ts";
 import { RemoteCheck } from "../domain/trash.ts";
 import { LibraryKindName } from "../library/libraryItem.ts";
 import { Id } from "../projects/projectFields.ts";
+import { DraftChange, ItemName, SkillItem, VersionNumber } from "../skills/skillSet.ts";
 import { PairingDetails } from "./adminSettings.ts";
 import { Changes } from "./changeTopic.ts";
 import { ClientAuthentication } from "./clientRpcs.ts";
@@ -133,6 +134,18 @@ export const ApprovalFindings = Schema.TaggedUnion({
   UpdateService: ServiceChange.fields,
   CleanPackageCache: { cache: PackageCache },
   SyncToT3Code: T3SyncReview.fields,
+  PublishSkills: {
+    after: Schema.NullOr(VersionNumber),
+    changes: Schema.Array(
+      Schema.Struct({
+        name: ItemName,
+        before: Schema.NullOr(SkillItem),
+        after: Schema.NullOr(SkillItem),
+        editedAt: DraftChange.fields.editedAt,
+        editedBy: DraftChange.fields.editedBy,
+      }),
+    ),
+  },
   CleanContainers: { items: Schema.NonEmptyArray(CleanupItem) },
   DeleteArchive: {
     machine: Schema.String,
@@ -312,6 +325,6 @@ export const ApprovalRpcs = RpcGroup.make(
     payload: ApprovalInput,
     error: SettingRejected,
     success: Approval,
-  }).annotate(Changes, ["saves", "sessions"]),
+  }).annotate(Changes, ["saves", "sessions", "skills"]),
   Rpc.make("Decline", { payload: { id: Schema.String }, success: Approval }),
 ).middleware(ClientAuthentication);

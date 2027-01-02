@@ -18,6 +18,7 @@ import { machineFacts, machineLoss } from "./machineRemoval.ts";
 import { copyLoss, groups, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
 import { settingDetails } from "./settingDetails.ts";
+import { skillChanges } from "./skillChanges.ts";
 
 import type { View } from "effect/ui";
 
@@ -294,6 +295,8 @@ function details<M>(
       return [
         scrollingList(h, "Changes in T3 Code", revision, [syncedProjects(h, findings, machines)]),
       ];
+    case "PublishSkills":
+      return skillChanges(h, findings, revision);
 
     default: {
       const _exhaustive: never = findings;
@@ -337,7 +340,11 @@ export function whereItIs<M>(
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = reviewLink(h, phase);
 
-  if (findings._tag === "UpdateService" || findings._tag === "SyncToT3Code") {
+  if (
+    findings._tag === "UpdateService" ||
+    findings._tag === "SyncToT3Code" ||
+    findings._tag === "PublishSkills"
+  ) {
     return [];
   }
 

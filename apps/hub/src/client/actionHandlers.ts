@@ -1253,7 +1253,17 @@ export const ActionHandlers = ActionRpcs.toLayer(
           const canReadCleanup =
             requested === requestsArea && (yield* allowed(caller.containerCleanup));
 
-          if (!canChangeSettings && !fleet && !editing && !canReadCleanup && !canUpdateService) {
+          const canPublishSkills =
+            requested === requestsArea && (yield* allowed(caller.skillsEdit));
+
+          if (
+            !canChangeSettings &&
+            !fleet &&
+            !editing &&
+            !canReadCleanup &&
+            !canUpdateService &&
+            !canPublishSkills
+          ) {
             return yield* new Denied();
           }
 

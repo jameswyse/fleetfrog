@@ -19,7 +19,11 @@ const canReview = Effect.fnUntraced(function* (request: RequestRow) {
     return false;
   }
 
-  if (role === "admin" || Object.hasOwn(PersonalDeletion.cases, action)) {
+  if (
+    role === "admin" ||
+    action === "PublishSkills" ||
+    Object.hasOwn(PersonalDeletion.cases, action)
+  ) {
     return true;
   }
 

@@ -57,7 +57,7 @@ To reconnect after access expires or you revoke it, use the server name you chos
 
 ## Choose what a client can do
 
-A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
+A client you connect through the sign-in page can read all your projects, everything in your Library, your skills and instruction files with their unpublished changes, and the details of every machine. You can also allow these actions. Each is off by default.
 
 - **Allow reading sessions** lets it read your prompts, tool results and usage. With **All projects**, it can also read and refresh plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, report problems, save files, archive Library items and move items or versions to the Trash. After 30 days, FleetFrog automatically erases items in the Trash but keeps files that other folder versions still use. A client needs your approval to skip the Trash or erase something early. To grant this access later, sign in again from the client and select this option.
@@ -243,7 +243,7 @@ In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extens
 
 ## Use a token instead
 
-Use a token for a client that can't sign in, or to limit a client to some of your projects. A token for **All projects** can also change settings if you allow it. Tokens can't edit projects or save to the Library.
+Use a token for a client that can't sign in, or to limit a client to some of your projects. A token for **All projects** can also read your skills and instruction files with their unpublished changes, and change settings if you allow it. Tokens can't edit projects or save to the Library.
 
 1. Open **Settings › Clients** and choose **Create token**.
 2. Name the client and choose **All projects** or **Selected projects**.

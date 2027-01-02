@@ -87,6 +87,12 @@ export function phaseTitle(asked: Asked, phase: Phase, findings: ApprovalFinding
     return `${verb} ${asked.name} to T3 Code${end}`;
   }
 
+  if (asked.action === "PublishSkills") {
+    const verb = { Done: "Published", Running: "Publishing", Waiting: "Publish" }[phase];
+
+    return `${verb} ${asked.name}${end}`;
+  }
+
   if (asked.action === "ChangeSettings") {
     return phase === "Waiting" ? asked.name + "?" : `Approved "${asked.name}"`;
   }
@@ -196,7 +202,11 @@ export function whatGoes(findings: ApprovalFindings, phase: Phase) {
     return "Build folders";
   }
 
-  if (findings._tag === "ChangeSettings" || findings._tag === "SyncToT3Code") {
+  if (
+    findings._tag === "ChangeSettings" ||
+    findings._tag === "SyncToT3Code" ||
+    findings._tag === "PublishSkills"
+  ) {
     return phase === "Waiting" ? "What will change" : "What you approved";
   }
 
@@ -338,7 +348,7 @@ export function howItIsLost(findings: ApprovalFindings, phase: Phase) {
       : null;
   }
 
-  if (findings._tag === "ChangeSettings") {
+  if (findings._tag === "ChangeSettings" || findings._tag === "PublishSkills") {
     return null;
   }
 
@@ -499,6 +509,7 @@ const nothingTitles = {
   EmptyTrashAutomatically: "Nothing changed",
   RemoveMachine: "Nothing was removed",
   SyncToT3Code: "Nothing was synced",
+  PublishSkills: "Nothing was published",
 } satisfies Record<Asked["action"], string>;
 
 const mayBePartDone = {
@@ -522,6 +533,7 @@ const mayBePartDone = {
   EmptyTrashAutomatically: "The setting may already be saved.",
   RemoveMachine: "It may already be removed.",
   SyncToT3Code: "Some projects may already be synced.",
+  PublishSkills: "They may already be published.",
 } satisfies Record<Asked["action"], string>;
 
 function describeDone(result: ActionResult, { action, machine }: Finished) {
@@ -595,6 +607,10 @@ function describeSaved(action: Asked["action"]) {
 
   if (action === "ChangeSettings") {
     return "You can check the result in Settings.";
+  }
+
+  if (action === "PublishSkills") {
+    return "You can go back to an earlier version at any time.";
   }
 
   if (action === "SyncToT3Code") {
@@ -788,6 +804,7 @@ const untouched = {
   EmptyTrashAutomatically: () => "The Trash setting hasn't changed",
   RemoveMachine: ({ name }) => `${name} is still in FleetFrog`,
   SyncToT3Code: () => "This request didn't change T3 Code",
+  PublishSkills: () => "The changes are still in the draft",
 } satisfies Record<Asked["action"], (asked: Asked) => string>;
 
 export function shortPage(decided: Decided, now: number): ShortPage {

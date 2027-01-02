@@ -65,6 +65,13 @@ test("a new token needs a name and an explicit selection, and only shows on requ
   const selectionError = Locator.text("Select at least one project.");
   assert.equal(scene.query(nameError), undefined);
   assert.equal(HtmlLocator.checked(scene.get(all)), true);
+  assert(
+    scene.query(
+      Locator.text(
+        "Includes new projects, the whole Library, your skills and instruction files with their unpublished changes,",
+      ),
+    ),
+  );
   scene.click(button("Create token")).resolve(focusClientName, { found: true });
   assert(scene.query(nameError));
   assert.equal(scene.query(selectionError), undefined);

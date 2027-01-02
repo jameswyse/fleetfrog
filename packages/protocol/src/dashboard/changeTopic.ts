@@ -8,6 +8,7 @@ export const ChangeTopic = Schema.Literals([
   "repositoryLayout",
   "saves",
   "sessions",
+  "skills",
 ]);
 export type ChangeTopic = typeof ChangeTopic.Type;
 
