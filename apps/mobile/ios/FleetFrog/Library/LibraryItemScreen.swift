@@ -26,6 +26,7 @@ struct LibraryItemScreen: View {
     @Environment(CommentsByItem.self) private var commentsByItem
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented
+    @Environment(\.scenePhase) private var phase
 
     private var comments: LibraryComments { commentsByItem[entry.id] }
 
@@ -76,6 +77,7 @@ struct LibraryItemScreen: View {
             if edits.access != .hidden && edits.connected && page.value != nil { await comments.load() }
         }
         .task { if page.value == nil || page.problem != nil { await load() } }
+        .onChange(of: phase) { _, phase in if phase == .active { Task { await load() } } }
         .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
             if let saved { page.show(opened(saved, savedOffline: true)) }
             if saved == nil || latest != nil && saved?.version != latest { Task { await load() } }
