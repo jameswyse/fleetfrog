@@ -77,9 +77,10 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
     const locate = Effect.fnUntraced(function* (file: StoredFile) {
       const folder = yield* folderOf(file);
-      const target = path.join(folder, ...file.path.split("/"));
+      const names = file.path.split("/");
+      const target = path.join(folder, ...names);
 
-      if (!target.startsWith(folder + path.sep)) {
+      if (target !== [folder, ...names].join(path.sep)) {
         return yield* outside(file);
       }
 
@@ -219,6 +220,13 @@ export const folderStorage = Layer.effect(LibraryStorage)(
             : attempt(() => fs.unlink(target)),
         ),
         Effect.catchTag("FileMissing", () => Effect.void),
+      );
+
+    const removeFile = (target: string) =>
+      attempt(() => fs.lstat(target)).pipe(
+        Effect.flatMap((found) =>
+          found.isDirectory() ? Effect.void : attempt(() => fs.unlink(target)),
+        ),
       );
 
     const linkOnTheWayTo = Effect.fnUntraced(function* (target: string) {
@@ -481,7 +489,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
           const target = yield* "path" in stored ? locate(stored) : folderOf(stored);
 
           yield* linkOnTheWayTo(target).pipe(
-            Effect.flatMap(remove),
+            Effect.flatMap("path" in stored ? removeFile : remove),
             Effect.catchTag("FileMissing", () => Effect.void),
           );
 

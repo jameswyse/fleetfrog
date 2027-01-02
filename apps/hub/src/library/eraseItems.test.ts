@@ -142,11 +142,15 @@ test(
         from library_stored_files order by path`.pipe(Effect.flatMap(decodeLocations));
 
       const beside = `${libraryDirectory}/beside.txt`;
+      const nested = `${libraryDirectory}/items/${kept.file.replace("a.txt", "notes")}`;
       yield* Effect.promise(() => fs.writeFile(beside, "Beside"));
+      yield* Effect.promise(() => fs.mkdir(nested));
+      yield* Effect.promise(() => fs.writeFile(`${nested}/n.txt`, "Nested"));
 
       const contents = Effect.forEach(
         [
           beside,
+          `${nested}/n.txt`,
           `${libraryDirectory}/items/${kept.file}`,
           `${libraryDirectory}/items/${erased.file}`,
         ],
@@ -154,15 +158,17 @@ test(
       );
 
       yield* sql`insert into library_removals(item_id,folder,path)
-        select item_id,folder,unnest(array['../../../beside.txt','../..','..',''])
+        select item_id,folder,unnest(array[
+          '../../../beside.txt','../..','..','','./a.txt','a.txt/','notes/../a.txt','notes'
+        ])
         from library_stored_files`;
 
       yield* organize({ _tag: "Trash", id: b.id });
       yield* eraseFromLibrary({ item: b.id, version: null });
-      assert.deepEqual(yield* contents, ["Beside", "A", "B"]);
+      assert.deepEqual(yield* contents, ["Beside", "Nested", "A", "B"]);
 
       yield* removeErased;
-      assert.deepEqual(yield* contents, ["Beside", "A", null]);
+      assert.deepEqual(yield* contents, ["Beside", "Nested", "A", null]);
       assert.deepEqual(yield* sql`select 1 from library_removals`, []);
     }).pipe(Effect.provide(treeLibrary)),
   ),
