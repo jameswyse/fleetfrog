@@ -296,8 +296,8 @@ struct HubScreen: View {
                 if let previous { await OfflineStore.shared.retire(previous.signIn) }
                 try? await hub.identify()
                 if let previous {
-                    if await push.moved(to: hub) { await UnfinishedSignOuts.end(previous) }
-                    else { try? UnfinishedSignOuts.remember(previous) }
+                    await push.moved(to: hub)
+                    await UnfinishedSignOuts.end(previous)
                 }
                 if preview, let first = try? await hub.read("/fleet", as: Fleet.self) {
                     initial = (hub, first)

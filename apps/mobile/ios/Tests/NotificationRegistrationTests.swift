@@ -32,8 +32,7 @@ private func fields(_ registration: NotificationRegistration) throws -> [String:
 
 @Test func aSignOutIsFinishedOnlyWhenTheHubSaysSo() {
     #expect(signOutConfirmed(status: 204))
-    #expect(signOutConfirmed(status: 401))
-    for status in [nil, 200, 404, 500] { #expect(!signOutConfirmed(status: status)) }
+    for status in [nil, 200, 401, 404, 500] { #expect(!signOutConfirmed(status: status)) }
 }
 
 @Test func choicesSurviveARestartAndDropHubsThatAreOff() {

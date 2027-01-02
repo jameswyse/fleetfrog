@@ -38,17 +38,16 @@ final class PushNotifications {
         }
     }
 
-    func moved(to hub: Hub) async -> Bool {
+    func moved(to hub: Hub) async {
         await inTurn {
-            guard var choice = self.choices[hub.origin] else { return true }
+            guard var choice = self.choices[hub.origin] else { return }
             choice.route = UUID().uuidString.lowercased()
-            guard let registration = await self.registration(choice) else { return false }
+            self.keep(choice, for: hub.origin)
+            guard let registration = await self.registration(choice) else { return }
             switch await self.send(registration, to: hub) {
-            case .saved: self.keep(choice, for: hub.origin)
             case .signInEnded, .notAllowed: self.keep(nil, for: hub.origin)
-            case .unanswered: return false
+            case .saved, .unanswered: break
             }
-            return true
         }
     }
 
