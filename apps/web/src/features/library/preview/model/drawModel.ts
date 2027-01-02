@@ -1,69 +1,16 @@
-import {
-  Box3,
-  DirectionalLight,
-  HemisphereLight,
-  Loader,
-  type Mesh,
-  MeshPhongMaterial,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  Scene,
-  Vector3,
-  WebGLRenderer,
-} from "three";
+import { WebGLRenderer } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 import { pictureHeight, pictureWidth, takePicture } from "../takePicture.ts";
+import { modelScene, type ModelView } from "./modelScene.ts";
 
 import type { ReadModel } from "./readModel.ts";
 
-export const modelViews = {
-  corner: { name: "Corner", from: [1, -1.2, 0.9] },
-  front: { name: "Front", from: [0, -1, 0] },
-  side: { name: "Side", from: [1, 0, 0] },
-  top: { name: "Top", from: [0, -0.001, 1] },
-} as const;
-type ModelView = keyof typeof modelViews;
-
-const fieldOfView = 35;
-const margin = 1.15;
-
-const hasOwnColor = ({ material }: Mesh) =>
-  (material instanceof MeshPhongMaterial || material instanceof MeshStandardMaterial) &&
-  material.map === null &&
-  material.name !== Loader.DEFAULT_MATERIAL_NAME;
-
-const turningError = 1e-9;
-
-export function drawModel({ model, meshes }: ReadModel, container: HTMLElement) {
+export function drawModel(read: ReadModel, container: HTMLElement) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
-  const plain = new MeshStandardMaterial({ color: 0x8fa3b8, roughness: 0.75, flatShading: true });
 
-  const colored = new MeshStandardMaterial({
-    roughness: 0.75,
-    flatShading: true,
-    vertexColors: true,
-  });
-
-  for (const mesh of meshes) {
-    if (mesh.geometry.hasAttribute("color")) {
-      mesh.material = colored;
-    } else if (!hasOwnColor(mesh)) {
-      mesh.material = plain;
-    }
-  }
-
-  const bounds = new Box3().setFromObject(model, true);
-  const center = bounds.getCenter(new Vector3());
-  const size = bounds.getSize(new Vector3());
-  const radius = Math.max(size.length() / 2, Number.EPSILON);
-
-  const camera = new PerspectiveCamera(fieldOfView, 1, radius / 100, radius * 100);
-  camera.up.set(0, 0, 1);
-  const light = new DirectionalLight(0xffffff, 2.2);
-  light.position.set(-0.4, 0.7, 1);
-  camera.add(light);
-  const scene = new Scene().add(model, camera, new HemisphereLight(0xffffff, 0x77808a, 1.4));
+  const { scene, camera, center, radius, size, wholeModelDistance, standAt, close } =
+    modelScene(read);
 
   const canvas = renderer.domElement;
   canvas.className = "block size-full cursor-grab active:cursor-grabbing";
@@ -80,16 +27,9 @@ export function drawModel({ model, meshes }: ReadModel, container: HTMLElement) 
 
   const render = () => renderer.render(scene, camera);
 
-  const wholeModelDistance = () => {
-    const half = Math.tan(((fieldOfView / 2) * Math.PI) / 180) * Math.min(1, camera.aspect);
-
-    return (radius / Math.sin(Math.atan(half))) * margin;
-  };
-
   const look = (view: ModelView) => {
-    const [x, y, z] = modelViews[view].from;
     controls.target.copy(center);
-    camera.position.set(x, y, z).setLength(wholeModelDistance()).add(center);
+    standAt(view);
     controls.update();
     render();
   };
@@ -135,7 +75,11 @@ export function drawModel({ model, meshes }: ReadModel, container: HTMLElement) 
   const picture = () => {
     resize(pictureWidth, pictureHeight, 1);
     look("corner");
-    const taken = takePicture(canvas);
+
+    const taken = renderer.getContext().isContextLost()
+      ? Promise.resolve(null)
+      : takePicture(canvas);
+
     fit();
     look("corner");
 
@@ -149,7 +93,7 @@ export function drawModel({ model, meshes }: ReadModel, container: HTMLElement) 
   resized.observe(container);
 
   return {
-    size: size.toArray().map((side) => (side < radius * turningError ? 0 : side)),
+    size,
     look,
     zoom,
     turn,
@@ -160,11 +104,7 @@ export function drawModel({ model, meshes }: ReadModel, container: HTMLElement) 
       resized.disconnect();
       controls.dispose();
 
-      for (const { geometry, material } of meshes) {
-        geometry.dispose();
-        [material].flat().forEach((used) => used.dispose());
-      }
-
+      close();
       renderer.dispose();
       renderer.forceContextLoss();
       container.replaceChildren();

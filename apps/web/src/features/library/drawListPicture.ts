@@ -1,4 +1,4 @@
-import { Effect, Queue, Schema, Semaphore, Stream } from "effect";
+import { Effect, Fiber, Queue, Schema, Semaphore, Stream } from "effect";
 import { Mount } from "effect/ui";
 
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
@@ -10,15 +10,25 @@ import type { LibraryFile } from "@fleetfrog/protocol/library/libraryFiles";
 
 export const largestListModel = 25_000_000;
 
-export const ListFormat = Schema.Literals(["stl", "3mf", "obj", "glb"]);
+export const ListFormat = Schema.Literals(["stl", "obj", "glb"]);
+type ListFormat = typeof ListFormat.Type;
 
 const SavingData = Schema.Struct({
   connection: Schema.Struct({ saveData: Schema.Literal(true) }),
 });
 
 const oneAtATime = Semaphore.makeUnsafe(1);
-const tried = new Set<string>();
-const unfinished = (address: string) => `library-picture-unfinished:${address}`;
+const drawings = new Map<string, Fiber.Fiber<UploadedImage | null>>();
+const longestDrawing = "15 seconds";
+const unfinished = (address: string) => `fleetfrog.libraryPicture.unfinished:${address}`;
+
+const whenStorageAllows = <A>(use: () => A, otherwise: A) =>
+  Effect.try({ try: use, catch: () => otherwise }).pipe(
+    Effect.match({ onSuccess: (used) => used, onFailure: (blocked) => blocked }),
+  );
+
+const isUnfinished = (address: string) =>
+  whenStorageAllows(() => localStorage.getItem(unfinished(address)) !== null, false);
 
 export function listFormat({ mediaType, size }: Pick<LibraryFile, "mediaType" | "size">) {
   const format = ListFormat.literals.find((known) => known === modelFormat(mediaType));
@@ -26,7 +36,23 @@ export function listFormat({ mediaType, size }: Pick<LibraryFile, "mediaType" | 
   return size <= largestListModel ? format : undefined;
 }
 
-const drawsHere = () => !matchMedia(phoneWidth).matches && !Schema.is(SavingData)(navigator);
+function drawsOffScreen() {
+  if (typeof OffscreenCanvas === "undefined") {
+    return false;
+  }
+
+  const context = new OffscreenCanvas(1, 1).getContext("webgl2");
+  context?.getExtension("WEBGL_lose_context")?.loseContext();
+
+  return context !== null;
+}
+
+const offScreen = { known: null as boolean | null };
+
+const drawsHere = () =>
+  !matchMedia(phoneWidth).matches &&
+  !Schema.is(SavingData)(navigator) &&
+  (offScreen.known ??= drawsOffScreen());
 
 const untilSeen = (row: Element) =>
   Effect.callback<void>((resume) => {
@@ -54,6 +80,57 @@ const untilTabShows = Effect.callback<void>((resume) => {
   return Effect.sync(() => document.removeEventListener("visibilitychange", check));
 });
 
+const drawInWorker = (bytes: ArrayBuffer, format: ListFormat) =>
+  Effect.acquireUseRelease(
+    Effect.sync(
+      () =>
+        new Worker(new URL("./preview/model/listPictureWorker.ts", import.meta.url), {
+          type: "module",
+        }),
+    ),
+    (worker) =>
+      Effect.callback<unknown, ErrorEvent>((resume) => {
+        worker.addEventListener("message", ({ data }) => resume(Effect.succeed(data)));
+        worker.addEventListener("error", (cause) => resume(Effect.fail(cause)));
+        worker.postMessage({ bytes, format }, [bytes]);
+      }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.NullOr(UploadedImage))),
+        Effect.timeout(longestDrawing),
+      ),
+    (worker) => Effect.sync(() => worker.terminate()),
+  );
+
+const draw = (address: string, format: ListFormat) =>
+  oneAtATime
+    .withPermit(
+      Effect.gen(function* () {
+        yield* untilTabShows;
+
+        const bytes = yield* Effect.tryPromise({
+          try: async (signal) => {
+            const response = await fetch(address, { signal });
+
+            if (!response.ok) {
+              throw new Error("The file didn't load.");
+            }
+
+            return response.arrayBuffer();
+          },
+          catch: () => null,
+        });
+
+        yield* whenStorageAllows(() => localStorage.setItem(unfinished(address), ""), undefined);
+        const image = yield* drawInWorker(bytes, format).pipe(Effect.mapError(() => null));
+
+        if (image !== null) {
+          yield* whenStorageAllows(() => localStorage.removeItem(unfinished(address)), undefined);
+        }
+
+        return image;
+      }),
+    )
+    .pipe(Effect.match({ onSuccess: (image) => image, onFailure: (none) => none }));
+
 export const Pictured = { Pictured: { image: UploadedImage } };
 
 export const drawListPicture = Mount.makeStream(
@@ -62,49 +139,21 @@ export const drawListPicture = Mount.makeStream(
   (icon: Element, { address, format }) =>
     Stream.callback<{ readonly _tag: "Pictured"; readonly image: UploadedImage }>(
       Effect.fnUntraced(function* (queue) {
-        if (
-          tried.has(address) ||
-          localStorage.getItem(unfinished(address)) !== null ||
-          !drawsHere()
-        ) {
+        if (!drawsHere()) {
           return;
         }
 
-        yield* untilSeen(icon.parentElement ?? icon);
+        if (!drawings.has(address)) {
+          if (yield* isUnfinished(address)) {
+            return;
+          }
 
-        const image = yield* oneAtATime
-          .withPermit(
-            Effect.andThen(
-              untilTabShows,
-              Effect.tryPromise({
-                try: async (signal) => {
-                  if (tried.has(address)) {
-                    return null;
-                  }
+          yield* untilSeen(icon.parentElement ?? icon);
+        }
 
-                  const response = await fetch(address, { signal });
-
-                  if (!response.ok) {
-                    throw new Error("The file didn't load.");
-                  }
-
-                  const bytes = await response.arrayBuffer();
-                  tried.add(address);
-                  localStorage.setItem(unfinished(address), "");
-
-                  try {
-                    const { pictureOf } = await import("./preview/model/pictureOf.ts");
-
-                    return await pictureOf(bytes, format);
-                  } finally {
-                    localStorage.removeItem(unfinished(address));
-                  }
-                },
-                catch: () => null,
-              }),
-            ),
-          )
-          .pipe(Effect.match({ onSuccess: (taken) => taken, onFailure: (none) => none }));
+        const drawing = drawings.get(address) ?? (yield* Effect.forkDetach(draw(address, format)));
+        drawings.set(address, drawing);
+        const image = yield* Fiber.join(drawing);
 
         if (image !== null) {
           Queue.offerUnsafe(queue, { _tag: "Pictured", image });
