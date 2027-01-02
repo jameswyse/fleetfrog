@@ -997,7 +997,7 @@ test(
 );
 
 test(
-  "opening Settings from the navigation keeps the results on their way and already shown",
+  "opening Settings from the top bar keeps the results on their way and already shown",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, router, settle, finish } = yield* slowFetch();

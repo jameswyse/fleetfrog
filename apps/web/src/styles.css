@@ -309,7 +309,8 @@
   [role="tab"][aria-selected="true"],
   label:has(> .sr-only:checked),
   button[aria-current="true"],
-  nav a[aria-current] {
+  nav a[aria-current],
+  .app-header a[aria-current] {
     forced-color-adjust: none;
     background-color: Highlight;
     color: HighlightText;
