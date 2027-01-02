@@ -19,6 +19,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { fleet, live, statsOnly } from "../fleet/testFleet.ts";
 import { focusQuestion, SignOut, SignOutOutcome } from "../shell/SignOut.ts";
+import { skillFile, skillItem, skillText } from "../skills/testSkills.ts";
 import {
   ApprovalMessage,
   ApprovalPage,
@@ -1858,4 +1859,132 @@ test("pruning keeps the pnpm store and reports the measured sizes", () => {
     assert(!seen(unconfirmed, "This request left the cache alone"));
     assert(!seen(unconfirmed, "Nothing was removed"));
   }
+});
+
+type PublishFindings = Extract<ApprovalFindings, { _tag: "PublishSkills" }>;
+type PublishChange = PublishFindings["changes"][number];
+
+const drafted = (
+  name: PublishChange["name"],
+  before: PublishChange["before"],
+  after: PublishChange["after"],
+  editedBy: string | null = null,
+): PublishChange => ({ name, before, after, editedAt: at, editedBy });
+
+const withBody = (body: string) =>
+  skillItem("mulch", [skillFile("SKILL.md", skillText("mulch", body))]);
+
+const mulchEdited = drafted(
+  "mulch",
+  withBody("Spread it thinly."),
+  withBody("Spread it thickly."),
+  "Notebook",
+);
+
+const graftAdded = drafted("graft", null, skillItem("graft"));
+const pruneRemoved = drafted("prune", skillItem("prune"), null, "Workshop");
+
+const publishing = (
+  changes: readonly PublishChange[] = [mulchEdited, graftAdded, pruneRemoved],
+  change: Partial<typeof Approval.cases.Waiting.Type> = {},
+) =>
+  waiting({
+    action: "PublishSkills",
+    name: `${changes.length} changes`,
+    machine: null,
+    findings: { _tag: "PublishSkills", after: 1, changes },
+    ...change,
+  });
+
+const published = Approval.cases.Finished.make({
+  ...approved,
+  action: "PublishSkills",
+  name: "3 changes",
+  machine: null,
+  batchId: null,
+  outcome: null,
+  done: 1,
+  kept: 0,
+});
+
+const skillCard = (name: string) => HtmlLocator.role("region", { name });
+const include = (name: string) => HtmlLocator.role("checkbox", { name: `Include ${name}` });
+const cardText = (scene: Scene, name: string) => Locator.textOf(scene.get(skillCard(name)));
+
+test("a skills request shows a card for each change, and who edited it", () => {
+  const scene = open(publishing());
+  assert(scene.query(title("Publish 3 changes?")));
+  assert.match(cardText(scene, "mulch"), /Edited.*1 file.*Edited by Notebook/u);
+  assert.match(cardText(scene, "graft"), /New.*1 file/u);
+  assert.notContains(cardText(scene, "graft"), "Edited by");
+  assert.match(cardText(scene, "prune"), /Removed.*1 file.*Removed by Workshop/u);
+  assert(seen(scene, "3 of 3 changes included. The whole set becomes version 2."));
+  assert(seen(scene, "Machines that allow skills install it when connected."));
+  assert(!scene.query(dangerButton("Approve and publish 3 changes")));
+  scene.click(button("Approve and publish 3 changes")).expectExact(approval());
+});
+
+test("changes left out of a skills request stay in the draft", () => {
+  const scene = open(publishing()).click(include("graft")).click(include("prune"));
+  assert(scene.query(title("Publish mulch?")));
+  assert(seen(scene, "1 of 3 changes included. The whole set becomes version 2."));
+  assert(seen(scene, "graft and prune stay in the draft."));
+
+  scene
+    .click(include("prune"))
+    .click(button("Approve and publish 2 changes"))
+    .expectExact(Decide.make({ id, approve: { revision: "first", leaveOut: ["graft"] } }))
+    .keepPending(Decide);
+
+  scene.expect(include("mulch")).toBeDisabled();
+});
+
+test("a skills request needs at least one change to approve", () => {
+  const scene = open(publishing([mulchEdited], { name: "mulch" })).click(include("mulch"));
+  assert(seen(scene, "0 of 1 change included. Include at least one to publish."));
+  assert(isOff(scene, "Approve and publish"));
+  assert(!isOff(scene, "Decline"));
+  scene.click(button("Approve and publish")).expectIgnored();
+  scene.click(include("mulch")).click(button("Approve and publish 1 change"));
+  scene.expectExact(approval());
+});
+
+test("a draft that changes needs another look, and forgets choices it no longer has", () => {
+  const scene = show(
+    open(publishing()).click(include("graft")).click(include("prune")),
+    publishing([mulchEdited, pruneRemoved], { revision: "second" }),
+  );
+
+  assert(seen(scene, "This request just changed."));
+  assert(scene.query(skillCard("graft")));
+  assert(isOff(scene, "Approve and publish 1 change"));
+  scene.expect(include("mulch")).toBeDisabled();
+
+  scene.click(button("Show what changed")).resolve(focusLoss, { found: true });
+  assert.equal(scene.query(skillCard("graft")), undefined);
+  scene.expect(include("prune")).toBeChecked(false);
+  scene
+    .click(button("Approve and publish 1 change"))
+    .expectExact(Decide.make({ id, approve: { revision: "second", leaveOut: ["prune"] } }));
+});
+
+test("a published request doesn't say which changes went out, because another tab may have decided", () => {
+  const scene = open(publishing())
+    .click(include("graft"))
+    .click(button("Approve and publish 2 changes"))
+    .resolve(Decide, ApprovalMessage.Answered({ approval: published }))
+    .resolve(focusPage, { found: true });
+
+  assert(scene.query(title("Published your skill changes")));
+  assert(seen(scene, "Versions shows what was published."));
+  assert.equal(scene.query(skillCard("mulch")), undefined);
+  assert.equal(scene.query(include("mulch")), undefined);
+});
+
+test("a skills request approved in another tab doesn't claim every change was published", () => {
+  const scene = show(open(publishing()), published).resolve(focusPage, { found: true });
+  assert(scene.query(title("Published your skill changes")));
+  assert(seen(scene, "Versions shows what was published."));
+  assert.equal(scene.query(skillCard("mulch")), undefined);
+  assert(open({ ...published, name: "mulch" }).query(title("Published mulch")));
 });

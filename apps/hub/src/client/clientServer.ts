@@ -17,6 +17,7 @@ import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { LibraryRoutes } from "../library/libraryRoutes.ts";
 import { LibraryTreeHandlers } from "../library/libraryTreeHandlers.ts";
 import { NameHandlers } from "../names/nameHandlers.ts";
+import { SkillHandlers } from "../skills/skillHandlers.ts";
 import { ActionHandlers } from "./actionHandlers.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { HttpProjectHandlers } from "./httpProjectHandlers.ts";
@@ -67,6 +68,7 @@ const ClientApi = Layer.effectDiscard(
     ActionHandlers,
     HistoryHandlers,
     LibraryHandlers,
+    SkillHandlers,
     LibraryTreeHandlers,
     NameHandlers,
     ClientAuthenticationLive,

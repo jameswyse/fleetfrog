@@ -295,7 +295,7 @@ Anyone with the code, including someone controlling a linked machine, can impers
 
 ## Choose what the hub can do
 
-You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions and syncing projects to T3 Code are off by default. **Clean up repos and package caches** is on by default.
+You decide what the hub can ask each computer's agent to do. The three container permissions, both file transfer permissions, syncing projects to T3 Code and installing skills are off by default. **Clean up repos and package caches** is on by default.
 
 | Permission                                | In commands         | What it allows                                                                                                                                                                                             |
 | ----------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -310,6 +310,7 @@ You decide what the hub can ask each computer's agent to do. The three container
 | **Send files**                            | `send`              | Send files from the folders you choose to your other linked machines                                                                                                                                       |
 | **Receive files**                         | `receive`           | Let your other linked machines write or replace files in the folders you choose                                                                                                                            |
 | **Sync projects to T3 Code**              | `t3-projects`       | Create, rename, combine and archive T3 Code projects to match FleetFrog when you ask                                                                                                                       |
+| **Install skills and instructions**       | `skills`            | Keep the [skills](skills.md), `AGENTS.md` and `CLAUDE.md` you publish in FleetFrog up to date on the machine. Coding agents follow them and can run the scripts inside them.                               |
 | **Manage permissions from the dashboard** | `management`        | Let hub admins change these permissions, see and edit session exclusions and remove transfer folders                                                                                                       |
 
 Measuring and cleaning package caches require both **Show repos** and **Clean up repos and package caches**.

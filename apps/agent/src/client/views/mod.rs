@@ -18,6 +18,7 @@ mod repos;
 mod sandboxes;
 mod sessions;
 pub mod settings;
+mod skills;
 mod t3_sync;
 mod tidy;
 mod transfers;
@@ -206,9 +207,12 @@ fn view(command: &str) -> Option<View> {
         "library-restore" => library::restored,
         "caches-list" => disk_use::package_caches,
         "actions-list" => actions::list,
-        "actions-run" | "caches-cleanup" | "containers-cleanup" | "containers-update" => {
-            actions::started
-        }
+        "actions-run" | "caches-cleanup" | "containers-cleanup" | "containers-update"
+        | "skills-publish" => actions::started,
+        "skills-show" => skills::show,
+        "skills-write" => skills::written,
+        "skills-remove" => skills::removed,
+        "skills-discard" => skills::discarded,
         "settings-list" => settings::list,
         "settings-set" => settings::changed,
         "login" => signed_in,

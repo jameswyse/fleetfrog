@@ -195,6 +195,32 @@ test(
 );
 
 test(
+  "only a client allowed to edit the skills draft is listed as able to",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, layer } = yield* testSessionHub;
+
+      grants.push(
+        { ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"), skillsEdit: true },
+        { ...grant("fd30f838-f7af-4a57-a558-d567d9bd73bc", "Office"), skillsEdit: false },
+      );
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      const clients = play.root.all(HtmlLocator.role("listitem")).map(Locator.textOf);
+      assert.match(clients, [
+        /Workshop.*Can’t read sessions · Can edit the skills draft/,
+        /^Office(?!.*skills draft)/,
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "each client says when it was last used, or that no use is recorded",
   testEffect(() =>
     Effect.gen(function* () {

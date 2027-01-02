@@ -10,12 +10,14 @@ import {
   defaultPullRequestsView,
   RepositoryView,
   defaultLibraryView,
+  defaultSkillsView,
   defaultMachineView,
   defaultProjectsView,
   defaultSessionsView,
   defaultUsageView,
   FleetView,
   LibraryView,
+  SkillsView,
   MachineView,
   OpenLibraryProjects,
   ProjectsView,
@@ -72,6 +74,7 @@ const machineCopy = viewCopy("fleetfrog.machineView", MachineView, defaultMachin
 const projectsCopy = viewCopy("fleetfrog.projectsView", ProjectsView, defaultProjectsView);
 const sessionsCopy = viewCopy("fleetfrog.sessionsView", SessionsView, defaultSessionsView);
 const libraryCopy = viewCopy("fleetfrog.libraryView", LibraryView, defaultLibraryView);
+const skillsCopy = viewCopy("fleetfrog.skillsView", SkillsView, defaultSkillsView);
 const openProjectsCopy = viewCopy("fleetfrog.openLibraryProjects", OpenLibraryProjects, []);
 
 const usageCopy = viewCopy("fleetfrog.usageView", UsageView, defaultUsageView);
@@ -94,6 +97,7 @@ export function loadCopy(): Preferences {
     projects: projectsCopy.load(),
     sessions: sessionsCopy.load(),
     library: libraryCopy.load(),
+    skills: skillsCopy.load(),
     openLibraryProjects: openProjectsCopy.load(),
     usage: usageCopy.load(),
     libraryScripts: readItem(libraryScriptsKey) === "on",
@@ -116,6 +120,7 @@ export function saveCopy(preferences: Preferences) {
   projectsCopy.save(projects);
   sessionsCopy.save(sessions);
   libraryCopy.save(library);
+  skillsCopy.save(preferences.skills);
   openProjectsCopy.save(preferences.openLibraryProjects);
   usageCopy.save(usage);
   writeItem(libraryScriptsKey, libraryScripts ? "on" : null);
@@ -149,6 +154,7 @@ export function preferenceKey(key: string | null) {
       projectsCopy.key,
       sessionsCopy.key,
       libraryCopy.key,
+      skillsCopy.key,
       openProjectsCopy.key,
       usageCopy.key,
       libraryScriptsKey,

@@ -136,12 +136,12 @@ fun ItemReader(hub: Hub, path: LibraryPath, refresh: Int, expired: () -> Unit) {
     val reads = path.showsItem || step.kind == LibraryStepKind.File || step.kind == LibraryStepKind.Contents
     states.SaveableStateProvider("$older/${path.depth}/${step.target}") {
         Column(Modifier.fillMaxSize()) {
-            val latest: (() -> Unit)? = if (older == null) null else path::viewLatest
+            val viewLatest: (() -> Unit)? = if (older == null) null else path::viewLatest
             if (path.showsItem && organiser != null) {
-                VersionLine((older ?: item.version)?.takeIf { older != null || it > 1 }, path::showVersions, latest) {
+                VersionLine((older ?: item.version)?.takeIf { older != null || it > 1 }, path::showVersions, viewLatest, latest = open.newest != null && open.newest == item.version) {
                     CommentsLine(organiser.comments.on(open.id), refresh, path::showComments)
                 }
-            } else if (older != null && !(step.kind == LibraryStepKind.Comments && typingOnShortScreen())) VersionLine(older, path::showVersions, latest)
+            } else if (older != null && !(step.kind == LibraryStepKind.Comments && typingOnShortScreen())) VersionLine(older, path::showVersions, viewLatest)
             if (reads) problem?.let { Retry(it) { retry++ } }
             if (reads && older == null) saved?.problems?.get(open.id)?.let {
                 if (saved.has(open.id)) Retry("Couldn't update the offline copy. $it") { retry++ }

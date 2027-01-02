@@ -12,6 +12,7 @@ struct EarlierVersion {
 
 struct ReadingLine: View {
     let version: Int?
+    let isLatest: Bool
     let earlier: EarlierVersion?
     let comments: LibraryComments
     let showVersions, showComments: () -> Void
@@ -40,7 +41,7 @@ struct ReadingLine: View {
     @ViewBuilder private var versionShown: some View {
         if let version {
             HStack(spacing: 20) {
-                Button(action: showVersions) { VersionLabel(number: version, isEarlier: earlier != nil) }
+                Button(action: showVersions) { VersionLabel(number: version, isLatest: isLatest, isEarlier: earlier != nil) }
                     .hoverEffect(.highlight).accessibilityHint("Shows all versions")
                     .disabled(!edits.connected).opacity(edits.connected ? 1 : 0.5)
                 if let earlier { ViewLatestButton(earlier: earlier) }
@@ -66,10 +67,12 @@ struct EarlierVersionLine: View {
 
 private struct VersionLabel: View {
     let number: Int
+    var isLatest = false
     let isEarlier: Bool
 
     var body: some View {
-        Label("Version \(number)", systemImage: "clock.arrow.circlepath")
+        Label(isLatest ? "Version \(number) · Latest" : "Version \(number)", systemImage: "clock.arrow.circlepath")
+            .accessibilityLabel(isLatest ? "Version \(number), Latest" : "Version \(number)")
             .fontWeight(isEarlier ? .semibold : .regular)
             .foregroundStyle(isEarlier ? Color.ink : Color.secondary)
             .frame(minHeight: 44).contentShape(Rectangle())

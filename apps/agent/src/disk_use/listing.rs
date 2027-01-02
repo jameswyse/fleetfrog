@@ -1,9 +1,18 @@
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::ops::ControlFlow;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+static OPEN_FOLDERS: Mutex<BTreeSet<RawFd>> = Mutex::new(BTreeSet::new());
+
+pub fn open_folders_while_none_opens_or_closes() -> MutexGuard<'static, BTreeSet<RawFd>> {
+    OPEN_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub struct FileSize {
     pub bytes: u64,
@@ -24,7 +33,7 @@ pub enum Entry {
 }
 
 pub struct Folder {
-    file: File,
+    file: Option<File>,
     pub device: u64,
     pub owner: u32,
     pub own_bytes: u64,
@@ -33,23 +42,37 @@ pub struct Folder {
 
 impl Folder {
     pub fn open(path: &Path) -> io::Result<Folder> {
+        let mut open = open_folders_while_none_opens_or_closes();
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
             .open(path)?;
         let metadata = file.metadata()?;
+        open.insert(file.as_raw_fd());
 
         Ok(Folder {
             device: metadata.dev(),
             owner: metadata.uid(),
             own_bytes: metadata.blocks() * 512,
             modified_seconds: metadata.mtime(),
-            file,
+            file: Some(file),
         })
     }
 
     pub fn list(&self, each: impl FnMut(Entry) -> ControlFlow<()>) -> io::Result<()> {
-        system::list(&self.file, each)
+        match &self.file {
+            Some(file) => system::list(file, each),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let mut open = open_folders_while_none_opens_or_closes();
+        if let Some(file) = self.file.take() {
+            open.remove(&file.as_raw_fd());
+        }
     }
 }
 

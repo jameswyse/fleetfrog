@@ -122,13 +122,14 @@ async fn in_use(path: &str) -> Option<bool> {
 
     let root = path.to_owned();
     tokio::task::spawn_blocking(move || {
+        let agent = std::fs::read_link("/proc/self").ok();
         let vanished_or_private = |error: &std::io::Error| {
             matches!(
                 error.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
             ) || error.raw_os_error() == Some(libc::ESRCH)
         };
-        let inside = |link| match std::fs::read_link(link) {
+        let inside = |link: &Path| match std::fs::read_link(link) {
             Ok(path) => Some(path.starts_with(&root)),
             Err(error) if vanished_or_private(&error) => Some(false),
             Err(_) => None,
@@ -143,7 +144,7 @@ async fn in_use(path: &str) -> Option<bool> {
             {
                 continue;
             }
-            if inside(entry.path().join("cwd"))? || inside(entry.path().join("exe"))? {
+            if inside(&entry.path().join("cwd"))? || inside(&entry.path().join("exe"))? {
                 return Some(true);
             }
             match std::fs::read(entry.path().join("maps")) {
@@ -164,8 +165,17 @@ async fn in_use(path: &str) -> Option<bool> {
                 Err(error) if vanished_or_private(&error) => continue,
                 Err(_) => return None,
             };
+            let measured = (agent.as_deref() == Some(Path::new(&entry.file_name())))
+                .then(crate::disk_use::listing::open_folders_while_none_opens_or_closes);
             for file in files {
-                if inside(file.ok()?.path())? {
+                let file = file.ok()?;
+                let measuring = measured.as_ref().is_some_and(|open| {
+                    file.file_name()
+                        .to_str()
+                        .and_then(|descriptor| descriptor.parse().ok())
+                        .is_some_and(|descriptor| open.contains(&descriptor))
+                });
+                if !measuring && inside(&file.path())? {
                     return Some(true);
                 }
             }
@@ -190,18 +200,42 @@ async fn in_use(path: &str) -> Option<bool> {
             _ => return None,
         }
     }
-    let output = run_tool_bytes("/usr/sbin/lsof", "/", &["-nP", "-F0n"])
-        .await
-        .ok()?;
+    let agent = std::process::id().to_string();
+    let (output, measured) = tokio::task::spawn_blocking(|| {
+        let measured = crate::disk_use::listing::open_folders_while_none_opens_or_closes();
+        let output = tokio::runtime::Handle::current().block_on(run_tool_bytes(
+            "/usr/sbin/lsof",
+            "/",
+            &["-nP", "-F0fn"],
+        ));
+        (output, measured.clone())
+    })
+    .await
+    .ok()?;
+    let output = output.ok()?;
     let mut readable = false;
-    for dir in output.split(|b| *b == 0).filter_map(|field| {
-        field
-            .strip_prefix(b"n")
-            .filter(|name| name.starts_with(b"/"))
-    }) {
-        readable = true;
-        if Path::new(OsStr::from_bytes(dir)).starts_with(&escaped) {
-            return Some(true);
+    let mut agent_itself = false;
+    let mut measuring = false;
+    for field in output.split(|b| *b == 0) {
+        match field.strip_prefix(b"\n").unwrap_or(field).split_first() {
+            Some((b'p', process)) => {
+                agent_itself = process == agent.as_bytes();
+                measuring = false;
+            }
+            Some((b'f', descriptor)) => {
+                measuring = agent_itself
+                    && std::str::from_utf8(descriptor)
+                        .ok()
+                        .and_then(|descriptor| descriptor.parse().ok())
+                        .is_some_and(|descriptor| measured.contains(&descriptor));
+            }
+            Some((b'n', name)) if name.starts_with(b"/") => {
+                readable = true;
+                if !measuring && Path::new(OsStr::from_bytes(name)).starts_with(&escaped) {
+                    return Some(true);
+                }
+            }
+            _ => {}
         }
     }
     readable.then_some(false)
@@ -578,5 +612,103 @@ impl CleanupTarget {
             return Err(refuse("This checkout changed during the check."));
         }
         self.before_removal(path, &common).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Stdio;
+
+    use tokio::io::AsyncReadExt;
+
+    use super::in_use;
+    use crate::disk_use::listing::Folder;
+    use crate::test_support::Sandbox;
+
+    #[tokio::test]
+    async fn a_folder_the_agent_has_open_to_measure_is_not_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let _measuring = Folder::open(home.path("repo/src").as_ref()).unwrap();
+
+        assert_eq!(in_use(&home.path("repo")).await, Some(false));
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_agent_opens_and_closes_to_measure_during_the_check_is_not_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let folder = home.path("repo/src");
+        let checked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let measurement = std::thread::spawn({
+            let checked = checked.clone();
+            move || {
+                while !checked.load(std::sync::atomic::Ordering::Relaxed) {
+                    let measuring = Folder::open(folder.as_ref()).unwrap();
+                    #[cfg(target_os = "macos")]
+                    measuring
+                        .list(|_| std::ops::ControlFlow::Continue(()))
+                        .unwrap();
+                    drop(measuring);
+                }
+            }
+        });
+
+        let mut refused = 0;
+        for _ in 0..20 {
+            if in_use(&home.path("repo")).await != Some(false) {
+                refused += 1;
+            }
+        }
+        checked.store(true, std::sync::atomic::Ordering::Relaxed);
+        measurement.join().unwrap();
+
+        assert_eq!(refused, 0);
+    }
+
+    #[tokio::test]
+    async fn a_folder_the_agent_has_open_for_anything_but_measuring_is_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let _open = std::fs::File::open(home.path("repo/src")).unwrap();
+
+        assert_eq!(in_use(&home.path("repo")).await, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_file_the_agent_has_open_is_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        std::fs::write(home.path("repo/src/notes"), "open").unwrap();
+        let _open = std::fs::File::open(home.path("repo/src/notes")).unwrap();
+
+        assert_eq!(in_use(&home.path("repo")).await, Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_folder_another_process_has_open_is_in_use() {
+        let home = Sandbox::new();
+        std::fs::create_dir_all(home.path("repo/src")).unwrap();
+        let mut holder = tokio::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                r#"exec 3<"$1"; echo open; exec sleep 60"#,
+                "sh",
+                &home.path("repo/src"),
+            ])
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut opened = [0; 5];
+        holder
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut opened)
+            .await
+            .unwrap();
+
+        assert_eq!(in_use(&home.path("repo")).await, Some(true));
     }
 }

@@ -9,12 +9,14 @@ import { currentFleet } from "#/rpc/fleetQuery.ts";
 import { Hub, LiveFleet, watchResult, type HubState } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { copyText } from "#/ui/copyText.ts";
+import { plural } from "#/ui/plural.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { Approval, type WaitingApproval } from "@fleetfrog/protocol/dashboard/approvals";
 import { ApprovalFields } from "@fleetfrog/protocol/dashboard/settingApproval";
 import { Platform } from "@fleetfrog/protocol/domain/machine";
 import { User } from "@fleetfrog/protocol/domain/user";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
+import { ItemName } from "@fleetfrog/protocol/skills/skillSet";
 
 import { confirmVolume } from "../containers/cleanupDetails.ts";
 import { confirmFiles } from "../containers/ServiceUpdate.ts";
@@ -51,7 +53,16 @@ import {
 import { dayAndTime } from "./approvalTime.ts";
 import { facts, linkClass, lossHeading, whatIsLost, whereItIs } from "./findingsView.ts";
 import { credentialFields, destructiveLabel } from "./settingDetails.ts";
+import {
+  describeChanges,
+  includedChanges,
+  leftOutOf,
+  publishSummary,
+  summaryId,
+  type SkillChoices,
+} from "./skillChanges.ts";
 
+import type { OwnerClient } from "#/rpc/OwnerClient.ts";
 import type { PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import type { PairingDetails } from "@fleetfrog/protocol/dashboard/adminSettings";
 
@@ -62,6 +73,7 @@ export const ApprovalMessage = UiSchema.TaggedEnum({
   ShowedChange: {},
   Approved: ApprovalFields,
   ConfirmedLoss: {},
+  Included: { name: ItemName, included: Schema.Boolean },
   OpenedKey: {},
   ClosedKey: {},
   Declined: {},
@@ -215,6 +227,7 @@ const Model = Schema.Struct({
   latest: Schema.NullOr(Approval),
   reviewed: Schema.NullOr(Approval.cases.Waiting),
   confirmedLoss: Schema.Boolean,
+  left: Schema.Array(ItemName),
   showedChange: Schema.Boolean,
   showsKey: Schema.Boolean,
   token: Schema.NullOr(Schema.Redacted(Schema.String)),
@@ -240,21 +253,23 @@ function phaseOf(approval: Approval): Phase | null {
     : null;
 }
 
-const isReviewedHere = (
-  latest: Approval,
-  reviewed: WaitingApproval | null,
-): reviewed is WaitingApproval =>
+const reviewedHere = (latest: Approval, { reviewed }: Model) =>
   "revision" in latest &&
   reviewed !== null &&
   reviewed.findings !== null &&
-  latest.revision === reviewed.revision;
+  latest.revision === reviewed.revision &&
+  reviewed.action !== "PublishSkills"
+    ? reviewed
+    : null;
 
-function layoutOf({ latest, reviewed }: Model) {
+function layoutOf(model: Model) {
+  const { latest } = model;
+
   if (latest === null || latest._tag === "Waiting") {
     return "Review";
   }
 
-  return phaseOf(latest) !== null && isReviewedHere(latest, reviewed) ? "InPlace" : "Short";
+  return phaseOf(latest) !== null && reviewedHere(latest, model) !== null ? "InPlace" : "Short";
 }
 
 function follow(model: Model, approval: Approval): Model {
@@ -362,6 +377,7 @@ const approveLabels = {
   EmptyTrashAutomatically: "Set Trash schedule",
   RemoveMachine: "Remove machine",
   SyncToT3Code: "Approve and sync",
+  PublishSkills: "Approve and publish",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function connectionProblem(
@@ -427,14 +443,22 @@ function decision(
   const signIn = setting?.providerSignIn;
   const fields = change && ready ? credentialFields(h, change, { disabled: answering, email }) : [];
 
+  const publishing = shown.findings?._tag === "PublishSkills" ? shown.findings : null;
+  const included = publishing ? includedChanges(publishing, model.left).length : 0;
+
+  const approval =
+    included > 0
+      ? `${approveLabels.PublishSkills} ${plural(included, "change")}`
+      : approveLabels[shown.action];
+
   const actionLabel =
     shown.findings?._tag === "EmptyTrashAutomatically"
       ? `Set ${shown.findings.days}-day retention`
       : shown.findings?._tag === "UpdateService" && shown.findings.action === "restore"
         ? "Restore previous version"
-        : approveLabels[shown.action];
+        : approval;
 
-  const deletes = shown.action !== "SyncToT3Code";
+  const deletes = shown.action !== "SyncToT3Code" && shown.action !== "PublishSkills";
   const destructive = setting ? destructiveLabel(setting) : deletes && actionLabel;
 
   const approveLabel = destructive || (signIn ? "Approve and sign in" : actionLabel);
@@ -442,6 +466,7 @@ function decision(
   const loss = confirmation(shown);
 
   const controls = [
+    publishing && publishing.changes.length > 0 && publishSummary(h, publishing, model.left),
     loss === "files" &&
       confirmFiles(h, { checked: model.confirmedLoss, toggle: ApprovalMessage.ConfirmedLoss() }),
     loss === "volume" &&
@@ -474,6 +499,7 @@ function decision(
           disabled:
             answering ||
             (loss !== null && !model.confirmedLoss) ||
+            (shown.action === "PublishSkills" && included === 0) ||
             current.problem !== null ||
             current.revision !== shown.revision,
           focusableWhenDisabled: true,
@@ -481,7 +507,7 @@ function decision(
             ? { type: "submit" as const }
             : { onPress: turnsOn ? ApprovalMessage.OpenedKey() : ApprovalMessage.Approved({}) }),
         })
-          .attr("aria-describedby", statusId)
+          .attr("aria-describedby", publishing ? `${summaryId} ${statusId}` : statusId)
           .children(
             turnsOn
               ? "Review backup key"
@@ -563,6 +589,7 @@ const activeWords = {
   EmptyTrashAutomatically: "Saving",
   RemoveMachine: "Removing",
   SyncToT3Code: "Syncing",
+  PublishSkills: "Publishing",
 } satisfies Record<WaitingApproval["action"], string>;
 
 function doneWords({ action, findings }: WaitingApproval) {
@@ -618,6 +645,10 @@ function doneWords({ action, findings }: WaitingApproval) {
 
   if (action === "SyncToT3Code") {
     return { text: "Synced to T3 Code", trash: false };
+  }
+
+  if (action === "PublishSkills") {
+    return { text: "Published", trash: false };
   }
 
   if (action === "RemoveMachine") {
@@ -740,9 +771,16 @@ function ending(
 function review(
   h: H,
   shown: WaitingApproval,
-  pictures: { machines: readonly PicturedMachine[]; projects: Snapshot | null },
+  {
+    skills,
+    ...pictures
+  }: {
+    machines: readonly PicturedMachine[];
+    projects: Snapshot | null;
+    skills: SkillChoices<typeof ApprovalMessage.Type>;
+  },
   phase: Phase,
-  end: View.Children<typeof ApprovalMessage.Type, Hub>,
+  end: View.Children<typeof ApprovalMessage.Type, Hub | OwnerClient>,
   account: string,
   expiry: string | null,
 ) {
@@ -760,11 +798,21 @@ function review(
 
   return approvalCard(
     h,
-    phaseTitle(shown, phase, findings),
+    phaseTitle(
+      findings?._tag === "PublishSkills" && includedChanges(findings, skills.left).length > 0
+        ? { ...shown, name: describeChanges(includedChanges(findings, skills.left)) }
+        : shown,
+      phase,
+      findings,
+    ),
     [
       ...(findings === null
         ? []
-        : whatIsLost(h, findings, shown.revision, phase, { askedBy, machines: pictures.machines })),
+        : whatIsLost(h, findings, shown.revision, phase, {
+            askedBy,
+            machines: pictures.machines,
+            skills,
+          })),
       shown.checking &&
         findings === null &&
         h.p
@@ -794,6 +842,7 @@ function review(
     ],
     account,
     expiry,
+    findings?._tag === "PublishSkills" ? "wide" : "narrow",
   );
 }
 
@@ -832,6 +881,7 @@ export const ApprovalPage = Html.component({
         latest: null,
         reviewed: null,
         confirmedLoss: false,
+        left: [],
         showedChange: false,
         showsKey: false,
         token: null,
@@ -892,6 +942,7 @@ export const ApprovalPage = Html.component({
           ? $.evolve({
               reviewed: $.model.latest,
               confirmedLoss: false,
+              left: leftOutOf($.model.latest.findings, $.model.left),
               showsKey: false,
               showedChange: true,
               failure: null,
@@ -900,19 +951,35 @@ export const ApprovalPage = Html.component({
       OpenedKey: ($) => $.evolve({ showsKey: true }),
       ClosedKey: ($) => $.evolve({ showsKey: false }),
       ConfirmedLoss: ($) => $.evolve({ confirmedLoss: !$.model.confirmedLoss }),
+      Included: ($, { name, included }) =>
+        $.model.latest?._tag === "Waiting" && $.model.sending === null
+          ? $.evolve({
+              failure: null,
+              left: (left) =>
+                included ? left.filter((each) => each !== name) : [...new Set([...left, name])],
+            })
+          : $.model,
       Approved: ($, { _tag: _, ...fields }) => {
         const { latest, reviewed, sending } = $.model;
         const platform = reviewed && platformPairedAgain(reviewed, $.queries.fleet);
+        const findings = reviewed?.findings ?? null;
+        const leaveOut = leftOutOf(findings, $.model.left);
+        const publishes = findings?._tag === "PublishSkills" ? findings.changes.length : 0;
 
         return latest?._tag === "Waiting" &&
           latest.problem === null &&
           latest.revision === reviewed?.revision &&
           (!confirmation(reviewed) || $.model.confirmedLoss) &&
+          (reviewed.action !== "PublishSkills" || leaveOut.length < publishes) &&
           sending === null
           ? $.evolve({ sending: "Approve", failure: null, showsKey: false }).run(
               Decide.make({
                 id: $.props.id,
-                approve: { revision: reviewed.revision, ...fields },
+                approve: {
+                  revision: reviewed.revision,
+                  ...fields,
+                  ...(leaveOut.length > 0 && { leaveOut }),
+                },
                 ...(platform && { platform }),
                 ...(reviewed.findings?._tag === "ChangeSettings" &&
                   ["CreateToken", "PairMachine", "ReconnectMachine"].includes(
@@ -1036,13 +1103,25 @@ export const ApprovalPage = Html.component({
         projects: AsyncResult.getOrElse(h.queries.projects, () => null),
       };
 
+      const skills = {
+        owner: user.id,
+        left: model.left,
+        disabled:
+          model.sending !== null ||
+          connection !== null ||
+          latest._tag !== "Waiting" ||
+          latest.revision !== reviewed?.revision,
+        include: (name: ItemName, included: boolean) =>
+          ApprovalMessage.Included({ name, included }),
+      };
+
       if (latest._tag === "Waiting") {
         const shown = reviewed ?? latest;
 
         return review(
           h,
           shown,
-          pictures,
+          { ...pictures, skills },
           "Waiting",
           decision(h, model, latest, shown, connection, user.email),
           user.email,
@@ -1051,14 +1130,15 @@ export const ApprovalPage = Html.component({
       }
 
       const phase = phaseOf(latest);
+      const answered = reviewedHere(latest, model);
 
-      if (phase !== null && isReviewedHere(latest, reviewed)) {
+      if (phase !== null && answered !== null) {
         return review(
           h,
-          reviewed,
-          pictures,
+          answered,
+          { ...pictures, skills },
           phase,
-          ending(h, latest, reviewed, model),
+          ending(h, latest, answered, model),
           user.email,
           null,
         );

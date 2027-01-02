@@ -20,11 +20,13 @@ struct LibraryItemScreen: View {
     @State private var showsComments = false
     @State private var chosen: ChosenVersion?
     @State private var latest: Int?
+    @State private var newestOnHub: Int?
     @Environment(OfflineLibrary.self) private var offline
     @Environment(LibraryEdits.self) private var edits
     @Environment(CommentsByItem.self) private var commentsByItem
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isPresented) private var isPresented
+    @Environment(\.scenePhase) private var phase
 
     private var comments: LibraryComments { commentsByItem[entry.id] }
 
@@ -75,6 +77,7 @@ struct LibraryItemScreen: View {
             if edits.access != .hidden && edits.connected && page.value != nil { await comments.load() }
         }
         .task { if page.value == nil || page.problem != nil { await load() } }
+        .onChange(of: phase) { _, phase in if phase == .active { Task { await load() } } }
         .onChange(of: offline.items.first { $0.entry.id == entry.id }) { _, saved in
             if let saved { page.show(opened(saved, savedOffline: true)) }
             if saved == nil || latest != nil && saved?.version != latest { Task { await load() } }
@@ -84,7 +87,8 @@ struct LibraryItemScreen: View {
     private var line: ReadingLine? {
         guard edits.access != .hidden else { return nil }
         let newest = latest ?? page.value?.item.version ?? 1
-        return ReadingLine(version: newest > 1 || earlier != nil ? shown ?? newest : nil, earlier: earlier, comments: comments,
+        let isLatest = earlier == nil && shown != nil && shown == newestOnHub && edits.connected
+        return ReadingLine(version: newest > 1 || earlier != nil ? shown ?? newest : nil, isLatest: isLatest, earlier: earlier, comments: comments,
                            showVersions: { showsVersions = true }, showComments: { showsComments = true })
     }
 
@@ -108,12 +112,18 @@ struct LibraryItemScreen: View {
         await page.load {
             guard let saved else {
                 let item = try await hub.libraryItem(entry.id)
-                latest = item.version
+                found(item)
                 return opened(item)
             }
-            let item = try await offline.update(saved) { latest = $0.version }
+            let item = try await offline.update(saved, found: found)
             return opened(item, savedOffline: await OfflineStore.shared.item(entry.id, hub.signIn)?.files == item.files)
         }
+        if page.problem != nil { newestOnHub = nil }
+    }
+
+    private func found(_ item: LibraryItem) {
+        latest = item.version
+        newestOnHub = item.version
     }
 
     private func loadChosen() async {

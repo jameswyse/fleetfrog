@@ -186,6 +186,10 @@ import { openIconNames } from "./0188_openIconNames.ts";
 import { diskGrowth } from "./0189_diskGrowth.ts";
 import { libraryIcons } from "./0190_libraryIcons.ts";
 import { resetsClearedLate } from "./0194_resetsClearedLate.ts";
+import { skills } from "./0191_skills.ts";
+import { machineSkills } from "./0192_machineSkills.ts";
+import { skillSources } from "./0193_skillSources.ts";
+import { skillSourceChecks } from "./0194_skillSourceChecks.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -376,4 +380,8 @@ export const migrations = {
   "0189_diskGrowth": diskGrowth,
   "0190_libraryIcons": libraryIcons,
   "0194_resetsClearedLate": resetsClearedLate,
+  "0191_skills": skills,
+  "0192_machineSkills": machineSkills,
+  "0193_skillSources": skillSources,
+  "0194_skillSourceChecks": skillSourceChecks,
 };

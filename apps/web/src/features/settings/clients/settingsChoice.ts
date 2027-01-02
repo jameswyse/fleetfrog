@@ -55,3 +55,18 @@ export function fleetChoice<M>(
     change,
   );
 }
+
+export function skillsChoice<M>(
+  h: Html.H<M>,
+  { skillsEdit }: { readonly skillsEdit: boolean },
+  change: (input: { checked: boolean }) => M,
+) {
+  return accessChoice(
+    h,
+    "skills",
+    "Allow editing the skills draft",
+    "Can edit the draft of your skills and instruction files, and ask you to publish it. It can’t publish, so nothing reaches your machines until you do. The client can read your skills, instruction files and draft even if this is off.",
+    skillsEdit,
+    change,
+  );
+}

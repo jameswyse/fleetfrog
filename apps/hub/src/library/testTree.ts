@@ -75,6 +75,7 @@ export const asAgent = Effect.provideService(CurrentCaller, {
   containers: Effect.void,
   containerControl: Effect.void,
   containerCleanup: Effect.void,
+  skillsEdit: Effect.void,
 });
 
 export const limitedTo = (project: string) =>
@@ -91,6 +92,7 @@ export const limitedTo = (project: string) =>
     containers: Effect.void,
     containerControl: Effect.void,
     containerCleanup: Effect.void,
+    skillsEdit: Effect.void,
   });
 
 export const upgradedLibrary = <E>(earlier: Effect.Effect<void, E, SqlClient.SqlClient>) =>

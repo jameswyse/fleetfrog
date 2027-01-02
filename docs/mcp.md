@@ -57,11 +57,12 @@ To reconnect after access expires or you revoke it, use the server name you chos
 
 ## Choose what a client can do
 
-A client you connect through the sign-in page can read all your projects, everything in your Library and the details of every machine. You can also allow these actions. Each is off by default.
+A client you connect through the sign-in page can read all your projects, everything in your Library, your skills and instruction files with their unpublished changes, and the details of every machine. You can also allow these actions. Each is off by default.
 
 - **Allow reading sessions** lets it read your prompts, tool results and usage. With **All projects**, it can also read and refresh plan limits.
 - **Allow editing projects and saving to the Library** lets it create and change projects, report problems, save files, archive Library items and move items or versions to the Trash. After 30 days, FleetFrog automatically erases items in the Trash but keeps files that other folder versions still use. A client needs your approval to skip the Trash or erase something early. To grant this access later, sign in again from the client and select this option.
 - **Allow repo and machine actions** lets a client read repo and machine activity, check live and past readings, request a rescan and cancel runs. It can also fetch, pull, fast-forward parked branches, clone, switch branches and stash changes across all projects. For admins it also covers inspecting a repo before a cleanup, requesting approval to clear build files, archiving and unarchiving copies, requesting approval to permanently delete saved copies from the shared archive, moving an inspected copy to the Trash, deleting branches and dropping stashes to the Trash, restoring from it, removing an inspected worktree, forgetting unavailable copies, measuring disk use, updating agents and choosing the folders FleetFrog looks in for repos. Update the agent on each machine before using pull, switch or stash, or removing a worktree. The machine still decides which actions it allows.
+- **Allow editing the skills draft** lets it add, edit and remove [skills and instruction files](skills.md#let-a-coding-agent-edit-the-draft) in your draft, and ask you to publish it. It can't publish, so nothing reaches your machines until you do. You turn this on under **Settings › Clients** after the client has connected, and it needs **All projects**.
 - **Allow changing settings** lets it organise Repos, change your saved views, theme and temperature units, blur personal details and stop Library scripts. For admins it also covers model and GitHub Actions runner prices, scanning, cleanup, automatic agent updates, machine details and groups, each machine's Archive folder and whether FleetFrog manages its repos, Library limits, connections and backups. It can ignore or show GitHub owners and Tailscale devices and move the Cloud sandboxes group directly. It can extend or stop automatic trash emptying. Starting it or shortening the time needs [your approval](#approve-a-request). With **All projects**, an admin's client can also [start sending traces to the configured receiver](hosting.md#send-traces-to-an-opentelemetry-receiver) without further approval. To find models with unpriced usage, also allow reading sessions. If `actions-run` doesn't appear after you allow changes, reconnect the client.
 
 For the audit log, call `actions-list` with area `activity`. Repo and machine access covers Git and machine entries. For the full log, an admin must also allow settings and session access across all projects. Filter by `kinds`, `machineIds`, `userIds`, `repositoryKeys` or `outcomes`. Pass `next` as `before` with the same filters for older entries, or give an ISO timestamp to include entries up to that time.
@@ -201,6 +202,9 @@ Use `containers-control` with `machine`, `action` (`start`, `stop` or `restart`)
 | `library-organize`                                                               | Preview, apply or undo changes to files and folders               |
 | `library-comment`                                                                | Add, edit, resolve, reopen or delete a comment                    |
 | `library-storage`                                                                | Check storage use and missing files                               |
+| `skills-show`                                                                    | List skills and instruction files, and read their files           |
+| `skills-write`, `skills-remove`, `skills-discard`                                | Change the skills draft                                           |
+| `skills-publish`                                                                 | Ask you to publish the skills draft                               |
 
 Use `library-search` with `scope: "folders"` to choose a destination. To update a file, give `library-save` its `id` and the `version` you read. To update a website kept together, give the folder ID as `in` and its version as `version`. Omitted files stay. Give the person the link from the completed save.
 
@@ -243,7 +247,7 @@ In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extens
 
 ## Use a token instead
 
-Use a token for a client that can't sign in, or to limit a client to some of your projects. A token for **All projects** can also change settings if you allow it. Tokens can't edit projects or save to the Library.
+Use a token for a client that can't sign in, or to limit a client to some of your projects. A token for **All projects** can also read your skills and instruction files with their unpublished changes, and change settings if you allow it. Tokens can't edit projects or save to the Library.
 
 1. Open **Settings › Clients** and choose **Create token**.
 2. Name the client and choose **All projects** or **Selected projects**.

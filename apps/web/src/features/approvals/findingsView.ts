@@ -18,9 +18,11 @@ import { machineFacts, machineLoss } from "./machineRemoval.ts";
 import { copyLoss, groups, trashLoss, worktreeLoss } from "./removalView.ts";
 import { code, listRow, scrollingList } from "./scrollingList.ts";
 import { settingDetails } from "./settingDetails.ts";
+import { skillChanges, type SkillChoices } from "./skillChanges.ts";
 
 import type { View } from "effect/ui";
 
+import type { OwnerClient } from "#/rpc/OwnerClient.ts";
 import type { ApprovalFindings } from "@fleetfrog/protocol/dashboard/approvals";
 
 import type { Snapshot } from "../projects/directoryModel.ts";
@@ -97,13 +99,19 @@ const reviewLink =
       ? h.a.attrs({ href, target: "_blank" }).class(linkClass).children(label)
       : label;
 
+interface Surroundings<M> {
+  readonly askedBy: Child<M>;
+  readonly machines: readonly PicturedMachine[];
+  readonly skills: SkillChoices<M>;
+}
+
 function details<M>(
   h: Html.H<M>,
   findings: ApprovalFindings,
   revision: string,
   phase: Phase,
-  { askedBy, machines }: { askedBy: Child<M>; machines: readonly PicturedMachine[] },
-): ReadonlyArray<Child<M>> {
+  { askedBy, machines, skills }: Surroundings<M>,
+): ReadonlyArray<Child<M, OwnerClient>> {
   switch (findings._tag) {
     case "ChangeSettings": {
       const { rows, warnings } = settingDetails(findings);
@@ -294,6 +302,8 @@ function details<M>(
       return [
         scrollingList(h, "Changes in T3 Code", revision, [syncedProjects(h, findings, machines)]),
       ];
+    case "PublishSkills":
+      return skillChanges(h, findings, skills);
 
     default: {
       const _exhaustive: never = findings;
@@ -308,7 +318,7 @@ export function whatIsLost<M>(
   findings: ApprovalFindings,
   revision: string,
   phase: Phase,
-  { askedBy, machines }: { askedBy: Child<M>; machines: readonly PicturedMachine[] },
+  surroundings: Surroundings<M>,
 ) {
   const how = howItIsLost(findings, phase);
 
@@ -324,7 +334,7 @@ export function whatIsLost<M>(
         how !== null &&
           h.p.class(`mt-1 ${findings._tag === "Discard" ? "text-ink-muted" : ""}`).children(how),
       ),
-    ...details(h, findings, revision, phase, { askedBy, machines }),
+    ...details(h, findings, revision, phase, surroundings),
   ];
 }
 
@@ -337,7 +347,11 @@ export function whereItIs<M>(
 ): ReadonlyArray<readonly [string, Child<M>]> {
   const link = reviewLink(h, phase);
 
-  if (findings._tag === "UpdateService" || findings._tag === "SyncToT3Code") {
+  if (
+    findings._tag === "UpdateService" ||
+    findings._tag === "SyncToT3Code" ||
+    findings._tag === "PublishSkills"
+  ) {
     return [];
   }
 

@@ -366,6 +366,16 @@ async fn execute(
                 .download(request.input.clone(), request.paths.first())
                 .await;
         }
+        "skills-write" => {
+            if let Some(path) = request.paths.first() {
+                if input.get("text").is_some() {
+                    return Err("Give --text or a file, not both.".into());
+                }
+                let text = std::fs::read_to_string(path)
+                    .map_err(|_| format!("Couldn't read {path} as text."))?;
+                input["text"] = json!(text);
+            }
+        }
         "library-search" | "library-list" if input["sha256"].is_string() => {
             input["sha256"] = json!(library::checksum(input["sha256"].as_str().unwrap())?)
         }

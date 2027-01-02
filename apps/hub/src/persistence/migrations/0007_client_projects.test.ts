@@ -50,6 +50,7 @@ test(
           containersRead: false,
           containerControl: false,
           containerCleanup: false,
+          skillsEdit: false,
           fleetActions: false,
           signedIn: null,
           lastUsedAt: null,

@@ -87,7 +87,7 @@ private struct Answer: Decodable {
 }
 
 enum Tier: String, Encodable {
-    case repositories, git, cleanup, update, sessions, containers, send, receive, management
+    case repositories, git, cleanup, update, sessions, containers, send, receive, management, skills
     case containerControl = "container-control"
     case containerCleanup = "container-cleanup"
     case t3Projects = "t3-projects"

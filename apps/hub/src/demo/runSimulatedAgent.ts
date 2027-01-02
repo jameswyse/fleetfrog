@@ -20,7 +20,7 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
-import { settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
+import { isReportedPermission, settingProblem } from "@fleetfrog/protocol/domain/agentSettings";
 import { affected } from "@fleetfrog/protocol/domain/containerControl";
 import { DiskUseResult } from "@fleetfrog/protocol/domain/diskUse";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -30,6 +30,7 @@ import { demoCodingAgents } from "./demoCodingAgents.ts";
 import { demoContainers } from "./demoContainers.ts";
 import { sampleDiskUse } from "./demoDiskUse.ts";
 import { sampleLimits } from "./demoLimits.ts";
+import { allowsDemoSkills, demoSkillsReport } from "./demoSkills.ts";
 import { answerDemoThread, demoT3CodeVersion } from "./demoT3Code.ts";
 import { demoT3Projects, hasDemoT3Code, startingT3Projects } from "./demoT3Projects.ts";
 import { demoTransfers } from "./demoTransfers.ts";
@@ -140,6 +141,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   const permissions = {
     repositories: true,
     "t3-projects": hasDemoT3Code(machine.spec.key) && machine.spec.key !== "studio",
+    skills: allowsDemoSkills(machine.spec.key),
   };
 
   const t3Projects = demoT3Projects(startingT3Projects(machine));
@@ -299,6 +301,14 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   const configured = yield* Latch.make(false);
 
+  const reportSkills = send(client.ReadSkillList({})).pipe(
+    Effect.flatMap((list) =>
+      list
+        ? send(client.ReportSkills({ report: demoSkillsReport(machine.spec.key, list) }))
+        : Effect.void,
+    ),
+  );
+
   const handle = (command: HubCommand) =>
     HubCommand.match(command, {
       Configure: (next) => {
@@ -312,6 +322,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         return SubscriptionRef.set(liveUsageSeconds, next.schedule.liveUsageSeconds ?? null).pipe(
           Effect.andThen(configured.open),
           Effect.andThen(sameFolders ? Effect.void : publish),
+          Effect.andThen(next.skills && permissions.skills ? reportSkills : Effect.void),
         );
       },
       Refresh: () => publish,
@@ -541,7 +552,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
           switch (operation._tag) {
             case "Permission":
-              if (operation.tier === "repositories" || operation.tier === "t3-projects") {
+              if (isReportedPermission(operation.tier)) {
                 permissions[operation.tier] = operation.allow;
               } else if (operation.allow) {
                 tiers.add(operation.tier);
@@ -578,6 +589,10 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
             operation.allow
           ) {
             yield* send(client.ReportContainers({ reading }));
+          }
+
+          if (operation._tag === "Permission" && operation.tier === "skills" && operation.allow) {
+            yield* reportSkills;
           }
 
           return yield* send(

@@ -24,6 +24,7 @@ import type { RequestedSetting } from "@fleetfrog/protocol/dashboard/settingAppr
 import type { T3SyncReview } from "@fleetfrog/protocol/dashboard/t3ProjectUpdate";
 import type { ServiceSelection } from "@fleetfrog/protocol/domain/serviceUpdate";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { AskToPublish } from "@fleetfrog/protocol/skills/skillSet";
 
 export type Grant = Extract<CurrentCaller["Service"], { _tag: "Grant" }>;
 
@@ -152,6 +153,7 @@ export const askForApproval = Effect.fn("Approvals.ask")(function* (
       | { readonly change: RequestedSetting; readonly reason?: never }
       | { readonly item: string; readonly comment: string; readonly reason?: never }
       | { readonly session: string; readonly reason?: never }
+      | (AskToPublish & { readonly reason?: never })
       | (T3SyncReview & { readonly reason?: string });
     readonly revision: string;
     readonly seen: ReadonlyArray<string>;
@@ -362,6 +364,7 @@ export const findRequest = Effect.fnUntraced(function* (
         when 'DeleteLibraryVersion' then g.access='edit'
         when 'DeleteLibraryComment' then g.access='edit'
         when 'DeleteLibraryItem' then g.access='edit'
+        when 'PublishSkills' then g.skills_edit
         when 'UpdateService' then g.containers_read and g.container_control and u.role='admin'
         when 'CleanPackageCache' then g.fleet_actions and u.role='admin'
         when 'CleanContainers' then g.containers_read and g.container_cleanup and u.role='admin'

@@ -11,6 +11,7 @@ import {
   defaultLocalWorkView,
   defaultPullRequestsView,
   defaultSessionsView,
+  defaultSkillsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -81,6 +82,7 @@ test(
         localWork: defaultLocalWorkView,
         pullRequests: defaultPullRequestsView,
         gridColumns: defaultGridColumns,
+        skills: defaultSkillsView,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
@@ -97,6 +99,7 @@ test(
         localWork: defaultLocalWorkView,
         pullRequests: defaultPullRequestsView,
         gridColumns: defaultGridColumns,
+        skills: defaultSkillsView,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),

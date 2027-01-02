@@ -14,6 +14,7 @@ import { seedLibrary } from "./seedLibrary.ts";
 import { seedProjects } from "./seedProjects.ts";
 import { seedResets } from "./seedResets.ts";
 import { seedSessions } from "./seedSessions.ts";
+import { seedSkills } from "./seedSkills.ts";
 
 const DemoProjects = Layer.effectDiscard(DemoFleet.use(seedProjects));
 
@@ -30,6 +31,7 @@ export const DemoWork = Layer.effectDiscard(
     yield* seedAlerts;
     yield* seedAuditLog;
     yield* seedResets;
+    yield* seedSkills;
     yield* UsageCounter.use(({ countStale }) => countStale);
     yield* SessionDescriber.use(({ describeUnread }) => describeUnread);
     yield* CopyFinder.use(({ findCopies }) => findCopies);
