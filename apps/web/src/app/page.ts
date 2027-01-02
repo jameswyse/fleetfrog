@@ -11,6 +11,7 @@ import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
 import type { AskedSearch } from "#/features/sessions/askedSearch.ts";
 import type { SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
+import type { SkillsPageRoute } from "#/features/skills/SkillsPage.ts";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
 const AccountPage = Component.lazy("AccountPage", () =>
@@ -39,6 +40,10 @@ const FleetPage = Component.lazy("FleetPage", () =>
 
 const LibraryPage = Component.lazy("LibraryPage", () =>
   import("#/features/library/LibraryPage.ts").then((module) => module.LibraryPage),
+);
+
+const SkillsPage = Component.lazy("SkillsPage", () =>
+  import("#/features/skills/SkillsPage.ts").then((module) => module.SkillsPage),
 );
 
 const Projects = Component.lazy("Projects", () =>
@@ -220,6 +225,15 @@ export function page<M>(
       ? null
       : LibraryPage(h, { fallback, key: `${revision}:library`, props: { owner, route } });
 
+  const skills = (route: SkillsPageRoute) =>
+    owner === null
+      ? null
+      : SkillsPage(h, {
+          fallback,
+          key: `${revision}:skills`,
+          props: { owner, route, admin: user?.role !== "user" },
+        });
+
   return AppRoute.match(current, {
     Containers: (route) =>
       ContainersPage(h, {
@@ -286,6 +300,14 @@ export function page<M>(
     LibraryItem: library,
     LibraryVersion: library,
     LibraryCompare: library,
+    Skills: skills,
+    SkillsDraft: skills,
+    SkillsReview: skills,
+    SkillsMachines: skills,
+    SkillsVersions: skills,
+    SkillsVersion: skills,
+    Skill: skills,
+    SkillEdit: skills,
     History: () => null,
     RetiredActivity: () => null,
     RetiredRunning: () => null,

@@ -16,6 +16,7 @@ for (const [account, pages] of [
       "/fleet",
       "/projects",
       "/library",
+      "/skills",
       "/repos",
       "/containers",
       "/sessions",
@@ -30,6 +31,7 @@ for (const [account, pages] of [
     [
       "/projects",
       "/library",
+      "/skills",
       "/repos",
       "/sessions",
       "/usage",
@@ -50,3 +52,21 @@ for (const [account, pages] of [
     );
   });
 }
+
+test("the menu marks Skills as the current page on every page under it", () => {
+  for (const route of [
+    AppRoute.Skills(),
+    AppRoute.SkillsReview(),
+    AppRoute.SkillsMachines(),
+    AppRoute.SkillsVersion({ params: { version: 2 } }),
+    AppRoute.Skill({ params: { name: "mulch" } }),
+  ]) {
+    const scene = HtmlScene.start(MainNavigation, { route, account: "user" });
+
+    const current = scene
+      .all(links.pipe(Locator.inside(menu)))
+      .filter(({ attrs }) => attrs?.["aria-current"] === "page");
+
+    assert.deepEqual(current.map(Locator.textOf), ["Skills"]);
+  }
+});

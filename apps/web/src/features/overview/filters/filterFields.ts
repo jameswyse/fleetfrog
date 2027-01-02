@@ -1,6 +1,7 @@
 import { Schema, Struct } from "effect";
 import {
   Archive,
+  BookOpen,
   Bot,
   Box,
   CalendarDays,
@@ -52,6 +53,7 @@ export const FieldId = Schema.Literals([
   "provider",
   "repository",
   "saved",
+  "skills",
   "state",
   "status",
   "type",
@@ -83,6 +85,7 @@ export const fieldNames = {
   provider: { label: "Provider", icon: Bot },
   repository: { label: "Repository", icon: FolderGit2 },
   saved: { label: "Saved", icon: CalendarDays },
+  skills: { label: "Skills", icon: BookOpen },
   state: { label: "State", icon: GitBranch },
   status: { label: "Status", icon: CircleAlert },
   type: { label: "Type", icon: Shapes },

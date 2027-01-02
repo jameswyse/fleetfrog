@@ -32,3 +32,12 @@ test("older preferences keep Celsius, regular Library tiles and every machine in
 
   assert.deepEqual(Schema.decodeSync(Preferences)(previous), defaultPreferences);
 });
+
+test("preferences saved before the Skills page open it with regular rows", () => {
+  const previous = { ...Struct.omit(defaultPreferences, ["skills"]), colorScheme: "dark" as const };
+
+  assert.deepEqual(Schema.decodeSync(Preferences)(previous), {
+    ...previous,
+    skills: { compact: false },
+  });
+});

@@ -11,6 +11,7 @@ import {
   defaultLocalWorkView,
   defaultPullRequestsView,
   defaultSessionsView,
+  defaultSkillsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -74,6 +75,7 @@ test(
         localWork: defaultLocalWorkView,
         pullRequests: defaultPullRequestsView,
         gridColumns: defaultGridColumns,
+        skills: defaultSkillsView,
       };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);

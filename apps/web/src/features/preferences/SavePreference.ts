@@ -34,7 +34,8 @@ type View =
   | "gridColumns"
   | "localWork"
   | "pullRequests"
-  | "usage";
+  | "usage"
+  | "skills";
 
 export function saveView<K extends View>(
   preferences: AsyncResult.AsyncResult<Preferences, unknown>,
