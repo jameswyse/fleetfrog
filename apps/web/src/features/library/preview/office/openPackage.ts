@@ -11,6 +11,7 @@ import {
 
 export interface OfficePackage {
   readonly part: (name: string) => Uint8Array | undefined;
+  readonly sizeOf: (name: string) => number | undefined;
 }
 
 export interface Relationship {
@@ -45,6 +46,7 @@ export function openPackage(file: Uint8Array): OfficePackage {
   });
 
   return {
+    sizeOf: (name) => parts.get(key(name))?.bytes,
     part: (name) => {
       const saved = parts.get(key(name));
 
@@ -106,4 +108,17 @@ export function mainPart(opened: OfficePackage) {
   }
 
   return undefined;
+}
+
+export function partsRelatedTo(opened: OfficePackage, source: string) {
+  const related = relationshipsOf(opened, source);
+
+  const partOf = (relationship: Relationship | undefined) =>
+    relationship === undefined || relationship.isOutside
+      ? undefined
+      : opened.part(relationship.target);
+
+  const ofType = (type: string) => [...related.values()].find((other) => other.type === type);
+
+  return { related, partOf, ofType, partOfType: (type: string) => partOf(ofType(type)) };
 }

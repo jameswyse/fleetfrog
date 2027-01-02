@@ -14,13 +14,7 @@ import {
   mostWorkbookText,
   officeTooLarge,
 } from "./officeLimits.ts";
-import {
-  mainPart,
-  openPackage,
-  relationshipsOf,
-  type OfficePackage,
-  type Relationship,
-} from "./openPackage.ts";
+import { mainPart, openPackage, partsRelatedTo, type OfficePackage } from "./openPackage.ts";
 
 import type { SavedSheet, SavedWorkbook } from "./savedWorkbook.ts";
 
@@ -239,15 +233,7 @@ export function readWorkbook(file: Uint8Array): SavedWorkbook {
   }
 
   const { sheets, from1904 } = listedSheets(opened, workbook);
-  const related = relationshipsOf(opened, workbook);
-
-  const partOf = (relationship: Relationship | undefined) =>
-    relationship === undefined || relationship.isOutside
-      ? undefined
-      : opened.part(relationship.target);
-
-  const partOfType = (type: string) =>
-    partOf([...related.values()].find((other) => other.type === type));
+  const { related, partOf, partOfType } = partsRelatedTo(opened, workbook);
 
   const workings = {
     strings: sharedStrings(partOfType("sharedStrings")),

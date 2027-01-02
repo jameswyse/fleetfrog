@@ -81,6 +81,7 @@ test("names an item's kind and the file that stands for it", () => {
   assert.deepEqual(kindAndLead("backup.zip"), ["file", "backup.zip"]);
   assert.deepEqual(kindAndLead("chime.mp3"), ["file", "chime.mp3"]);
   assert.deepEqual(kindAndLead("orders.xlsx"), ["file", "orders.xlsx"]);
+  assert.deepEqual(kindAndLead("guide.docx"), ["file", "guide.docx"]);
 });
 
 test("code is text that stays a file, whatever case its name is in", () => {
