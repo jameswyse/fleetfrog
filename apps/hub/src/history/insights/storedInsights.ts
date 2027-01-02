@@ -26,7 +26,7 @@ type Part = typeof Part.Type;
 const reportVersions: Record<Part, string> = {
   overview: "overview:2",
   turns: "turns:3",
-  tools: "tools:2",
+  tools: "tools:3",
   skills: "skills:3",
   filters: "filters:3",
 };

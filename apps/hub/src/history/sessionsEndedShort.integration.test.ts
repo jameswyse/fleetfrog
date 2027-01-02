@@ -168,6 +168,39 @@ test(
 );
 
 test(
+  "a copy that ended short leaves its group when it resumes with work of its own",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { begin, report, history, machineId, copyFinder, database } = yield* shortSessions;
+      const source = yield* begin();
+      const fork = yield* begin("claude-code", source.recording.session);
+
+      const group = SqlClient.SqlClient.use(
+        (sql) => sql`select copy_of from history_sessions where session=${source.id}`,
+      ).pipe(Effect.provide(database));
+
+      yield* history.append(machineId, {
+        ...fork.key,
+        position: fork.position,
+        pieces: whole.slice(3),
+      });
+      yield* report("claude-code", [source.recording]);
+      yield* copyFinder.findCopies;
+      assert.deepEqual(yield* group, [{ copy_of: fork.id }]);
+
+      yield* history.append(machineId, {
+        ...source.key,
+        target: 6,
+        position: source.position,
+        pieces: [reply(3, "Four in the deep end.")],
+      });
+      yield* copyFinder.findCopies;
+      assert.deepEqual(yield* group, [{ copy_of: null }]);
+    }),
+  ),
+);
+
+test(
   "a Codex session that ended short is compared and leaves the queue",
   liveEffect(() =>
     Effect.gen(function* () {

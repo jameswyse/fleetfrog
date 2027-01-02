@@ -254,6 +254,7 @@ for (const protocol of protocols) {
           machineName: machine.label,
           startedAt: "2026-06-03T09:00:00.000Z",
           incomplete: false,
+          endedShort: false,
         };
 
         const link = `${url}/sessions/${key.session}`;

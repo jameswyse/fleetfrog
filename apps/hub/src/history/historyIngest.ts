@@ -445,6 +445,11 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     yield* separateCodexCopies(owner, [session]);
   }
 
+  if (tables === transcripts && collecting.endedShort) {
+    yield* sql`update history_sessions set copy_of=null,unshared='{}',compared_events=0
+      where owner=${owner} and session=${session} and copy_of is not null`;
+  }
+
   const summary = summarise(row, events);
 
   yield* sql`update ${sql(tables.progress)} set ${sql.update({

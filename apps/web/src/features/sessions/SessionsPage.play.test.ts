@@ -72,6 +72,13 @@ test(
 
       yield* play.expect(Locator.text("Ended short")).toExist();
       assert.equal(play.root.all(Locator.text("Incomplete")).length, 0);
+
+      yield* play.click(button("Session options"));
+      yield* play.click(button("Delete session…"));
+      yield* play
+        .expect(Locator.text("no longer on the machine, so the hub has the only copy"))
+        .toExist();
+      assert.equal(play.root.all(Locator.text("The original stays on the machine")).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
