@@ -1,21 +1,29 @@
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 export type StoredColumns = Readonly<Record<string, ReadonlyArray<unknown>>>;
 
-export const undecodable = (
-  stored: StoredColumns,
-  columns: Readonly<Record<string, Schema.Codec<unknown, string | null>>>,
-) =>
-  Object.entries(stored).flatMap(([column, samples]) => {
-    const schema = columns[column];
+type ColumnSchemas = Readonly<Record<string, Schema.Codec<unknown, string | null>>>;
 
-    return samples.flatMap((sample, index) =>
-      schema !== undefined && Exit.isSuccess(Schema.decodeExit(schema)(JSON.stringify(sample)))
-        ? []
-        : [`${column}[${index}]`],
-    );
-  });
+const storedAgain = (schema: Schema.Codec<unknown, string | null>, sample: unknown) => {
+  const column = Schema.encodeSync(schema)(Schema.decodeSync(schema)(JSON.stringify(sample)));
+
+  return column === null ? null : (JSON.parse(column) as unknown);
+};
+
+export const storedCopy = (stored: StoredColumns, columns: ColumnSchemas) =>
+  Object.fromEntries(
+    Object.entries(columns).map(([column, schema]) => [
+      column,
+      (stored[column] ?? []).map((sample) => storedAgain(schema, sample)),
+    ]),
+  );
+
+export const sampledColumns = (stored: StoredColumns) =>
+  Object.entries(stored)
+    .filter(([, samples]) => samples.length > 0)
+    .map(([column]) => column)
+    .toSorted();
 
 const decodeNames = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ column: Schema.String })),

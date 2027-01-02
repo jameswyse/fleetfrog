@@ -73,6 +73,12 @@ export default createLintConfig({
       ],
       deny: [
         "@fleetfrog/**",
+        "packages/**",
+        "tools/**",
+        "tests/**",
+        "apps/!(hub)/**",
+        "apps/hub/*",
+        "apps/hub/!(src)/**",
         "apps/hub/src/*",
         "apps/hub/src/!(persistence)/**",
         "apps/hub/src/persistence/*",

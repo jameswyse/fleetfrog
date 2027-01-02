@@ -18,7 +18,7 @@ import { BackupCheck, FolderSettings, StoredBackups } from "../backups/backupSto
 import { GithubSettings } from "../github/githubStore.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { jsonColumns, undecodable } from "../persistence/testStoredColumns.ts";
+import { jsonColumns, sampledColumns, storedCopy } from "../persistence/testStoredColumns.ts";
 import { SandboxKey } from "../sandboxes/sandboxConnections.ts";
 import { TailscaleSettings } from "../tailscale/tailscaleStore.ts";
 import stored from "./storedSettings.stored.json" with { type: "json" };
@@ -47,14 +47,14 @@ const columns = {
 } satisfies Record<keyof typeof stored, Schema.Top>;
 
 test("settings stored by earlier versions still decode", () => {
-  assert.deepEqual(undecodable(stored, columns), []);
+  assert.match(storedCopy(stored, columns), stored);
 });
 
 test(
   "the stored settings include every JSON column of the settings table",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* jsonColumns("settings"), Object.keys(stored).toSorted());
+      assert.deepEqual(yield* jsonColumns("settings"), sampledColumns(stored));
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );

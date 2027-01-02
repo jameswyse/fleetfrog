@@ -7,7 +7,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { LimitsColumn } from "../limits/machineLimits.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { jsonColumns, undecodable } from "../persistence/testStoredColumns.ts";
+import { jsonColumns, sampledColumns, storedCopy } from "../persistence/testStoredColumns.ts";
 import stored from "./machineStore.stored.json" with { type: "json" };
 import { MachineRow } from "./machineStore.ts";
 
@@ -32,14 +32,14 @@ const columns = {
 } satisfies Record<keyof typeof stored, Schema.Top>;
 
 test("what earlier versions stored about a machine still decodes", () => {
-  assert.deepEqual(undecodable(stored, columns), []);
+  assert.match(storedCopy(stored, columns), stored);
 });
 
 test(
   "the stored samples include every JSON column of the machines table",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* jsonColumns("machines"), Object.keys(stored).toSorted());
+      assert.deepEqual(yield* jsonColumns("machines"), sampledColumns(stored));
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );

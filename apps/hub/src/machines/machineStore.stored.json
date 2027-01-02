@@ -7,28 +7,17 @@
       "homeDirectory": "/home/kit",
       "agentVersion": "2.1.0",
       "agentRuntime": "rust",
-      "githubCli": {
-        "_tag": "Available",
-        "login": "pondhopper"
-      },
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
       "system": {
         "os": "Ubuntu 24.04.3 LTS",
         "model": null,
         "kind": "cloud",
         "hypervisor": "kvm",
         "architecture": "aarch64",
-        "cpu": {
-          "model": "Neoverse-N1",
-          "cores": 16
-        },
+        "cpu": { "model": "Neoverse-N1", "cores": 16 },
         "memoryBytes": 34359738368,
         "bootedAt": "2026-12-15T01:19:47.350Z",
-        "versions": {
-          "git": "2.43.0",
-          "nodejs": "22.19.0",
-          "pnpm": "10.18.0",
-          "docker": "28.5.1"
-        }
+        "versions": { "git": "2.43.0", "nodejs": "22.19.0", "pnpm": "10.18.0", "docker": "28.5.1" }
       }
     },
     {
@@ -38,32 +27,50 @@
       "homeDirectory": "/Users/kit",
       "agentVersion": "2.1.0",
       "agentRuntime": "rust",
-      "githubCli": {
-        "_tag": "Available",
-        "login": "pondhopper"
-      },
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
       "system": {
         "os": "macOS 26.1",
-        "model": {
-          "name": "MacBook Pro",
-          "detail": "16-inch, 2024"
-        },
+        "model": { "name": "MacBook Pro", "detail": "16-inch, 2024" },
         "kind": "laptop",
         "hypervisor": null,
         "architecture": "arm64",
-        "cpu": {
-          "model": "Apple M4 Max",
-          "cores": 16
-        },
+        "cpu": { "model": "Apple M4 Max", "cores": 16 },
         "memoryBytes": 68719476736,
         "bootedAt": "2026-12-27T01:19:47.085Z",
-        "versions": {
-          "git": "2.51.1",
-          "nodejs": "24.11.0",
-          "pnpm": "10.18.0",
-          "docker": "28.5.1"
-        }
+        "versions": { "git": "2.51.1", "nodejs": "24.11.0", "pnpm": "10.18.0", "docker": "28.5.1" }
       }
+    },
+    {
+      "hostname": "greenhouse",
+      "prettyName": null,
+      "platform": "linux",
+      "homeDirectory": "/home/kit",
+      "agentVersion": "1.0.0",
+      "agentRuntime": "node",
+      "githubCli": { "_tag": "Unavailable", "reason": "gh isn't installed" },
+      "system": null
+    },
+    {
+      "hostname": "potting-shed",
+      "prettyName": "Potting shed",
+      "platform": "linux",
+      "homeDirectory": "/home/kit",
+      "agentVersion": "2.1.0",
+      "agentCommit": "4a63ac9f380a8a33b02d90911f506899bb9f7d59",
+      "agentRuntime": "rust",
+      "githubCli": { "_tag": "Available", "login": "pondhopper" },
+      "system": {
+        "os": "Debian 13",
+        "model": { "name": "Shed server", "detail": null },
+        "kind": null,
+        "hypervisor": null,
+        "architecture": "x86_64",
+        "cpu": { "model": "Orchard 8-core", "cores": 8 },
+        "memoryBytes": 34359738368,
+        "bootedAt": "2026-12-15T01:19:47.350Z",
+        "versions": { "git": null }
+      },
+      "supports": ["limits", "library"]
     }
   ],
   "allowed_tiers_json": [
@@ -78,17 +85,14 @@
       "container-cleanup",
       "send",
       "receive"
-    ]
+    ],
+    ["git", "update"]
   ],
   "custom_icon_json": [
-    {
-      "_tag": "Symbol",
-      "name": "server"
-    },
-    {
-      "_tag": "Image",
-      "id": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10"
-    }
+    { "_tag": "Symbol", "name": "server" },
+    { "_tag": "Image", "id": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10" },
+    { "_tag": "Device", "name": "laptop" },
+    { "_tag": "Logo", "name": "debian" }
   ],
   "discovery_roots_json": [
     ["/home/kit/src", "/home/kit/work"],
@@ -96,28 +100,19 @@
   ],
   "root_statuses_json": [
     [
-      {
-        "path": "/home/kit/src",
-        "status": "Folder"
-      },
-      {
-        "path": "/home/kit/work",
-        "status": "Folder"
-      }
+      { "path": "/home/kit/src", "status": "Folder" },
+      { "path": "/home/kit/work", "status": "Folder" }
     ],
     [
-      {
-        "path": "/Users/kit/Projects",
-        "status": "Folder"
-      },
-      {
-        "path": "/Users/kit/Work",
-        "status": "Folder"
-      },
-      {
-        "path": "/Users/kit/Archive",
-        "status": "Folder"
-      }
+      { "path": "/Users/kit/Projects", "status": "Folder" },
+      { "path": "/Users/kit/Work", "status": "Folder" },
+      { "path": "/Users/kit/Archive", "status": "Folder" }
+    ],
+    [
+      { "path": "/home/kit/src", "status": "Folder", "resolvedPath": "/mnt/tank/src" },
+      { "path": "/home/kit/gone", "status": "Missing" },
+      { "path": "/home/kit/notes.txt", "status": "NotFolder" },
+      { "path": "/mnt/offline", "status": "Unavailable" }
     ]
   ],
   "usage_json": [
@@ -134,10 +129,7 @@
       ],
       "memoryUsedBytes": 1495391044,
       "loadAverage": [0.07, 0.11, 0.1],
-      "networkSpeed": {
-        "receivedBytesPerSecond": 109380,
-        "sentBytesPerSecond": 18783
-      },
+      "networkSpeed": { "receivedBytesPerSecond": 109380, "sentBytesPerSecond": 18783 },
       "sampledAt": "2027-01-02T01:19:53.577Z"
     },
     {
@@ -167,17 +159,40 @@
       ],
       "memoryUsedBytes": 20294571712,
       "loadAverage": [0.91, 0.95, 0.9],
-      "networkSpeed": {
-        "receivedBytesPerSecond": 1847097,
-        "sentBytesPerSecond": 104568
-      },
+      "networkSpeed": { "receivedBytesPerSecond": 1847097, "sentBytesPerSecond": 104568 },
       "sampledAt": "2027-01-02T01:19:53.439Z"
+    },
+    {
+      "cpuUsedShare": null,
+      "disks": [
+        {
+          "name": "pool",
+          "holdsHome": false,
+          "totalBytes": 241591910400,
+          "freeBytes": 135291469824,
+          "purgeableBytes": 0
+        },
+        {
+          "name": "root",
+          "holdsHome": true,
+          "totalBytes": 34359738368,
+          "freeBytes": 24696061952,
+          "purgeableBytes": 0,
+          "thinPool": "pool"
+        }
+      ],
+      "memoryUsedBytes": null,
+      "loadAverage": [0.07, 0.11, 0.1],
+      "networkSpeed": { "receivedBytesPerSecond": 109380, "sentBytesPerSecond": 18783 },
+      "cpuCelsius": 48.5,
+      "gpuUsedShare": 0.25,
+      "sampledAt": "2027-01-02T01:19:53.577Z"
     }
   ],
   "disk_figure_json": [
-    {
-      "_tag": "AllDisks"
-    }
+    { "_tag": "AllDisks" },
+    { "_tag": "FullestDisk" },
+    { "_tag": "OneDisk", "name": "tank" }
   ],
   "trash_json": [
     [
@@ -201,111 +216,57 @@
         "worktrees": [],
         "firstSeenAt": "2027-01-02T01:19:47.325Z"
       }
-    ]
-  ],
-  "links_json": [
-    [
-      {
-        "name": "Orchard dashboard",
-        "address": "https://orchard.example.test/status"
-      }
-    ]
-  ],
-  "coding_agents_json": [
-    [
-      {
-        "_tag": "NotInstalled",
-        "tool": "codex"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "claude-code"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "deepseek"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "grok-build"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "pi"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "opencode"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "kimi-code"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "antigravity"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "zcode"
-      }
     ],
     [
       {
-        "_tag": "Installed",
-        "tool": "codex",
-        "version": "0.150.0"
-      },
-      {
-        "_tag": "Installed",
-        "tool": "claude-code",
-        "version": "2.3.8"
-      },
-      {
-        "_tag": "Installed",
-        "tool": "deepseek",
-        "version": "0.3.0-rc.4"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "grok-build"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "pi"
-      },
-      {
-        "_tag": "Installed",
-        "tool": "opencode",
-        "version": "2.6.7"
-      },
-      {
-        "_tag": "Installed",
-        "tool": "kimi-code",
-        "version": null
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "antigravity"
-      },
-      {
-        "_tag": "NotInstalled",
-        "tool": "zcode"
+        "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "originalPath": "/home/kit/src/seed-catalogue",
+        "identity": { "_tag": "RootCommit", "sha": "4a63ac9f380a8a33b02d90911f506899bb9f7d59" },
+        "directoryName": "seed-catalogue",
+        "branch": null,
+        "lastCommit": null,
+        "trashedAt": "2026-12-30T01:19:47.001Z",
+        "sizeBytes": 4096,
+        "worktrees": [
+          {
+            "originalPath": "/home/kit/src/seed-catalogue-spring",
+            "trashedPath": "/home/kit/.local/share/fleetfrog/trash/7c9e6679/worktrees/seed-catalogue-spring"
+          }
+        ],
+        "firstSeenAt": "2027-01-02T01:19:47.325Z"
       }
     ]
   ],
+  "links_json": [
+    [{ "name": "Orchard dashboard", "address": "https://orchard.example.test/status" }]
+  ],
+  "coding_agents_json": [
+    [
+      { "_tag": "NotInstalled", "tool": "codex" },
+      { "_tag": "NotInstalled", "tool": "claude-code" },
+      { "_tag": "NotInstalled", "tool": "deepseek" },
+      { "_tag": "NotInstalled", "tool": "grok-build" },
+      { "_tag": "NotInstalled", "tool": "pi" },
+      { "_tag": "NotInstalled", "tool": "opencode" },
+      { "_tag": "NotInstalled", "tool": "kimi-code" },
+      { "_tag": "NotInstalled", "tool": "antigravity" },
+      { "_tag": "NotInstalled", "tool": "zcode" }
+    ],
+    [
+      { "_tag": "Installed", "tool": "codex", "version": "0.150.0" },
+      { "_tag": "Installed", "tool": "claude-code", "version": "2.3.8" },
+      { "_tag": "Installed", "tool": "deepseek", "version": "0.3.0-rc.4" },
+      { "_tag": "NotInstalled", "tool": "grok-build" },
+      { "_tag": "NotInstalled", "tool": "pi" },
+      { "_tag": "Installed", "tool": "opencode", "version": "2.6.7" },
+      { "_tag": "Installed", "tool": "kimi-code", "version": null },
+      { "_tag": "NotInstalled", "tool": "antigravity" },
+      { "_tag": "NotInstalled", "tool": "zcode" }
+    ]
+  ],
   "agent_update_json": [
-    {
-      "_tag": "Updating",
-      "version": "1.2.3",
-      "failures": 0,
-      "since": "2026-03-04T05:06:07.000Z"
-    },
-    {
-      "_tag": "Missing",
-      "version": "1.2.3",
-      "failures": 2
-    },
+    { "_tag": "Updating", "version": "1.2.3", "failures": 0, "since": "2026-03-04T05:06:07.000Z" },
+    { "_tag": "Missing", "version": "1.2.3", "failures": 2 },
     {
       "_tag": "Failed",
       "version": "1.2.3",
@@ -317,98 +278,26 @@
   ],
   "session_counts_json": [
     [
-      {
-        "tool": "codex",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "claude-code",
-        "found": 3,
-        "collected": 3
-      },
-      {
-        "tool": "deepseek",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "grok-build",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "pi",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "opencode",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "kimi-code",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "antigravity",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "zcode",
-        "found": 0,
-        "collected": 0
-      }
+      { "tool": "codex", "found": 0, "collected": 0 },
+      { "tool": "claude-code", "found": 3, "collected": 3 },
+      { "tool": "deepseek", "found": 0, "collected": 0 },
+      { "tool": "grok-build", "found": 0, "collected": 0 },
+      { "tool": "pi", "found": 0, "collected": 0 },
+      { "tool": "opencode", "found": 0, "collected": 0 },
+      { "tool": "kimi-code", "found": 0, "collected": 0 },
+      { "tool": "antigravity", "found": 0, "collected": 0 },
+      { "tool": "zcode", "found": 0, "collected": 0 }
     ],
     [
-      {
-        "tool": "codex",
-        "found": 4,
-        "collected": 4
-      },
-      {
-        "tool": "claude-code",
-        "found": 17,
-        "collected": 17
-      },
-      {
-        "tool": "deepseek",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "grok-build",
-        "found": 1,
-        "collected": 1
-      },
-      {
-        "tool": "pi",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "opencode",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "kimi-code",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "antigravity",
-        "found": 0,
-        "collected": 0
-      },
-      {
-        "tool": "zcode",
-        "found": 0,
-        "collected": 0
-      }
+      { "tool": "codex", "found": 4, "collected": 4 },
+      { "tool": "claude-code", "found": 17, "collected": 17 },
+      { "tool": "deepseek", "found": 0, "collected": 0 },
+      { "tool": "grok-build", "found": 1, "collected": 1 },
+      { "tool": "pi", "found": 0, "collected": 0 },
+      { "tool": "opencode", "found": 0, "collected": 0 },
+      { "tool": "kimi-code", "found": 0, "collected": 0 },
+      { "tool": "antigravity", "found": 0, "collected": 0 },
+      { "tool": "zcode", "found": 0, "collected": 0 }
     ]
   ],
   "limits_json": [
@@ -441,11 +330,7 @@
               "resetsAt": "2027-01-05T03:19:47.001Z"
             }
           ],
-          "payAsYouGo": {
-            "used": 12.5,
-            "limit": 50,
-            "currency": "USD"
-          },
+          "payAsYouGo": { "used": 12.5, "limit": 50, "currency": "USD" },
           "readAt": "2027-01-02T01:19:47.313Z"
         }
       }
@@ -479,11 +364,7 @@
               "resetsAt": "2027-01-05T03:19:47.001Z"
             }
           ],
-          "payAsYouGo": {
-            "used": 12.5,
-            "limit": 50,
-            "currency": "USD"
-          },
+          "payAsYouGo": { "used": 12.5, "limit": 50, "currency": "USD" },
           "readAt": "2027-01-02T01:19:47.116Z"
         }
       },
@@ -509,22 +390,10 @@
               "resetsAt": "2027-01-04T13:19:47.001Z"
             }
           ],
-          "credits": {
-            "balance": 0,
-            "unlimited": false,
-            "paying": false
-          },
+          "credits": { "balance": 0, "unlimited": false, "paying": false },
           "resets": [
-            {
-              "count": 1,
-              "name": "Full reset",
-              "expiresAt": "2027-01-03T13:19:47.001Z"
-            },
-            {
-              "count": 1,
-              "name": "Full reset",
-              "expiresAt": "2027-01-14T01:19:47.001Z"
-            }
+            { "count": 1, "name": "Full reset", "expiresAt": "2027-01-03T13:19:47.001Z" },
+            { "count": 1, "name": "Full reset", "expiresAt": "2027-01-14T01:19:47.001Z" }
           ],
           "readAt": "2027-01-02T01:19:47.116Z"
         }
@@ -545,12 +414,34 @@
               "resetsAt": "2027-01-02T10:49:47.001Z"
             }
           ],
-          "payAsYouGo": {
-            "used": 3.4,
-            "limit": 25,
-            "currency": "USD"
-          },
+          "payAsYouGo": { "used": 3.4, "limit": 25, "currency": "USD" },
           "readAt": "2027-01-02T01:19:47.116Z"
+        }
+      }
+    ],
+    [
+      {
+        "tool": "antigravity",
+        "home": "/home/kit/.antigravity",
+        "triedAt": "2027-01-02T01:19:47.313Z",
+        "failures": 2,
+        "pending": { "step": "asked", "since": "2027-01-02T01:19:40.000Z" },
+        "reading": null
+      },
+      {
+        "tool": "codex",
+        "home": "/home/kit/.codex",
+        "triedAt": "2027-01-02T01:19:47.313Z",
+        "failures": 0,
+        "pending": { "step": "reading", "since": "2027-01-02T01:19:40.000Z" },
+        "reading": {
+          "account": null,
+          "plan": null,
+          "windows": [{ "minutes": null, "name": null, "usedPercent": 12, "resetsAt": null }],
+          "credits": { "balance": null, "unlimited": true, "paying": true },
+          "resets": [{ "count": 1, "name": null, "expiresAt": null }],
+          "payAsYouGo": { "used": 0, "limit": null, "currency": "USD" },
+          "readAt": "2027-01-02T01:19:47.313Z"
         }
       }
     ]
