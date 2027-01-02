@@ -261,6 +261,7 @@ export const SkillsSet = Html.component({
       );
 
       const checks = skills.flatMap(({ check }) => (check ? [check.checkedAt] : []));
+      const unchecked = skills.filter(({ check }) => (check?.failure ?? null) !== null).length;
       const checking = h.isRunning(CheckSources);
 
       const oldestCheck = checks.reduce<(typeof checks)[number] | undefined>(
@@ -283,6 +284,7 @@ export const SkillsSet = Html.component({
           : [
               "Checked for updates ",
               RelativeTime(h, { key: "checked", props: { at: oldestCheck } }),
+              unchecked > 0 && ` · couldn’t check ${plural(unchecked, "skill")}`,
             ];
       };
 
@@ -445,7 +447,7 @@ export const SkillsSet = Html.component({
                 .onMount(focusNewRows({ rows: ":scope > li a" }))
                 .class("divide-y divide-line")
                 .children((isWhole ? items : items.slice(0, shownFirst)).map(row)),
-            !isFolded && group === "imported" && updateChecks,
+            !isFolded && group === "imported" && checks.length > 0 && updateChecks,
             !isFolded &&
               isLong &&
               h.button

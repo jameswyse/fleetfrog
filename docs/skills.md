@@ -39,7 +39,7 @@ FleetFrog checks each imported skill's repository about once a day. When the ski
 
 Open the skill and choose **Review update** to read what changed. Scripts, programs and archives are listed first. Nothing changes until you choose **Add update to draft**, and machines get the update when you publish.
 
-Your own edits to the skill are kept. Where you and the repository changed the same lines, you choose which to keep before you add the update.
+FleetFrog combines your own edits to the skill with the update. Where you and the repository changed the same lines, or the same file that isn't text, you choose which to keep before you add the update.
 
 If FleetFrog can't check a repository, for example because it was deleted or made private, the skill's page says why beside **Updates**. Your copy keeps working.
 

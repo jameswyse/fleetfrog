@@ -95,6 +95,9 @@ const keep = (path: string, bytes: Uint8Array, executable: boolean): SkillFile =
 export const skillFile = (path: string, text: string, { executable = false } = {}) =>
   keep(path, utf8ToBytes(text), executable);
 
+export const binaryFile = (path: string, bytes: readonly number[], { executable = false } = {}) =>
+  keep(path, Uint8Array.from(bytes), executable);
+
 const itemWith = (
   { name, description, source }: Pick<SkillItem, "name" | "description" | "source">,
   files: readonly SkillFile[],
@@ -523,17 +526,27 @@ export const openSkills = Effect.fnUntraced(function* (
 
         const { files, conflicts } = planUpdate(found.base, found.current, found.update);
 
-        const chosen = conflicts.flatMap(({ path, mine, theirs, executable }) => {
+        const chosen: SkillFile[] = [];
+
+        for (const { path, mine, theirs, executable } of conflicts) {
           const choice = choices.find((each) => each.path === path);
 
           if (choice === undefined) {
-            return [];
+            return yield* new InvalidAction({ reason: `Choose what to keep for ${path}.` });
           }
 
-          return "take" in choice
-            ? [{ mine, theirs }[choice.take]].filter((file) => file !== null)
-            : [keep(path, choice.contents, executable ?? false)];
-        });
+          if ("take" in choice) {
+            const kept = { mine, theirs }[choice.take];
+
+            chosen.push(...(kept ? [{ ...kept, executable: executable ?? kept.executable }] : []));
+          } else if (executable === null) {
+            return yield* new InvalidAction({
+              reason: `Keep your copy of ${path} or take the repository’s. Only one of them can run, so they can’t be combined.`,
+            });
+          } else {
+            chosen.push(keep(path, choice.contents, executable));
+          }
+        }
 
         const item = itemWith(found.update, [...files, ...chosen]);
 
@@ -628,6 +641,11 @@ export const openSkills = Effect.fnUntraced(function* (
     settle,
     visit,
     change,
+    arrive: (update: SourceUpdate) =>
+      Effect.sync(() => pending.set(update.update.name, update)).pipe(
+        Effect.andThen(Reactivity.invalidate(["skills"]).pipe(Effect.provide(context))),
+        Effect.andThen(settle),
+      ),
     edits,
     publishes,
     restores,

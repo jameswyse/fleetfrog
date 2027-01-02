@@ -54,6 +54,10 @@ const mark = <M>(h: Html.H<M>, icon: IconNode, tone: string, label: string) =>
 export function skillStatus<M>(h: Html.H<M>, skill: ListedSkill) {
   const status = h.span.class("inline-flex items-center gap-1.5 whitespace-nowrap");
 
+  const unchecked =
+    (skill.check?.failure ?? null) !== null &&
+    mark(h, TriangleAlert, "text-warning-text", "Can’t check for updates");
+
   if (isRemoved(skill)) {
     return status.class("font-medium text-danger").children(Icon(h, Trash2, "size-3.5"), "Removed");
   }
@@ -65,22 +69,17 @@ export function skillStatus<M>(h: Html.H<M>, skill: ListedSkill) {
         Icon(h, Pencil, "size-3.5"),
         "Draft",
         hasUpdate(skill) && mark(h, CircleArrowUp, "text-accent-text", "Update available"),
+        unchecked,
       );
   }
 
   if (hasUpdate(skill)) {
     return status
       .class("font-medium text-accent-text")
-      .children(Icon(h, CircleArrowUp, "size-3.5"), "Update");
+      .children(Icon(h, CircleArrowUp, "size-3.5"), "Update", unchecked);
   }
 
-  return status
-    .class("text-ink-muted")
-    .children(
-      "Published",
-      (skill.check?.failure ?? null) !== null &&
-        mark(h, TriangleAlert, "text-warning-text", "Can’t check for updates"),
-    );
+  return status.class("text-ink-muted").children("Published", unchecked);
 }
 
 const link =

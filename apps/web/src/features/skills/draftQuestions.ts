@@ -48,9 +48,7 @@ export const updateIn = (
 };
 
 const updateLost = (repository: string | null) =>
-  repository === null
-    ? ""
-    : ` That includes the update from ${repository}, which you can add again.`;
+  repository === null ? "" : ` The update from ${repository} also leaves the draft.`;
 
 export const discardQuestion = (name: ItemName, loss: Loss, update: string | null = null) =>
   loss === "nothing"

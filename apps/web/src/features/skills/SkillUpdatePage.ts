@@ -20,7 +20,7 @@ import { Choice } from "../library/editing/draftMerge.ts";
 import { keptText } from "../library/editing/ReviewChanges.ts";
 import { emptyPanel } from "../overview/overviewFeedback.ts";
 import { changedSkill, formattedNote } from "./ChangedSkill.ts";
-import { showInvisibleInPath } from "./showInvisible.ts";
+import { showInvisible, showInvisibleInPath } from "./showInvisible.ts";
 import { compareItem } from "./skillChanges.ts";
 import { card, commitAddress, compareAddress, secondaryLink, textLink } from "./skillLabels.ts";
 import {
@@ -28,15 +28,15 @@ import {
   ApplyUpdate,
   differencesIn,
   Kept,
+  own,
   refreshUpdate,
   resolve,
   ReviewSkillUpdate,
   Side,
   type ConflictReview,
-  type UpdateReview,
 } from "./skillUpdates.ts";
 
-import type { SkillFile } from "@fleetfrog/protocol/skills/skillSet";
+import type { View } from "effect/ui";
 
 const UpdateRoute = AppRoute.subset(["SkillUpdate"]);
 
@@ -52,27 +52,30 @@ const feedback = notice("skill-updated");
 
 const nothingKept: Kept = { lines: {}, files: {} };
 
-const reviewedCopy = ({ current, update }: UpdateReview) =>
-  `${current.checksum}:${update.source?.commit}`;
-
 const overtaken =
-  "This skill or its update changed while you were reading. Check the changes below, then add the update again.";
+  "This skill or its update changed while you were reading, so nothing was added. Check the changes below, then add the update again.";
 
 const sideLabels = { mine: "Yours", theirs: "The repository’s" } satisfies Record<Side, string>;
 
-const describeFile = (file: SkillFile | null, side: Side) => {
+function describeFile({ mine, theirs, executable }: ConflictReview, side: Side) {
+  const file = { mine, theirs }[side];
+
   if (file === null) {
     return side === "mine" ? "You removed this file." : "The repository removed this file.";
   }
 
-  return `${formatBytes(file.size)}${file.executable ? " · Executable" : ""}`;
-};
+  const runs = executable ?? file.executable;
+  const changed = runs ? "Becomes executable" : "Stops being executable";
+
+  return [formatBytes(file.size), runs === file.executable ? runs && "Executable" : changed]
+    .filter(Predicate.isString)
+    .join(" · ");
+}
 
 export const SkillUpdatePage = Html.component({
   name: "SkillUpdatePage",
   props: Schema.Struct({ owner: Schema.String, route: UpdateRoute }),
   model: Schema.Struct({
-    reviewed: Schema.String,
     kept: Kept,
     problem: Schema.NullOr(Schema.String),
   }),
@@ -86,22 +89,14 @@ export const SkillUpdatePage = Html.component({
   },
 })
   .make({
-    init: () => ({ reviewed: "", kept: nothingKept, problem: null }),
+    init: () => ({ kept: nothingKept, problem: null }),
     update: {
       KeptLines: ($, { path, index, choice }) => {
-        const review = loadedValue($.queries.review);
-
-        if (!review) {
-          return $.model;
-        }
-
-        const reviewed = reviewedCopy(review);
-        const kept = $.model.reviewed === reviewed ? $.model.kept : nothingKept;
-        const lines = [...(kept.lines[path] ?? [])];
+        const { kept } = $.model;
+        const lines = [...(own(kept.lines, path) ?? [])];
         lines[index] = choice;
 
         return $.set({
-          reviewed,
           problem: null,
           kept: {
             ...kept,
@@ -109,22 +104,11 @@ export const SkillUpdatePage = Html.component({
           },
         });
       },
-      KeptFile: ($, { path, take }) => {
-        const review = loadedValue($.queries.review);
-
-        if (!review) {
-          return $.model;
-        }
-
-        const reviewed = reviewedCopy(review);
-        const kept = $.model.reviewed === reviewed ? $.model.kept : nothingKept;
-
-        return $.set({
-          reviewed,
+      KeptFile: ($, { path, take }) =>
+        $.set({
           problem: null,
-          kept: { ...kept, files: { ...kept.files, [path]: take } },
-        });
-      },
+          kept: { ...$.model.kept, files: { ...$.model.kept.files, [path]: take } },
+        }),
       Applied: ($) => {
         const review = loadedValue($.queries.review);
         const commit = review?.update.source?.commit;
@@ -133,8 +117,7 @@ export const SkillUpdatePage = Html.component({
           return $.model;
         }
 
-        const kept = $.model.reviewed === reviewedCopy(review) ? $.model.kept : nothingKept;
-        const choices = review.conflicts.map((conflict) => resolve(conflict, kept));
+        const choices = review.conflicts.map((conflict) => resolve(conflict, $.model.kept));
 
         return choices.every(Predicate.isNotNull)
           ? $.evolve({ problem: null }).run(
@@ -154,7 +137,8 @@ export const SkillUpdatePage = Html.component({
       Finished: ($, { outcome }) =>
         ApplyOutcome.match(outcome, {
           Failed: ({ message }) => $.evolve({ problem: message }),
-          Overtaken: () => $.evolve({ problem: overtaken }).run(refreshUpdate.make({})),
+          Overtaken: () =>
+            $.set({ kept: nothingKept, problem: overtaken }).run(refreshUpdate.make({})),
           Applied: () =>
             $.send(ToastProvider, feedback.confirmed("Added the update to the draft")).run(
               Router.push(
@@ -180,12 +164,31 @@ export const SkillUpdatePage = Html.component({
           h.span.attr("dir", "ltr").children(name),
         );
 
+      const heading = (...beside: View.Children<typeof Message.Type, never>) =>
+        h.div
+          .key("heading")
+          .class("flex flex-wrap items-center gap-x-4 gap-y-2")
+          .children(
+            h.div
+              .class("min-w-40 flex-1")
+              .children(
+                h.h1
+                  .key("title")
+                  .attrs({ tabindex: "-1", autofocus: "" })
+                  .class("text-lg font-semibold wrap-anywhere")
+                  .children("Update for ", h.span.attr("dir", "ltr").children(name)),
+                beside[0],
+              ),
+            ...beside.slice(1),
+          );
+
       if (review === null) {
         if (AsyncResult.isFailure(h.queries.review)) {
           return h.div.class("space-y-3").children(
             back,
+            heading(),
             h.div.class(emptyPanel).children(
-              h.h1.class("font-medium text-ink").children("Couldn’t load this update"),
+              h.h2.class("font-medium text-ink").children("Couldn’t load this update"),
               h.p.attr("role", "alert").children("Check your connection and try again."),
               Button(h, {
                 disabled: h.queries.review.waiting,
@@ -195,14 +198,12 @@ export const SkillUpdatePage = Html.component({
           );
         }
 
-        return AsyncResult.isSuccess(h.queries.review)
-          ? h.div.class("space-y-3").children(
-              back,
-              h.div.class(emptyPanel).children(
-                h.h1
-                  .attrs({ tabindex: "-1", autofocus: "" })
-                  .class("font-medium text-ink")
-                  .children(`There’s no update for ${name}`),
+        return h.div.class("space-y-3").children(
+          back,
+          heading(),
+          AsyncResult.isSuccess(h.queries.review)
+            ? h.div.class(emptyPanel).children(
+                h.h2.class("font-medium text-ink").children(`There’s no update for ${name}`),
                 h.p.children(
                   "It may already be in the draft, or the skill no longer comes from a repository.",
                 ),
@@ -210,13 +211,13 @@ export const SkillUpdatePage = Html.component({
                   .attr("href", AppRoute.Skill.href({ params: { name } }))
                   .class(secondaryLink)
                   .children(`Open ${name}`),
-              ),
-            )
-          : h.div.class("space-y-3").children(back, paneLoadingMark(h, "Hub", "min-h-60"));
+              )
+            : paneLoadingMark(h, "Hub", "min-h-60"),
+        );
       }
 
       const { current, base, update, conflicts } = review;
-      const kept = model.reviewed === reviewedCopy(review) ? model.kept : nothingKept;
+      const { kept } = model;
       const change = compareItem(name, base, update);
       const isEdited = !hasSameFiles(base, current);
       const waiting = conflicts.filter((conflict) => resolve(conflict, kept) === null);
@@ -233,7 +234,7 @@ export const SkillUpdatePage = Html.component({
       const outside = (href: string, label: string) =>
         h.a.attrs({ href, target: "_blank", rel: "noreferrer" }).class(textLink).children(label);
 
-      const wholeFile = (conflict: ConflictReview) =>
+      const wholeFile = (conflict: ConflictReview, file: number) =>
         h.fieldset
           .key("file")
           .class("min-w-0 space-y-3 p-4")
@@ -252,25 +253,25 @@ export const SkillUpdatePage = Html.component({
                       h.input
                         .attrs({
                           type: "radio",
-                          name: `file:${conflict.path}`,
+                          name: `keep-${file}`,
                           "aria-label": sideLabels[side],
-                          "aria-describedby": `file:${conflict.path}:${side}`,
+                          "aria-describedby": `keep-${file}-${side}`,
                         })
                         .class("size-4 accent-accent")
-                        .checked(kept.files[conflict.path] === side)
+                        .checked(own(kept.files, conflict.path) === side)
                         .on("change", () => Message.KeptFile({ path: conflict.path, take: side })),
                       sideLabels[side],
                     ),
                     h.span
-                      .attr("id", `file:${conflict.path}:${side}`)
+                      .attr("id", `keep-${file}-${side}`)
                       .class("block text-ink-muted")
-                      .children(describeFile(conflict[side], side)),
+                      .children(describeFile(conflict, side)),
                   ),
               ),
             ),
           );
 
-      const choices = (conflict: ConflictReview) =>
+      const choices = (conflict: ConflictReview, file: number) =>
         card(h)
           .key(`choice:${conflict.path}`)
           .attr("aria-label", showInvisibleInPath(conflict.path))
@@ -280,7 +281,7 @@ export const SkillUpdatePage = Html.component({
               .class("section-heading border-b border-line px-4 py-2.5 font-medium wrap-anywhere")
               .children(showInvisibleInPath(conflict.path)),
             conflict.parts === null
-              ? wholeFile(conflict)
+              ? wholeFile(conflict, file)
               : differencesIn(conflict).map(({ index, line, original, draft, latest }) =>
                   h.fieldset
                     .key(String(index))
@@ -288,13 +289,17 @@ export const SkillUpdatePage = Html.component({
                     .children(
                       h.legend.class("mb-2 font-semibold").children(`Line ${line}`),
                       ...keptText(h, {
-                        id: `lines:${conflict.path}:${index}`,
-                        original,
+                        id: `keep-${file}-${index}`,
+                        original: showInvisible(original),
                         sides: [
-                          { value: "draft", label: sideLabels.mine, text: draft },
-                          { value: "latest", label: sideLabels.theirs, text: latest },
+                          { value: "draft", label: sideLabels.mine, text: showInvisible(draft) },
+                          {
+                            value: "latest",
+                            label: sideLabels.theirs,
+                            text: showInvisible(latest),
+                          },
                         ],
-                        chosen: kept.lines[conflict.path]?.[index] ?? null,
+                        chosen: own(kept.lines, conflict.path)?.[index] ?? null,
                         disabled: applying,
                         onChoose: (choice) =>
                           Message.KeptLines({ path: conflict.path, index, choice }),
@@ -305,42 +310,31 @@ export const SkillUpdatePage = Html.component({
 
       return h.div.class("space-y-3").children(
         back,
-        h.div
-          .key("heading")
-          .class("flex flex-wrap items-center gap-x-4 gap-y-2")
-          .children(
-            h.div
-              .class("min-w-40 flex-1")
-              .children(
-                h.h1
-                  .attrs({ tabindex: "-1", autofocus: "" })
-                  .class("text-lg font-semibold wrap-anywhere")
-                  .children("Update for ", h.span.attr("dir", "ltr").children(name)),
-                h.p
-                  .class("flex flex-wrap gap-x-3 text-sm text-ink-muted")
-                  .children(
-                    h.span
-                      .attr("dir", "ltr")
-                      .children(`${repository} · ${from.slice(0, 7)} → ${to.slice(0, 7)}`),
-                    outside(commitAddress({ repository, commit: to }), "Newest commit"),
-                    outside(compareAddress(repository, from, to), "Compare on GitHub"),
-                  ),
-              ),
-            DocumentLayout(h, {
-              text: AppRoute.SkillUpdate.href({ params: { name } }),
-              formatted: AppRoute.SkillUpdate.href({
-                params: { name },
-                search: { view: "formatted" },
-              }),
-              showFormatted: isFormatted,
+        heading(
+          h.p
+            .class("flex flex-wrap gap-x-3 text-sm text-ink-muted")
+            .children(
+              h.span
+                .attr("dir", "ltr")
+                .children(`${repository} · ${from.slice(0, 7)} → ${to.slice(0, 7)}`),
+              outside(commitAddress({ repository, commit: to }), "Newest commit"),
+              outside(compareAddress(repository, from, to), "Compare on GitHub"),
+            ),
+          DocumentLayout(h, {
+            text: AppRoute.SkillUpdate.href({ params: { name } }),
+            formatted: AppRoute.SkillUpdate.href({
+              params: { name },
+              search: { view: "formatted" },
             }),
-            Button(h, {
-              tone: "primary",
-              disabled: waiting.length > 0 || applying,
-              focusableWhenDisabled: true,
-              onPress: Message.Applied(),
-            }).children(applying ? "Adding…" : "Add update to draft"),
-          ),
+            showFormatted: isFormatted,
+          }),
+          Button(h, {
+            tone: "primary",
+            disabled: waiting.length > 0 || applying,
+            focusableWhenDisabled: true,
+            onPress: Message.Applied(),
+          }).children(applying ? "Adding…" : "Add update to draft"),
+        ),
         h.div
           .key("summary")
           .attr("role", "status")
@@ -351,7 +345,9 @@ export const SkillUpdatePage = Html.component({
             ),
             isEdited &&
               h.p.children(
-                "Your own edits to this skill are kept.",
+                asked.length > 0
+                  ? "Your own edits are kept, except where you choose the repository’s version below."
+                  : "Your own edits to this skill are kept.",
                 combined > 0 &&
                   ` FleetFrog combined them with the repository’s changes in ${plural(combined, "file")}.`,
               ),

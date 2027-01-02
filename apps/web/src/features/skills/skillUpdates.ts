@@ -2,7 +2,6 @@ import { Effect, Predicate, Schema } from "effect";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
-import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { GitCommit } from "@fleetfrog/protocol/skills/skillImport";
 import {
@@ -28,6 +27,7 @@ export const ConflictReview = Schema.Struct({
   base: Schema.NullOr(SkillFile),
   mine: Schema.NullOr(SkillFile),
   theirs: Schema.NullOr(SkillFile),
+  executable: Schema.NullOr(Schema.Boolean),
   parts: Schema.NullOr(Parts),
 });
 export type ConflictReview = typeof ConflictReview.Type;
@@ -52,6 +52,9 @@ const Resolved = Schema.Union([
 ]);
 type Resolved = typeof Resolved.Type;
 
+export const own = <A>(record: Readonly<Record<string, A>>, key: string): A | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
+
 export const differencesIn = ({ parts }: ConflictReview) =>
   (parts ?? []).flatMap((part, index) => (Predicate.isString(part) ? [] : [{ ...part, index }]));
 
@@ -59,7 +62,7 @@ export function resolve(conflict: ConflictReview, kept: Kept): Resolved | null {
   const { path, parts } = conflict;
 
   if (parts === null) {
-    const take = kept.files[path];
+    const take = own(kept.files, path);
 
     return take ? { path, take } : null;
   }
@@ -67,7 +70,7 @@ export function resolve(conflict: ConflictReview, kept: Kept): Resolved | null {
   const text: string[] = [];
 
   for (const [index, part] of parts.entries()) {
-    const choice = kept.lines[path]?.[index];
+    const choice = own(kept.lines, path)?.[index];
 
     if (Predicate.isString(part)) {
       text.push(part);
@@ -81,40 +84,52 @@ export function resolve(conflict: ConflictReview, kept: Kept): Resolved | null {
   return { path, text: joinText(text) };
 }
 
+function formOf(text: string) {
+  const { marked, newline } = readForm(text).form;
+
+  return /[\r\n]/u.test(text.replaceAll(newline, "")) ? null : `${marked}:${newline}`;
+}
+
 const mergedLines = Effect.fnUntraced(function* (
   owner: string,
-  { base, mine, theirs, executable }: UpdateConflict,
+  { base, mine: kept, theirs, executable }: UpdateConflict,
 ) {
   if (
     !base ||
-    !mine ||
+    !kept ||
     !theirs ||
     executable === null ||
-    [base, mine, theirs].some(({ size }) => size > largestTextFile)
+    [base, kept, theirs].some(({ size }) => size > largestTextFile)
   ) {
     return null;
   }
 
-  const [original, own, incoming] = yield* Effect.all(
-    [readSkillText(owner, base), readSkillText(owner, mine), readSkillText(owner, theirs)],
+  const [original, mine, incoming] = yield* Effect.all(
+    [readSkillText(owner, base), readSkillText(owner, kept), readSkillText(owner, theirs)],
     { concurrency: 3 },
   );
 
-  if (original === null || own === null || incoming === null) {
+  if (original === null || mine === null || incoming === null) {
+    return null;
+  }
+
+  const forms = new Set([original, mine, incoming].map(formOf));
+
+  if (forms.size > 1 || forms.has(null)) {
     return null;
   }
 
   return yield* combine({
     base: readForm(original).text,
-    draft: readForm(own).text,
+    draft: readForm(mine).text,
     latest: incoming,
   }).pipe(Effect.catchTag("MergeFailed", () => Effect.succeed(null)));
 });
 
 export class ReviewSkillUpdate extends Query.Service<ReviewSkillUpdate>()("Skills/update", {
   error: ClientError,
-  ...pushed,
-  reactivityKeys: () => ["skills"] as const,
+  staleTime: "Infinity",
+  idleTimeToLive: 0,
   args: { owner: Schema.String, name: ItemName },
   success: Schema.NullOr(UpdateReview),
 }) {
@@ -140,6 +155,7 @@ export class ReviewSkillUpdate extends Query.Service<ReviewSkillUpdate>()("Skill
                 base: conflict.base,
                 mine: conflict.mine,
                 theirs: conflict.theirs,
+                executable: conflict.executable,
                 parts,
               })),
             { concurrency: 2 },

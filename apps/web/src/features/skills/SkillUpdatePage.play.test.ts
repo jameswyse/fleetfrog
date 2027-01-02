@@ -8,6 +8,7 @@ import { ActionChanged } from "@fleetfrog/protocol/dashboard/clientActions";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
+  binaryFile,
   draftOf,
   openSkills,
   orchardSkills,
@@ -136,7 +137,11 @@ test(
       const { play, applied, address } = opened;
       const add = button("Add update to draft");
 
-      yield* play.expect(has("Your own edits to this skill are kept.")).toExist();
+      yield* play
+        .expect(
+          has("Your own edits are kept, except where you choose the repository’s version below."),
+        )
+        .toExist();
       yield* play
         .expect(has("Choose what to keep in 2 files before you add the update."))
         .toExist();
@@ -189,9 +194,163 @@ test(
       yield* play
         .expect(HtmlLocator.role("alert"))
         .toHaveText(
-          "This skill or its update changed while you were reading. Check the changes below, then add the update again.",
+          "This skill or its update changed while you were reading, so nothing was added. Check the changes below, then add the update again.",
         );
       assert.equal(address(), "/skills/set/graft/update");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a newer update that arrives while one is read doesn't replace it, and isn't added unread",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const newest = skillItem(
+        "graft",
+        [skillFile("SKILL.md", steps("Cut straight.", "Seal it."))],
+        { ...orchardSkills, commit: "e".repeat(40) },
+      );
+
+      const opened = yield* openSkills(reviewing, published, { updates });
+      const { play, arrive, applied, address } = opened;
+
+      yield* arrive({ base, update: newest });
+      yield* play.expect(has("example/orchard-skills · ccccccc → ddddddd")).toExist();
+      yield* play
+        .expect(Locator.tag("ins").pipe(Locator.inside(region("SKILL.md"))))
+        .toHaveText("Cut at a steep angle.");
+
+      yield* play.click(button("Add update to draft"));
+      assert.deepEqual(
+        applied.map(({ commit }) => commit),
+        [newer.commit],
+      );
+      assert.deepEqual(yield* opened.draft, []);
+      assert.equal(address(), "/skills/set/graft/update");
+      yield* play.expect(HtmlLocator.role("alert")).toHaveText(/so nothing was added/u);
+      yield* play.expect(has("example/orchard-skills · ccccccc → eeeeeee")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file whose line endings differ from the repository's is kept or replaced whole",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const mine = steps("Cut at a shallow angle.", "Seal it.").replaceAll("\n", "\r\n");
+
+      const windows = skillItem(
+        "graft",
+        [skillFile("SKILL.md", mine), skillFile("notes.md", "Spring.\n")],
+        orchardSkills,
+      );
+
+      const opened = yield* openSkills(
+        reviewing,
+        { ...published, draft: [draftOf("graft", windows)] },
+        { updates },
+      );
+
+      const { play, applied } = opened;
+
+      yield* play.expect(has("Line 8")).toBeAbsent();
+      yield* play.change(radio("Yours", "SKILL.md"), { checked: true });
+      yield* play.click(button("Add update to draft"));
+
+      assert.deepEqual(applied[0]?.choices, [{ path: "SKILL.md", take: "mine" }]);
+      assert.equal(
+        (yield* opened.draft)[0]?.item?.files.find(({ path }) => path === "SKILL.md")?.checksum,
+        windows.files.find(({ path }) => path === "SKILL.md")?.checksum,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file the repository made executable says your copy becomes executable too",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const text = skillFile("SKILL.md", skillText("graft"));
+
+      const tool = (byte: number, executable = false) =>
+        binaryFile("bin/tool", [0, 255, byte], { executable });
+
+      const before = skillItem("graft", [text, tool(1)], orchardSkills);
+      const mine = skillItem("graft", [text, tool(2)], orchardSkills);
+      const theirs = skillItem("graft", [text, tool(3, true)], newer);
+
+      const opened = yield* openSkills(
+        reviewing,
+        { ...setOf([versionOf(1, [before])]), draft: [draftOf("graft", mine)] },
+        { updates: [{ base: before, update: theirs }] },
+      );
+
+      const { play } = opened;
+
+      yield* play
+        .expect(
+          has("Your own edits are kept, except where you choose the repository’s version below."),
+        )
+        .toExist();
+      yield* play.expect(has("Becomes executable")).toExist();
+      yield* play.change(radio("Yours", "bin/tool"), { checked: true });
+      yield* play.click(button("Add update to draft"));
+
+      const kept = (yield* opened.draft)[0]?.item?.files.find(({ path }) => path === "bin/tool");
+      assert.equal(kept?.checksum, tool(2).checksum);
+      assert.equal(kept?.executable, true);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "files with awkward names wait for a choice like any other",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const text = skillFile("SKILL.md", skillText("graft"));
+
+      const files = (line: string, byte: number) => [
+        text,
+        skillFile("constructor", `${line}\n`),
+        binaryFile("field notes.bin", [0, 255, byte]),
+      ];
+
+      const before = skillItem("graft", files("Spring.", 1), orchardSkills);
+      const mine = skillItem("graft", files("Autumn.", 2), orchardSkills);
+      const theirs = skillItem("graft", files("Winter.", 3), newer);
+
+      const opened = yield* openSkills(
+        reviewing,
+        { ...setOf([versionOf(1, [before])]), draft: [draftOf("graft", mine)] },
+        { updates: [{ base: before, update: theirs }] },
+      );
+
+      const { play, applied } = opened;
+      const add = button("Add update to draft");
+
+      yield* play
+        .expect(has("Choose what to keep in 2 files before you add the update."))
+        .toExist();
+      yield* play.expect(add).toHaveAttribute("aria-disabled", "true");
+
+      assert.deepEqual(
+        Locator.all(
+          play.root.container,
+          HtmlLocator.role("radio").pipe(Locator.inside(region("field notes.bin"))),
+        ).map((each) => each.attrs["aria-describedby"]),
+        ["keep-1-mine", "keep-1-theirs"],
+      );
+
+      yield* play.change(radio("The repository’s", "constructor"), { checked: true });
+      yield* play.change(radio("Yours", "field notes.bin"), { checked: true });
+      yield* play.click(add);
+
+      assert.deepEqual(
+        applied[0]?.choices.map((choice) =>
+          "take" in choice ? choice : [choice.path, new TextDecoder().decode(choice.contents)],
+        ),
+        [["constructor", "Winter.\n"], { path: "field notes.bin", take: "mine" }],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -206,7 +365,10 @@ test(
 
       const { play, follow, visit, address } = opened;
 
-      yield* play.expect(heading("There’s no update for graft")).toExist();
+      yield* play.expect(heading("Update for graft")).toExist();
+      yield* play
+        .expect(HtmlLocator.role("heading", { name: "There’s no update for graft", level: 2 }))
+        .toExist();
       yield* follow("Open graft");
       assert.equal(address(), "/skills/set/graft");
       yield* play
@@ -242,6 +404,29 @@ test(
       assert.equal(checks(), 1);
       yield* play.expect(row).toHaveText(/Update$/u);
       yield* play.expect(has("Checked for updates")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a skill with an update that can't be checked any more shows both, and a removed skill isn't checked",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const opened = yield* openSkills(AppRoute.Skills(), published, {
+        updates,
+        unchecked: [["graft", "example/orchard-skills is no longer on GitHub."]],
+      });
+
+      const { play, change } = opened;
+
+      yield* play
+        .expect(Locator.tag("li").pipe(Locator.inside(region("Imported skills"))))
+        .toHaveText(/UpdateCan’t check for updates$/u);
+      yield* play.expect(has("couldn’t check 1 skill")).toExist();
+
+      yield* change((current) => ({ ...current, draft: [draftOf("graft", null)] }));
+      yield* play.expect(button("Check now")).toBeAbsent();
+      assert.equal(opened.checks(), 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
