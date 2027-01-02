@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,6 +108,7 @@ ${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}  storage:
 }
 
 export const publishedComposeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url));
+const thisCheckout = fileURLToPath(new URL("../..", import.meta.url));
 
 function ignoreOwnDataFolders() {
   for (const name of Object.keys(process.env)) {
@@ -130,13 +131,20 @@ export async function temporaryInstallations() {
   };
 
   const installed: Installation[] = [];
+  const builtImages: string[] = [];
 
   process.once("exit", () => {
-    for (const { remove } of installed) {
-      remove();
-    }
+    try {
+      for (const { remove } of installed) {
+        remove();
+      }
 
-    rmSync(directory, { recursive: true });
+      rmSync(directory, { recursive: true });
+    } finally {
+      for (const image of builtImages) {
+        spawnSync("docker", ["image", "rm", image], { stdio: "ignore" });
+      }
+    }
   });
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -164,7 +172,32 @@ export async function temporaryInstallations() {
     return created;
   }
 
-  return { directory, install };
+  function hubImage(named: string | undefined, checkout = thisCheckout) {
+    if (named !== undefined) {
+      return named;
+    }
+
+    const image = `${prefix}-hub:${randomBytes(8).toString("hex")}`;
+    builtImages.push(image);
+
+    execFileSync(
+      "docker",
+      [
+        "build",
+        "--quiet",
+        "--file",
+        path.join(checkout, "apps/hub/Dockerfile"),
+        "--tag",
+        image,
+        checkout,
+      ],
+      { stdio: ["ignore", "ignore", "inherit"] },
+    );
+
+    return image;
+  }
+
+  return { directory, install, hubImage };
 }
 
 export function refusalOf({ compose }: Installation, command: string, input?: Uint8Array) {

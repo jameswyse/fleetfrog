@@ -47,14 +47,18 @@ function hasGoingBackTests(tests: EarlierTests): tests is EarlierTests & GoingBa
 
 const {
   values: { "go-back": goBack },
-  positionals: [image, earlierImage, earlierCheckout],
+  positionals,
 } = parseArgs({ allowPositionals: true, options: { "go-back": { type: "boolean" } } });
 
-if (image === undefined || earlierImage === undefined || earlierCheckout === undefined) {
+const earlierCheckout = positionals.at(-1);
+
+if (earlierCheckout === undefined || (positionals.length !== 1 && positionals.length !== 3)) {
   throw new Error(
-    "Name the new hub image, the earlier one and a checkout of the earlier version, such as pnpm test:compose:upgrade fleetfrog-hub:test fleetfrog-hub:earlier ../earlier.",
+    "Name a checkout of the earlier version, such as pnpm test:compose:upgrade ../earlier. To test images you built, name the new one and the earlier one first, such as pnpm test:compose:upgrade fleetfrog-hub:test fleetfrog-hub:earlier ../earlier.",
   );
 }
+
+const [namedImage, namedEarlierImage] = positionals.length === 3 ? positionals : [];
 
 assert(
   process.platform !== "darwin",
@@ -77,7 +81,13 @@ assert(
 );
 process.once("exit", () => rmSync(earlierAgent, { force: true }));
 
-const { directory, install } = await temporaryInstallations();
+const { directory, install, hubImage } = await temporaryInstallations();
+
+const { image, earlierImage } = await step("The hub images were ready", () => ({
+  image: hubImage(namedImage),
+  earlierImage: hubImage(namedEarlierImage, path.resolve(earlierCheckout)),
+}));
+
 const earlier = install("upgraded", earlierImage, { composeFile });
 
 const planted = await step("The earlier version saved a project and Library files", async () => {
