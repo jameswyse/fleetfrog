@@ -18,6 +18,7 @@ struct LibraryScreen: View {
     @Environment(LibraryEdits.self) private var edits
     @Environment(\.lowDataMode) private var lowData
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage(RowHeight.key) private var height = RowHeight.comfortable
 
     private enum Mode: String, CaseIterable {
         case recent = "Recent", folders = "Folders", offline = "Offline"
@@ -76,10 +77,12 @@ struct LibraryScreen: View {
                         Label("Type", systemImage: kind == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .accessibilityValue(kind?.rawValue ?? "All types")
+                    RowHeightButton()
                     AccountButton()
                 }
             }
             .navigationLinkIndicatorVisibility(.hidden)
+            .followsRowHeight()
             .refreshable { await load(pulled: true) }
             .navigationSplitViewColumnWidth(360)
         } detail: {
@@ -257,7 +260,7 @@ struct LibraryScreen: View {
     }
 
     private func row(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
-        opening(entry, label: label).libraryActions(entry)
+        opening(entry, label: label).listRowInsets(height.insets).libraryActions(entry)
     }
 
     @ViewBuilder private func opening(_ entry: LibraryEntry, @ViewBuilder label: () -> some View) -> some View {
@@ -332,6 +335,7 @@ private struct Disclosure<Content: View>: View {
     let toggle: () -> Void
     @ViewBuilder var label: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.rowHeight) private var height
     @State private var waiting = false
 
     var body: some View {
@@ -353,6 +357,7 @@ private struct Disclosure<Content: View>: View {
         .buttonStyle(.plain)
         .accessibilityValue(loading ? "Loading" : open ? "Expanded" : "Collapsed")
         .listRowBackground(Color.card)
+        .listRowInsets(height.insets)
         .task(id: loading) {
             waiting = false
             guard loading else { return }
