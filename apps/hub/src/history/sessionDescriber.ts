@@ -312,13 +312,13 @@ export class SessionDescriber extends Context.Service<
       const oneAtATime = yield* Semaphore.make(1);
 
       const describeNext = Effect.gen(function* () {
-        const [next] = yield* sql`
-          (select owner from history_sessions where read_events<events
-            order by owner,session limit 1)
-          union all
-          (select owner from history_sessions where recheck_messages
-            order by owner,session limit 1)
-          limit 1`.pipe(Effect.flatMap(decodeOwners));
+        const [next] = yield* sql`select owner from (
+            (select owner from history_sessions where read_events<events
+              order by owner,session limit 1)
+            union all
+            (select owner from history_sessions where recheck_messages
+              order by owner,session limit 1)
+          ) waiting limit 1`.pipe(Effect.flatMap(decodeOwners));
 
         if (next) {
           const changes = yield* sql.withTransaction(describeSome(next.owner));
