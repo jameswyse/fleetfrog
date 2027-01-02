@@ -22,7 +22,7 @@ The iOS app and its widget use the same App Group for plan limits. Local simulat
 
 Run `pnpm exec bash apps/mobile/ios/testflight.sh archive` on a Mac with Xcode. It builds the app and widget for iPhone and iPad without signing in or signing either target. The last line gives the path to the unsigned archive. The app and widget use the current Unix time in seconds as their build number. Run one build at a time on the same Mac.
 
-Before uploading, set up the app in App Store Connect and give `dev.fleetfrog.app` and `dev.fleetfrog.app.WeeklyLimits` access to `group.dev.fleetfrog.app`. Use a team key that allows automatic signing and uploads. If Xcode needs a [development provisioning profile](https://developer.apple.com/help/account/devices/register-a-single-device/), the team needs a registered device. [Cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) requires permission to use the team's distribution certificate.
+Before uploading, set up the app in App Store Connect and give `dev.fleetfrog.app` and `dev.fleetfrog.app.WeeklyLimits` access to `group.dev.fleetfrog.app`. Turn on Push Notifications for `dev.fleetfrog.app`. Use a team key that allows automatic signing and uploads. If Xcode needs a [development provisioning profile](https://developer.apple.com/help/account/devices/register-a-single-device/), the team needs a registered device. [Cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) requires permission to use the team's distribution certificate.
 
 Set `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_ID` and `APP_STORE_CONNECT_ISSUER_ID` in your shell. Set `APP_STORE_CONNECT_KEY_PATH` to the absolute path of the team's private `.p8` file outside the repository.
 
@@ -55,6 +55,8 @@ The mobile reader starts at `/mobile/v1/sessions/{session}/0` and follows `next`
 ## Try the demo
 
 Choose **Connect to local demo** in a debug build. The iOS simulator reaches the hub at 127.0.0.1 and the Android emulator at 10.0.2.2. Approve or decline the waiting request in the browser sheet. Close it and check the request has gone. Restarting the demo ends all sign-ins. Pull down on a list or detail page to refresh it. Return to the app after switching away to get the latest data. Open Usage and add Weekly limits to the simulator's Home Screen. Tap the widget to open Usage again.
+
+The demo doesn't send notifications, so the app hides its notification switches there. A simulator on a Mac with Apple silicon gets a device token from Apple's sandbox, but only a hub with a push key can send to it.
 
 ## Mobile Library
 

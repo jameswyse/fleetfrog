@@ -21,6 +21,7 @@ concurrency:
 jobs:
   agent:
     name: Agent on Windows (${{ matrix.architecture }})
+    if: github.head_ref != 'changeset-release/main'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:

@@ -35,6 +35,8 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 | `pnpm test:e2e --headed`                             | Tests in a Chromium window you can watch |
 | `pnpm test:e2e:serve`                                | The test dashboard, for you to explore   |
 
+Before you push a change to a screen, run the files that test it. Leave the whole suite to CI, which splits it over six jobs.
+
 Each command builds the dashboard, hub and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `pnpm test:e2e:serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
 To run all three desktop shards in parallel, build once first so they can reuse the same output. Each shard starts its own fleet and PostgreSQL container.

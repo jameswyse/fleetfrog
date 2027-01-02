@@ -309,6 +309,30 @@
       "memoryUsedBytes": 1495391044,
       "loadAverage": [0.5, 0.4, 0.3],
       "sampledAt": "2026-03-04T05:06:07.000Z"
+    },
+    {
+      "cpuUsedShare": 0.035,
+      "disks": [
+        {
+          "name": "/",
+          "holdsHome": true,
+          "totalBytes": 34359738368,
+          "freeBytes": 24696061952,
+          "purgeableBytes": 0
+        }
+      ],
+      "memoryUsedBytes": 1495391044,
+      "loadAverage": [0.07, 0.11, 0.1],
+      "networkSpeed": { "receivedBytesPerSecond": 109380, "sentBytesPerSecond": 18783 },
+      "networkLink": { "type": "ethernet", "bitsPerSecond": 2500000000 },
+      "sampledAt": "2027-01-02T01:19:53.577Z"
+    },
+    {
+      "cpuUsedShare": 0.2,
+      "disks": [],
+      "memoryUsedBytes": 12884901888,
+      "networkLink": { "type": "wifi" },
+      "sampledAt": "2027-01-02T01:19:53.577Z"
     }
   ],
   "disk_figure_json": [

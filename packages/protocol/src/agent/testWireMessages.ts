@@ -1111,6 +1111,7 @@ export const wireMessages = {
         memoryUsedBytes: 300,
         loadAverage: [1.25, 0.5, 0.25],
         networkSpeed: { receivedBytesPerSecond: 1_250_000, sentBytesPerSecond: 48_000 },
+        networkLink: { type: "ethernet", bitsPerSecond: 2_500_000_000 },
         cpuCelsius: 52.5,
         gpuUsedShare: 0.25,
         sampledAt: at,

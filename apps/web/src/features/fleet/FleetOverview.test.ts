@@ -1574,7 +1574,11 @@ test(
     const busy = {
       ...machine,
       customName: "busy",
-      usage: { ...stored(0.9), ...measured(61, 2_400_000) },
+      usage: {
+        ...stored(0.9),
+        ...measured(61, 2_400_000),
+        networkLink: { type: "ethernet", bitsPerSecond: 2_500_000_000 },
+      },
     };
 
     const idle = {
@@ -1624,7 +1628,8 @@ test(
           );
 
           const shown = Locator.textOf(play.root.get(link("busy")));
-          assert.match(shown, /2\.4 MB\/s received, 48 KB\/s sent9\.6 MB\/s/);
+          assert.match(shown, /Ethernet, 2\.5 Gb\/s, 2\.4 MB\/s received, 48 KB\/s sent9\.6 MB\/s/);
+          assert.equal(play.root.all(Locator.attr("title", "Ethernet, 2.5 Gb/s")).length, 1);
           assert.match(shown, /61°C72°C/);
 
           const unspoken = play.root
