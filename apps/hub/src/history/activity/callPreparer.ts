@@ -177,13 +177,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
 
   const { source } = recording;
 
-  const events = yield* sql`with events as materialized (
-      select e.ordinal,e.kind,e.body,e.details::json as details from history_events e
-      join history_sessions s using(owner,session)
-      where e.owner=${owner} and e.session=${session} and e.kind in ('call','result')
-        and e.ordinal<s.events
-    )
-    select e.ordinal,e.details->>'call' as call,e.details->>'name' as name,
+  const events = yield* sql`select e.ordinal,e.details->>'call' as call,e.details->>'name' as name,
       e.details->>'model' as model,e.details->>'at' as at,
       case when e.kind='call' then md5(e.body) end as input,
       case when e.details->>'name'=any(${[...shellTools, ...skillTools]}::text[]) then left(e.body,65536) end as command,
@@ -194,12 +188,17 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       coalesce(a.details->>'shortened'='true',false) as shortened,
       a.details->'exitCode' as "exitCode",a.details->>'error' as error,
       case when e.kind='result' and a.details->>'outcome'<>'ok' then ${outputSample(sql)} end as output
-    from events e left join history_activity a on a.owner=${owner} and a.session=${session}
-      and a.source='log' and a.kind='tool' and a.key=e.details->>'call' and a.reader>0
-    order by e.ordinal`.stream.pipe(
+    from (
+      select e.ordinal,e.kind,e.body,e.details::json as details from history_events e
+      join history_sessions s using(owner,session)
+      where e.owner=${owner} and e.session=${session} and e.kind in ('call','result')
+        and e.ordinal<s.events
+    ) e left join history_activity a on a.owner=${owner} and a.session=${session}
+      and a.source='log' and a.kind='tool' and a.key=e.details->>'call' and a.reader>0`.stream.pipe(
     Stream.mapArrayEffect((rows) => decodeEvents(rows)),
     Stream.map((event) => withPrograms(recording.agent, event)),
     Stream.runCollect,
+    Effect.map((unordered) => unordered.toSorted((a, b) => a.ordinal - b.ordinal)),
   );
 
   const prepared = preparedCalls(recording, events);

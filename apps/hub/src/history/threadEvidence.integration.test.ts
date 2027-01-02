@@ -161,3 +161,28 @@ test(
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );
+
+test(
+  "matching threads leaves the transaction's memory setting as it found it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = UserId.make(randomUUID());
+      const session = SessionId.make(randomUUID());
+
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00Z')`;
+      yield* sql`insert into history_sessions(owner,session) values (${owner},${session})`;
+
+      const memory = sql`select current_setting('work_mem') as memory`;
+
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const before = yield* memory;
+          yield* updateThreads(owner, { changed: [session], reread: [], evidence: [] });
+          assert.deepEqual(yield* memory, before);
+        }),
+      );
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
